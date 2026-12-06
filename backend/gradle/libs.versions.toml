@@ -13,6 +13,8 @@ webauthn4j = "0.31.11.RELEASE"
 opensaml = "5.2.3"
 guava = "33.7.2-jre"
 jacoco = "0.8.14"
+# The one micrometer-registry-otlp brings, for the tests that read its export.
+opentelemetry-proto = "1.10.0-alpha"
 
 [libraries]
 kotest-runner = { module = "io.kotest:kotest-runner-junit5", version.ref = "kotest" }
@@ -62,6 +64,7 @@ testcontainers = { module = "org.testcontainers:testcontainers" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
 opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api" }
 opentelemetry-sdk-testing = { module = "io.opentelemetry:opentelemetry-sdk-testing" }
+opentelemetry-proto = { module = "io.opentelemetry.proto:opentelemetry-proto", version.ref = "opentelemetry-proto" }
 # Not a dependency of any module: the Gradle plugin runs this agent, and Renovate reads its version here.
 jacoco-agent = { module = "org.jacoco:org.jacoco.agent", version.ref = "jacoco" }
 

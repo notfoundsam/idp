@@ -115,6 +115,17 @@ traces_reach_tempo() {
   return 1
 }
 
+# Metrics leave once a minute, so the first export of a service that has just started can take that long. The percentiles of the
+# dashboard need the latency of requests as a native histogram.
+requests_reach_prometheus() {
+  for _ in $(seq 1 75); do
+    docker compose --profile '*' exec -T lgtm curl -s -G http://127.0.0.1:9090/api/v1/query \
+      --data-urlencode "query=histogram_count(http_server_requests_milliseconds{service_name=\"$1\"})" | grep -q '"result":\[{' && return
+    sleep 1
+  done
+  return 1
+}
+
 logs_reach_loki() {
   for _ in $(seq 1 30); do
     docker compose --profile '*' exec -T lgtm curl -s -G http://127.0.0.1:3100/loki/api/v1/query_range \
@@ -166,6 +177,8 @@ if lgtm_running; then
   check "app logs reach Loki" logs_reach_loki app
   check "worker logs reach Loki" logs_reach_loki worker
   check "ops logs reach Loki" logs_reach_loki ops
+  check "app request latency reaches Prometheus" requests_reach_prometheus app
+  check "ops request latency reaches Prometheus" requests_reach_prometheus ops
 fi
 
 exit "$failed"

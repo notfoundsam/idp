@@ -80,12 +80,21 @@ management:
     web:
       exposure:
         include: health
+  # The latency of requests by percentile. The collector in AWS passes only idp.*, so this histogram costs no CloudWatch metric.
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        # The longest prefix wins, and requests in flight need no buckets.
+        http.server.requests.active: false
   # Spring Boot maps OTEL_EXPORTER_OTLP_ENDPOINT to the trace exporter, which stays off without it.
   # Metrics would go to localhost by default, so they wait for OTEL_METRICS_EXPORTER=otlp.
   otlp:
     metrics:
       export:
         enabled: false
+        # Percentiles within a few percent from one series per route, where explicit buckets would add a series per bucket.
+        histogram-flavor: base2-exponential-bucket-histogram
         ssl:
           bundle: otlp
   opentelemetry:
