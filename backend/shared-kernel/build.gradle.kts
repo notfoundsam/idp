@@ -38,6 +38,7 @@ dependencies {
     testFixturesImplementation(libs.lettuce.core)
     testFixturesImplementation(libs.bouncycastle)
     testFixturesImplementation(libs.bouncycastle.pkix)
+    testFixturesApi(libs.opentelemetry.proto)
     // Compile only: on the runtime classpath of `worker` tests it would turn their application into a web one.
     testFixturesCompileOnly(libs.spring.webmvc)
     testFixturesCompileOnly(libs.spring.web)

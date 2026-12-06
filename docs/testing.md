@@ -57,6 +57,7 @@ How the project tests its code and with which tools. A change that adds a tool o
 - **`ConsoleCapture`** in the `shared-kernel` test fixtures: copies `System.out` while open, which holds the JSON lines exactly as they leave the service.
 - **k6** in the `grafana/k6` image under the compose profile `load`, run by `make load SCENARIO=<name>`. Its metrics go to LGTM over OTLP with the tag `testid`, and the IdP overview dashboard shows them.
 - **spring-test** only for its servlet mocks, `MockHttpServletRequest` and `MockFilterChain`.
+- **`OtlpMetricsReceiver`** in the `shared-kernel` test fixtures: the metrics endpoint of a collector on the host, which parses each export with `opentelemetry-proto`. Its `arguments` point a service at it and export every second, so a test sees each metric in the shape it leaves the service, such as the exponential histogram of `http.server.requests`.
 - **`TestSp`** in the `federation` test fixtures: an SP with its own key that writes an AuthnRequest by hand, so a test can bend any part of it, and signs or encodes it for either binding.
 - **`FakeIdp`** and **`OpsClient`** in the tests of `ops`: the service tenant with a key of its own, whose metadata file `ops` is given, and a browser that names the host `ops.idp.test`, keeps cookies, echoes the CSRF cookie and logs in through the fake IdP. The host is a restricted header of the JDK client, so the test JVM sets `jdk.httpclient.allowRestrictedHeaders=host`.
 - **Vitest** for the frontend, with **Vue Test Utils** and **happy-dom** for components.

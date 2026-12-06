@@ -7,13 +7,18 @@ import idp.sharedkernel.bus.QueryBus
 import idp.sharedkernel.observability.LogExport
 import idp.sharedkernel.testing.OTLP_EXPORT
 import idp.sharedkernel.testing.OTLP_SSL_BUNDLES
+import idp.sharedkernel.testing.OtlpMetricsReceiver
 import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.shutdownBudget
 import idp.sharedkernel.web.TlsGuard
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.inspectors.forAll
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.maps.shouldNotBeEmpty
@@ -23,6 +28,7 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.micrometer.registry.otlp.OtlpMeterRegistry
+import io.opentelemetry.proto.metrics.v1.Metric
 import io.opentelemetry.sdk.logs.export.LogRecordExporter
 import io.opentelemetry.sdk.trace.export.SpanExporter
 import org.springframework.boot.runApplication
@@ -36,6 +42,7 @@ import java.time.Duration
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLSocket
+import kotlin.time.Duration.Companion.seconds
 
 class AppApplicationTest :
     StringSpec({
@@ -192,6 +199,23 @@ class AppApplicationTest :
                     .find("idp.throttle.failures")
                     .counter()
                     .shouldNotBeNull()
+            }
+        }
+
+        "requests export a base-2 exponential histogram of their latency, and other timers no buckets" {
+            OtlpMetricsReceiver().use { collector ->
+                runApplication<AppApplication>(*arguments, *collector.arguments).use { context ->
+                    get(context.environment.getProperty("local.server.port"), "/nothing")
+                    eventually(10.seconds) {
+                        val metrics = collector.metrics()
+                        metrics.filter { it.name == "http.server.requests" }.shouldNotBeEmpty().forAll {
+                            it.dataCase shouldBe Metric.DataCase.EXPONENTIAL_HISTOGRAM
+                        }
+                        metrics.filter { it.dataCase == Metric.DataCase.HISTOGRAM }.shouldNotBeEmpty().forAll { metric ->
+                            metric.histogram.dataPointsList.forAll { it.explicitBoundsList.shouldBeEmpty() }
+                        }
+                    }
+                }
             }
         }
     })
