@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
+import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { api, contextApi, metadataOf, registerSp, uniqueSp } from './support/admin'
@@ -24,6 +24,7 @@ import {
   SP_WHOAMI,
 } from './support/login'
 import { linkFromMail } from './support/mail'
+import { expect, test } from './support/test'
 
 const SP_CARD = /\/console\/admin\/service-providers\/([0-9a-f-]{36})$/
 const USER_CARD = /\/console\/admin\/users\/([0-9a-f-]{36})$/

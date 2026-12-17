@@ -1,11 +1,10 @@
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { host } from './support/domain'
 import {
   ACCOUNT_USER,
   acceptInvitation,
   ACME,
   CONSOLE,
-  cspViolations,
   enterLogin,
   enterPassword,
   enterRecoveryCode,
@@ -18,6 +17,7 @@ import {
 } from './support/login'
 import { virtualAuthenticator } from './support/passkey'
 import { totp } from './support/totp'
+import { expect, test } from './support/test'
 
 const SECOND_BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) e2e-second-browser'
 
@@ -42,7 +42,6 @@ test.describe.serial('the account of a user', () => {
   let codes: string[] = []
 
   test('manages the password, the TOTP, passkeys and recovery codes', async ({ page, request, context }) => {
-    const violations = cspViolations(page)
     const authenticator = await virtualAuthenticator(page)
     const first = await acceptInvitation(page, request, ACCOUNT_USER)
     await page.getByRole('button', { name: 'Set up an authenticator app' }).click()
@@ -106,7 +105,6 @@ test.describe.serial('the account of a user', () => {
     const stored = await page.evaluate(() => ({ local: Object.entries(localStorage), session: Object.keys(sessionStorage) }))
     expectLocalStorage(stored.local, null)
     expect(stored.session.filter((key) => key !== 'idp:reloaded-at')).toEqual([])
-    expect(violations).toEqual([])
 
     await signOut(page)
     expect(await sessionCookie(context)).toBeUndefined()

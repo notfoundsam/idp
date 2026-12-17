@@ -1,5 +1,9 @@
 /** The texts of `@idp/ui` in English, the dictionary the others follow. */
 export const en = {
+  'dataList.actions': 'Actions',
+  'dataList.rowActions': 'Actions for {name}',
+  'dialog.cancel': 'Cancel',
+  'dialog.close': 'Close',
   'language.label': 'Language',
   'logo.label': 'Identity provider',
   'meter.usage': '{used} of {limit}',

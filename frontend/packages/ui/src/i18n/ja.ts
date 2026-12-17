@@ -2,6 +2,10 @@ import type { Messages } from '.'
 import type { en } from './en'
 
 export const ja: Messages<typeof en> = {
+  'dataList.actions': '操作',
+  'dataList.rowActions': '{name} の操作',
+  'dialog.cancel': 'キャンセル',
+  'dialog.close': '閉じる',
   'language.label': '言語',
   'logo.label': 'ID プロバイダー',
   'meter.usage': '{used} / {limit}',

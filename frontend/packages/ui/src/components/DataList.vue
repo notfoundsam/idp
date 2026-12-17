@@ -1,0 +1,151 @@
+<script lang="ts">
+export interface DataColumn<T> {
+  readonly key: string
+  readonly label: string
+  /** The text of the cell, unless the slot `cell-<key>` renders it. */
+  readonly value?: (row: T) => string
+}
+</script>
+
+<script setup lang="ts" generic="T">
+import { UI_TEXTS, useI18n } from '../i18n'
+import { useMediaQuery, WIDE } from '../media'
+import EmptyState from './EmptyState.vue'
+import Menu, { type MenuItem } from './Menu.vue'
+
+const props = defineProps<{
+  /** Names the list for assistive technology. */
+  label: string
+  columns: readonly DataColumn<T>[]
+  rows: readonly T[]
+  rowKey: (row: T) => string
+  /** Names a row in the label of its actions; the key stands in when it is left out. */
+  rowName?: (row: T) => string
+  actions?: (row: T) => readonly MenuItem[]
+  emptyTitle: string
+  emptyDescription?: string
+}>()
+defineSlots<{ [K in `cell-${string}`]?: (props: { row: T }) => unknown }>()
+
+const { t } = useI18n(UI_TEXTS)
+const wide = useMediaQuery(WIDE)
+const actionsLabel = (row: T) => t('dataList.rowActions', { name: (props.rowName ?? props.rowKey)(row) })
+</script>
+
+<template>
+  <EmptyState v-if="rows.length === 0" :title="emptyTitle" :description="emptyDescription" />
+  <div v-else-if="wide" class="data-list__scroll">
+    <table class="data-list">
+      <caption class="visually-hidden">{{ label }}</caption>
+      <thead>
+        <tr>
+          <th v-for="column in columns" :key="column.key" scope="col">{{ column.label }}</th>
+          <th v-if="actions" scope="col" class="data-list__actions"><span class="visually-hidden">{{ t('dataList.actions') }}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="row in rows" :key="rowKey(row)">
+          <td v-for="column in columns" :key="column.key">
+            <slot :name="`cell-${column.key}`" :row="row">{{ column.value?.(row) }}</slot>
+          </td>
+          <td v-if="actions" class="data-list__actions">
+            <Menu :label="actionsLabel(row)" :items="actions(row)" />
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <ul v-else class="data-list-cards" :aria-label="label">
+    <li v-for="row in rows" :key="rowKey(row)" class="data-list-cards__card">
+      <dl class="data-list-cards__fields">
+        <div v-for="column in columns" :key="column.key" class="data-list-cards__field">
+          <dt>{{ column.label }}</dt>
+          <dd>
+            <slot :name="`cell-${column.key}`" :row="row">{{ column.value?.(row) }}</slot>
+          </dd>
+        </div>
+      </dl>
+      <div v-if="actions" class="data-list-cards__actions">
+        <Menu :label="actionsLabel(row)" :items="actions(row)" />
+      </div>
+    </li>
+  </ul>
+</template>
+
+<style scoped>
+.data-list__scroll {
+  overflow-x: auto;
+}
+
+.data-list {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.data-list th {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-weight: var(--weight-medium);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.data-list td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.data-list tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.data-list .data-list__actions {
+  width: 1%;
+  text-align: end;
+}
+
+.data-list-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.data-list-cards__card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.data-list-cards__fields {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.data-list-cards__field dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.data-list-cards__field dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.data-list-cards__actions {
+  flex: none;
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0;
+}
+</style>

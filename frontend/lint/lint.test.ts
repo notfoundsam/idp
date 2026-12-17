@@ -37,6 +37,14 @@ describe('the lint refuses', () => {
     )
   })
 
+  test.each([
+    ['a part that creates <style> elements', "import { SelectViewport } from 'reka-ui'\nexport const part = SelectViewport"],
+    ['every part at once', "import * as Reka from 'reka-ui'\nexport const parts = Reka"],
+    ['a part from a path of the package', "import { ScrollAreaViewport } from 'reka-ui/dist/ScrollArea'\nexport const part = ScrollAreaViewport"],
+  ])('%s of Reka UI, which the CSP of the pages blocks', async (_, code) => {
+    expect(await problems(code, 'packages/ui/src/fixture.ts')).toContain('no-restricted-imports')
+  })
+
   test('loose equality in a component', async () => {
     const code = '<script setup lang="ts">\nconst a: unknown = 1\nexport const same = a == 1\n</script>\n<template><p /></template>'
     expect(await problems(code, 'apps/login/src/LintFixture.vue')).toContain('eqeqeq')
@@ -55,6 +63,11 @@ describe('the lint accepts', () => {
   test('a style bound to a value, which the CSSOM sets past the CSP', async () => {
     const code = '<script setup lang="ts">\nconst width = 1\n</script>\n<template><p :style="{ width: `${width}px` }">text</p></template>'
     expect(await problems(code, 'apps/login/src/LintFixture.vue')).toEqual([])
+  })
+
+  test('the parts of Reka UI that style through the CSSOM alone', async () => {
+    const code = "import { AlertDialogRoot, DialogContent, DropdownMenuItem } from 'reka-ui'\nexport const parts = [AlertDialogRoot, DialogContent, DropdownMenuItem]"
+    expect(await problems(code, 'packages/ui/src/fixture.ts')).toEqual([])
   })
 
   test('generated code, which it does not read', async () => {

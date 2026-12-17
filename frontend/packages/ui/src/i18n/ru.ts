@@ -2,6 +2,10 @@ import type { Messages } from '.'
 import type { en } from './en'
 
 export const ru: Messages<typeof en> = {
+  'dataList.actions': 'Действия',
+  'dataList.rowActions': 'Действия: {name}',
+  'dialog.cancel': 'Отмена',
+  'dialog.close': 'Закрыть',
   'language.label': 'Язык',
   'logo.label': 'Провайдер учётных записей',
   'meter.usage': '{used} из {limit}',

@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { api } from './support/admin'
 import { acceptInvitation, atConsole, enrollTotp, FREE_ADMIN, FREE_SECOND_ADMIN, GLOBEX, newBrowser, newPassword } from './support/login'
 import { linkFromMail, mailIds } from './support/mail'
+import { expect, test } from './support/test'
 
 const CONSOLE = `${GLOBEX}/console/`
 

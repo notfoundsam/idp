@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { host } from './support/domain'
 import {
@@ -7,7 +7,6 @@ import {
   ALICE,
   atConsole,
   BOB,
-  cspViolations,
   enterLogin,
   enterPassword,
   enterTotp,
@@ -24,6 +23,7 @@ import {
 import { linkFromMail, mailIds } from './support/mail'
 import { virtualAuthenticator } from './support/passkey'
 import { totp } from './support/totp'
+import { expect, test } from './support/test'
 
 const FLOW_URL = /\/login\/\?flow=([0-9a-f-]{36})$/
 
@@ -34,7 +34,6 @@ interface Whoami {
 
 test.describe('login through an SP', () => {
   test('a password and a TOTP code lead back to the SP, which receives the user', async ({ page }) => {
-    const violations = cspViolations(page)
     await page.goto(SP_WHOAMI)
     await expect(page).toHaveURL(new RegExp(`^${ACME}/login/\\?flow=[0-9a-f-]{36}$`))
 
@@ -50,7 +49,6 @@ test.describe('login through an SP', () => {
     const said = JSON.parse((await page.locator('body').innerText()).trim()) as Whoami
     expect(said.nameId).toBeTruthy()
     expect(Object.values(said.attributes ?? {}).flat()).toContain(ALICE.login)
-    expect(violations).toEqual([])
   })
 
   test('a user who is not assigned to the SP proves every factor and is still refused there', async ({ page }) => {
@@ -117,7 +115,6 @@ test.describe.serial('an invited user', () => {
   let secret = ''
 
   test('the link of the invitation sets the first password and works once', async ({ page, request }) => {
-    const violations = cspViolations(page)
     const link = await linkFromMail(request, { to: INVITEE, subject: 'You are invited', path: '/invite' })
     await page.goto(link)
     await expect(page.getByRole('heading', { name: 'Accept your invitation' })).toBeVisible()
@@ -129,7 +126,6 @@ test.describe.serial('an invited user', () => {
     await page.getByRole('button', { name: 'Set password' }).click()
     await expect(page.getByRole('button', { name: 'Set up an authenticator app' })).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`^${ACME}/login/\\?flow=[0-9a-f-]{36}$`))
-    expect(violations).toEqual([])
 
     await page.goto(link)
     await page.getByLabel('New password').fill(newPassword())
@@ -189,7 +185,6 @@ test.describe('a user with a passkey', () => {
     request,
     context,
   }) => {
-    const violations = cspViolations(page)
     const authenticator = await virtualAuthenticator(page)
     const password = await acceptInvitation(page, request, PASSKEY_USER)
     await page.getByRole('button', { name: 'Register a passkey' }).click()
@@ -211,7 +206,6 @@ test.describe('a user with a passkey', () => {
     await page.getByRole('button', { name: 'Use passkey' }).click()
     await atConsole(page, PASSKEY_USER)
     expect(await sessionCookie(context)).toBeDefined()
-    expect(violations).toEqual([])
 
     await page.goto(`${GLOBEX}/login/`)
     await page.getByRole('button', { name: 'Sign in with a passkey' }).click()

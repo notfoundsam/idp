@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import {
   acceptInvitation,
@@ -16,6 +16,7 @@ import {
   sessionCookie,
 } from './support/login'
 import { linkFromMail, mailIds } from './support/mail'
+import { expect, test } from './support/test'
 
 const CARD = /\/console\/admin\/users\/[0-9a-f-]{36}$/
 

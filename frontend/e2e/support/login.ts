@@ -113,11 +113,10 @@ export async function paste(page: Page, label: string, text: string) {
   await expect(field).toHaveValue(text)
 }
 
-/** Collects what the CSP blocks, so a test can tell that a page worked within it. */
-export function cspViolations(page: Page): string[] {
-  const violations: string[] = []
-  page.on('console', (message) => {
-    if (message.text().includes('Content Security Policy')) violations.push(message.text())
+/** Collects what the CSP blocks in the pages of [context], so a test can tell that they worked within it. */
+export function cspViolations(context: BrowserContext, violations: string[] = []): string[] {
+  context.on('console', (message) => {
+    if (message.text().includes('Content Security Policy')) violations.push(`${message.page()?.url() ?? 'a page'}: ${message.text()}`)
   })
   return violations
 }

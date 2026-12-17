@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { randomInt } from 'node:crypto'
 import { api, registerSp, uniqueSp, userIdOf } from './support/admin'
 import { host } from './support/domain'
@@ -16,6 +16,7 @@ import { linkFromMail, mailIds } from './support/mail'
 import { OPS, OPS_LOGIN, OPS_SSO, opsApi, registerPasskey } from './support/ops'
 import { virtualAuthenticator } from './support/passkey'
 import { authnRequest, samlResponseOf, serveAcs, type TestSp } from './support/saml'
+import { expect, test } from './support/test'
 
 /** An admin of the service tenant, invited anew before every run, who makes themselves an operator for this spec. */
 const OPERATOR = 'onboarding@ops-sso.test'
