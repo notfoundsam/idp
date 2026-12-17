@@ -1,4 +1,4 @@
-import { ApiError, Release, type AccountClient, type AdminClient, type Factors, type Sessions } from '@idp/api-client'
+import { ApiError, Release, type AccountClient, type AdminClient, type Entitlements, type Factors, type Sessions } from '@idp/api-client'
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { vi } from 'vitest'
 import { reactive } from 'vue'
@@ -95,11 +95,21 @@ export async function consoleAt(path: string, options: { credentials?: Credentia
   }
 }
 
-/** The console of an admin, whose layout reads the sessions and the first page the factors. */
-export async function adminAt(path: string) {
+export const HUB: Entitlements = {
+  plan: 'HUB',
+  features: ['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', 'GROUPS', 'OUTBOUND_SCIM', 'DIRECTORY_IMPORT'],
+  limits: { MAX_USERS: null },
+  usage: { MAX_USERS: 12 },
+}
+
+export const FREE: Entitlements = { plan: 'FREE', features: [], limits: { MAX_USERS: 100 }, usage: { MAX_USERS: 12 } }
+
+/** The console of an admin, whose layout reads the sessions and the first page the factors, and whose admin pages the entitlements. */
+export async function adminAt(path: string, ...entitlements: Entitlements[]) {
   const page = await consoleAt(path)
   page.answer('getSessions', adminSessions())
   page.answer('getFactors', factorsWith())
+  page.answer('getEntitlements', ...(entitlements.length > 0 ? entitlements : [HUB]))
   return page
 }
 

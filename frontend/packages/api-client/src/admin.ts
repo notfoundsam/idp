@@ -1,4 +1,4 @@
-import { createTransport, type ClientOptions } from './client'
+import { ApiError, createTransport, type ClientOptions } from './client'
 import type { components } from './generated/admin'
 
 type Schemas = components['schemas']
@@ -22,8 +22,21 @@ export type AuditTargetType = Schemas['AuditTargetType']
 export type AuditEntry = Schemas['AuditEntry']
 export type AuditCursor = Schemas['AuditCursor']
 export type AuditJournal = Schemas['AuditJournal']
+export type Entitlements = Schemas['Entitlements']
+export type Feature = Schemas['Feature']
 
 export const PRECONDITION_FAILED = 412
+export const FEATURE_REQUIRED: Schemas['FeatureRequired']['error'] = 'feature_required'
+export const USER_LIMIT_REACHED: Schemas['UserLimitReached']['error'] = 'user_limit_reached'
+
+/** The plan of the tenant lacks the feature of the call, maybe since a downgrade the page has not seen yet. */
+export function lacksFeature(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403 && error.error === FEATURE_REQUIRED
+}
+
+export function reachedUserLimit(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && error.error === USER_LIMIT_REACHED
+}
 
 /** The policy as read, with the version a save sends back in `If-Match`. */
 export interface VersionedPolicy {
@@ -79,6 +92,7 @@ export function createAdminClient(options: ClientOptions) {
     eraseUser: (id: string) => call<undefined>('DELETE', user(id)),
     endUserSessions: (id: string) => call<undefined>('DELETE', user(id, '/sessions')),
     endAllSessions: () => call<undefined>('DELETE', '/api/admin/sessions'),
+    getEntitlements: () => call<Entitlements>('GET', '/api/admin/entitlements'),
     getPolicy: async (): Promise<VersionedPolicy> => {
       const { body, etag } = await call.exchange<Policy>('GET', '/api/admin/policy')
       if (etag === null) throw new Error('The policy came without its version')
@@ -88,6 +102,12 @@ export function createAdminClient(options: ClientOptions) {
     savePolicy: async (policy: Policy, version: string): Promise<string> => {
       const { etag } = await call.exchange<undefined>('PUT', '/api/admin/policy', policy, { 'If-Match': version })
       if (etag === null) throw new Error('The saved policy came without its version')
+      return etag
+    },
+    /** Answers the new version, or `412` when someone saved the policy since [version] was read. */
+    resetPolicy: async (version: string): Promise<string> => {
+      const { etag } = await call.exchange<undefined>('POST', '/api/admin/policy/reset', undefined, { 'If-Match': version })
+      if (etag === null) throw new Error('The reset policy came without its version')
       return etag
     },
     listServiceProviders: async () =>

@@ -462,6 +462,9 @@ class IdentityService(
 
     fun user(id: UUID): UserView? = transaction.execute { dsl -> users.find(dsl, id)?.view() }
 
+    /** The users the user limit counts. */
+    fun invitedOrActiveCount(): Int = transaction.execute { dsl -> users.countInvitedOrActive(dsl) }
+
     /** The admin invited at provisioning, until someone erases them. Null before that step. */
     fun firstAdmin(): UUID? = transaction.execute { dsl -> users.firstAdmin(dsl) }
 

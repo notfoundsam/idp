@@ -22,6 +22,7 @@ import idp.audience.admin.application.command.UnassignUsersHandler
 import idp.audience.admin.application.command.UnblockUserHandler
 import idp.audience.admin.application.query.FindUserByEmailHandler
 import idp.audience.admin.application.query.GetAssignedUsersHandler
+import idp.audience.admin.application.query.GetEntitlementsHandler
 import idp.audience.admin.application.query.GetPolicyHandler
 import idp.audience.admin.application.query.GetServiceProviderHandler
 import idp.audience.admin.application.query.GetUserCardHandler
@@ -29,6 +30,7 @@ import idp.audience.admin.application.query.ListServiceProvidersHandler
 import idp.audience.admin.application.query.ListSigningKeysHandler
 import idp.audience.admin.application.query.ReadJournalHandler
 import idp.audience.admin.web.AdminAuditController
+import idp.audience.admin.web.AdminEntitlementsController
 import idp.audience.admin.web.AdminPolicyController
 import idp.audience.admin.web.AdminServiceProvidersController
 import idp.audience.admin.web.AdminUsersController
@@ -147,7 +149,13 @@ class AdminConfiguration {
     fun readJournalHandler(audit: AuditService) = ReadJournalHandler(audit)
 
     @Bean
+    fun getEntitlementsHandler(identity: IdentityService) = GetEntitlementsHandler(identity)
+
+    @Bean
     fun adminAuditController(queries: QueryBus) = AdminAuditController(queries)
+
+    @Bean
+    fun adminEntitlementsController(queries: QueryBus) = AdminEntitlementsController(queries)
 
     @Bean
     fun adminServiceProvidersController(

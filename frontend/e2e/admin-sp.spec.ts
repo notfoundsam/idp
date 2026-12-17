@@ -100,6 +100,7 @@ test.describe.serial('an admin of the tenant', () => {
     await page.getByTestId('admin-nav').getByRole('link', { name: 'Services' }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/service-providers`)
     await expect(page.getByTestId('service-provider-item').filter({ hasText: TEST_SP })).toHaveCount(1)
+    await expect(page.getByTestId('hub-banner')).toHaveCount(0)
 
     await upload(page, sp.name, '<html>not metadata</html>')
     await expect(page.getByRole('alert')).toContainText('not valid SAML metadata')

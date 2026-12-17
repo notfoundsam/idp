@@ -6,6 +6,7 @@ import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.crypto.KeyManagementService
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantStatus
 import idp.tenancy.application.NewApplication
@@ -21,7 +22,8 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-private val TENANTS = mapOf("acme" to "Acme", "globex" to "Globex")
+/** `acme` holds the fixtures and every paid part of the console, `globex` shows the free base. */
+private val TENANTS = mapOf("acme" to Plan.HUB, "globex" to Plan.FREE)
 private const val LOCAL_OPERATOR_CONTACT = "operator@ops-sso.test"
 private val OPERATOR = Actor.Operator("local-seed")
 private val TIMEOUT: Duration = Duration.ofMinutes(2)
@@ -54,8 +56,11 @@ class LocalSeed(
             baseDomain,
         )
 
+    /** A tenant gets its plan once active, as the operator would give it, and only when this start created it. */
     override fun run(args: ApplicationArguments) {
-        awaitActive(TENANTS.mapNotNull { (subdomain, name) -> approve(subdomain, name) } + listOfNotNull(bootstrap()))
+        val created = TENANTS.mapNotNull { (subdomain, plan) -> approve(subdomain)?.let { it to plan } }
+        awaitActive(created.map { it.first } + listOfNotNull(bootstrap()))
+        created.filter { (_, plan) -> plan != Plan.FREE }.forEach { (id, plan) -> operator.changePlan(id, plan, OPERATOR) }
     }
 
     /** The service tenant, as the bootstrap of the CLI makes it, so `ops` has an IdP once `make up` returns. */
@@ -70,12 +75,10 @@ class LocalSeed(
         }
 
     /** Null when the subdomain is taken, which means an earlier start got here first. */
-    private fun approve(
-        subdomain: String,
-        name: String,
-    ): UUID? =
+    private fun approve(subdomain: String): UUID? =
         try {
             platform.execute {
+                val name = subdomain.replaceFirstChar { it.uppercase() }
                 val application = operator.submit(NewApplication(name, subdomain, "admin@$subdomain.test"), OPERATOR)
                 operator.approve(application, OPERATOR)
                 checkNotNull(operator.application(application)).tenantId

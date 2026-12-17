@@ -24,6 +24,7 @@ import java.util.UUID
 private const val USERS = "/api/admin/users"
 private const val POLICY = "/api/admin/policy"
 private const val SPS = "/api/admin/service-providers"
+private const val ENTITLEMENTS = "/api/admin/entitlements"
 private const val IF_MATCH = "If-Match"
 private const val ETAG = "ETag"
 private const val FEATURE_REQUIRED = "access.feature_required"
@@ -180,6 +181,67 @@ class AdminEntitlementsApiTest :
                         }
                     }
                 }
+            }
+        }
+
+        context("the entitlements") {
+            fun Reply.entitlements(): Triple<String, List<String>, Pair<Long?, Long>> {
+                status shouldBe 200
+                val body = json()
+                val limit = body.get("limits").get("MAX_USERS")
+                return Triple(
+                    body.text("plan"),
+                    body.get("features").toList().map { it.asText() },
+                    (if (limit.isNull) null else limit.asLong()) to body.get("usage").get("MAX_USERS").asLong(),
+                )
+            }
+
+            test("FREE gives no feature and 100 users, and every admin reads it without a refusal in the journal") {
+                val (browser, admin) = admin("free-reader")
+                environment.entitle(acme, Plan.FREE)
+
+                browser.get(ENTITLEMENTS).entitlements() shouldBe
+                    Triple("FREE", emptyList(), FREE_LIMIT.toLong() to environment.invitedOrActive())
+                audit(admin).filter { it.action == FEATURE_REQUIRED }.shouldBeEmpty()
+            }
+
+            test("HUB gives every feature and no user limit") {
+                val (browser, _) = admin("hub-reader")
+                environment.entitle(acme, Plan.HUB)
+
+                browser.get(ENTITLEMENTS).entitlements() shouldBe
+                    Triple("HUB", Feature.entries.map { it.name }, null to environment.invitedOrActive())
+            }
+
+            test("a grant and an override show on top of the plan") {
+                val (browser, _) = admin("granted-reader")
+                environment.entitle(acme, Plan.FREE, Feature.CUSTOM_APPS, limits = mapOf(Limit.MAX_USERS to 5))
+
+                browser.get(ENTITLEMENTS).entitlements() shouldBe
+                    Triple("FREE", listOf(Feature.CUSTOM_APPS.name), 5L to environment.invitedOrActive())
+            }
+
+            test("the count leaves out blocked users") {
+                val (browser, _) = admin("counting-reader")
+                val target = member()
+                val before =
+                    browser
+                        .get(ENTITLEMENTS)
+                        .entitlements()
+                        .third.second
+
+                browser.post("$USERS/$target/block").status shouldBe 204
+
+                browser
+                    .get(ENTITLEMENTS)
+                    .entitlements()
+                    .third.second shouldBe before - 1
+            }
+
+            test("a user who is no admin is refused") {
+                val (browser, _) = environment.signedIn(application, unique("reader"), role = UserRole.USER)
+
+                browser.get(ENTITLEMENTS).status shouldBe 403
             }
         }
 

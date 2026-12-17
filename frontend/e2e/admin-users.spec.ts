@@ -60,6 +60,8 @@ test.describe.serial('an admin of the tenant', () => {
 
     await page.getByRole('link', { name: 'Users' }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/users`)
+    await expect(page.getByTestId('user-count')).toContainText(/^\d+ users, invited and active/)
+    await expect(page.getByTestId('hub-banner')).toHaveCount(0)
     await page.getByLabel('Email address').fill(ALICE.login.toUpperCase())
     await page.getByRole('button', { name: 'Find' }).click()
     await expect(page.getByTestId('found-user')).toContainText('User')
@@ -144,7 +146,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('user-email')).toHaveCount(0)
   })
 
-  test('saves the policy, refuses timeouts out of bounds, and offers to load it again on 412', async ({ page, context }) => {
+  test('saves the policy, refuses timeouts out of bounds, offers to load it again on 412, and resets it', async ({ page, context }) => {
     await page.goto(`${ACME}/login/`)
     await enterLogin(page, ADMIN_USER)
     await enterPassword(page, password)
@@ -190,6 +192,13 @@ test.describe.serial('an admin of the tenant', () => {
       await page.reload()
       await expect(page.getByLabel('Idle timeout, minutes')).toHaveValue('25')
       await expect(page.getByLabel('Session lifetime, minutes')).toHaveValue('600')
+
+      await expect(page.getByTestId('hub-banner')).toHaveCount(0)
+      await page.getByRole('button', { name: 'Reset to the defaults' }).click()
+      await page.getByRole('button', { name: 'Reset the policy' }).click()
+      await expect(page.getByTestId('policy-reset')).toBeVisible()
+      await expect(page.getByLabel('Idle timeout, minutes')).toHaveValue('30')
+      await expect(page.getByLabel('Session lifetime, minutes')).toHaveValue('720')
     } finally {
       expect(await restorePolicy(page)).toBe(204)
     }

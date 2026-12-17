@@ -300,6 +300,17 @@ class IdentityServiceTest :
                 }
             }
 
+            test("the count the console shows is the one the limit checks") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    tenant.seed(3)
+                    tenant.seed(2, UserStatus.INVITED)
+                    tenant.seed(4, UserStatus.BLOCKED)
+
+                    tenant.acting { invitedOrActiveCount() } shouldBe 5
+                }
+            }
+
             test("invited users count") {
                 Identity().run {
                     val tenant = tenant().on(Plan.FREE)

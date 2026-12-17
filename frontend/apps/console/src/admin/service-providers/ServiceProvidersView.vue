@@ -7,12 +7,14 @@ import { useChange } from '../../queries'
 import {
   ENTITY_ID_TAKEN,
   hasStatus,
+  IN_HUB,
   MAX_METADATA_BYTES,
   METADATA_REFUSED,
   METADATA_TOO_LARGE,
   SERVICE_PROVIDERS,
   useServiceProviders,
 } from '../admin'
+import HubBanner from '../HubBanner.vue'
 import { useAdminStore } from '../store'
 
 const { admin } = useConsole()
@@ -69,7 +71,7 @@ function submit() {
     </template>
   </section>
 
-  <section aria-labelledby="import-heading">
+  <section v-if="store.has('CUSTOM_APPS')" aria-labelledby="import-heading">
     <h2 id="import-heading">Connect a service</h2>
     <p>
       Upload the SAML metadata file the service gives you, at most 128 KiB. Only its content is read. The service starts with a persistent
@@ -93,4 +95,5 @@ function submit() {
       <button type="submit" :disabled="register.isPending.value">Connect</button>
     </form>
   </section>
+  <HubBanner v-else :what="IN_HUB.CUSTOM_APPS">The services connected already keep their settings, and their users keep signing in.</HubBanner>
 </template>

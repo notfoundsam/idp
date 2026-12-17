@@ -1,7 +1,7 @@
 import type { UserCard, VersionedPolicy } from '@idp/api-client'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test } from 'vitest'
-import { adminSessions, button, click, consoleAt, factorsWith, hasButton, refused, sessionsOf, settle, type Operation } from '../testing'
+import { adminAt, button, click, consoleAt, hasButton, refused, sessionsOf, settle, type Operation } from '../testing'
 import { INVITATION_REFUSED, LAST_ADMIN, TIMEOUTS_REFUSED } from './admin'
 
 let mounted: VueWrapper | null = null
@@ -23,8 +23,10 @@ const ADMIN_OPERATIONS: Operation[] = [
   'eraseUser',
   'endUserSessions',
   'endAllSessions',
+  'getEntitlements',
   'getPolicy',
   'savePolicy',
+  'resetPolicy',
   'listServiceProviders',
   'registerServiceProvider',
   'getServiceProvider',
@@ -57,12 +59,7 @@ const policyOf = (version: string, overrides: Partial<VersionedPolicy['policy']>
   version,
 })
 
-async function asAdmin(path: string) {
-  const page = await consoleAt(path)
-  page.answer('getSessions', adminSessions())
-  page.answer('getFactors', factorsWith())
-  return page
-}
+const asAdmin = adminAt
 
 async function start(page: Awaited<ReturnType<typeof consoleAt>>) {
   mounted = await page.start()

@@ -92,12 +92,18 @@ class LocalSeedTest :
                 ) shouldBe 3
             }
 
-            test("the service tenant is on HUB and the others on FREE") {
+            fun plans() =
                 jdbc
                     .queryForList(
                         "SELECT d.domain, t.plan FROM platform.tenant_domains d JOIN platform.tenants t ON t.id = d.tenant_id",
-                    ).associate { it["domain"] to it["plan"] } shouldBe
-                    mapOf("acme.idp.test" to "FREE", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
+                    ).associate { it["domain"] to it["plan"] }
+
+            test("acme and the service tenant are on HUB, globex on FREE, and the operator journal says who moved acme") {
+                plans() shouldBe mapOf("acme.idp.test" to "HUB", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
+                jdbc.queryForObject(
+                    "SELECT count(*) FROM platform.operator_audit WHERE action = 'tenant.plan_changed' AND actor LIKE '%local-seed%'",
+                    Int::class.java,
+                ) shouldBe 1
             }
 
             test("the service tenant becomes the IdP of ops, with its first operator assigned") {
@@ -137,6 +143,7 @@ class LocalSeedTest :
 
                 tenants() shouldContainExactlyInAnyOrder LOCAL_TENANTS
                 jdbc.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 3
+                plans()["acme.idp.test"] shouldBe "HUB"
                 tenantIds().forEach { id -> wrappedKey(id) shouldBe keys[id] }
             }
 

@@ -35,6 +35,7 @@ private const val ALL_SESSIONS = "/api/admin/sessions"
 private const val SEARCH = "/api/admin/users/search"
 private const val POLICY = "/api/admin/policy"
 private const val POLICY_RESET = "/api/admin/policy/reset"
+private const val ENTITLEMENTS = "/api/admin/entitlements"
 private const val SPS = "/api/admin/service-providers"
 private const val SP = "/api/admin/service-providers/{id}"
 private const val SP_SETTINGS = "/api/admin/service-providers/{id}/settings"
@@ -258,6 +259,30 @@ class AdminContractTest :
             val aged = browser.post(POLICY_RESET, null, IF_MATCH, browser.get(POLICY).header(ETAG)!!).conforms(POST, POLICY_RESET)
             aged.status shouldBe 403
             aged.json().text("error") shouldBe "reauthentication_required"
+        }
+
+        test("the entitlements conform on each plan, also when refused") {
+            val (browser, _) = admin("contract-entitlements")
+            val (ordinary, _) = member("contract-entitlements-onlooker")
+
+            try {
+                listOf(Plan.HUB, Plan.FREE).forEach { plan ->
+                    environment.entitle(environment.acme, plan)
+                    browser.get(ENTITLEMENTS).conforms(GET, ENTITLEMENTS).status shouldBe 200
+                }
+                ordinary.get(ENTITLEMENTS).conforms(GET, ENTITLEMENTS).status shouldBe 403
+                Browser(application).get(ENTITLEMENTS).conforms(GET, ENTITLEMENTS).status shouldBe 401
+            } finally {
+                environment.entitle(environment.acme, Plan.HUB)
+            }
+        }
+
+        test("the plans and limits of the contract are those of the code") {
+            val entitlements = contract.schema("Entitlements")["properties"].asMap()
+            entitlements["plan"].asMap()["enum"] shouldBe Plan.entries.map { it.name }
+            listOf("limits", "usage").forEach {
+                entitlements[it].asMap()["properties"].asMap().keys shouldBe Limit.entries.map { limit -> limit.name }.toSet()
+            }
         }
 
         test("the features of the contract are the features of the plans") {

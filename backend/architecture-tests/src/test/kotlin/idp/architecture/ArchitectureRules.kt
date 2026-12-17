@@ -133,6 +133,7 @@ object ArchitectureRules {
             "audience.admin.application.query.GetAssignedUsers" to "reads only",
             "audience.admin.application.query.ListSigningKeys" to "reads only",
             "audience.admin.application.query.ReadJournal" to "reads only",
+            "audience.admin.application.query.GetEntitlements" to "tells the console what the plan gives",
         )
 
     private const val JOOQ_SCHEMAS = """db\.jooq\.(platform|tenant)\.tables"""

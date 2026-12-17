@@ -122,7 +122,8 @@ test.describe('a new tenant', () => {
     for (const context of opened.splice(0)) await context.close()
   })
 
-  test('the operator enters and approves the applications, and sees no personal data of them', async ({ request }) => {
+  /** New tenants start on FREE. The hub comes before anyone reaches them, so no `app` instance caches the free plan. */
+  test('the operator enters and approves the applications, moves them to the hub, and sees no personal data of them', async ({ request }) => {
     await virtualAuthenticator(operator)
     await acceptInvitation(operator, request, OPERATOR)
     await registerPasskey(operator)
@@ -164,8 +165,22 @@ test.describe('a new tenant', () => {
           intervals: [1_000],
         })
         .toBe('ACTIVE')
+      const created = await opsApi(operator, 'GET', `/api/tenants/${tenant.id}`)
+      expect(JSON.parse(created.body)).toMatchObject({ plan: 'FREE', grants: [], overrides: {} })
+      expect((await opsApi(operator, 'PUT', `/api/tenants/${tenant.id}/plan`, { plan: 'HUB' })).status).toBe(204)
       const shown = await opsApi(operator, 'GET', `/api/tenants/${tenant.id}`)
-      expect(Object.keys(JSON.parse(shown.body) as object).sort()).toEqual(['id', 'name', 'offboardingAfter', 'provisioningStep', 'status'])
+      expect(JSON.parse(shown.body)).toMatchObject({ plan: 'HUB', entitlements: { limits: { MAX_USERS: null } } })
+      expect(Object.keys(JSON.parse(shown.body) as object).sort()).toEqual([
+        'entitlements',
+        'grants',
+        'id',
+        'name',
+        'offboardingAfter',
+        'overrides',
+        'plan',
+        'provisioningStep',
+        'status',
+      ])
       const approved = await opsApi(operator, 'GET', `/api/applications/${tenant.application}`)
       expect(JSON.parse(approved.body)).toMatchObject({ status: 'APPROVED', contactMask: null })
       for (const body of [shown.body, approved.body]) {

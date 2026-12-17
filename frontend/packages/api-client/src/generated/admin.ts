@@ -169,6 +169,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the plan of the tenant gives in effect, with the grants and limits of the operator applied, and how much of each limit is taken. A plan change reaches it within 30 seconds */
+        get: operations["getEntitlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/policy": {
         parameters: {
             query?: never;
@@ -592,6 +609,26 @@ export interface components {
             /** @enum {string} */
             error: "feature_required";
             feature: components["schemas"]["Feature"];
+        };
+        Entitlements: {
+            /** @enum {string} */
+            plan: "FREE" | "HUB";
+            /** @description The features of the plan and those granted on top of it */
+            features: components["schemas"]["Feature"][];
+            limits: {
+                /**
+                 * Format: int64
+                 * @description Invited and active users together, null when unlimited
+                 */
+                MAX_USERS: number | null;
+            };
+            usage: {
+                /**
+                 * Format: int64
+                 * @description The invited and active users the tenant has, which may be over a limit lowered since
+                 */
+                MAX_USERS: number;
+            };
         };
         /**
          * @description A feature of a plan, or one granted on top of it
@@ -1036,6 +1073,30 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["UserNotFound"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getEntitlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entitlements */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Entitlements"];
+                };
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
         };
