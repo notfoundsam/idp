@@ -64,11 +64,24 @@ export function scriptedClient() {
   return { client, answer, calls, called }
 }
 
-export async function consoleAt(path: string, options: { credentials?: CredentialsContainer | null; version?: string } = {}) {
+/** Local storage of a test, empty for each console, so a language picked in one test does not reach the next. */
+const storageOf = (stored: Map<string, string>) => ({
+  getItem: (key: string) => stored.get(key) ?? null,
+  setItem: (key: string, value: string) => void stored.set(key, value),
+})
+
+export async function consoleAt(
+  path: string,
+  options: { credentials?: CredentialsContainer | null; version?: string; languages?: readonly string[] } = {},
+) {
   const scripted = scriptedClient()
   const release = reactive(new Release(options.version ?? '1.0.0'))
+  const stored = new Map<string, string>()
   const browser = {
     host: 'acme.idp.test',
+    languages: options.languages ?? ['en-US'],
+    stored,
+    storage: () => storageOf(stored),
     credentials: options.credentials ?? null,
     assigned: [] as string[],
     reloads: 0,
@@ -80,7 +93,7 @@ export async function consoleAt(path: string, options: { credentials?: Credentia
     },
   }
   const history = createMemoryHistory('/console/')
-  const built = createConsole({ client: scripted.client, admin: scripted.client, release, browser, history })
+  const built = createConsole({ client: scripted.client, admin: scripted.client, release, browser, history, strictTexts: true })
   return {
     ...scripted,
     ...built,

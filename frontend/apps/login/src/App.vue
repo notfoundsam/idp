@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Release } from '@idp/api-client'
-import { UpdateBanner } from '@idp/ui'
+import { UI_TEXTS, UpdateBanner, useI18n } from '@idp/ui'
 import { defineAsyncComponent, onMounted } from 'vue'
 import type { Login } from './login'
 import { messageOf } from './messages'
@@ -26,6 +26,7 @@ const ForgotPassword = defineAsyncComponent(() => import('./views/ForgotPassword
 const ResetPassword = defineAsyncComponent(() => import('./views/ResetPassword.vue'))
 const ConfirmEmail = defineAsyncComponent(() => import('./views/ConfirmEmail.vue'))
 
+const { t } = useI18n(UI_TEXTS)
 const page = props.page ?? 'login'
 const token = props.token ?? null
 const state = props.login.state
@@ -58,7 +59,7 @@ onMounted(async () => {
         <a href="/login/">Start again</a>
       </section>
       <p v-else-if="state.phase === 'failed'" role="alert">
-        {{ messageOf(state.problem ?? 'unexpected', state.retryAfter) }}
+        {{ messageOf(t, state.problem ?? 'unexpected', state.retryAfter) }}
       </p>
     </template>
   </main>

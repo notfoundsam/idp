@@ -24,6 +24,14 @@ export const SP_ADMIN = 'services@acme.test'
 export const FREE_ADMIN = 'admin@globex.test'
 export const FREE_SECOND_ADMIN = 'deputy@globex.test'
 
+/**
+ * The one key the pages keep in local storage is the language a user picked, `en`, `ru` or `ja`, see V14.3.3. Detecting the language
+ * writes nothing, so without a pick local storage stays empty.
+ */
+export function expectLocalStorage(entries: [string, string][], picked: 'en' | 'ru' | 'ja' | null) {
+  expect(entries).toEqual(picked === null ? [] : [['idp:locale', picked]])
+}
+
 /** Hex has none of the words the password policy refuses, such as parts of the address or the product name. */
 export const newPassword = () => randomBytes(16).toString('hex')
 

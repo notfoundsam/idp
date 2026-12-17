@@ -1,20 +1,22 @@
-import { qrModules } from '@idp/ui'
+import { qrModules, uiEn } from '@idp/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, test, vi } from 'vitest'
 import App from './App.vue'
 import { LINK_REFUSED, PASSWORD_LINK_REFUSED } from './messages'
 import type { Page } from './pages'
-import { FLOW_ID, flowAt, loginWith, refused } from './testing'
+import { FLOW_ID, flowAt, loginWith, refused, testI18n } from './testing'
 
 async function mounted(
   setup: ReturnType<typeof loginWith>,
   credentials: CredentialsContainer | null = null,
   page: Page = 'login',
   token: string | null = null,
+  i18n = testI18n(),
 ) {
   const reloadPage = vi.fn()
   const wrapper = mount(App, {
     props: { login: setup.login, release: setup.release, credentials, host: 'acme.idp.test', reloadPage, page, token },
+    global: { plugins: [i18n] },
   })
   await settled()
   return { wrapper, reloadPage }
@@ -249,6 +251,28 @@ describe('forgotten passwords', () => {
     await wrapper.get('#login').setValue('alice@acme.test')
     await submitted(wrapper)
     expect(wrapper.get('[role="alert"]').text()).toContain('could not be reached')
+  })
+})
+
+describe('the language', () => {
+  test('is the first one of the browser that the page speaks, with <html lang>, and detecting it writes nothing', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('PASSWORD'))
+    const i18n = testI18n(['de-DE', 'ru-RU'])
+    const { wrapper } = await mounted(setup, null, 'login', null, i18n)
+    setup.release.upgradeRequired()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="update-banner"] p').text()).toBe('Страница устарела. Перезагрузите её, чтобы продолжить.')
+    expect(document.documentElement.lang).toBe('ru')
+    expect(i18n.stored).toEqual(new Map())
+  })
+
+  test('is English in tests, for the shared answers too', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', refused(500))
+    const { wrapper } = await mounted(setup)
+    expect(document.documentElement.lang).toBe('en')
+    expect(wrapper.get('[role="alert"]').text()).toBe(uiEn['problem.unexpected'])
   })
 })
 

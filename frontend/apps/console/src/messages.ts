@@ -1,5 +1,5 @@
 import { ApiError, lacksFeature, needsReauthentication, reachedUserLimit, UPGRADE_REQUIRED } from '@idp/api-client'
-import { OUTDATED, REJECTED, throttled, UNEXPECTED, UNREACHABLE } from '@idp/ui'
+import { sharedMessage, throttled, type UiTranslate } from '@idp/ui'
 
 /** The API refuses a wrong current password and a weak new one with the same empty answer, so the form names both. */
 export const PASSWORD_REFUSED =
@@ -19,19 +19,19 @@ export const USERS_FULL =
   'Your organisation has as many invited and active users as its plan allows, so nobody can be invited or unblocked. Block or erase a user to make room.'
 
 /** What a failed call means to the user. A refusal of the input reads differently on each form, so [rejected] names it there. */
-export function messageOf(error: unknown, rejected = REJECTED): string {
+export function messageOf(t: UiTranslate, error: unknown, rejected?: string): string {
   if (needsReauthentication(error)) return 'For this change, sign in again: your last sign-in is too old.'
   if (lacksFeature(error)) return PLAN_LACKS_FEATURE
   if (reachedUserLimit(error)) return USERS_FULL
-  if (!(error instanceof ApiError)) return error instanceof DOMException ? 'The browser did not create a passkey. Try again.' : UNREACHABLE
+  if (!(error instanceof ApiError)) return error instanceof DOMException ? 'The browser did not create a passkey. Try again.' : sharedMessage(t, 'unreachable')
   switch (error.status) {
     case 422:
-      return rejected
+      return rejected ?? sharedMessage(t, 'rejected')
     case 429:
-      return throttled(error.retryAfter)
+      return throttled(t, error.retryAfter)
     case UPGRADE_REQUIRED:
-      return OUTDATED
+      return sharedMessage(t, 'outdated')
     default:
-      return UNEXPECTED
+      return sharedMessage(t, 'unexpected')
   }
 }

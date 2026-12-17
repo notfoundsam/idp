@@ -10,6 +10,7 @@ import {
   enterPassword,
   enterRecoveryCode,
   enterTotp,
+  expectLocalStorage,
   newPassword,
   sentToLogin,
   sessionCookie,
@@ -102,8 +103,8 @@ test.describe.serial('the account of a user', () => {
     expect(codes.length).toBeGreaterThanOrEqual(5)
     await expect(page.getByTestId('recovery-codes-left')).toHaveText(`${codes.length} recovery codes left.`)
 
-    const stored = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage) }))
-    expect(stored.local).toEqual([])
+    const stored = await page.evaluate(() => ({ local: Object.entries(localStorage), session: Object.keys(sessionStorage) }))
+    expectLocalStorage(stored.local, null)
     expect(stored.session.filter((key) => key !== 'idp:reloaded-at')).toEqual([])
     expect(violations).toEqual([])
 

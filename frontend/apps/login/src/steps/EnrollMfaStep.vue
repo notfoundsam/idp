@@ -39,7 +39,7 @@ async function passkey(credentials: CredentialsContainer) {
     <p>Your organisation asks for a second way to prove it is you. Set one up to go on.</p>
     <form v-if="secret" @submit.prevent="confirmTotp">
       <p>Scan this code with your authenticator app, type in the key, or open the link on this device.</p>
-      <QrCode :value="otpauthUri(secret, host, login.state.login)" label="QR code of the key for your authenticator app" />
+      <QrCode :value="otpauthUri(secret, host, login.state.login)" />
       <p>
         <code data-testid="totp-secret">{{ grouped(secret) }}</code>
       </p>

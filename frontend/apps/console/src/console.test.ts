@@ -375,6 +375,25 @@ describe('logout', () => {
   })
 })
 
+describe('the language', () => {
+  test('is the first one of the browser that the console speaks, with <html lang>, and detecting it writes nothing', async () => {
+    const page = await signedIn('/', factorsWith(), { languages: ['ja-JP', 'en'] })
+    const wrapper = await start(page)
+    page.release.observe('1.1.0')
+    await settle()
+    expect(wrapper.get('[data-testid="update-banner"]').text()).toBe('新しいバージョンがあります。次のページに移動すると読み込まれます。')
+    expect(document.documentElement.lang).toBe('ja')
+    expect(page.browser.stored).toEqual(new Map())
+  })
+
+  test('is English in tests', async () => {
+    const page = await signedIn('/')
+    await start(page)
+    expect(document.documentElement.lang).toBe('en')
+    expect(page.i18n.locale.value).toBe('en')
+  })
+})
+
 describe('a new release', () => {
   test('shows a banner and loads with the next page, not in the middle of a form', async () => {
     const page = await signedIn('/')

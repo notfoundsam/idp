@@ -1,4 +1,5 @@
 import { ApiError, lacksFeature, reachedUserLimit, type AccountClient, type AdminClient, type Release } from '@idp/api-client'
+import { createI18n } from '@idp/ui'
 import { MutationCache, QueryCache, QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
 import { createApp, type App, type Plugin } from 'vue'
@@ -14,6 +15,8 @@ export interface ConsoleDependencies {
   release: Release
   browser: Browser
   history: RouterHistory
+  /** Tests want a key that no dictionary has to throw. */
+  strictTexts?: boolean
 }
 
 /** The pages share the layout with the logout, except the one that follows a logout. */
@@ -53,7 +56,7 @@ export const routes = [
   { path: '/:rest(.*)*', redirect: '/' },
 ]
 
-export function createConsole({ client, admin, release, browser, history }: ConsoleDependencies) {
+export function createConsole({ client, admin, release, browser, history, strictTexts }: ConsoleDependencies) {
   // The page sends several requests at once; a second navigation to the login would abort the first.
   let leaving = false
   const signIn = (error: unknown) => {
@@ -74,6 +77,7 @@ export function createConsole({ client, admin, release, browser, history }: Cons
   const pinia = createPinia()
   const resetStores = resettable(pinia)
   const router = createRouter({ history, routes })
+  const i18n = createI18n(browser, { strict: strictTexts })
 
   // A new release loads on the next page with a full navigation, so a form being filled in is never lost.
   router.beforeEach((to, from) => {
@@ -84,13 +88,14 @@ export function createConsole({ client, admin, release, browser, history }: Cons
 
   const plugin: Plugin = {
     install(app: App) {
+      app.use(i18n)
       app.use(pinia)
       app.use(router)
       app.use(VueQueryPlugin, { queryClient: queries })
       app.provide(CONSOLE, { client, admin, release, browser, resetStores })
     },
   }
-  return { plugin, router, queries, pinia }
+  return { plugin, router, queries, pinia, i18n }
 }
 
 export function createConsoleApp(dependencies: ConsoleDependencies) {

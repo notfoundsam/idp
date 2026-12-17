@@ -2,13 +2,14 @@
 import type { Client } from '@idp/api-client'
 import { ref } from 'vue'
 import { messageOf, PASSWORD_LINK_REFUSED } from '../messages'
-import { NewPassword } from '@idp/ui'
+import { NewPassword, UI_TEXTS, useI18n } from '@idp/ui'
 import { FORGOT_PASSWORD_PATH, LOGIN_PATH } from '../pages'
 import { createRecovery } from '../recovery'
 import ProblemMessage from '../steps/ProblemMessage.vue'
 
 const props = defineProps<{ client: Client; token: string | null }>()
 
+const { t } = useI18n(UI_TEXTS)
 const recovery = createRecovery()
 const password = ref('')
 
@@ -20,7 +21,7 @@ function send(token: string) {
 
 <template>
   <h1>Set a new password</h1>
-  <p v-if="token === null" role="alert">{{ messageOf('broken-link', null) }}</p>
+  <p v-if="token === null" role="alert">{{ messageOf(t, 'broken-link', null) }}</p>
   <template v-else-if="recovery.state.done">
     <p role="status" data-testid="password-changed">
       Your password is changed, and every device that was signed in is signed out. Sign in with the new password.

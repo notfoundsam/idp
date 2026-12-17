@@ -44,7 +44,7 @@ function cancel() {
     </template>
     <form v-else-if="secret" data-testid="totp-form" @submit.prevent="confirm.mutate(code.trim())">
       <p>Scan this code with your authenticator app, type in the key, or open the link on this device.</p>
-      <QrCode :value="otpauthUri(secret, browser.host, email)" label="QR code of the key for your authenticator app" />
+      <QrCode :value="otpauthUri(secret, browser.host, email)" />
       <p>
         <code data-testid="totp-secret">{{ grouped(secret) }}</code>
       </p>

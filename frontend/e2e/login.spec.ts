@@ -11,6 +11,7 @@ import {
   enterLogin,
   enterPassword,
   enterTotp,
+  expectLocalStorage,
   GLOBEX,
   INVITEE,
   newPassword,
@@ -96,7 +97,7 @@ test.describe('the browser of a user', () => {
     const signedIn = await readableStorage(page)
 
     for (const stored of [midway, signedIn]) {
-      expect(stored.local).toEqual([])
+      expectLocalStorage(stored.local, null)
       expect(stored.session).toEqual([])
       expect(stored.databases).toEqual([])
       expect(stored.caches).toEqual([])

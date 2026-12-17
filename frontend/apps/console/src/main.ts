@@ -20,6 +20,8 @@ createConsoleApp({
   history: createWebHistory('/console/'),
   browser: {
     host: window.location.hostname,
+    languages: window.navigator.languages,
+    storage: () => window.localStorage,
     credentials: passkeysSupported(window) ? window.navigator.credentials : null,
     assign: (url) => window.location.assign(url),
     reload: () => window.location.reload(),
