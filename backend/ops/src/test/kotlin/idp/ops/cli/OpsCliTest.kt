@@ -19,9 +19,11 @@ import idp.tenancy.application.TenancyEvents
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -168,6 +170,75 @@ class OpsCliTest :
                 err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
             }
 
+            test("plan, grant, revoke and limit change the entitlements and are audited with the IAM actor") {
+                val tenant = tenantOf(submit("entitled"))
+                sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
+                sql.update("DELETE FROM platform.operator_audit")
+
+                cli.run(listOf("plan", tenant.toString(), "HUB")) shouldBe 0
+                cli.run(listOf("grant", tenant.toString(), "GROUPS")) shouldBe 0
+                cli.run(listOf("limit", tenant.toString(), "MAX_USERS", "500")) shouldBe 0
+                printed().lines() shouldBe listOf("plan HUB for $tenant", "granted GROUPS to $tenant", "MAX_USERS of $tenant is 500")
+                out.reset()
+
+                cli.run(listOf("tenant", tenant.toString())) shouldBe 0
+                printed() shouldContain "plan=HUB grants=[GROUPS] overrides={MAX_USERS=500}"
+                printed() shouldContain "limits={MAX_USERS=500}"
+                out.reset()
+
+                cli.run(listOf("revoke", tenant.toString(), "GROUPS")) shouldBe 0
+                cli.run(listOf("limit", tenant.toString(), "MAX_USERS", "clear")) shouldBe 0
+                cli.run(listOf("plan", tenant.toString(), "FREE")) shouldBe 0
+                printed().lines() shouldBe
+                    listOf("revoked GROUPS from $tenant", "MAX_USERS of $tenant follows the plan", "plan FREE for $tenant")
+                out.reset()
+
+                cli.run(listOf("tenant", tenant.toString())) shouldBe 0
+                printed() shouldContain "plan=FREE grants=[] overrides={} features=[] limits={MAX_USERS=100}"
+                val records = environment.audit()
+                records.map { it["action"] }.shouldContainExactly(
+                    "tenant.plan_changed",
+                    "tenant.feature_granted",
+                    "tenant.limit_overridden",
+                    "tenant.feature_grant_revoked",
+                    "tenant.limit_override_cleared",
+                    "tenant.plan_changed",
+                )
+                records.forEach {
+                    it["actor"] shouldBe IAM_ACTOR
+                    it["tenant_id"] shouldBe tenant
+                }
+            }
+
+            listOf(
+                listOf("plan", "HUB"),
+                listOf("grant", "GROUPS"),
+                listOf("revoke", "GROUPS"),
+                listOf("limit", "MAX_USERS", "5"),
+                listOf("limit", "MAX_USERS", "clear"),
+            ).forEachIndexed { index, arguments ->
+                test("'${arguments.joinToString(" ")}' is refused for a tenant that is neither active nor suspended") {
+                    val tenant = tenantOf(submit("requested-$index"))
+                    sql.update("DELETE FROM platform.operator_audit")
+
+                    cli.run(listOf(arguments.first(), tenant.toString()) + arguments.drop(1)) shouldBe 1
+
+                    err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
+                    environment.audit().shouldBeEmpty()
+                }
+            }
+
+            test("a negative limit is refused") {
+                val tenant = tenantOf(submit("negative"))
+                sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
+                sql.update("DELETE FROM platform.operator_audit")
+
+                cli.run(listOf("limit", tenant.toString(), "MAX_USERS", "-1")) shouldBe 1
+
+                err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
+                environment.audit().shouldBeEmpty()
+            }
+
             test("reads print the same data as the API, with the mask only") {
                 val id = submit("read")
 
@@ -214,12 +285,41 @@ class OpsCliTest :
                 listOf("offboard"),
                 listOf("cancel-offboarding", "not-an-id"),
                 listOf("kms-check", "extra"),
+                listOf("plan", UUID.randomUUID().toString()),
+                listOf("plan", UUID.randomUUID().toString(), "GOLD"),
+                listOf("plan", UUID.randomUUID().toString(), "hub"),
+                listOf("plan", "not-an-id", "HUB"),
+                listOf("grant", UUID.randomUUID().toString(), "TELEPATHY"),
+                listOf("grant", UUID.randomUUID().toString()),
+                listOf("revoke", UUID.randomUUID().toString(), "TELEPATHY"),
+                listOf("revoke", "not-an-id", "GROUPS"),
+                listOf("limit", UUID.randomUUID().toString(), "MAX_USERS"),
+                listOf("limit", UUID.randomUUID().toString(), "MAX_SEATS", "5"),
+                listOf("limit", UUID.randomUUID().toString(), "MAX_SEATS", "clear"),
+                listOf("limit", UUID.randomUUID().toString(), "MAX_USERS", "many"),
+                listOf("limit", UUID.randomUUID().toString(), "MAX_USERS", "99999999999999999999"),
+                listOf("limit", "not-an-id", "MAX_USERS", "5"),
             ).forEach { arguments ->
                 test("'${arguments.joinToString(" ")}' exits with 2 and prints the usage") {
                     cli.run(arguments) shouldBe 2
 
                     err.toString() shouldContain "usage"
                     environment.audit().shouldBeEmpty()
+                }
+            }
+        }
+
+        context("usage") {
+            test("names the plans, features and limits the operations take") {
+                cli.run(emptyList()) shouldBe 2
+
+                err.toString().lines().map { it.trim() }.run {
+                    this shouldContain "cli plan <tenant-id> <FREE|HUB>"
+                    this shouldContain
+                        "cli grant <tenant-id> <CONSOLE_USERS|CUSTOM_POLICY|CUSTOM_APPS|GROUPS|OUTBOUND_SCIM|DIRECTORY_IMPORT>"
+                    this shouldContain
+                        "cli revoke <tenant-id> <CONSOLE_USERS|CUSTOM_POLICY|CUSTOM_APPS|GROUPS|OUTBOUND_SCIM|DIRECTORY_IMPORT>"
+                    this shouldContain "cli limit <tenant-id> <MAX_USERS> <value|clear>"
                 }
             }
         }
@@ -286,6 +386,24 @@ class OpsCliTest :
                 err.toString().trim() shouldBe "refused: SubdomainTaken"
                 fresh.events(tenant).shouldHaveSize(2)
                 fresh.sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 1
+            }
+
+            test("the service tenant keeps its plan") {
+                fun serviceTenant() =
+                    fresh.sql
+                        .queryForList(
+                            "SELECT tenant_id FROM platform.tenant_domains WHERE domain = 'ops-sso.idp.test'",
+                            UUID::class.java,
+                        ).singleOrNull()
+                if (serviceTenant() == null) bootstrap.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 0
+                val tenant = serviceTenant().shouldNotBeNull()
+                fresh.sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
+                err.reset()
+
+                bootstrap.run(listOf("plan", tenant.toString(), "FREE")) shouldBe 1
+
+                err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
+                fresh.sql.queryForObject("SELECT plan FROM platform.tenants WHERE id = ?", String::class.java, tenant) shouldBe "HUB"
             }
         }
 

@@ -1,5 +1,9 @@
 package idp.tenancy.domain
 
+import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Limit
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.tenant.TenantStatus.ACTIVE
 import idp.sharedkernel.tenant.TenantStatus.APPROVED
@@ -13,6 +17,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import java.time.Instant
 import java.util.UUID
 
@@ -253,6 +258,104 @@ class TenantTest :
                 tenant.previousKekUri.shouldBeNull()
                 tenant.previousKekDestroyAfter.shouldBeNull()
                 tenant.kekUri shouldBe next
+            }
+        }
+
+        context("entitlements") {
+            val changes =
+                mapOf<String, Tenant.() -> Unit>(
+                    "change the plan" to { changePlan(Plan.HUB) },
+                    "grant a feature" to { grantFeature(Feature.OUTBOUND_SCIM) },
+                    "revoke a grant" to { revokeFeature(Feature.GROUPS) },
+                    "override a limit" to { overrideLimit(Limit.MAX_USERS, 500) },
+                    "clear a limit override" to { clearLimitOverride(Limit.MAX_USERS) },
+                )
+
+            test("a new tenant starts on FREE") {
+                Tenant.requested(UUID.randomUUID(), "Acme").entitlements shouldBe Entitlements(Plan.FREE)
+            }
+
+            test("a new tenant can start on another plan") {
+                Tenant.requested(UUID.randomUUID(), "Platform", Plan.HUB).entitlements.plan shouldBe Plan.HUB
+            }
+
+            test("the plan changes up and down") {
+                val tenant = tenant(ACTIVE)
+
+                tenant.changePlan(Plan.HUB)
+                tenant.entitlements.plan shouldBe Plan.HUB
+
+                tenant.changePlan(Plan.FREE)
+                tenant.entitlements.plan shouldBe Plan.FREE
+            }
+
+            test("a grant adds a feature, and revoking it takes the feature away") {
+                val tenant = tenant(ACTIVE)
+
+                tenant.grantFeature(Feature.GROUPS)
+                tenant.entitlements.has(Feature.GROUPS) shouldBe true
+
+                tenant.revokeFeature(Feature.GROUPS)
+                tenant.entitlements.has(Feature.GROUPS) shouldBe false
+            }
+
+            test("revoking a feature that was never granted changes nothing") {
+                val tenant = tenant(ACTIVE).apply { changePlan(Plan.HUB) }
+
+                tenant.revokeFeature(Feature.GROUPS)
+
+                tenant.entitlements shouldBe Entitlements(Plan.HUB)
+            }
+
+            test("an override replaces the limit, and clearing it brings back the plan's") {
+                val tenant = tenant(ACTIVE)
+
+                tenant.overrideLimit(Limit.MAX_USERS, 500)
+                tenant.entitlements.limit(Limit.MAX_USERS) shouldBe 500
+
+                tenant.clearLimitOverride(Limit.MAX_USERS)
+                tenant.entitlements.limit(Limit.MAX_USERS) shouldBe 100
+            }
+
+            test("a negative limit is refused") {
+                val tenant = tenant(ACTIVE)
+
+                shouldThrow<ForbiddenTenantChange> { tenant.overrideLimit(Limit.MAX_USERS, -1) }
+
+                tenant.entitlements shouldBe Entitlements(Plan.FREE)
+            }
+
+            changes.forEach { (name, change) ->
+                listOf(ACTIVE, SUSPENDED).forEach { status ->
+                    test("$name is allowed in $status") {
+                        val granted = Entitlements(Plan.FREE, setOf(Feature.GROUPS), mapOf(Limit.MAX_USERS to 5))
+                        val tenant = Tenant(UUID.randomUUID(), "Acme", status, 0, STEP, KEK, null, entitlements = granted)
+
+                        tenant.change()
+
+                        tenant.entitlements shouldNotBe granted
+                    }
+                }
+
+                TenantStatus.entries.filter { it != ACTIVE && it != SUSPENDED }.forEach { status ->
+                    test("$name is forbidden in $status") {
+                        val tenant = tenant(status)
+
+                        shouldThrow<ForbiddenTenantChange> { tenant.change() }
+
+                        tenant.entitlements shouldBe Entitlements(Plan.FREE)
+                    }
+                }
+
+                test("$name is forbidden for the service tenant") {
+                    val entitlements = Entitlements(Plan.HUB, setOf(Feature.GROUPS), mapOf(Limit.MAX_USERS to 5))
+                    val tenant =
+                        Tenant(UUID.randomUUID(), "Platform", ACTIVE, 0, STEP, KEK, null, entitlements = entitlements, service = true)
+
+                    shouldThrow<ForbiddenTenantChange> { tenant.change() }
+
+                    tenant.entitlements shouldBe entitlements
+                }
             }
         }
 

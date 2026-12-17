@@ -1,0 +1,421 @@
+import type { Entitlements, ServiceProvider, UserCard, VersionedPolicy } from '@idp/api-client'
+import type { VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { PLAN_LACKS_FEATURE, USERS_FULL } from '../messages'
+import { adminAt, button, click, consoleAt, factorsWith, FREE, HUB, refused, sessionsOf, settle, submit } from '../testing'
+import { isFull, LAST_ADMIN, userCountOf } from './admin'
+import { ENTITLEMENTS } from './entitlements'
+
+let mounted: VueWrapper | null = null
+
+afterEach(() => {
+  mounted?.unmount()
+  mounted = null
+})
+
+async function start(page: Awaited<ReturnType<typeof adminAt>>) {
+  mounted = await page.start()
+  return mounted
+}
+
+const ID = '5d2c8a90-7b1e-4f43-9c55-0e6a3b1f2d47'
+const SP = '0b9f7e3c-5a1d-4c2e-8f6b-2d4a9c1e7b30'
+
+const FULL: Entitlements = { ...FREE, usage: { MAX_USERS: 100 } }
+
+const cardWith = (overrides: Partial<UserCard> = {}): UserCard => ({
+  id: ID,
+  email: 'carol@acme.test',
+  name: null,
+  role: 'USER',
+  status: 'ACTIVE',
+  serviceProviders: [],
+  events: [],
+  ...overrides,
+})
+
+const policyOf = (version: string, overrides: Partial<VersionedPolicy['policy']> = {}): VersionedPolicy => ({
+  policy: { mfaForUsers: false, passkeyRequired: false, sessionIdleSeconds: 600, sessionAbsoluteSeconds: 3600, ...overrides },
+  version,
+})
+
+const provider: ServiceProvider = {
+  id: SP,
+  entityId: 'https://wiki.example/saml',
+  name: 'Wiki',
+  acs: [{ index: 0, url: 'https://wiki.example/saml/acs', isDefault: true }],
+  authnRequestsSigned: false,
+  signingCertificates: [],
+  settings: { nameIdFormat: 'EMAIL', signedPart: 'ASSERTION', signatureAlgorithm: 'RSA_PSS_SHA256', attributes: ['EMAIL'] },
+}
+
+const banners = (wrapper: VueWrapper) => wrapper.findAll('[data-testid="hub-banner"]')
+const has = (wrapper: VueWrapper, selector: string) => wrapper.find(selector).exists()
+const hasText = (wrapper: VueWrapper, text: string) => wrapper.findAll('button').some((it) => it.text() === text)
+const disabled = (wrapper: VueWrapper) => wrapper.findAll('fieldset').map((it) => (it.element as HTMLFieldSetElement).disabled)
+
+describe('the admin pages', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('read the entitlements once across pages while they are fresh', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('getPolicy', policyOf('"1"'))
+    page.answer('listServiceProviders', [])
+    await start(page)
+
+    await page.router.push('/admin/policy')
+    await page.router.push('/admin/service-providers')
+    await page.router.push('/admin/users')
+    await settle()
+    expect(page.called('getEntitlements')).toHaveLength(1)
+  })
+
+  test('read them anew on a page entered once they are stale, and show what an upgrade gives', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const page = await adminAt('/admin/users', FREE, HUB)
+    page.answer('listServiceProviders', [])
+    const wrapper = await start(page)
+    expect(has(wrapper, '[data-testid="invite-form"]')).toBe(false)
+
+    vi.setSystemTime(Date.now() + 31_000)
+    await page.router.push('/admin/service-providers')
+    await settle()
+    await page.router.push('/admin/users')
+    await settle()
+    expect(page.called('getEntitlements')).toHaveLength(2)
+    expect(has(wrapper, '[data-testid="invite-form"]')).toBe(true)
+  })
+
+  test('while they cannot be read, show the free actions with the problem, and read them again on request', async () => {
+    const page = await adminAt('/admin/users', refused(500) as unknown as Entitlements, HUB)
+    const wrapper = await start(page)
+    expect(wrapper.get('[data-testid="entitlements-failed"] [role="alert"]').text()).toContain('Something went wrong')
+    expect(has(wrapper, '[data-testid="search-form"]')).toBe(true)
+    expect(hasText(wrapper, 'Sign everyone out')).toBe(true)
+    expect(has(wrapper, '[data-testid="invite-form"]')).toBe(false)
+    expect(has(wrapper, '[data-testid="user-count"]')).toBe(false)
+
+    await click(wrapper, 'Read the plan again')
+    expect(page.called('getEntitlements')).toHaveLength(2)
+    expect(has(wrapper, '[data-testid="entitlements-failed"]')).toBe(false)
+    expect(has(wrapper, '[data-testid="invite-form"]')).toBe(true)
+  })
+
+  test('a read without a live session leads to the login', async () => {
+    const page = await adminAt('/admin/users', refused(401) as unknown as Entitlements)
+    await start(page)
+    expect(page.browser.assigned).toEqual(['/login/'])
+  })
+
+  test('are not read for a user who is not an admin', async () => {
+    const page = await consoleAt('/admin/users')
+    page.answer('getSessions', sessionsOf())
+    page.answer('getFactors', factorsWith())
+    const wrapper = await start(page)
+    expect(has(wrapper, '[data-testid="admins-only"]')).toBe(true)
+    expect(page.called('getEntitlements')).toHaveLength(0)
+  })
+
+  test('a failed read anew keeps what was read before', async () => {
+    const page = await adminAt('/admin/users', HUB, refused(503) as unknown as Entitlements)
+    page.answer('inviteUser', refused(403, 'feature_required'))
+    const wrapper = await start(page)
+
+    await wrapper.get('#invite-email').setValue('carol@acme.test')
+    await submit(wrapper, 'invite-form')
+    expect(page.called('getEntitlements')).toHaveLength(2)
+    expect(has(wrapper, '[data-testid="invite-form"]')).toBe(true)
+    expect(has(wrapper, '[data-testid="entitlements-failed"]')).toBe(false)
+  })
+
+  test('are forgotten at the logout', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('logout', undefined)
+    const wrapper = await start(page)
+    expect(page.queries.getQueryData(ENTITLEMENTS)).toEqual(HUB)
+
+    await click(wrapper, 'Sign out')
+    expect(page.queries.getQueryData(ENTITLEMENTS)).toBeUndefined()
+  })
+
+  test('a refusal for the plan reads the entitlements anew and hides what the plan no longer gives', async () => {
+    const page = await adminAt('/admin/users', HUB, FREE)
+    page.answer('inviteUser', refused(403, 'feature_required'))
+    const wrapper = await start(page)
+
+    await wrapper.get('#invite-email').setValue('carol@acme.test')
+    await submit(wrapper, 'invite-form')
+    expect(page.called('getEntitlements')).toHaveLength(2)
+    expect(has(wrapper, '[data-testid="invite-form"]')).toBe(false)
+    expect(banners(wrapper)).toHaveLength(1)
+  })
+
+  test('a refusal for the plan names it where the page still shows the action', async () => {
+    const page = await adminAt(`/admin/service-providers/${SP}`, HUB, { ...HUB, features: ['CUSTOM_APPS'] })
+    page.answer('getServiceProvider', { serviceProvider: provider, version: '"1"' })
+    page.answer('listAssignedUsers', [])
+    page.answer('saveServiceProviderSettings', refused(403, 'feature_required'))
+    const wrapper = await start(page)
+
+    await submit(wrapper, 'settings-form')
+    expect(wrapper.get('[role="alert"]').text()).toBe(PLAN_LACKS_FEATURE)
+  })
+})
+
+describe('the count of users', () => {
+  test('names one user alone, and the limit with the plural', () => {
+    expect(userCountOf({ ...HUB, usage: { MAX_USERS: 1 } })).toBe('1 user')
+    expect(userCountOf({ ...HUB, usage: { MAX_USERS: 0 } })).toBe('0 users')
+    expect(userCountOf({ ...FREE, usage: { MAX_USERS: 1 } })).toBe('1 of 100 users')
+  })
+
+  test('is full at the limit and above it, as after a lowered limit, and never without one', () => {
+    expect(isFull({ ...FREE, usage: { MAX_USERS: 99 } })).toBe(false)
+    expect(isFull({ ...FREE, usage: { MAX_USERS: 100 } })).toBe(true)
+    expect(isFull({ ...FREE, usage: { MAX_USERS: 150 } })).toBe(true)
+    expect(isFull({ ...HUB, usage: { MAX_USERS: 100_000 } })).toBe(false)
+  })
+})
+
+describe('users', () => {
+  test('on HUB: the count without a limit, the invitation and no banner', async () => {
+    const wrapper = await start(await adminAt('/admin/users', HUB))
+    expect(wrapper.get('[data-testid="user-count"]').text()).toBe('12 users, invited and active. Blocked users do not count.')
+    expect(has(wrapper, '[data-testid="invite-form"]')).toBe(true)
+    expect(banners(wrapper)).toHaveLength(0)
+  })
+
+  test('on FREE: N of 100, and the banner instead of the invitation', async () => {
+    const wrapper = await start(await adminAt('/admin/users', FREE))
+    expect(wrapper.get('[data-testid="user-count"]').text()).toContain('12 of 100 users')
+    expect(has(wrapper, '[data-testid="user-limit"]')).toBe(false)
+    expect(has(wrapper, '[data-testid="invite-form"]')).toBe(false)
+    expect(banners(wrapper).map((it) => it.text())).toEqual([expect.stringContaining('Available in the hub. Inviting users')])
+    expect(has(wrapper, '[data-testid="search-form"]')).toBe(true)
+    expect(hasText(wrapper, 'Sign everyone out')).toBe(true)
+  })
+
+  test('at the limit the page says that nobody can be invited or unblocked', async () => {
+    const wrapper = await start(await adminAt('/admin/users', FULL))
+    expect(wrapper.get('[data-testid="user-count"]').text()).toContain('100 of 100 users')
+    expect(wrapper.get('[data-testid="user-limit"]').text()).toBe(USERS_FULL)
+  })
+
+  test('an invitation reads the count anew', async () => {
+    const page = await adminAt('/admin/users', HUB, { ...HUB, usage: { MAX_USERS: 13 } })
+    page.answer('inviteUser', { id: ID })
+    page.answer('getUser', cardWith({ status: 'INVITED' }))
+    const wrapper = await start(page)
+
+    await wrapper.get('#invite-email').setValue('carol@acme.test')
+    await submit(wrapper, 'invite-form')
+    expect(page.called('getEntitlements')).toHaveLength(2)
+    await page.router.push('/admin/users')
+    await settle()
+    expect(wrapper.get('[data-testid="user-count"]').text()).toContain('13 users')
+  })
+
+  test('an invitation refused for the limit names it and reads the count anew', async () => {
+    const page = await adminAt('/admin/users', { ...FULL, features: ['CONSOLE_USERS'] })
+    page.answer('inviteUser', refused(409, 'user_limit_reached'))
+    const wrapper = await start(page)
+
+    await wrapper.get('#invite-email').setValue('carol@acme.test')
+    await submit(wrapper, 'invite-form')
+    expect(wrapper.get('[data-testid="invite-form"] [role="alert"]').text()).toBe(USERS_FULL)
+    expect(page.called('getEntitlements')).toHaveLength(2)
+  })
+})
+
+describe('the card of a user on FREE', () => {
+  test('has no role change, and still blocks, resends and erases', async () => {
+    const page = await adminAt(`/admin/users/${ID}`, FREE)
+    page.answer('getUser', cardWith({ status: 'INVITED' }))
+    page.answer('resendInvitation', undefined)
+    const wrapper = await start(page)
+
+    expect(has(wrapper, '[data-testid="role-form"]')).toBe(false)
+    expect(wrapper.get('[data-testid="user-role"]').text()).toBe('User')
+    expect(banners(wrapper)).toHaveLength(1)
+    expect(hasText(wrapper, 'Erase user')).toBe(true)
+    await click(wrapper, 'Send the invitation again')
+    expect(page.called('resendInvitation')).toHaveLength(1)
+  })
+
+  test('of an admin takes the admin role away, refused only for the last admin, and then offers no role change', async () => {
+    const page = await adminAt(`/admin/users/${ID}`, FREE)
+    page.answer('getUser', cardWith({ role: 'TENANT_ADMIN' }), cardWith())
+    page.answer('changeRole', refused(422), undefined)
+    const wrapper = await start(page)
+    expect(banners(wrapper)).toHaveLength(1)
+    expect(button(wrapper, 'Change role').element.disabled).toBe(true)
+
+    await wrapper.get('#user-role-choice').setValue('USER')
+    await submit(wrapper, 'role-form')
+    expect(wrapper.get('[data-testid="role-form"] [role="alert"]').text()).toBe(LAST_ADMIN)
+    expect(wrapper.get('[data-testid="user-role"]').text()).toBe('Admin')
+
+    await submit(wrapper, 'role-form')
+    expect(page.called('changeRole').map((it) => it.args)).toEqual([
+      [ID, 'USER'],
+      [ID, 'USER'],
+    ])
+    expect(wrapper.get('[data-testid="user-role"]').text()).toBe('User')
+    expect(has(wrapper, '[data-testid="role-form"]')).toBe(false)
+    expect(banners(wrapper)).toHaveLength(1)
+  })
+
+  test('blocking reads the count anew, and an unblock over the limit says why', async () => {
+    const page = await adminAt(`/admin/users/${ID}`, FREE, FULL)
+    page.answer('getUser', cardWith(), cardWith({ status: 'BLOCKED' }))
+    page.answer('blockUser', undefined)
+    page.answer('unblockUser', refused(409, 'user_limit_reached'))
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Block')
+    expect(page.called('getEntitlements')).toHaveLength(2)
+    await click(wrapper, 'Unblock')
+    expect(wrapper.get('[role="alert"]').text()).toBe(USERS_FULL)
+    expect(wrapper.get('[data-testid="user-status"]').text()).toBe('Blocked')
+  })
+
+  test('unblocking reads the count anew', async () => {
+    const page = await adminAt(`/admin/users/${ID}`, FREE, { ...FREE, usage: { MAX_USERS: 13 } })
+    page.answer('getUser', cardWith({ status: 'BLOCKED' }), cardWith())
+    page.answer('unblockUser', undefined)
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Unblock')
+    expect(page.called('unblockUser')).toHaveLength(1)
+    expect(page.called('getEntitlements')).toHaveLength(2)
+    expect(wrapper.get('[data-testid="user-status"]').text()).toBe('Active')
+  })
+
+  test('erasing reads the count anew', async () => {
+    const page = await adminAt(`/admin/users/${ID}`, FREE)
+    page.answer('getUser', cardWith())
+    page.answer('eraseUser', undefined)
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Erase user')
+    await click(wrapper, 'Erase for good')
+    expect(page.called('eraseUser')).toHaveLength(1)
+    expect(page.called('getEntitlements')).toHaveLength(2)
+  })
+})
+
+describe('the policy', () => {
+  test('on FREE is shown as saved, read-only with the banner, and only resets', async () => {
+    const page = await adminAt('/admin/policy', FREE)
+    page.answer('getPolicy', policyOf('"3"'), policyOf('"4"', { mfaForUsers: true, sessionIdleSeconds: 1800, sessionAbsoluteSeconds: 43200 }))
+    page.answer('resetPolicy', '"4"')
+    const wrapper = await start(page)
+
+    expect(banners(wrapper)).toHaveLength(1)
+    expect(disabled(wrapper)).toEqual([true, true])
+    expect((wrapper.get('#idle-minutes').element as HTMLInputElement).value).toBe('10')
+    expect(hasText(wrapper, 'Save policy')).toBe(false)
+
+    await click(wrapper, 'Reset to the defaults')
+    expect(page.called('resetPolicy')).toHaveLength(0)
+    await click(wrapper, 'Reset the policy')
+    expect(page.called('resetPolicy')[0]?.args).toEqual(['"3"'])
+    expect(wrapper.get('[data-testid="policy-reset"]').text()).toBe('The policy is back at the defaults.')
+    expect((wrapper.get('#idle-minutes').element as HTMLInputElement).value).toBe('30')
+  })
+
+  test('on HUB saves and resets, and a reset over a change made meanwhile offers to load it', async () => {
+    const page = await adminAt('/admin/policy', HUB)
+    page.answer('getPolicy', policyOf('"3"'), policyOf('"5"'))
+    page.answer('resetPolicy', refused(412), '"6"')
+    const wrapper = await start(page)
+
+    expect(banners(wrapper)).toHaveLength(0)
+    expect(disabled(wrapper)).toEqual([false, false])
+    expect(hasText(wrapper, 'Save policy')).toBe(true)
+
+    await click(wrapper, 'Reset to the defaults')
+    await click(wrapper, 'Reset the policy')
+    expect(wrapper.get('[data-testid="reset-conflict"]').text()).toContain('Someone else saved the policy')
+    await click(wrapper, 'Load the current policy')
+    expect(has(wrapper, '[data-testid="reset-conflict"]')).toBe(false)
+    await click(wrapper, 'Reset to the defaults')
+    await click(wrapper, 'Reset the policy')
+    expect(page.called('resetPolicy')[1]?.args).toEqual(['"5"'])
+  })
+
+  test('a reset after an old login leads to a fresh one', async () => {
+    const page = await adminAt('/admin/policy', FREE)
+    page.answer('getPolicy', policyOf('"3"'))
+    page.answer('resetPolicy', refused(403, 'reauthentication_required'))
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Reset to the defaults')
+    await click(wrapper, 'Reset the policy')
+    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+  })
+})
+
+describe('services', () => {
+  test('on FREE are listed, and the banner stands instead of connecting one', async () => {
+    const page = await adminAt('/admin/service-providers', FREE)
+    page.answer('listServiceProviders', [{ id: SP, entityId: provider.entityId, name: 'Wiki' }])
+    const wrapper = await start(page)
+
+    expect(wrapper.findAll('[data-testid="service-provider-item"]')).toHaveLength(1)
+    expect(has(wrapper, '[data-testid="import-form"]')).toBe(false)
+    expect(banners(wrapper).map((it) => it.text())).toEqual([expect.stringContaining('Connecting your own services')])
+  })
+
+  test('on FREE a card shows the saved settings read-only and assigns nobody, but still revokes and removes', async () => {
+    const page = await adminAt(`/admin/service-providers/${SP}`, FREE)
+    page.answer('getServiceProvider', { serviceProvider: provider, version: '"1"' })
+    page.answer('listAssignedUsers', [{ id: ID, role: 'USER', status: 'ACTIVE' }], [])
+    page.answer('unassignUsers', undefined)
+    page.answer('removeServiceProvider', undefined)
+    page.answer('listServiceProviders', [])
+    const wrapper = await start(page)
+
+    expect(banners(wrapper)).toHaveLength(2)
+    expect(disabled(wrapper)[0]).toBe(true)
+    expect((wrapper.get('#sp-name-id').element as HTMLSelectElement).value).toBe('EMAIL')
+    expect(wrapper.get('[data-testid="assigned-user"]').text()).toContain(`User ${ID}`)
+    for (const name of ['Save settings', 'Add']) expect(hasText(wrapper, name)).toBe(false)
+    expect(has(wrapper, '[data-testid="pick-form"]')).toBe(false)
+
+    await wrapper.get('input[name="revoke"]').setValue(true)
+    await submit(wrapper, 'revoke-form')
+    expect(page.called('unassignUsers')[0]?.args).toEqual([SP, [ID]])
+    await click(wrapper, 'Remove service')
+    await click(wrapper, 'Remove for good')
+    expect(page.called('removeServiceProvider')[0]?.args).toEqual([SP])
+  })
+
+  test('with only CONSOLE_USERS granted, users are assigned and the settings stay read-only', async () => {
+    const page = await adminAt(`/admin/service-providers/${SP}`, { ...FREE, features: ['CONSOLE_USERS'] })
+    page.answer('getServiceProvider', { serviceProvider: provider, version: '"1"' })
+    page.answer('listAssignedUsers', [{ id: ID, role: 'USER', status: 'ACTIVE' }])
+    const wrapper = await start(page)
+
+    expect(banners(wrapper)).toHaveLength(1)
+    expect(has(wrapper, '[data-testid="pick-form"]')).toBe(true)
+    expect(button(wrapper, 'Revoke selected').exists()).toBe(true)
+    expect(hasText(wrapper, 'Save settings')).toBe(false)
+  })
+
+  test('with only CUSTOM_APPS granted, the settings are saved and users are revoked, but nobody is assigned', async () => {
+    const page = await adminAt(`/admin/service-providers/${SP}`, { ...FREE, features: ['CUSTOM_APPS'] })
+    page.answer('getServiceProvider', { serviceProvider: provider, version: '"1"' })
+    page.answer('listAssignedUsers', [{ id: ID, role: 'USER', status: 'ACTIVE' }])
+    const wrapper = await start(page)
+
+    expect(banners(wrapper).map((it) => it.text())).toEqual([expect.stringContaining('assigning them to services')])
+    expect(disabled(wrapper)[0]).toBe(false)
+    expect(hasText(wrapper, 'Save settings')).toBe(true)
+    expect(has(wrapper, '[data-testid="pick-form"]')).toBe(false)
+    expect(hasText(wrapper, 'Revoke selected')).toBe(true)
+    expect(hasText(wrapper, 'Remove service')).toBe(true)
+  })
+})

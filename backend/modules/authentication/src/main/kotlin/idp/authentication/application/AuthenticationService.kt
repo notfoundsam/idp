@@ -434,15 +434,38 @@ class AuthenticationService(
     ): Long =
         transaction.execute { dsl ->
             if (!change.passkeyRequired && policies.passkeysLocked(dsl)) throw PasskeysLocked()
-            val current = policies.load(dsl)
             val next =
                 TenantPolicy(change.mfaForUsers, change.passkeyRequired, change.sessionIdleTimeout, change.sessionAbsoluteTimeout, version)
-            val changed = changedFields(current, next)
-            if (changed.isEmpty() && current.version == version) return@execute version
-            val saved = policies.save(dsl, next)
-            audit.recordChange(AuditRecord(actor, POLICY_CHANGED, ip = ip, details = changed))
-            saved
+            replacePolicy(dsl, next, actor, ip)
         }
+
+    /**
+     * Replaces the policy read at [version] with the defaults of a new tenant, the way [savePolicy] does. A tenant whose passkeys the
+     * platform locked keeps them.
+     */
+    fun resetPolicy(
+        version: Long,
+        actor: Actor,
+        ip: String? = null,
+    ): Long =
+        transaction.execute { dsl ->
+            val defaults = TenantPolicy(version = version)
+            replacePolicy(dsl, if (policies.passkeysLocked(dsl)) defaults.withPasskeysRequired() else defaults, actor, ip)
+        }
+
+    private fun replacePolicy(
+        dsl: DSLContext,
+        next: TenantPolicy,
+        actor: Actor,
+        ip: String?,
+    ): Long {
+        val current = policies.load(dsl)
+        val changed = changedFields(current, next)
+        if (changed.isEmpty() && current.version == next.version) return next.version
+        val saved = policies.save(dsl, next)
+        audit.recordChange(AuditRecord(actor, POLICY_CHANGED, ip = ip, details = changed))
+        return saved
+    }
 
     private fun changedFields(
         current: TenantPolicy,

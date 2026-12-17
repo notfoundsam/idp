@@ -22,6 +22,9 @@ internal class UserProfile(
     }
 
     companion object {
-        fun empty(userId: UUID) = UserProfile(userId, nameCiphertext = null, phoneCiphertext = null, version = 0)
+        fun created(
+            userId: UUID,
+            nameCiphertext: ByteArray?,
+        ) = UserProfile(userId, nameCiphertext, phoneCiphertext = null, version = 0)
     }
 }

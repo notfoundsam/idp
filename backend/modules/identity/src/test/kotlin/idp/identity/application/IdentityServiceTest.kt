@@ -23,9 +23,13 @@ import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserRole.TENANT_ADMIN
 import idp.sharedkernel.security.UserRole.USER
 import idp.sharedkernel.security.UserStatus
+import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.Limit
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
+import idp.sharedkernel.tenant.UserLimitReached
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
@@ -54,12 +58,15 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val EMAIL = "ada.lovelace@acme.test"
 private const val NAME = "Ada Lovelace"
 private const val PHONE = "+81 90 1234 5678"
 private const val IP = "198.51.100.7"
 private const val WAIT_SECONDS = 30L
+private const val FREE_LIMIT = 100
+private const val POLL_MILLIS = 10L
 private val ADMIN = Actor.User(UUID.randomUUID())
 private val KEY_CACHE_TTL: Duration = Duration.ofMinutes(1)
 private val TTL: Duration = Duration.ofHours(72)
@@ -101,6 +108,13 @@ private class Identity {
 
     fun <T> TenantContext.acting(block: IdentityService.() -> T): T = TenantContext.with(this) { service.block() }
 
+    fun waitingForLock(): Boolean =
+        sql.queryForObject(
+            "SELECT exists (SELECT FROM pg_locks l JOIN pg_database d ON d.oid = l.database " +
+                "WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = current_database())",
+            Boolean::class.java,
+        ) == true
+
     fun TenantContext.table(name: String) = "\"${TenantSchema(tenantId).name}\".$name"
 
     fun TenantContext.invite(
@@ -124,6 +138,28 @@ private class Identity {
         )
 
     fun TenantContext.rows(name: String): List<Map<String, Any?>> = sql.queryForList("SELECT * FROM ${table(name)}")
+
+    fun TenantContext.on(
+        plan: Plan,
+        maxUsers: Long? = null,
+    ): TenantContext = copy(entitlements = Entitlements(plan, overrides = listOfNotNull(maxUsers?.let { Limit.MAX_USERS to it }).toMap()))
+
+    /** Rows only, without keys or profiles: enough for the count, and far faster than inviting each one. */
+    fun TenantContext.seed(
+        count: Int,
+        status: UserStatus = UserStatus.ACTIVE,
+    ) {
+        sql.update(
+            "INSERT INTO ${table("users")} (id, email_index, email_ciphertext, role, status) " +
+                "SELECT gen_random_uuid(), decode(md5(random()::text || g), 'hex'), decode('00', 'hex'), 'USER', ? " +
+                "FROM generate_series(1, ?) g",
+            status.name,
+            count,
+        )
+    }
+
+    fun TenantContext.counted(): Int =
+        sql.queryForObject("SELECT count(*) FROM ${table("users")} WHERE status IN ('INVITED', 'ACTIVE')", Int::class.java)!!
 
     fun <T> TenantContext.inTransaction(block: (DSLContext) -> T): T = TenantContext.with(this) { transaction.execute(block) }
 
@@ -241,6 +277,183 @@ class IdentityServiceTest :
                     tenant.invite()
 
                     tenant.acting { firstAdmin() }.shouldBeNull()
+                }
+            }
+        }
+
+        context("the user limit") {
+            test("the 100th user is created and the 101st is refused, leaving nothing behind") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    tenant.seed(FREE_LIMIT - 1)
+
+                    tenant.invite("hundredth@acme.example")
+                    shouldThrow<UserLimitReached> { tenant.invite("hundred-and-first@acme.example") }
+
+                    tenant.counted() shouldBe FREE_LIMIT
+                    tenant.rows("user_keys") shouldHaveSize 1
+                    tenant.events() shouldHaveSize 1
+                    actions().shouldContainExactly("user.created")
+                }
+            }
+
+            test("blocked users do not count") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    tenant.seed(FREE_LIMIT - 1)
+                    tenant.seed(5, UserStatus.BLOCKED)
+
+                    tenant.invite()
+
+                    tenant.counted() shouldBe FREE_LIMIT
+                }
+            }
+
+            test("the count the console shows is the one the limit checks") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    tenant.seed(3)
+                    tenant.seed(2, UserStatus.INVITED)
+                    tenant.seed(4, UserStatus.BLOCKED)
+
+                    tenant.acting { invitedOrActiveCount() } shouldBe 5L
+                }
+            }
+
+            test("invited users count") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    tenant.seed(FREE_LIMIT, UserStatus.INVITED)
+
+                    shouldThrow<UserLimitReached> { tenant.invite() }
+                }
+            }
+
+            test("unblocking is refused over the limit and the user stays blocked") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    val user = tenant.active()
+                    tenant.acting { block(user, ADMIN) }
+                    tenant.seed(FREE_LIMIT)
+                    audit.changes.clear()
+
+                    shouldThrow<UserLimitReached> { tenant.acting { unblock(user, ADMIN) } }
+
+                    tenant.acting { user(user) }.shouldNotBeNull().status shouldBe UserStatus.BLOCKED
+                    audit.changes.shouldBeEmpty()
+                }
+            }
+
+            test("unblocking into the last free place succeeds") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    val user = tenant.active()
+                    tenant.acting { block(user, ADMIN) }
+                    tenant.seed(FREE_LIMIT - 1)
+
+                    tenant.acting { unblock(user, ADMIN) }
+
+                    tenant.acting { user(user) }.shouldNotBeNull().status shouldBe UserStatus.ACTIVE
+                }
+            }
+
+            test("unblocking a user who is not blocked is refused for that, not for the limit") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    val user = tenant.active()
+                    tenant.seed(FREE_LIMIT)
+
+                    shouldThrow<ForbiddenUserChange> { tenant.acting { unblock(user, ADMIN) } }
+                }
+            }
+
+            test("a raised override lets more in, and a lowered one fewer") {
+                Identity().run {
+                    val raised = tenant().on(Plan.FREE, maxUsers = 150)
+                    raised.seed(FREE_LIMIT)
+                    val lowered = tenant().on(Plan.FREE, maxUsers = 5)
+                    lowered.seed(5)
+
+                    raised.invite()
+                    shouldThrow<UserLimitReached> { lowered.invite() }
+
+                    raised.counted() shouldBe FREE_LIMIT + 1
+                }
+            }
+
+            test("HUB has no limit") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.HUB)
+                    tenant.seed(FREE_LIMIT)
+
+                    tenant.invite()
+
+                    tenant.counted() shouldBe FREE_LIMIT + 1
+                }
+            }
+
+            test("without entitlements, as in worker, ops and the migrator, no limit is checked") {
+                Identity().run {
+                    val tenant = tenant()
+                    tenant.seed(FREE_LIMIT)
+
+                    tenant.invite()
+
+                    tenant.counted() shouldBe FREE_LIMIT + 1
+                }
+            }
+
+            test("a full tenant inviting an address it already has hears that the address is taken") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    tenant.invite("grace@acme.example")
+                    tenant.seed(FREE_LIMIT - 1)
+
+                    shouldThrow<EmailTaken> { tenant.invite("grace@acme.example") }
+                    shouldThrow<UserLimitReached> { tenant.invite("edsger@acme.example") }
+                }
+            }
+
+            test("two parallel creations at 99 let only one through") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    tenant.seed(FREE_LIMIT - 1)
+                    // The audit record runs after the insert and before the commit. The first to reach it waits there until the other
+                    // reaches it too, which only happens without the lock, or waits for the lock. A stall of either cannot fake a pass.
+                    val inserted = AtomicInteger()
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
+                    audit.onChange = {
+                        inserted.incrementAndGet()
+                        while (inserted.get() < 2 && !waitingForLock() && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS)
+                    }
+
+                    val outcomes =
+                        listOf("grace@acme.example", "edsger@acme.example")
+                            .map { email -> CompletableFuture.supplyAsync { runCatching { tenant.invite(email) } } }
+                            .map { it.get(WAIT_SECONDS, TimeUnit.SECONDS) }
+
+                    outcomes.count { it.isSuccess } shouldBe 1
+                    outcomes.mapNotNull { it.exceptionOrNull() }.single().shouldBeInstanceOf<UserLimitReached>()
+                    tenant.counted() shouldBe FREE_LIMIT
+                }
+            }
+
+            test("the first admin and the re-invite of an admin pass at the limit") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    val blockedAdmin = tenant.invite("grace@acme.example", TENANT_ADMIN)
+                    sql.update("UPDATE ${tenant.table("users")} SET status = 'BLOCKED' WHERE id = ?", blockedAdmin)
+                    tenant.seed(FREE_LIMIT)
+
+                    val first = tenant.acting { inviteFirstAdmin(EMAIL) }
+                    val reinvited = tenant.acting { reinviteAdmin("grace@acme.example") }
+                    val fresh = tenant.acting { reinviteAdmin("edsger@acme.example") }
+
+                    reinvited shouldBe blockedAdmin
+                    listOf(first, reinvited, fresh).forEach { id ->
+                        tenant.acting { user(id) }.shouldNotBeNull().status shouldBe UserStatus.INVITED
+                    }
+                    tenant.counted() shouldBe FREE_LIMIT + 3
                 }
             }
         }
@@ -720,6 +933,16 @@ class IdentityServiceTest :
                     val profile = tenant.acting { profile(user) }.shouldNotBeNull()
                     profile.name shouldBe NAME
                     profile.phone shouldBe PHONE
+                }
+            }
+
+            test("a name given at the invitation is stored in the profile") {
+                Identity().run {
+                    val tenant = tenant()
+
+                    val user = tenant.acting { invite(EMAIL, USER, ADMIN, IP, NAME) }
+
+                    tenant.acting { profile(user) }.shouldNotBeNull().name shouldBe NAME
                 }
             }
 

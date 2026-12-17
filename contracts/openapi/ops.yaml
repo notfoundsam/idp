@@ -212,6 +212,131 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/RuleViolated"
+  /api/tenants/{id}/plan:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      operationId: changeTenantPlan
+      summary: Move an active or suspended tenant to another plan
+      description: >-
+        Grants and limit overrides stay. Each `app` instance serves the change once its cached tenant expires, within 30 seconds. The
+        service tenant keeps its plan. Moving a tenant to the plan it has changes nothing and records nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePlanRequest"
+      responses:
+        "204":
+          description: Changed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+  /api/tenants/{id}/features/{feature}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/Feature"
+    put:
+      operationId: grantTenantFeature
+      summary: Grant a feature on top of the plan
+      description: >-
+        A grant outlasts a change of plan, so a feature of the plan can be granted too. Granting a feature the operator granted already
+        changes nothing and records nothing.
+      responses:
+        "204":
+          description: Granted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+    delete:
+      operationId: revokeTenantFeature
+      summary: Revoke a feature the operator granted
+      description: >-
+        A feature of the plan stays, only a grant goes. Revoking a feature nobody granted changes nothing and records nothing.
+      responses:
+        "204":
+          description: Revoked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+  /api/tenants/{id}/limits/{limit}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/Limit"
+    put:
+      operationId: overrideTenantLimit
+      summary: Replace a limit of the plan, higher or lower
+      description: >-
+        Nobody over a lowered limit is touched, but nothing new is created until the count drops. Repeating the value of an override
+        changes nothing and records nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OverrideLimitRequest"
+      responses:
+        "204":
+          description: Overridden
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+    delete:
+      operationId: clearTenantLimitOverride
+      summary: Go back to the limit of the plan
+      description: Clearing a limit nobody overrode changes nothing and records nothing.
+      responses:
+        "204":
+          description: Cleared
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
 components:
   parameters:
     Id:
@@ -221,9 +346,21 @@ components:
       schema:
         type: string
         format: uuid
+    Feature:
+      name: feature
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Feature"
+    Limit:
+      name: limit
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Limit"
   responses:
     BadRequest:
-      description: The request is malformed
+      description: The request is malformed, or names a plan, feature or limit the IdP does not know
     Unauthorized:
       description: The request has no live operator session
     Forbidden:
@@ -233,7 +370,9 @@ components:
     Conflict:
       description: Someone changed the same record first, so the action can be repeated
     RuleViolated:
-      description: The action breaks a domain rule, for example the subdomain is taken
+      description: >-
+        The action breaks a domain rule, for example the subdomain is taken, the plan of a tenant that is neither active nor
+        suspended or of the service tenant changes, or a limit is negative
   schemas:
     SubmitApplicationRequest:
       type: object
@@ -288,7 +427,7 @@ components:
     Tenant:
       type: object
       additionalProperties: false
-      required: [id, name, status, provisioningStep, offboardingAfter]
+      required: [id, name, status, provisioningStep, offboardingAfter, plan, grants, overrides, entitlements]
       properties:
         id:
           type: string
@@ -304,6 +443,24 @@ components:
           type: [string, "null"]
           format: date-time
           description: The end of the waiting period while the tenant is offboarding
+        plan:
+          $ref: "#/components/schemas/Plan"
+        grants:
+          type: array
+          description: Features the operator granted on top of the plan
+          items:
+            $ref: "#/components/schemas/Feature"
+        overrides:
+          type: object
+          description: Limits the operator set in place of the plan's, by limit name
+          propertyNames:
+            $ref: "#/components/schemas/Limit"
+          additionalProperties:
+            type: integer
+            format: int64
+            minimum: 0
+        entitlements:
+          $ref: "#/components/schemas/Entitlements"
     Offboarding:
       type: object
       additionalProperties: false
@@ -312,3 +469,49 @@ components:
         deletionAfter:
           type: string
           format: date-time
+    ChangePlanRequest:
+      type: object
+      additionalProperties: false
+      required: [plan]
+      properties:
+        plan:
+          $ref: "#/components/schemas/Plan"
+    OverrideLimitRequest:
+      type: object
+      additionalProperties: false
+      required: [value]
+      properties:
+        value:
+          type: integer
+          format: int64
+          minimum: 0
+    Entitlements:
+      type: object
+      additionalProperties: false
+      description: What the tenant holds in effect, the plan with the grants and overrides applied
+      required: [features, limits]
+      properties:
+        features:
+          type: array
+          items:
+            $ref: "#/components/schemas/Feature"
+        limits:
+          $ref: "#/components/schemas/Limits"
+    Limits:
+      type: object
+      additionalProperties: false
+      required: [MAX_USERS]
+      properties:
+        MAX_USERS:
+          type: [integer, "null"]
+          format: int64
+          description: Invited and active users together, null when unlimited
+    Plan:
+      type: string
+      enum: [FREE, HUB]
+    Feature:
+      type: string
+      enum: [CONSOLE_USERS, CUSTOM_POLICY, CUSTOM_APPS, GROUPS, OUTBOUND_SCIM, DIRECTORY_IMPORT]
+    Limit:
+      type: string
+      enum: [MAX_USERS]

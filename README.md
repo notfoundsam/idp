@@ -3,8 +3,8 @@
 A multi-tenant SAML Identity Provider for B2B customers.
 
 - **Users** sign in through a Service Provider of their company or directly at the IdP, with a password, TOTP, recovery codes or a passkey, and manage their factors and sessions in the console.
-- **Tenant admins** manage the users of their tenant, its login policy, its Service Providers and who may use them, and read its audit journal.
-- **The operator** of the platform enters and approves tenants through a CLI and an API, and has no access to the data of a customer.
+- **Tenant admins** manage the users of their tenant, its login policy, its Service Providers and who may use them, and read its audit journal. The plan of the tenant decides which of these they may change: on `FREE` they keep every protective action, on `HUB` they get every part.
+- **The operator** of the platform enters and approves tenants and sets their plans through a CLI and an API, and has no access to the data of a customer.
 
 Each tenant lives in a Postgres schema of its own, and its personal data is encrypted under a key of its own in a KMS. [ADR-001](docs/adr/001-record-architecture-decisions.md) gives the baseline.
 
@@ -29,7 +29,7 @@ make up        # builds the jars, starts everything, opens https://dashboard.idp
 make smoke     # checks every service
 ```
 
-`make up` provisions the tenants `acme` and `globex` and the service tenant `ops-sso`, and adds the users `alice@acme.test` and `bob@acme.test` to `acme` with SimpleSAMLphp as a test SP. Their passwords, TOTP secret and the other services are in [dev-tools/README.md](dev-tools/README.md).
+`make up` provisions the tenants `acme` on `HUB`, `globex` on `FREE` and the service tenant `ops-sso`, and adds the users `alice@acme.test` and `bob@acme.test` to `acme` with SimpleSAMLphp as a test SP. Their passwords, TOTP secret and the other services are in [dev-tools/README.md](dev-tools/README.md).
 
 ## Commands
 

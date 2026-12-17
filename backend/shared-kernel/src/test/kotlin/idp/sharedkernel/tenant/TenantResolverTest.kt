@@ -31,12 +31,30 @@ private class Platform {
         host: String,
         status: String = "ACTIVE",
         kekUri: String? = null,
+        plan: String = "FREE",
     ): UUID {
         val id = UUID.randomUUID()
         val kek = kekUri?.let { "'$it'" } ?: "NULL"
-        owner.update("INSERT INTO platform.tenants (id, name, status, kek_uri) VALUES ('$id', 'tenant', '$status', $kek)")
+        owner.update(
+            "INSERT INTO platform.tenants (id, name, status, kek_uri, plan) VALUES ('$id', 'tenant', '$status', $kek, '$plan')",
+        )
         owner.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES ('$host', '$id')")
         return id
+    }
+
+    fun grant(
+        tenant: UUID,
+        feature: String,
+    ) {
+        owner.update("INSERT INTO platform.tenant_feature_grants (tenant_id, feature) VALUES ('$tenant', '$feature')")
+    }
+
+    fun override(
+        tenant: UUID,
+        limit: String,
+        value: Long,
+    ) {
+        owner.update("INSERT INTO platform.tenant_limit_overrides (tenant_id, limit_name, value) VALUES ('$tenant', '$limit', $value)")
     }
 }
 
@@ -47,7 +65,48 @@ class TenantResolverTest :
                 val id = tenant("acme.idp.test", kekUri = "hcvault://transit/acme")
 
                 resolver.resolve("acme.idp.test") shouldBe
-                    ResolvedTenant(id, TenantStatus.ACTIVE, "hcvault://transit/acme", "tenant")
+                    ResolvedTenant(id, TenantStatus.ACTIVE, "hcvault://transit/acme", "tenant", Entitlements(Plan.FREE))
+            }
+        }
+
+        test("the tenant comes with its plan, grants and overrides") {
+            Platform().run {
+                val id = tenant("acme.idp.test", plan = "FREE")
+                grant(id, "GROUPS")
+                override(id, "MAX_USERS", 250)
+                val other = tenant("globex.idp.test", plan = "HUB")
+
+                resolver.resolve("acme.idp.test")?.entitlements shouldBe
+                    Entitlements(Plan.FREE, setOf(Feature.GROUPS), mapOf(Limit.MAX_USERS to 250L))
+                resolver.resolve("globex.idp.test")?.entitlements shouldBe Entitlements(Plan.HUB)
+                resolver.resolve("globex.idp.test")?.id shouldBe other
+            }
+        }
+
+        test("names the release does not know are ignored") {
+            Platform().run {
+                val id = tenant("acme.idp.test", plan = "ENTERPRISE")
+                grant(id, "TELEPATHY")
+                grant(id, "GROUPS")
+                override(id, "MAX_PLANETS", 3)
+
+                resolver.resolve("acme.idp.test")?.entitlements shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
+            }
+        }
+
+        test("a plan change takes effect within the TTL") {
+            Platform().run {
+                val id = tenant("acme.idp.test")
+                resolver.resolve("acme.idp.test")?.entitlements shouldBe Entitlements(Plan.FREE)
+
+                owner.update("UPDATE platform.tenants SET plan = 'HUB' WHERE id = '$id'")
+                grant(id, "GROUPS")
+
+                ticker.advance(ttl.minusSeconds(1))
+                resolver.resolve("acme.idp.test")?.entitlements shouldBe Entitlements(Plan.FREE)
+
+                ticker.advance(Duration.ofSeconds(1))
+                resolver.resolve("acme.idp.test")?.entitlements shouldBe Entitlements(Plan.HUB, setOf(Feature.GROUPS))
             }
         }
 

@@ -3,6 +3,7 @@ import {
   type AuditCursor,
   type AuditTarget,
   type AuditTargetType,
+  type Entitlements,
   type Role,
   type SamlAttribute,
   type SpSettings,
@@ -117,6 +118,21 @@ export function targetOf(type: unknown, id: unknown): AuditTarget | undefined {
 export const journalOf = (target: AuditTarget) => ({ name: 'audit', query: { targetType: target.type, targetId: target.id } })
 
 export const hasStatus = (error: unknown, status: number) => error instanceof ApiError && error.status === status
+
+/** Invited and active users count towards the limit, blocked ones do not. */
+export function userCountOf({ limits, usage }: Entitlements): string {
+  const users = usage.MAX_USERS === 1 && limits.MAX_USERS === null ? 'user' : 'users'
+  return limits.MAX_USERS === null ? `${usage.MAX_USERS} ${users}` : `${usage.MAX_USERS} of ${limits.MAX_USERS} ${users}`
+}
+
+export const isFull = ({ limits, usage }: Entitlements) => limits.MAX_USERS !== null && usage.MAX_USERS >= limits.MAX_USERS
+
+/** What each paid part of the console does, as the banner names it where the plan lacks it. */
+export const IN_HUB = {
+  CONSOLE_USERS: 'Inviting users, making them admins and assigning them to services here.',
+  CUSTOM_POLICY: 'Choosing the sign-in and session policy.',
+  CUSTOM_APPS: 'Connecting your own services and changing their settings.',
+} as const
 
 export const LAST_ADMIN = 'This is the last admin who can act, and the organisation would be left without one.'
 export const INVITATION_REFUSED = 'The address is not valid, or a user of your organisation already has it.'

@@ -28,7 +28,7 @@ class TenantFilter(
         val tenant = tenants.resolve(request.serverName)
         when (tenant?.status) {
             TenantStatus.ACTIVE -> {
-                val context = tenant.context()
+                val context = tenant.context().copy(entitlements = tenant.entitlements)
                 // A high cardinality value goes to the span only, so the metrics keep one series per endpoint.
                 ServerHttpObservationFilter.findObservationContext(request).ifPresent {
                     it.addHighCardinalityKeyValue(KeyValue.of(TENANT_ID, context.tenantId.toString()))

@@ -4,8 +4,13 @@ import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveApplicationHandler
 import idp.audience.operator.application.command.BootstrapServiceTenantHandler
 import idp.audience.operator.application.command.CancelOffboardingHandler
+import idp.audience.operator.application.command.ChangePlanHandler
+import idp.audience.operator.application.command.ClearLimitOverrideHandler
+import idp.audience.operator.application.command.GrantFeatureHandler
 import idp.audience.operator.application.command.OffboardTenantHandler
+import idp.audience.operator.application.command.OverrideLimitHandler
 import idp.audience.operator.application.command.ResumeTenantHandler
+import idp.audience.operator.application.command.RevokeFeatureHandler
 import idp.audience.operator.application.command.SubmitApplicationHandler
 import idp.audience.operator.application.command.SuspendTenantHandler
 import idp.audience.operator.application.command.reinvite.ReinviteAdminHandler
@@ -79,6 +84,21 @@ class OperatorConfiguration {
 
     @Bean
     fun reinviteAdminHandler(tenancy: TenancyService) = ReinviteAdminHandler(tenancy)
+
+    @Bean
+    fun changePlanHandler(tenancy: TenancyService) = ChangePlanHandler(tenancy)
+
+    @Bean
+    fun grantFeatureHandler(tenancy: TenancyService) = GrantFeatureHandler(tenancy)
+
+    @Bean
+    fun revokeFeatureHandler(tenancy: TenancyService) = RevokeFeatureHandler(tenancy)
+
+    @Bean
+    fun overrideLimitHandler(tenancy: TenancyService) = OverrideLimitHandler(tenancy)
+
+    @Bean
+    fun clearLimitOverrideHandler(tenancy: TenancyService) = ClearLimitOverrideHandler(tenancy)
 
     @Bean
     fun bootstrapServiceTenantHandler(tenancy: TenancyService) = BootstrapServiceTenantHandler(tenancy)

@@ -4,23 +4,26 @@ import idp.audience.admin.AdminSecurityConfig
 import idp.audience.admin.AdminThrottleConfig
 import idp.audience.admin.application.command.AssignUsersHandler
 import idp.audience.admin.application.command.BlockUserHandler
-import idp.audience.admin.application.command.ChangeRoleHandler
 import idp.audience.admin.application.command.ChangeSpSettingsHandler
 import idp.audience.admin.application.command.CompleteKeyRotationHandler
+import idp.audience.admin.application.command.DemoteToUserHandler
 import idp.audience.admin.application.command.EndAllSessionsHandler
 import idp.audience.admin.application.command.EndUserSessionsHandler
 import idp.audience.admin.application.command.EraseUserHandler
 import idp.audience.admin.application.command.InviteUserHandler
+import idp.audience.admin.application.command.PromoteToAdminHandler
 import idp.audience.admin.application.command.RegisterServiceProviderHandler
 import idp.audience.admin.application.command.RemoveServiceProviderHandler
 import idp.audience.admin.application.command.ResendInvitationHandler
 import idp.audience.admin.application.command.ResetMfaHandler
+import idp.audience.admin.application.command.ResetPolicyHandler
 import idp.audience.admin.application.command.SavePolicyHandler
 import idp.audience.admin.application.command.StartKeyRotationHandler
 import idp.audience.admin.application.command.UnassignUsersHandler
 import idp.audience.admin.application.command.UnblockUserHandler
 import idp.audience.admin.application.query.FindUserByEmailHandler
 import idp.audience.admin.application.query.GetAssignedUsersHandler
+import idp.audience.admin.application.query.GetEntitlementsHandler
 import idp.audience.admin.application.query.GetPolicyHandler
 import idp.audience.admin.application.query.GetServiceProviderHandler
 import idp.audience.admin.application.query.GetUserCardHandler
@@ -28,6 +31,7 @@ import idp.audience.admin.application.query.ListServiceProvidersHandler
 import idp.audience.admin.application.query.ListSigningKeysHandler
 import idp.audience.admin.application.query.ReadJournalHandler
 import idp.audience.admin.web.AdminAuditController
+import idp.audience.admin.web.AdminEntitlementsController
 import idp.audience.admin.web.AdminPolicyController
 import idp.audience.admin.web.AdminServiceProvidersController
 import idp.audience.admin.web.AdminUsersController
@@ -58,7 +62,10 @@ class AdminConfiguration {
     fun resendInvitationHandler(identity: IdentityService) = ResendInvitationHandler(identity)
 
     @Bean
-    fun changeRoleHandler(identity: IdentityService) = ChangeRoleHandler(identity)
+    fun promoteToAdminHandler(identity: IdentityService) = PromoteToAdminHandler(identity)
+
+    @Bean
+    fun demoteToUserHandler(identity: IdentityService) = DemoteToUserHandler(identity)
 
     @Bean
     fun blockUserHandler(
@@ -89,6 +96,9 @@ class AdminConfiguration {
 
     @Bean
     fun savePolicyHandler(authentication: AuthenticationService) = SavePolicyHandler(authentication)
+
+    @Bean
+    fun resetPolicyHandler(authentication: AuthenticationService) = ResetPolicyHandler(authentication)
 
     @Bean
     fun getPolicyHandler(authentication: AuthenticationService) = GetPolicyHandler(authentication)
@@ -143,7 +153,13 @@ class AdminConfiguration {
     fun readJournalHandler(audit: AuditService) = ReadJournalHandler(audit)
 
     @Bean
+    fun getEntitlementsHandler(identity: IdentityService) = GetEntitlementsHandler(identity)
+
+    @Bean
     fun adminAuditController(queries: QueryBus) = AdminAuditController(queries)
+
+    @Bean
+    fun adminEntitlementsController(queries: QueryBus) = AdminEntitlementsController(queries)
 
     @Bean
     fun adminServiceProvidersController(

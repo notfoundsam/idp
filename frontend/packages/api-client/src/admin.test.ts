@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { createAdminClient, PRECONDITION_FAILED } from './admin'
+import { createAdminClient, lacksFeature, PRECONDITION_FAILED, reachedUserLimit } from './admin'
 import { ApiError } from './client'
 
 interface Sent {
@@ -113,6 +113,44 @@ describe('the policy', () => {
     const refused = await client.savePolicy(POLICY, '"6"').catch((error: unknown) => error)
     expect(refused).toBeInstanceOf(ApiError)
     expect((refused as ApiError).status).toBe(412)
+  })
+})
+
+describe('the policy reset', () => {
+  test('sends the version it was read with and answers the new one', async () => {
+    const { client, sent } = recording(() => empty('"9"'))
+    await expect(client.resetPolicy('"8"')).resolves.toBe('"9"')
+    expect(`${sent[0]?.init.method} ${sent[0]?.path}`).toBe('POST /api/admin/policy/reset')
+    expect(header(sent[0], 'If-Match')).toBe('"8"')
+    expect(header(sent[0], 'X-CSRF-Token')).toBe('token-value')
+    expect(sent[0]?.init.body).toBeUndefined()
+  })
+
+  test('answered without the new version fails', async () => {
+    const { client } = recording(() => empty())
+    await expect(client.resetPolicy('"8"')).rejects.toThrow('without its version')
+  })
+})
+
+describe('the entitlements', () => {
+  const FREE = { plan: 'FREE', features: [], limits: { MAX_USERS: 100 }, usage: { MAX_USERS: 7 } }
+
+  test('are read as the server answers them', async () => {
+    const { client, sent } = recording(() => json(FREE))
+    await expect(client.getEntitlements()).resolves.toEqual(FREE)
+    expect(`${sent[0]?.init.method} ${sent[0]?.path}`).toBe('GET /api/admin/entitlements')
+  })
+
+  test('a refusal for the plan and one for the user limit are told apart from other refusals', async () => {
+    const refusal = (status: number, error: string) => recording(() => json({ error }, status)).client.inviteUser({ email: 'x@acme.test', role: 'USER' })
+    const lacking = await refusal(403, 'feature_required').catch((error: unknown) => error)
+    const stale = await refusal(403, 'reauthentication_required').catch((error: unknown) => error)
+    const full = await refusal(409, 'user_limit_reached').catch((error: unknown) => error)
+    const taken = await refusal(409, 'other').catch((error: unknown) => error)
+
+    expect([lacking, stale, full, taken].map(lacksFeature)).toEqual([true, false, false, false])
+    expect([lacking, stale, full, taken].map(reachedUserLimit)).toEqual([false, false, true, false])
+    expect(lacksFeature(new Error('offline'))).toBe(false)
   })
 })
 

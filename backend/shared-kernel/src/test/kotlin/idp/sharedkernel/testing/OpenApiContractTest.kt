@@ -39,6 +39,10 @@ private val CONTRACT =
           properties:
             name:
               type: string
+        Refusal:
+          oneOf:
+            - ${'$'}ref: "#/components/schemas/Owner"
+            - ${'$'}ref: "#/components/schemas/Item"
     """.trimIndent()
 
 class OpenApiContractTest :
@@ -67,5 +71,16 @@ class OpenApiContractTest :
             shouldThrow<AssertionError> { matches("""{"items":[],"owner":{"name":"Ada","email":"ada@acme.test"}}""") }
                 .message shouldContain "$.owner"
             shouldThrow<AssertionError> { matches("""{"items":[],"owner":{"name":1}}""") }.message shouldContain "$.owner.name"
+        }
+
+        test("a body of several shapes matches the one that names its fields, and fails on a drift in it") {
+            val refusal = contract.schema("Refusal")
+
+            fun refused(json: String) = contract.shouldMatch(JsonMapper().readTree(json), refusal)
+
+            refused("""{"name":"Ada"}""")
+            refused("""{"id":"1","kind":"B"}""")
+            shouldThrow<AssertionError> { refused("""{"id":"1","kind":"C"}""") }.message shouldContain "$.kind"
+            shouldThrow<AssertionError> { refused("""{"name":"Ada","kind":"A"}""") }
         }
     })

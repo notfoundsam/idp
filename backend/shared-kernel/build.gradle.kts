@@ -26,6 +26,7 @@ dependencies {
     compileOnly(libs.jakarta.servlet.api)
 
     testImplementation(libs.logback.classic)
+    testImplementation(libs.spring.web)
     testImplementation(libs.testcontainers)
 
     testFixturesApi(platform(libs.spring.boot.bom))

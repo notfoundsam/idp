@@ -1,5 +1,16 @@
 package idp.ops
 
+import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.command.BootstrapServiceTenant
+import idp.audience.operator.application.command.ChangePlan
+import idp.sharedkernel.audit.Actor
+import idp.sharedkernel.bus.CommandBus
+import idp.sharedkernel.security.AccessDeniedException
+import idp.sharedkernel.security.Principal
+import idp.sharedkernel.security.Role
+import idp.sharedkernel.security.SecurityContext
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.TenantStatus
 import idp.tenancy.application.TenancyEvents
 import io.kotest.assertions.throwables.shouldThrow
@@ -32,6 +43,23 @@ class OpsApiTest :
                 tenant,
             )
         }
+
+        fun activeTenant(subdomain: String): UUID {
+            val id = api.submit(subdomain)
+            api.post("/api/applications/$id/approve")
+            return api.tenantOf(id).also(::activate)
+        }
+
+        fun tenantJson(tenant: UUID) = api.get("/api/tenants/$tenant").json()
+
+        val changes =
+            mapOf<String, (UUID) -> OpsResponse>(
+                "change the plan" to { api.put("/api/tenants/$it/plan", """{"plan":"HUB"}""") },
+                "grant a feature" to { api.put("/api/tenants/$it/features/GROUPS") },
+                "revoke a feature" to { api.delete("/api/tenants/$it/features/GROUPS") },
+                "override a limit" to { api.put("/api/tenants/$it/limits/MAX_USERS", """{"value":500}""") },
+                "clear a limit override" to { api.delete("/api/tenants/$it/limits/MAX_USERS") },
+            )
 
         fun statusOf(tenant: UUID) =
             api
@@ -170,6 +198,125 @@ class OpsApiTest :
             }
         }
 
+        context("plans") {
+            test("a new tenant shows the FREE plan with nothing on top") {
+                val tenant = activeTenant("plan-free")
+
+                tenantJson(tenant).run {
+                    get("plan").asString() shouldBe "FREE"
+                    get("grants").isEmpty shouldBe true
+                    get("overrides").isEmpty shouldBe true
+                    get("entitlements").get("features").isEmpty shouldBe true
+                    get("entitlements").get("limits").get("MAX_USERS").asLong() shouldBe 100
+                }
+            }
+
+            test("a grant, an override, a plan change and their reversal show in the tenant") {
+                val tenant = activeTenant("plan-changes")
+
+                api.put("/api/tenants/$tenant/features/GROUPS").status shouldBe 204
+                api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":500}""").status shouldBe 204
+                tenantJson(tenant).run {
+                    get("grants").values().map { it.asString() } shouldBe listOf("GROUPS")
+                    get("overrides").get("MAX_USERS").asLong() shouldBe 500
+                    get("entitlements").get("features").values().map { it.asString() } shouldBe listOf("GROUPS")
+                    get("entitlements").get("limits").get("MAX_USERS").asLong() shouldBe 500
+                }
+
+                api.put("/api/tenants/$tenant/plan", """{"plan":"HUB"}""").status shouldBe 204
+                tenantJson(tenant).run {
+                    get("plan").asString() shouldBe "HUB"
+                    get("entitlements").get("features").values().map { it.asString() } shouldBe Feature.entries.map { it.name }
+                    get("entitlements").get("limits").get("MAX_USERS").asLong() shouldBe 500
+                }
+
+                api.delete("/api/tenants/$tenant/limits/MAX_USERS").status shouldBe 204
+                api.delete("/api/tenants/$tenant/features/GROUPS").status shouldBe 204
+                tenantJson(tenant).run {
+                    get("grants").isEmpty shouldBe true
+                    get("overrides").isEmpty shouldBe true
+                    get("entitlements").get("limits").get("MAX_USERS").isNull shouldBe true
+                }
+                environment.events(tenant).last() shouldBe TenancyEvents.ENTITLEMENTS_CHANGED
+            }
+
+            test("a suspended tenant changes its plan") {
+                val tenant = activeTenant("plan-suspended")
+                api.post("/api/tenants/$tenant/suspend")
+
+                api.put("/api/tenants/$tenant/plan", """{"plan":"HUB"}""").status shouldBe 204
+
+                tenantJson(tenant).get("plan").asString() shouldBe "HUB"
+            }
+
+            test("an unknown plan, feature or limit and a malformed value answer 400") {
+                val tenant = activeTenant("plan-unknown")
+
+                listOf(
+                    api.put("/api/tenants/$tenant/plan", """{"plan":"GOLD"}"""),
+                    api.put("/api/tenants/$tenant/plan", """{"plan":"hub"}"""),
+                    api.put("/api/tenants/$tenant/plan", "{}"),
+                    api.put("/api/tenants/$tenant/features/TELEPATHY"),
+                    api.delete("/api/tenants/$tenant/features/groups"),
+                    api.put("/api/tenants/$tenant/limits/MAX_SEATS", """{"value":5}"""),
+                    api.delete("/api/tenants/$tenant/limits/MAX_SEATS"),
+                    api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":"many"}"""),
+                    api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":99999999999999999999}"""),
+                    api.put("/api/tenants/$tenant/limits/MAX_USERS", "{}"),
+                ).map { it.status } shouldBe List(10) { 400 }
+                tenantJson(tenant).get("plan").asString() shouldBe "FREE"
+                environment.events(tenant).shouldContainExactly(TenancyEvents.APPROVED)
+            }
+
+            test("a negative limit answers 422") {
+                val tenant = activeTenant("plan-negative")
+
+                api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":-1}""").status shouldBe 422
+
+                tenantJson(tenant).get("overrides").isEmpty shouldBe true
+            }
+
+            changes.forEach { (name, change) ->
+                test("$name answers 422 for a tenant that is neither active nor suspended") {
+                    val tenant = api.tenantOf(api.submit("plan-${name.replace(' ', '-')}"))
+
+                    change(tenant).status shouldBe 422
+
+                    tenantJson(tenant).get("plan").asString() shouldBe "FREE"
+                }
+
+                test("$name answers 404 for an unknown tenant") {
+                    change(UUID.randomUUID()).status shouldBe 404
+                }
+            }
+
+            test("the service tenant keeps its plan") {
+                val bus = application.getBean(CommandBus::class.java)
+                val cli = Principal(Actor.Operator("bootstrap"), OperatorSecurityConfig.OPERATOR_CLI)
+                val tenant = api.tenantOf(SecurityContext.with(cli) { bus.dispatch(BootstrapServiceTenant("Platform", CONTACT)) })
+                activate(tenant)
+
+                changes.values.map { it(tenant).status } shouldBe List(changes.size) { 422 }
+
+                tenantJson(tenant).get("plan").asString() shouldBe "HUB"
+            }
+
+            test("a role without the permission is refused and recorded") {
+                val tenant = activeTenant("plan-refused")
+                val bus = application.getBean(CommandBus::class.java)
+                sql.update("DELETE FROM platform.operator_audit")
+
+                shouldThrow<AccessDeniedException> {
+                    SecurityContext.with(Principal(Actor.Operator("support"), Role("Support"))) {
+                        bus.dispatch(ChangePlan(tenant, Plan.HUB))
+                    }
+                }
+
+                environment.audit().map { it["action"] } shouldBe listOf("access.denied")
+                tenantJson(tenant).get("plan").asString() shouldBe "FREE"
+            }
+        }
+
         context("responses") {
             test("every one carries the security headers, a refusal too") {
                 val application = api.get("/api/applications/${api.submit("headers")}")
@@ -229,6 +376,28 @@ class OpsApiTest :
                 }
             }
 
+            test("each change of the entitlements writes a record with what changed") {
+                val tenant = activeTenant("plan-audited")
+                sql.update("DELETE FROM platform.operator_audit")
+
+                changes.values.forEach { it(tenant).status shouldBe 204 }
+
+                val records = environment.audit()
+                records.map { it["action"] }.shouldContainExactly(
+                    "tenant.plan_changed",
+                    "tenant.feature_granted",
+                    "tenant.feature_grant_revoked",
+                    "tenant.limit_overridden",
+                    "tenant.limit_override_cleared",
+                )
+                records.forEach {
+                    it["actor"] shouldBe OPERATOR_EMAIL
+                    it["tenant_id"] shouldBe tenant
+                    it["details"].toString() shouldContain "\"ip\": \"127.0.0.1\""
+                }
+                records.first()["details"].toString() shouldContain "\"to\": \"HUB\""
+            }
+
             test("a refused action leaves no record of a change") {
                 val id = api.submit("refused")
                 api.post("/api/applications/$id/approve")
@@ -263,10 +432,15 @@ class OpsApiTest :
                             anonymous.post("/api/tenants/${UUID.randomUUID()}/resume"),
                             anonymous.get("/api/tenants/${UUID.randomUUID()}"),
                             anonymous.get("/api/applications/${UUID.randomUUID()}"),
+                            anonymous.put("/api/tenants/${UUID.randomUUID()}/plan", """{"plan":"HUB"}"""),
+                            anonymous.put("/api/tenants/${UUID.randomUUID()}/features/GROUPS"),
+                            anonymous.delete("/api/tenants/${UUID.randomUUID()}/features/GROUPS"),
+                            anonymous.put("/api/tenants/${UUID.randomUUID()}/limits/MAX_USERS", """{"value":5}"""),
+                            anonymous.delete("/api/tenants/${UUID.randomUUID()}/limits/MAX_USERS"),
                         )
 
-                    answers.map { it.status } shouldBe List(6) { 401 }
-                    other.audit().map { it["actor"] } shouldBe List(6) { "anonymous" }
+                    answers.map { it.status } shouldBe List(11) { 401 }
+                    other.audit().map { it["actor"] } shouldBe List(11) { "anonymous" }
                     other.sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 0
                 }
             }

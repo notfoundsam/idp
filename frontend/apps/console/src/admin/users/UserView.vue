@@ -6,12 +6,13 @@ import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { dateOf } from '../../format'
-import { useChange } from '../../queries'
+import { type QueryKeys, useChange } from '../../queries'
 import {
   actorOf,
   ALREADY_ACCEPTED,
   BLOCK_REFUSED,
   hasStatus,
+  IN_HUB,
   journalOf,
   LAST_ADMIN,
   ROLES,
@@ -22,6 +23,8 @@ import {
   USERS,
 } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
+import { ENTITLEMENTS, useFeature } from '../entitlements'
+import HubBanner from '../HubBanner.vue'
 import { useAdminStore } from '../store'
 
 const props = defineProps<{ id: string }>()
@@ -30,7 +33,8 @@ const { admin } = useConsole()
 const router = useRouter()
 const store = useAdminStore()
 const queries = useQueryClient()
-const card =useUserCard(toRef(props, 'id'))
+const managesUsers = useFeature('CONSOLE_USERS')
+const card = useUserCard(toRef(props, 'id'))
 const notice = ref(store.take())
 const role = ref<Role>('USER')
 
@@ -43,23 +47,23 @@ watch(
 )
 
 /** A change tells what it did and reads the card anew, its status and journal included. */
-function change(run: (id: string) => Promise<unknown>, done: string) {
-  return useChange(() => run(props.id), [USERS], () => {
+function change(run: (id: string) => Promise<unknown>, done: string, stale: QueryKeys = [USERS]) {
+  return useChange(() => run(props.id), stale, () => {
     notice.value = done
   })
 }
 
 const resend = change((id) => admin.resendInvitation(id), 'A new invitation is on its way. The link of the one before no longer works.')
 const changeRole = change((id) => admin.changeRole(id, role.value), 'The role is changed. Their sessions follow it on their next request.')
-const block = change((id) => admin.blockUser(id), 'The user is blocked, and their sessions are ended.')
-const unblock = change((id) => admin.unblockUser(id), 'The user can sign in again.')
+const block = change((id) => admin.blockUser(id), 'The user is blocked, and their sessions are ended.', [USERS, ENTITLEMENTS])
+const unblock = change((id) => admin.unblockUser(id), 'The user can sign in again.', [USERS, ENTITLEMENTS])
 const endSessions = change((id) => admin.endUserSessions(id), 'Their sessions are ended.')
 const resetMfa = change(
   (id) => admin.resetMfa(id),
   'Their authenticator apps, passkeys and recovery codes are removed, and their sessions are ended. They set up new ones at their next sign-in.',
 )
 /** The card leaves the cache, so going back to it shows that the user is gone rather than what they were. */
-const erase = useChange(() => admin.eraseUser(props.id), [], async () => {
+const erase = useChange(() => admin.eraseUser(props.id), [ENTITLEMENTS], async () => {
   store.notice = `${card.data.value?.email ?? 'The user'} is erased.`
   await router.push({ name: 'users' })
   queries.removeQueries({ queryKey: [...USERS, props.id] })
@@ -94,7 +98,7 @@ function act(action: { mutate: (variables: undefined) => void }) {
         <ProblemMessage :error="resend.error.value" :rejected="ALREADY_ACCEPTED" />
         <button type="button" :disabled="resend.isPending.value" @click="act(resend)">Send the invitation again</button>
       </template>
-      <form data-testid="role-form" @submit.prevent="act(changeRole)">
+      <form v-if="managesUsers || card.data.value.role === 'TENANT_ADMIN'" data-testid="role-form" @submit.prevent="act(changeRole)">
         <label for="user-role-choice">Role</label>
         <select id="user-role-choice" v-model="role" name="role">
           <option v-for="option in ROLES" :key="option" :value="option">{{ roleOf(option) }}</option>
@@ -102,6 +106,7 @@ function act(action: { mutate: (variables: undefined) => void }) {
         <ProblemMessage :error="changeRole.error.value" :rejected="LAST_ADMIN" />
         <button type="submit" :disabled="changeRole.isPending.value || role === card.data.value.role">Change role</button>
       </form>
+      <HubBanner v-if="!managesUsers" :what="IN_HUB.CONSOLE_USERS">Taking the admin role away stays available on every plan.</HubBanner>
       <template v-if="card.data.value.status === 'ACTIVE'">
         <ProblemMessage :error="block.error.value" :rejected="BLOCK_REFUSED" />
         <button type="button" :disabled="block.isPending.value" @click="act(block)">Block</button>

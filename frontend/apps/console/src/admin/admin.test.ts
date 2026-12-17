@@ -1,7 +1,7 @@
 import type { UserCard, VersionedPolicy } from '@idp/api-client'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test } from 'vitest'
-import { adminSessions, button, click, consoleAt, factorsWith, hasButton, refused, sessionsOf, settle, type Operation } from '../testing'
+import { adminAt, button, click, consoleAt, hasButton, refused, sessionsOf, settle, type Operation } from '../testing'
 import { INVITATION_REFUSED, LAST_ADMIN, TIMEOUTS_REFUSED } from './admin'
 
 let mounted: VueWrapper | null = null
@@ -23,8 +23,10 @@ const ADMIN_OPERATIONS: Operation[] = [
   'eraseUser',
   'endUserSessions',
   'endAllSessions',
+  'getEntitlements',
   'getPolicy',
   'savePolicy',
+  'resetPolicy',
   'listServiceProviders',
   'registerServiceProvider',
   'getServiceProvider',
@@ -57,13 +59,6 @@ const policyOf = (version: string, overrides: Partial<VersionedPolicy['policy']>
   version,
 })
 
-async function asAdmin(path: string) {
-  const page = await consoleAt(path)
-  page.answer('getSessions', adminSessions())
-  page.answer('getFactors', factorsWith())
-  return page
-}
-
 async function start(page: Awaited<ReturnType<typeof consoleAt>>) {
   mounted = await page.start()
   return mounted
@@ -78,7 +73,7 @@ const notice = (wrapper: VueWrapper) => wrapper.get('[data-testid="admin-notice"
 
 describe('the admin pages', () => {
   test('are offered to an admin from every page', async () => {
-    const wrapper = await start(await asAdmin('/sessions'))
+    const wrapper = await start(await adminAt('/sessions'))
     const links = wrapper.get('[data-testid="admin-nav"]').findAll('a')
     expect(links.map((it) => [it.text(), it.attributes('href')])).toEqual([
       ['Users', '/console/admin/users'],
@@ -90,7 +85,7 @@ describe('the admin pages', () => {
   })
 
   test('lead to the users first', async () => {
-    const page = await asAdmin('/admin')
+    const page = await adminAt('/admin')
     await start(page)
     expect(page.router.currentRoute.value.name).toBe('users')
   })
@@ -116,7 +111,7 @@ describe('the admin pages', () => {
   )
 
   test('a refusal of the API is shown, since the role may have changed since the page was read', async () => {
-    const page = await asAdmin('/admin/policy')
+    const page = await adminAt('/admin/policy')
     page.answer('getPolicy', refused(403))
     const wrapper = await start(page)
     expect(wrapper.get('[role="alert"]').text()).toContain('Something went wrong')
@@ -126,7 +121,7 @@ describe('the admin pages', () => {
 
 describe('users', () => {
   test('are found only by the whole address, which goes to the API as typed without spaces', async () => {
-    const page = await asAdmin('/admin/users')
+    const page = await adminAt('/admin/users')
     page.answer('searchUsers', [{ id: ID, role: 'TENANT_ADMIN', status: 'BLOCKED' }], [])
     const wrapper = await start(page)
 
@@ -146,7 +141,7 @@ describe('users', () => {
   })
 
   test('an invitation leads to the card of the new user, which says the mail is on its way', async () => {
-    const page = await asAdmin('/admin/users')
+    const page = await adminAt('/admin/users')
     page.answer('inviteUser', { id: ID })
     page.answer('getUser', cardWith({ status: 'INVITED', role: 'TENANT_ADMIN' }))
     const wrapper = await start(page)
@@ -161,7 +156,7 @@ describe('users', () => {
   })
 
   test('an invitation that is refused names why, and the form keeps the address', async () => {
-    const page = await asAdmin('/admin/users')
+    const page = await adminAt('/admin/users')
     page.answer('inviteUser', refused(422))
     const wrapper = await start(page)
     await wrapper.get('#invite-email').setValue('alice@acme.test')
@@ -172,7 +167,7 @@ describe('users', () => {
   })
 
   test('everyone is signed out only after a confirmation, the admin too', async () => {
-    const page = await asAdmin('/admin/users')
+    const page = await adminAt('/admin/users')
     page.answer('endAllSessions', undefined)
     page.answer('logout', undefined)
     const wrapper = await start(page)
@@ -191,7 +186,7 @@ describe('users', () => {
 
 describe('the card of a user', () => {
   test('shows who they are, their services and the newest events', async () => {
-    const page = await asAdmin(`/admin/users/${ID}`)
+    const page = await adminAt(`/admin/users/${ID}`)
     page.answer(
       'getUser',
       cardWith({
@@ -224,7 +219,7 @@ describe('the card of a user', () => {
 
   test('shows markup in a name or the name of a service as text', async () => {
     const markup = '<img src=x onerror="window.hit=1">'
-    const page = await asAdmin(`/admin/users/${ID}`)
+    const page = await adminAt(`/admin/users/${ID}`)
     page.answer(
       'getUser',
       cardWith({ name: markup, serviceProviders: [{ id: 'sp', entityId: 'https://sp.example/saml', name: `<b>Wiki</b>${markup}` }] }),
@@ -237,14 +232,14 @@ describe('the card of a user', () => {
   })
 
   test('of a user who is gone says so', async () => {
-    const page = await asAdmin(`/admin/users/${ID}`)
+    const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', refused(404))
     const wrapper = await start(page)
     expect(wrapper.get('[data-testid="no-such-user"]').text()).toContain('no such user')
   })
 
   test('blocks an active user and unblocks a blocked one, reading the card anew after each', async () => {
-    const page = await asAdmin(`/admin/users/${ID}`)
+    const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith(), cardWith({ status: 'BLOCKED' }), cardWith())
     page.answer('blockUser', undefined)
     page.answer('unblockUser', undefined)
@@ -262,7 +257,7 @@ describe('the card of a user', () => {
   })
 
   test('the role changes, and the last admin is not made a user', async () => {
-    const page = await asAdmin(`/admin/users/${ID}`)
+    const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith(), cardWith({ role: 'TENANT_ADMIN' }))
     page.answer('changeRole', undefined, refused(422))
     const wrapper = await start(page)
@@ -280,7 +275,7 @@ describe('the card of a user', () => {
   })
 
   test('an invitation is sent again only to a user who has not accepted one', async () => {
-    const page = await asAdmin(`/admin/users/${ID}`)
+    const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith({ status: 'INVITED' }))
     page.answer('resendInvitation', undefined)
     const wrapper = await start(page)
@@ -290,7 +285,7 @@ describe('the card of a user', () => {
   })
 
   test('the sessions of the user end', async () => {
-    const page = await asAdmin(`/admin/users/${ID}`)
+    const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith())
     page.answer('endUserSessions', undefined)
     const wrapper = await start(page)
@@ -300,7 +295,7 @@ describe('the card of a user', () => {
   })
 
   test('MFA is reset only after a confirmation, and an old login leads to a fresh one', async () => {
-    const page = await asAdmin(`/admin/users/${ID}`)
+    const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith())
     page.answer('resetMfa', refused(403, 'reauthentication_required'), undefined)
     const wrapper = await start(page)
@@ -322,7 +317,7 @@ describe('the card of a user', () => {
   })
 
   test('erasing asks first, then leads back to the users with a notice', async () => {
-    const page = await asAdmin(`/admin/users/${ID}`)
+    const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith())
     page.answer('eraseUser', undefined)
     const wrapper = await start(page)
@@ -337,7 +332,7 @@ describe('the card of a user', () => {
   })
 
   test('the last admin is not erased', async () => {
-    const page = await asAdmin(`/admin/users/${ID}`)
+    const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith({ role: 'TENANT_ADMIN' }))
     page.answer('eraseUser', refused(422))
     const wrapper = await start(page)
@@ -352,7 +347,7 @@ describe('the policy', () => {
   const field = (wrapper: VueWrapper, selector: string) => wrapper.get(selector).element as HTMLInputElement
 
   test('is shown in minutes and saved in seconds with the version it was read with, then with the next one', async () => {
-    const page = await asAdmin('/admin/policy')
+    const page = await adminAt('/admin/policy')
     page.answer('getPolicy', policyOf('"3"'), policyOf('"4"', { sessionIdleSeconds: 900 }))
     page.answer('savePolicy', '"4"', '"5"')
     const wrapper = await start(page)
@@ -376,7 +371,7 @@ describe('the policy', () => {
   })
 
   test('saved meanwhile by someone else offers to load their version, and the change is made again on top of it', async () => {
-    const page = await asAdmin('/admin/policy')
+    const page = await adminAt('/admin/policy')
     page.answer('getPolicy', policyOf('"3"'), policyOf('"4"', { passkeyRequired: true, sessionIdleSeconds: 600 }))
     page.answer('savePolicy', refused(412), '"5"')
     const wrapper = await start(page)
@@ -403,7 +398,7 @@ describe('the policy', () => {
   })
 
   test('timeouts out of bounds are refused with the bounds, and the form keeps them', async () => {
-    const page = await asAdmin('/admin/policy')
+    const page = await adminAt('/admin/policy')
     page.answer('getPolicy', policyOf('"3"'))
     page.answer('savePolicy', refused(422))
     const wrapper = await start(page)
@@ -414,7 +409,7 @@ describe('the policy', () => {
   })
 
   test('an old login leads to a fresh one before the save', async () => {
-    const page = await asAdmin('/admin/policy')
+    const page = await adminAt('/admin/policy')
     page.answer('getPolicy', policyOf('"3"'))
     page.answer('savePolicy', refused(403, 'reauthentication_required'))
     const wrapper = await start(page)

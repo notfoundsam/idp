@@ -4,26 +4,45 @@ import idp.authentication.application.AuthenticationService
 import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
+import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.RequiresFreshAuthentication
 import idp.sharedkernel.security.UserRole
+import idp.sharedkernel.tenant.Feature
 import java.util.UUID
 
 /**
  * The role is read on every request, so a live session of the user gets the new one on its next request.
  * An admin role outlives the session that granted it, so a stolen session alone must not be enough.
  */
-class ChangeRole(
+@RequiresFeature(Feature.CONSOLE_USERS)
+class PromoteToAdmin(
     val userId: UUID,
-    val role: UserRole,
 ) : Command<Unit>,
     RequiresFreshAuthentication
 
-class ChangeRoleHandler(
+class PromoteToAdminHandler(
     private val identity: IdentityService,
-) : MessageHandler<ChangeRole, Unit> {
-    override val messageType = ChangeRole::class
+) : MessageHandler<PromoteToAdmin, Unit> {
+    override val messageType = PromoteToAdmin::class
 
-    override fun handle(message: ChangeRole) = identity.changeRole(message.userId, message.role, currentAdmin(), clientIp())
+    override fun handle(message: PromoteToAdmin) = identity.changeRole(message.userId, UserRole.TENANT_ADMIN, currentAdmin(), clientIp())
+}
+
+/**
+ * Free on every plan, so a downgraded tenant can still take the role from a co-admin. The live sessions of the user lose it on
+ * their next request. A stolen session alone must not oust the other admins.
+ */
+class DemoteToUser(
+    val userId: UUID,
+) : Command<Unit>,
+    RequiresFreshAuthentication
+
+class DemoteToUserHandler(
+    private val identity: IdentityService,
+) : MessageHandler<DemoteToUser, Unit> {
+    override val messageType = DemoteToUser::class
+
+    override fun handle(message: DemoteToUser) = identity.changeRole(message.userId, UserRole.USER, currentAdmin(), clientIp())
 }
 
 class BlockUser(

@@ -13,9 +13,14 @@ import idp.sharedkernel.bus.decorators.TransactionDecorator
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.security.AccessDeniedException
+import idp.sharedkernel.security.FeatureRequiredException
 import idp.sharedkernel.security.Permission
+import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.Role
 import idp.sharedkernel.security.SecurityConfig
+import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
@@ -34,6 +39,9 @@ import kotlin.reflect.KClass
 private const val ATTACKER_IP = "203.0.113.7"
 
 private class DeleteUser : Command<Unit>
+
+@RequiresFeature(Feature.GROUPS)
+private class CreateGroup : Command<Unit>
 
 class BusDenialTest :
     FunSpec({
@@ -56,15 +64,24 @@ class BusDenialTest :
                     handled.incrementAndGet()
                 }
             }
+        val createGroup =
+            object : MessageHandler<CreateGroup, Unit> {
+                override val messageType = CreateGroup::class
+
+                override fun handle(message: CreateGroup) {
+                    handled.incrementAndGet()
+                }
+            }
         val security =
             object : SecurityConfig {
-                override val permissions = mapOf<KClass<out Message<*>>, Permission?>(DeleteUser::class to Permission("users.delete"))
+                override val permissions =
+                    mapOf<KClass<out Message<*>>, Permission?>(DeleteUser::class to Permission("users.delete"), CreateGroup::class to null)
                 override val roles = emptyMap<Role, Set<Permission>>()
             }
         val bus =
             CommandBus(
                 BusPipeline(
-                    handlers = listOf(handler),
+                    handlers = listOf(handler, createGroup),
                     security = SecurityDecorator(listOf(security), audit),
                     logger = LoggerDecorator(),
                     transaction = TransactionDecorator(transaction, PlatformTransaction(runtime)),
@@ -82,6 +99,20 @@ class BusDenialTest :
                 entry.actor shouldBe Actor.Anonymous
                 entry.ip shouldBe ATTACKER_IP
                 entry.details shouldBe mapOf("message" to DeleteUser::class.java.name)
+            }
+
+            handled.get() shouldBe 0
+        }
+
+        test("a message refused for its feature lands in the journal too") {
+            TenantContext.with(tenant.copy(entitlements = Entitlements(Plan.FREE))) {
+                shouldThrow<FeatureRequiredException> {
+                    ClientIp.with(ClientIp(ATTACKER_IP)) { bus.dispatch(CreateGroup()) }
+                }
+
+                val entry = audit.read(limit = 10).single { it.action == "access.feature_required" }
+                entry.actor shouldBe Actor.Anonymous
+                entry.details shouldBe mapOf("message" to CreateGroup::class.java.name, "feature" to "GROUPS")
             }
 
             handled.get() shouldBe 0

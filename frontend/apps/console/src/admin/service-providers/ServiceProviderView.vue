@@ -12,6 +12,7 @@ import {
   ATTRIBUTES,
   attributeOf,
   hasStatus,
+  IN_HUB,
   journalOf,
   MAX_USERS_PER_CALL,
   NAME_ID_FORMATS,
@@ -30,6 +31,8 @@ import {
   useVersionedForm,
 } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
+import { useFeature } from '../entitlements'
+import HubBanner from '../HubBanner.vue'
 import { useAdminStore } from '../store'
 
 const props = defineProps<{ id: string }>()
@@ -43,6 +46,8 @@ const provider = useServiceProvider(id)
 const assigned = useAssignedUsers(id)
 const notice = ref(store.take())
 const current = computed(() => provider.data.value?.serviceProvider)
+const configurable = useFeature('CUSTOM_APPS')
+const assignable = useFeature('CONSOLE_USERS')
 
 const form = reactive<SpSettings>({ nameIdFormat: 'PERSISTENT', signedPart: 'ASSERTION', signatureAlgorithm: 'RSA_PSS_SHA256', attributes: [] })
 
@@ -175,33 +180,38 @@ const remove = useChange(() => admin.removeServiceProvider(props.id), [], async 
 
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
+      <HubBanner v-if="!configurable" :what="IN_HUB.CUSTOM_APPS">The settings below stay in effect as they were saved.</HubBanner>
       <form v-if="version !== null" data-testid="settings-form" @submit.prevent="submitSettings">
-        <label for="sp-name-id">NameID</label>
-        <select id="sp-name-id" v-model="form.nameIdFormat" name="name-id">
-          <option v-for="option in NAME_ID_FORMATS" :key="option" :value="option">{{ nameIdFormatOf(option) }}</option>
-        </select>
-        <label for="sp-signed-part">Signed part</label>
-        <select id="sp-signed-part" v-model="form.signedPart" name="signed-part">
-          <option v-for="option in SIGNED_PARTS" :key="option" :value="option">{{ signedPartOf(option) }}</option>
-        </select>
-        <label for="sp-algorithm">Signature algorithm</label>
-        <select id="sp-algorithm" v-model="form.signatureAlgorithm" name="algorithm">
-          <option v-for="option in SIGNATURE_ALGORITHMS" :key="option" :value="option">{{ signatureAlgorithmOf(option) }}</option>
-        </select>
-        <fieldset>
-          <legend>Attributes the service receives</legend>
-          <label v-for="attribute in ATTRIBUTES" :key="attribute">
-            <input v-model="form.attributes" type="checkbox" name="attributes" :value="attribute" />
-            {{ attributeOf(attribute) }}
-          </label>
+        <fieldset :disabled="!configurable">
+          <label for="sp-name-id">NameID</label>
+          <select id="sp-name-id" v-model="form.nameIdFormat" name="name-id">
+            <option v-for="option in NAME_ID_FORMATS" :key="option" :value="option">{{ nameIdFormatOf(option) }}</option>
+          </select>
+          <label for="sp-signed-part">Signed part</label>
+          <select id="sp-signed-part" v-model="form.signedPart" name="signed-part">
+            <option v-for="option in SIGNED_PARTS" :key="option" :value="option">{{ signedPartOf(option) }}</option>
+          </select>
+          <label for="sp-algorithm">Signature algorithm</label>
+          <select id="sp-algorithm" v-model="form.signatureAlgorithm" name="algorithm">
+            <option v-for="option in SIGNATURE_ALGORITHMS" :key="option" :value="option">{{ signatureAlgorithmOf(option) }}</option>
+          </select>
+          <fieldset>
+            <legend>Attributes the service receives</legend>
+            <label v-for="attribute in ATTRIBUTES" :key="attribute">
+              <input v-model="form.attributes" type="checkbox" name="attributes" :value="attribute" />
+              {{ attributeOf(attribute) }}
+            </label>
+          </fieldset>
         </fieldset>
-        <div v-if="hasStatus(save.error.value, PRECONDITION_FAILED)" role="alert" data-testid="settings-conflict">
-          <p>Someone else saved the settings of this service after you opened them. Load their version, then make your change again.</p>
-          <button type="button" :disabled="provider.isFetching.value" @click="reload">Load the current settings</button>
-        </div>
-        <ProblemMessage v-else :error="save.error.value" />
-        <p v-if="saved" role="status" data-testid="settings-saved">The settings are saved.</p>
-        <button type="submit" :disabled="save.isPending.value">Save settings</button>
+        <template v-if="configurable">
+          <div v-if="hasStatus(save.error.value, PRECONDITION_FAILED)" role="alert" data-testid="settings-conflict">
+            <p>Someone else saved the settings of this service after you opened them. Load their version, then make your change again.</p>
+            <button type="button" :disabled="provider.isFetching.value" @click="reload">Load the current settings</button>
+          </div>
+          <ProblemMessage v-else :error="save.error.value" />
+          <p v-if="saved" role="status" data-testid="settings-saved">The settings are saved.</p>
+          <button type="submit" :disabled="save.isPending.value">Save settings</button>
+        </template>
       </form>
     </section>
 
@@ -226,7 +236,8 @@ const remove = useChange(() => admin.removeServiceProvider(props.id), [], async 
       </template>
     </section>
 
-    <section aria-labelledby="assign-heading">
+    <HubBanner v-if="!assignable" :what="IN_HUB.CONSOLE_USERS">Revoking the users above stays available on every plan.</HubBanner>
+    <section v-else aria-labelledby="assign-heading">
       <h2 id="assign-heading">Assign users</h2>
       <p>Find each user by the whole address and add them to the selection, then assign everyone selected at once.</p>
       <form data-testid="pick-form" @submit.prevent="find">

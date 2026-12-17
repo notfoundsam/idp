@@ -4,8 +4,13 @@ import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveApplication
 import idp.audience.operator.application.command.BootstrapServiceTenant
 import idp.audience.operator.application.command.CancelOffboarding
+import idp.audience.operator.application.command.ChangePlan
+import idp.audience.operator.application.command.ClearLimitOverride
+import idp.audience.operator.application.command.GrantFeature
 import idp.audience.operator.application.command.OffboardTenant
+import idp.audience.operator.application.command.OverrideLimit
 import idp.audience.operator.application.command.ResumeTenant
+import idp.audience.operator.application.command.RevokeFeature
 import idp.audience.operator.application.command.SubmitApplication
 import idp.audience.operator.application.command.SuspendTenant
 import idp.audience.operator.application.command.reinvite.ReinviteAdmin
@@ -23,6 +28,9 @@ import idp.sharedkernel.security.AccessDeniedException
 import idp.sharedkernel.security.CallerIdentity
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.SecurityContext
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Limit
+import idp.sharedkernel.tenant.Plan
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.builder.SpringApplicationBuilder
 import java.io.PrintStream
@@ -35,6 +43,7 @@ private const val SUCCESS = 0
 private const val REFUSED = 1
 private const val USAGE = 2
 private const val KMS_UNAVAILABLE = 3
+private const val CLEAR = "clear"
 
 private class Operation(
     val arguments: String,
@@ -43,7 +52,9 @@ private class Operation(
     val arity = arguments.split(' ').size
 }
 
-private class BadId : RuntimeException()
+private class BadArgument : RuntimeException()
+
+private fun choices(values: List<Enum<*>>) = values.joinToString("|", "<", ">") { it.name }
 
 /**
  * IAM admits whoever starts this container, so it works while the IdP is down.
@@ -96,7 +107,33 @@ class OpsCli(
                 Operation("<tenant-id>") { (id) ->
                     val tenant = queries.ask(GetTenant(idOf(id)))
                     "id=${tenant.id} name=${tenant.name} status=${tenant.status} provisioningStep=${tenant.provisioningStep} " +
-                        "offboardingAfter=${tenant.offboardingAfter}"
+                        "offboardingAfter=${tenant.offboardingAfter} plan=${tenant.plan} grants=${tenant.grants} " +
+                        "overrides=${tenant.overrides} features=${tenant.entitlements.features} limits=${tenant.entitlements.limits}"
+                },
+            "plan" to
+                Operation("<tenant-id> ${choices(Plan.entries)}") { (id, plan) ->
+                    commands.dispatch(ChangePlan(idOf(id), enumOf<Plan>(plan)))
+                    "plan $plan for $id"
+                },
+            "grant" to
+                Operation("<tenant-id> ${choices(Feature.entries)}") { (id, feature) ->
+                    commands.dispatch(GrantFeature(idOf(id), enumOf<Feature>(feature)))
+                    "granted $feature to $id"
+                },
+            "revoke" to
+                Operation("<tenant-id> ${choices(Feature.entries)}") { (id, feature) ->
+                    commands.dispatch(RevokeFeature(idOf(id), enumOf<Feature>(feature)))
+                    "revoked $feature from $id"
+                },
+            "limit" to
+                Operation("<tenant-id> ${choices(Limit.entries)} <value|$CLEAR>") { (id, limit, value) ->
+                    if (value == CLEAR) {
+                        commands.dispatch(ClearLimitOverride(idOf(id), enumOf<Limit>(limit)))
+                        "$limit of $id follows the plan"
+                    } else {
+                        commands.dispatch(OverrideLimit(idOf(id), enumOf<Limit>(limit), value.toLongOrNull() ?: throw BadArgument()))
+                        "$limit of $id is $value"
+                    }
                 },
             "application" to
                 Operation("<application-id>") { (id) ->
@@ -118,7 +155,7 @@ class OpsCli(
             val principal = Principal(Actor.Operator(identity.name()), OperatorSecurityConfig.OPERATOR_CLI)
             out.println(SecurityContext.with(principal) { operation.run(args.drop(1)) })
             SUCCESS
-        } catch (_: BadId) {
+        } catch (_: BadArgument) {
             usage()
         } catch (failure: RuntimeException) {
             if (!failure.isRefusal()) throw failure
@@ -131,8 +168,11 @@ class OpsCli(
         try {
             UUID.fromString(value)
         } catch (_: IllegalArgumentException) {
-            throw BadId()
+            throw BadArgument()
         }
+
+    private inline fun <reified E : Enum<E>> enumOf(value: String): E =
+        enumValues<E>().firstOrNull { it.name == value } ?: throw BadArgument()
 
     /** A release runs it before new tasks start: a task that cannot reach KMS cannot open the keys of a tenant. */
     private fun checkKms(): Int =

@@ -1,8 +1,9 @@
-import { ApiError, type AccountClient, type AdminClient, type Release } from '@idp/api-client'
+import { ApiError, lacksFeature, reachedUserLimit, type AccountClient, type AdminClient, type Release } from '@idp/api-client'
 import { MutationCache, QueryCache, QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
 import { createApp, type App, type Plugin } from 'vue'
 import { createRouter, type RouterHistory } from 'vue-router'
+import { ENTITLEMENTS } from './admin/entitlements'
 import ConsoleApp from './App.vue'
 import { CONSOLE, LOGIN_PATH, type Browser } from './context'
 import { resettable } from './store'
@@ -60,9 +61,14 @@ export function createConsole({ client, admin, release, browser, history }: Cons
     leaving = true
     browser.assign(LOGIN_PATH)
   }
+  /** The plan or the count of users changed since the page read them, so the page reads them anew and hides what is gone. */
+  const onError = (error: unknown) => {
+    signIn(error)
+    if (lacksFeature(error) || reachedUserLimit(error)) void queries.invalidateQueries({ queryKey: ENTITLEMENTS })
+  }
   const queries = new QueryClient({
-    queryCache: new QueryCache({ onError: signIn }),
-    mutationCache: new MutationCache({ onError: signIn }),
+    queryCache: new QueryCache({ onError }),
+    mutationCache: new MutationCache({ onError }),
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   const pinia = createPinia()

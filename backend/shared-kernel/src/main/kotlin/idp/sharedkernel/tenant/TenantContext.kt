@@ -5,10 +5,14 @@ import java.util.UUID
 
 class TenantContextRequired : IllegalStateException("No tenant in the current scope")
 
-/** The URI travels here because a tenant role cannot read `platform.tenants`. */
+/**
+ * The URI travels here because a tenant role cannot read `platform.tenants`.
+ * [entitlements] are bound only for a request of `app`. Without them a feature check fails closed and a limit check does not run.
+ */
 data class TenantContext(
     val tenantId: UUID,
     val kekUri: String?,
+    val entitlements: Entitlements? = null,
 ) {
     companion object {
         // A scoped value ends with its block, so a tenant cannot leak into the next request on a pooled thread.

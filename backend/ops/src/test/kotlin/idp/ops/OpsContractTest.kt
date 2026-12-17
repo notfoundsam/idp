@@ -1,5 +1,8 @@
 package idp.ops
 
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Limit
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.testing.OpenApiContract
 import idp.sharedkernel.testing.asMap
 import idp.sharedkernel.testing.mappedOperations
@@ -111,6 +114,51 @@ class OpsContractTest :
             api.delete("/api/tenants/${UUID.randomUUID()}/offboarding").conforms("DELETE", offboarding).status shouldBe 404
         }
 
+        test("the plans, features and limits of the contract are those of the code") {
+            contract.schema("Plan")["enum"] shouldBe Plan.entries.map { it.name }
+            contract.schema("Feature")["enum"] shouldBe Feature.entries.map { it.name }
+            contract.schema("Limit")["enum"] shouldBe Limit.entries.map { it.name }
+            contract.schema("Limits")["properties"].asMap().keys shouldBe Limit.entries.map { it.name }.toSet()
+        }
+
+        test("the request bodies of the entitlements name what the controller reads") {
+            contract.requestSchema("PUT", "/api/tenants/{id}/plan")["properties"].asMap().keys shouldBe setOf("plan")
+            contract.requestSchema("PUT", "/api/tenants/{id}/limits/{limit}")["properties"].asMap().keys shouldBe setOf("value")
+        }
+
+        test("the changes of the entitlements conform") {
+            val plan = "/api/tenants/{id}/plan"
+            val feature = "/api/tenants/{id}/features/{feature}"
+            val limit = "/api/tenants/{id}/limits/{limit}"
+            val tenant = api.tenantOf(api.submit("entitled"))
+            val unknown = UUID.randomUUID()
+
+            api.put("/api/tenants/$tenant/plan", """{"plan":"HUB"}""").conforms("PUT", plan).status shouldBe 422
+            api.put("/api/tenants/$tenant/features/GROUPS").conforms("PUT", feature).status shouldBe 422
+            api.delete("/api/tenants/$tenant/limits/MAX_USERS").conforms("DELETE", limit).status shouldBe 422
+            environment.sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
+
+            api.put("/api/tenants/$tenant/plan", """{"plan":"HUB"}""").conforms("PUT", plan).status shouldBe 204
+            api.put("/api/tenants/$tenant/features/GROUPS").conforms("PUT", feature).status shouldBe 204
+            api.delete("/api/tenants/$tenant/features/GROUPS").conforms("DELETE", feature).status shouldBe 204
+            api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":5}""").conforms("PUT", limit).status shouldBe 204
+            api.get("/api/tenants/$tenant").conforms("GET", "/api/tenants/{id}").status shouldBe 200
+            api.delete("/api/tenants/$tenant/limits/MAX_USERS").conforms("DELETE", limit).status shouldBe 204
+            api.get("/api/tenants/$tenant").conforms("GET", "/api/tenants/{id}").status shouldBe 200
+
+            api.put("/api/tenants/$tenant/plan", """{"plan":"GOLD"}""").conforms("PUT", plan).status shouldBe 400
+            api.put("/api/tenants/$tenant/features/TELEPATHY").conforms("PUT", feature).status shouldBe 400
+            api.delete("/api/tenants/$tenant/features/TELEPATHY").conforms("DELETE", feature).status shouldBe 400
+            api.put("/api/tenants/$tenant/limits/MAX_SEATS", """{"value":5}""").conforms("PUT", limit).status shouldBe 400
+            api.delete("/api/tenants/$tenant/limits/MAX_SEATS").conforms("DELETE", limit).status shouldBe 400
+            api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":-1}""").conforms("PUT", limit).status shouldBe 422
+            api.put("/api/tenants/$unknown/plan", """{"plan":"HUB"}""").conforms("PUT", plan).status shouldBe 404
+            api.put("/api/tenants/$unknown/features/GROUPS").conforms("PUT", feature).status shouldBe 404
+            api.delete("/api/tenants/$unknown/features/GROUPS").conforms("DELETE", feature).status shouldBe 404
+            api.put("/api/tenants/$unknown/limits/MAX_USERS", """{"value":5}""").conforms("PUT", limit).status shouldBe 404
+            api.delete("/api/tenants/$unknown/limits/MAX_USERS").conforms("DELETE", limit).status shouldBe 404
+        }
+
         test("every failure a client can cause is in the contract") {
             val unknown = UUID.randomUUID()
 
@@ -131,6 +179,16 @@ class OpsContractTest :
             forged.cookies.remove(CSRF_COOKIE)
 
             forged.post("/api/tenants/${UUID.randomUUID()}/suspend").conforms("POST", "/api/tenants/{id}/suspend").status shouldBe 403
+            forged.cookies.remove(CSRF_COOKIE)
+            forged
+                .put("/api/tenants/${UUID.randomUUID()}/plan", """{"plan":"HUB"}""")
+                .conforms("PUT", "/api/tenants/{id}/plan")
+                .status shouldBe 403
+            forged.cookies.remove(CSRF_COOKIE)
+            forged
+                .delete("/api/tenants/${UUID.randomUUID()}/features/GROUPS")
+                .conforms("DELETE", "/api/tenants/{id}/features/{feature}")
+                .status shouldBe 403
         }
 
         test("a request without a principal answers as the contract says") {

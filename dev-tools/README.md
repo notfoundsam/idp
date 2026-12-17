@@ -38,7 +38,7 @@ In AWS the CloudFront Function `infra/web/spa-rewrite.js` does what `nginx.conf.
 
 The links of mails, `/invite`, `/reset-password` and `/confirm-email`, get the `index.html` of the login app, which reads the token from the URL fragment.
 
-`make test-e2e` runs the Playwright tests of `frontend/e2e` in the `e2e` container against the running environment. It first hands SimpleSAMLphp the metadata of `acme`, copies the mkcert CA into `dev-tools/certs` and runs `dev-tools/e2e-invitation.sh`, which reinvites `invitee@acme.test`, `passkey@acme.test`, `account@acme.test`, `admin@acme.test` and `services@acme.test` as admins of `acme`, and `operator@ops-sso.test`, `outsider@ops-sso.test` and `onboarding@ops-sso.test` as admins of `ops-sso`, through the operator CLI. So a run removes the password and the passkeys of the first operator, and leaves a fresh invitation for it in Mailpit. `frontend/e2e/acceptance.spec.ts` creates two tenants under random `onb-*` subdomains on every run and leaves them offboarding, so they disappear after the waiting period of `idp.tenants.offboarding-grace`. `frontend/e2e/admin-sp.spec.ts` rotates the signing key of `acme` and writes its new metadata into `dev-tools/simplesamlphp/metadata`, which the `e2e` container mounts. A report of a failed run stays in `frontend/e2e/playwright-report`. CI runs the same steps in the job `e2e`.
+`make test-e2e` runs the Playwright tests of `frontend/e2e` in the `e2e` container against the running environment. It first hands SimpleSAMLphp the metadata of `acme`, copies the mkcert CA into `dev-tools/certs` and runs `dev-tools/e2e-invitation.sh`, which reinvites `invitee@acme.test`, `passkey@acme.test`, `account@acme.test`, `admin@acme.test` and `services@acme.test` as admins of `acme`, `operator@ops-sso.test`, `outsider@ops-sso.test` and `onboarding@ops-sso.test` as admins of `ops-sso`, and `admin@globex.test` and `deputy@globex.test` as admins of `globex`, through the operator CLI. It also sets the user limit of `globex` to 1, below those two, so `frontend/e2e/admin-plans.spec.ts` finds a FREE tenant over its limit, as after a downgrade. So a run removes the password and the passkeys of the first operator, and leaves a fresh invitation for it in Mailpit. `frontend/e2e/acceptance.spec.ts` creates two tenants under random `onb-*` subdomains on every run and leaves them offboarding, so they disappear after the waiting period of `idp.tenants.offboarding-grace`. `frontend/e2e/admin-sp.spec.ts` rotates the signing key of `acme` and writes its new metadata into `dev-tools/simplesamlphp/metadata`, which the `e2e` container mounts. A report of a failed run stays in `frontend/e2e/playwright-report`. CI runs the same steps in the job `e2e`.
 
 Every local request reaches `app` from the one address Traefik sets, so compose raises every limit by caller a hundredfold with `THROTTLE_MULTIPLIER`. To try the real limits, run `THROTTLE_MULTIPLIER=1 docker compose up -d app`. `app` refuses the setting in the `prod` profile.
 
@@ -93,7 +93,7 @@ A machine runs one environment: the compose project is `idp` in every checkout, 
 
 `worker` records erased users and deleted tenants by ID in a file in the `idp-erasures` volume, apart from the database. After restoring the database, apply them again with `docker compose run --rm -e REAPPLY_ERASURES=true migrator`, see [the runbook](../docs/security/restore-runbook.md).
 
-In the `local` profile `worker` applies for the tenants `acme` and `globex` and approves them as `ops` would, bootstraps the service tenant `ops-sso`, see [Operator](#operator), then provisions them from the outbox event like any other tenant. `make up` returns after that, because the health check of `worker` waits for it. A new or changed tenant reaches `app` within `idp.tenants.cache-ttl`, 30 seconds by default.
+In the `local` profile `worker` applies for the tenants `acme` and `globex` and approves them as `ops` would, bootstraps the service tenant `ops-sso`, see [Operator](#operator), then provisions them from the outbox event like any other tenant. Once they are active it moves `acme` to the plan `HUB`, so its admins see every paid part of the console, and leaves `globex` on `FREE`, where every new tenant starts. `ops-sso` is always `HUB`. Every start of `worker` moves `acme` back to `HUB` if it is not there, so try `FREE` on `globex`. Volumes from before plans need no `make clean`: the migration moves `ops-sso` to `HUB` and the next start of `worker` moves `acme`. `make up` returns after that, because the health check of `worker` waits for it. A new or changed tenant reaches `app` within `idp.tenants.cache-ttl`, 30 seconds by default.
 
 `worker` then adds fixtures to `acme`, once, so a restart changes nothing:
 
@@ -116,7 +116,7 @@ Then https://sp.idp.test/simplesaml/whoami.php logs in through `acme` and shows 
 
 ## Release smoke test
 
-`make release-smoke` sets up the synthetic tenant of the release smoke test on `release-smoke.idp.test` as [docs/release.md](../docs/release.md#the-synthetic-tenant) does in an environment: the operator CLI submits and approves it, and `dev-tools/release-smoke.mjs` accepts the invitation of `admin@release-smoke.test` through the API, registers the test SP of `infra/deploy`, invites a synthetic user with TOTP and assigns it. The login of that user lands in `dev-tools/release-smoke/login.json`, outside git. A second run changes nothing while the file exists, so delete it after `make clean`.
+`make release-smoke` sets up the synthetic tenant of the release smoke test on `release-smoke.idp.test` as [docs/release.md](../docs/release.md#the-synthetic-tenant) does in an environment: the operator CLI submits and approves it and moves it to the plan `HUB`, and `dev-tools/release-smoke.mjs` accepts the invitation of `admin@release-smoke.test` through the API, registers the test SP of `infra/deploy`, invites a synthetic user with TOTP and assigns it. The login of that user lands in `dev-tools/release-smoke/login.json`, outside git. A second run changes nothing while the file exists, so delete it after `make clean`.
 
 `make smoke-sso` runs `infra/deploy/smoke-sso.mjs` in the `release-smoke` container against that tenant, as the workflow `Deploy` runs it against an environment. Each run takes a TOTP code, so a second run in the same 30 seconds waits for the next one.
 
@@ -135,6 +135,19 @@ docker compose run --rm --no-deps ops java -jar /app/service.jar cli
 ```
 
 Without an operation it prints the usage. It exits with 1 when an operation is refused and with 2 on wrong arguments.
+
+The CLI also switches the plan of a local tenant, grants or revokes one feature on top of it and overrides a limit, for example to see `acme` as a FREE tenant does:
+
+```bash
+acme=$(docker compose exec -T postgres psql -U postgres -d idp -tAc "select tenant_id from platform.tenant_domains where domain like 'acme.%'")
+docker compose run --rm --no-deps ops java -jar /app/service.jar cli plan "$acme" FREE
+docker compose run --rm --no-deps ops java -jar /app/service.jar cli grant "$acme" CUSTOM_APPS
+docker compose run --rm --no-deps ops java -jar /app/service.jar cli limit "$acme" MAX_USERS 5
+docker compose run --rm --no-deps ops java -jar /app/service.jar cli limit "$acme" MAX_USERS clear
+docker compose run --rm --no-deps ops java -jar /app/service.jar cli plan "$acme" HUB
+```
+
+`app` serves a change within `idp.tenants.cache-ttl`, 30 seconds, and the console reads it on the next page load. Grants and overrides outlive a plan change, and `make test-e2e` expects `acme` on `HUB` without them.
 
 ## Observability
 

@@ -20,6 +20,7 @@ import java.util.UUID
 private const val POLICY = "/api/admin/policy"
 private const val IF_MATCH = "If-Match"
 private const val CHANGED = "policy.changed"
+private const val RESET = "/api/admin/policy/reset"
 
 class AdminPolicyApiTest :
     FunSpec({
@@ -59,6 +60,8 @@ class AdminPolicyApiTest :
             body: String,
             etag: String,
         ) = put(POLICY, body, IF_MATCH, etag)
+
+        fun Browser.reset(etag: String) = post(RESET, null, IF_MATCH, etag)
 
         context("reading") {
             test("an admin gets the policy of the tenant with its version in ETag") {
@@ -179,6 +182,66 @@ class AdminPolicyApiTest :
 
                 stored()["mfa_for_users"] shouldBe false
                 audit(user).count { it.action == "access.denied" } shouldBe 2
+            }
+        }
+
+        context("resetting") {
+            test("falls back to the defaults at the version read, answers the new ETag and records what changed") {
+                val (browser, admin) = admin("resetter")
+                val read = browser.get(POLICY).etag()
+
+                val reset = browser.reset(read)
+
+                reset.status shouldBe 204
+                reset.etag() shouldNotBe read
+                browser.get(POLICY).etag() shouldBe reset.etag()
+                stored() shouldBe
+                    mapOf(
+                        "mfa_for_users" to true,
+                        "passkey_required" to false,
+                        "session_idle_seconds" to 1800L,
+                        "session_absolute_seconds" to 43200L,
+                    )
+                audit(admin).single { it.action == CHANGED }.details shouldBe mapOf("mfa_for_users" to "true")
+                browser.reset(reset.etag()).etag() shouldBe reset.etag()
+            }
+
+            test("a reset over a policy saved meanwhile answers 412 and keeps it, and one without If-Match 428") {
+                val (first, firstAdmin) = admin("slow-resetter")
+                val (second, _) = admin("quick-resetter-saver")
+                val read = first.get(POLICY).etag()
+                second.save(policyBody(idleSeconds = 600), second.get(POLICY).etag()).status shouldBe 204
+
+                first.reset(read).status shouldBe 412
+                first.post(RESET).status shouldBe 428
+
+                stored()["session_idle_seconds"] shouldBe 600L
+                audit(firstAdmin).filter { it.action == CHANGED }.shouldBeEmpty()
+            }
+
+            test("needs a fresh login, and the refusal is audited") {
+                val (browser, admin) = admin("aged-resetter")
+                val read = browser.get(POLICY).etag()
+                environment.age(admin)
+
+                val reply = browser.reset(read)
+
+                reply.status shouldBe 403
+                reply.json().text("error") shouldBe "reauthentication_required"
+                stored()["mfa_for_users"] shouldBe false
+                audit(admin).map { it.action } shouldContain "access.reauthentication_required"
+            }
+
+            test("an ordinary user and a request without the CSRF token are refused, and nothing changes") {
+                val (browser, _) = admin("csrf-resetter")
+                val (ordinary, _) = member("reset-onlooker")
+                val read = browser.get(POLICY).etag()
+
+                ordinary.reset(read).status shouldBe 403
+                browser.post(RESET, null, IF_MATCH, read, echoCsrf = false).status shouldBe 403
+                Browser(application).reset(read).status shouldBe 401
+
+                stored()["mfa_for_users"] shouldBe false
             }
         }
 

@@ -22,7 +22,7 @@ export function useIsAdmin() {
   return computed(() => sessions.data.value?.role === 'TENANT_ADMIN')
 }
 
-type QueryKeys = readonly (readonly string[])[]
+export type QueryKeys = readonly (readonly string[])[]
 
 /** A change whose success makes the listed queries stale, so the page reads them anew. A getter names them as they are then. */
 export function useChange<V, R>(change: (variables: V) => Promise<R>, stale: QueryKeys | (() => QueryKeys), onSuccess?: (result: R) => void) {

@@ -6,7 +6,9 @@ import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.crypto.KeyManagementService
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
+import idp.sharedkernel.tenant.TenantResolver
 import idp.sharedkernel.tenant.TenantStatus
 import idp.tenancy.application.NewApplication
 import idp.tenancy.application.TenancyService
@@ -21,7 +23,8 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-private val TENANTS = mapOf("acme" to "Acme", "globex" to "Globex")
+/** `acme` holds the fixtures and every paid part of the console, `globex` shows the free base. */
+private val TENANTS = mapOf("acme" to Plan.HUB, "globex" to Plan.FREE)
 private const val LOCAL_OPERATOR_CONTACT = "operator@ops-sso.test"
 private val OPERATOR = Actor.Operator("local-seed")
 private val TIMEOUT: Duration = Duration.ofMinutes(2)
@@ -40,7 +43,7 @@ class LocalSeed(
     @Value("\${idp.provisioner.username}") username: String,
     @Value("\${idp.provisioner.password}") password: String,
     @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
-    @Value("\${idp.tenants.base-domain}") baseDomain: String,
+    @Value("\${idp.tenants.base-domain}") private val baseDomain: String,
     kms: KeyManagementService,
     private val tenancy: TenancyService,
 ) : ApplicationRunner {
@@ -54,8 +57,19 @@ class LocalSeed(
             baseDomain,
         )
 
+    private val tenants = TenantResolver(platform, Duration.ZERO)
+
+    /**
+     * A tenant gets its plan once active, as the operator would give it. Every start gives it again to an active tenant that lacks it,
+     * so a start that died before is made good and acme stays the tenant of every paid part: `globex` is the one to try FREE on.
+     */
     override fun run(args: ApplicationArguments) {
-        awaitActive(TENANTS.mapNotNull { (subdomain, name) -> approve(subdomain, name) } + listOfNotNull(bootstrap()))
+        val created = TENANTS.keys.mapNotNull(::approve)
+        awaitActive(created + listOfNotNull(bootstrap()))
+        TENANTS.filterValues { it != Plan.FREE }.forEach { (subdomain, plan) ->
+            val tenant = tenants.resolve("$subdomain.$baseDomain") ?: return@forEach
+            if (tenant.status == TenantStatus.ACTIVE && tenant.entitlements.plan != plan) operator.changePlan(tenant.id, plan, OPERATOR)
+        }
     }
 
     /** The service tenant, as the bootstrap of the CLI makes it, so `ops` has an IdP once `make up` returns. */
@@ -70,12 +84,10 @@ class LocalSeed(
         }
 
     /** Null when the subdomain is taken, which means an earlier start got here first. */
-    private fun approve(
-        subdomain: String,
-        name: String,
-    ): UUID? =
+    private fun approve(subdomain: String): UUID? =
         try {
             platform.execute {
+                val name = subdomain.replaceFirstChar { it.uppercase() }
                 val application = operator.submit(NewApplication(name, subdomain, "admin@$subdomain.test"), OPERATOR)
                 operator.approve(application, OPERATOR)
                 checkNotNull(operator.application(application)).tenantId
@@ -84,9 +96,9 @@ class LocalSeed(
             null
         }
 
-    private fun awaitActive(tenants: List<UUID>) {
+    private fun awaitActive(ids: List<UUID>) {
         val deadline = Instant.now().plus(TIMEOUT)
-        while (tenants.any { tenancy.tenant(it)?.status != TenantStatus.ACTIVE }) {
+        while (ids.any { tenancy.tenant(it)?.status != TenantStatus.ACTIVE }) {
             check(Instant.now().isBefore(deadline)) { "Local tenants did not become active within $TIMEOUT" }
             Thread.sleep(POLL_INTERVAL)
         }

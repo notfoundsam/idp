@@ -12,6 +12,9 @@ import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.migration.TenantSchema
 import idp.sharedkernel.security.UserRole
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Limit
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
@@ -61,7 +64,10 @@ class TestTenant(
     fun <T> acting(block: () -> T): T = TenantContext.with(context, block)
 }
 
-/** A migrated database with two tenants. `acme` relaxes MFA, so a password completes a login there. `globex` keeps the default. */
+/**
+ * A migrated database with two tenants. `acme` relaxes MFA, so a password completes a login there. `globex` keeps the default. Both
+ * are on `HUB`, so every admin message is open to them unless a test changes the plan.
+ */
 class LoginEnvironment {
     val database = TestDatabase.migrated()
     val owner = database.owner()
@@ -80,7 +86,7 @@ class LoginEnvironment {
     private fun tenant(host: String): TestTenant {
         val id = database.tenantSchema()
         val kekUri = kms.createKey("tenant-${UUID.randomUUID()}")
-        sql.update("INSERT INTO platform.tenants (id, name, status, kek_uri) VALUES (?, 'tenant', 'ACTIVE', ?)", id, kekUri)
+        sql.update("INSERT INTO platform.tenants (id, name, status, kek_uri, plan) VALUES (?, 'tenant', 'ACTIVE', ?, 'HUB')", id, kekUri)
         sql.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES (?, ?)", host, id)
         return TestTenant(TenantContext(id, kekUri), host)
     }
@@ -118,6 +124,26 @@ class LoginEnvironment {
             sql.update("UPDATE ${tenant.table("users")} SET status = ? WHERE id = ?", status, id)
             id
         }
+
+    /** Takes effect on the next request only in an application started with `idp.tenants.cache-ttl=0s`. */
+    fun entitle(
+        tenant: TestTenant,
+        plan: Plan,
+        vararg grants: Feature,
+        limits: Map<Limit, Long> = emptyMap(),
+    ) {
+        val id = tenant.context.tenantId
+        sql.update("UPDATE platform.tenants SET plan = ? WHERE id = ?", plan.name, id)
+        sql.update("DELETE FROM platform.tenant_feature_grants WHERE tenant_id = ?", id)
+        grants.forEach { sql.update("INSERT INTO platform.tenant_feature_grants (tenant_id, feature) VALUES (?, ?)", id, it.name) }
+        sql.update("DELETE FROM platform.tenant_limit_overrides WHERE tenant_id = ?", id)
+        limits.forEach { (limit, value) ->
+            sql.update("INSERT INTO platform.tenant_limit_overrides (tenant_id, limit_name, value) VALUES (?, ?, ?)", id, limit.name, value)
+        }
+    }
+
+    fun invitedOrActive(tenant: TestTenant = acme): Long =
+        sql.queryForObject("SELECT count(*) FROM ${tenant.table("users")} WHERE status IN ('INVITED', 'ACTIVE')", Long::class.java)!!
 
     fun ConfigurableApplicationContext.audit(tenant: TestTenant = acme): List<AuditEntryView> =
         tenant.acting { (getBean(AuditLog::class.java) as AuditService).read(AUDIT_PAGE) }

@@ -33,9 +33,9 @@ A map of the code: where things live and how a request moves through them. Decis
 ## A request in `app`
 
 1. **Filters**, in order: `ClientVersionFilter` (`426` for an outdated frontend), `RequestSizeFilter`, `TenantFilter`, `SessionFilter`, then `CsrfFilter` and `SamlThrottleFilter`.
-2. **Tenant:** `TenantFilter` looks up the full `Host` in `platform.tenant_domains` through a cache. Only an `ACTIVE` tenant passes, and its id is bound to `TenantContext` for the rest of the request. In AWS that `Host` is the one of the viewer, which CloudFront passes on to the ALB (`modules/edge`).
+2. **Tenant:** `TenantFilter` looks up the full `Host` in `platform.tenant_domains` through a cache. Only an `ACTIVE` tenant passes, and its id and entitlements (plan, grants, limit overrides) are bound to `TenantContext` for the rest of the request. In AWS that `Host` is the one of the viewer, which CloudFront passes on to the ALB (`modules/edge`).
 3. **Session:** `SessionFilter` reads the session cookie and calls `AuthenticationService.resolveSession` in the tenant's schema. A found session puts a `Principal` into the security context. Without a cookie the database is not touched.
-4. **Controller and bus:** a controller in an audience dispatches one message. The bus runs Throttle, Security, Logger, Transaction and the handler, in that order.
+4. **Controller and bus:** a controller in an audience dispatches one message. The bus runs Throttle, Security, Logger, Transaction and the handler, in that order. Security checks the role, then the feature a `@RequiresFeature` message needs, then the age of the login.
 5. **Transaction:** `TenantTransaction` takes the schema name from the tenant UUID and runs `SET LOCAL ROLE` and `SET LOCAL search_path`. jOOQ queries carry no schema, so they hit that tenant's tables.
 6. **Services:** the handler calls `*Service` methods of one or more contexts inside that one transaction.
 
@@ -56,14 +56,14 @@ A `Principal` pairs an `Actor` with a role. Service methods that write audit rec
 ## Where things go
 
 - **New table:** a new `V<n>__*.sql` in `backend/db/src/main/resources/db/platform` or `db/tenant`, an entry in `tableOwners`, access only from the owner's `adapters/persistence`.
-- **New endpoint:** the contract in `contracts/openapi` first, then the message, its `*SecurityConfig` entry, the controller and its request and response types in the audience, and its row in `docs/security/authorization.md`. A command of `admin` or `account` either needs a fresh login, through `RequiresFreshAuthentication`, or is listed with its reason in `withoutFreshAuthentication` of `ArchitectureRules`. A context type never goes over HTTP.
+- **New endpoint:** the contract in `contracts/openapi` first, then the message, its `*SecurityConfig` entry, the controller and its request and response types in the audience, and its row in `docs/security/authorization.md`. A command of `admin` or `account` either needs a fresh login, through `RequiresFreshAuthentication`, or is listed with its reason in `withoutFreshAuthentication` of `ArchitectureRules`. A message of `admin` either carries `@RequiresFeature`, or is listed with its reason in `freeAdminMessages`. A context type never goes over HTTP.
 - **Sensitive action:** a record through `AuditLog`.
 - **Security control:** its row in `docs/security/asvs-l2.md`.
 - **Work without a user:** a handler or job in `worker` that calls services.
 
 ## Other documents
 
-- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure
+- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements
 - `docs/security/`: ASVS map, authorization, authentication, sessions, limits, input validation, data protection, crypto inventory, logging, communications, dependencies and runbooks
 - `docs/testing.md`: test layers, tools and fixtures
 - `docs/release.md`: releases and rollbacks of an environment

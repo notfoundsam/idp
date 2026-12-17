@@ -64,7 +64,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change the role of a user, which a live session of theirs follows on its next request */
+        /**
+         * Change the role of a user, which a live session of theirs follows on its next request
+         * @description Making a user an admin needs `CONSOLE_USERS`. Taking the admin role away is free on every plan, so a downgraded tenant can still take it from a co-admin.
+         */
         put: operations["changeRole"];
         post?: never;
         delete?: never;
@@ -169,6 +172,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the plan of the tenant gives in effect, with the grants and limits of the operator applied, and how much of each limit is taken. A plan change reaches it within 30 seconds */
+        get: operations["getEntitlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/policy": {
         parameters: {
             query?: never;
@@ -181,6 +201,23 @@ export interface paths {
         /** Replace the policy read with the `ETag` sent back in `If-Match`. A policy saved meanwhile by someone else gets 412, so the client reads it again. A tighter timeout reaches the sessions already open on their next request */
         put: operations["savePolicy"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/policy/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace the policy read with the `ETag` sent back in `If-Match` with the defaults of a new tenant, on every plan. A policy saved meanwhile by someone else gets 412. The service tenant keeps the passkeys the platform requires there */
+        post: operations["resetPolicy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -571,6 +608,40 @@ export interface components {
                 [key: string]: string;
             } | null;
         };
+        FeatureRequired: {
+            /** @enum {string} */
+            error: "feature_required";
+            feature: components["schemas"]["Feature"];
+        };
+        Entitlements: {
+            /** @enum {string} */
+            plan: "FREE" | "HUB";
+            /** @description The features of the plan and those granted on top of it */
+            features: components["schemas"]["Feature"][];
+            limits: {
+                /**
+                 * Format: int64
+                 * @description Invited and active users together, null when unlimited
+                 */
+                MAX_USERS: number | null;
+            };
+            usage: {
+                /**
+                 * Format: int64
+                 * @description The invited and active users the tenant has, which may be over a limit lowered since
+                 */
+                MAX_USERS: number;
+            };
+        };
+        /**
+         * @description A feature of a plan, or one granted on top of it
+         * @enum {string}
+         */
+        Feature: "CONSOLE_USERS" | "CUSTOM_POLICY" | "CUSTOM_APPS" | "GROUPS" | "OUTBOUND_SCIM" | "DIRECTORY_IMPORT";
+        UserLimitReached: {
+            /** @enum {string} */
+            error: "user_limit_reached";
+        };
         ReauthenticationRequired: {
             /** @enum {string} */
             error: "reauthentication_required";
@@ -607,6 +678,15 @@ export interface components {
                 "application/json": components["schemas"]["ReauthenticationRequired"];
             };
         };
+        /** @description The user of the session is not an admin or the CSRF token is missing, with no body. Or the plan of the tenant lacks the feature, with `feature_required` in the body, or the login is too old, with `reauthentication_required` */
+        PaidRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["FeatureRequired"] | components["schemas"]["ReauthenticationRequired"];
+            };
+        };
         /** @description The tenant has no such user */
         UserNotFound: {
             headers: {
@@ -634,6 +714,15 @@ export interface components {
                 [name: string]: unknown;
             };
             content?: never;
+        };
+        /** @description The tenant already has as many invited and active users as its plan allows. Blocked users do not count, so blocking or erasing one makes room */
+        UserLimit: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["UserLimitReached"];
+            };
         };
         /** @description The request is over the size limit */
         TooLarge: {
@@ -695,7 +784,8 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
+            409: components["responses"]["UserLimit"];
             413: components["responses"]["TooLarge"];
             /** @description The address is not valid, or the tenant already has a user with it. The answer does not say which */
             422: {
@@ -796,7 +886,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             404: components["responses"]["UserNotFound"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["LastAdmin"];
@@ -860,6 +950,7 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["UserNotFound"];
+            409: components["responses"]["UserLimit"];
             413: components["responses"]["TooLarge"];
             /** @description The user is not blocked */
             422: {
@@ -980,6 +1071,30 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
+    getEntitlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entitlements */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Entitlements"];
+                };
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     getPolicy: {
         parameters: {
             query?: never;
@@ -1030,7 +1145,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             /** @description The policy changed since the client read it, or `If-Match` names no version of it */
             412: {
                 headers: {
@@ -1041,6 +1156,45 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             /** @description A timeout is out of bounds. The idle one is from 300 to 3600 seconds, the absolute one from the idle one to 86400 seconds. Or the policy drops passkeys of the service tenant, which the platform requires there */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            426: components["responses"]["UpgradeRequired"];
+            /** @description The request has no `If-Match` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    resetPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy is at the defaults, with its new version in `ETag`, or with the same one when it was there already */
+            204: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Refused"];
+            /** @description The policy changed since the client read it, or `If-Match` names no version of it */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1133,7 +1287,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             /** @description The tenant already has a Service Provider with this EntityID */
             409: {
                 headers: {
@@ -1249,7 +1403,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             404: components["responses"]["ServiceProviderNotFound"];
             /** @description The settings changed since the client read them, or `If-Match` names no version of them */
             412: {
@@ -1323,7 +1477,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             /** @description The tenant has no such Service Provider or no such user */
             404: {
                 headers: {

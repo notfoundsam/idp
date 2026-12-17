@@ -32,7 +32,10 @@ import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.scheduling.TenantCleanup
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserStatus
+import idp.sharedkernel.tenant.Limit
+import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
+import idp.sharedkernel.tenant.UserLimitReached
 import org.jooq.DSLContext
 import java.security.SecureRandom
 import java.time.Clock
@@ -133,43 +136,45 @@ class IdentityService(
     /** Lives here because `worker` has no use for `PasskeyService` of its own. */
     val passkeyChallengeCleanup: TenantCleanup = PasskeyChallengeCleanup()
 
-    /** The event carries no token: its handler issues one and sends it in the same transaction. */
+    /**
+     * The one way to create a user that the user limit counts. The event carries no token: its handler issues one and sends it in the
+     * same transaction.
+     */
     fun invite(
         email: String,
         role: UserRole,
         actor: Actor,
         ip: String? = null,
+        name: String? = null,
     ): UUID {
         val address = Email.of(email)
-        val id = UUID.randomUUID()
-        transaction.execute { dsl ->
-            keys.createUserKey(id)
-            val ciphertext = keys.userCipher(id).encrypt(address.value.toByteArray(), FieldContext(EMAIL_FIELD, id))
-            val user = User.invited(id, emailIndex(address.value), ciphertext, role)
-            if (!users.add(dsl, user)) throw EmailTaken()
-            profiles.add(dsl, UserProfile.empty(id))
-            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, id, user.version, IdentityEvents.INVITED))
-            audit.recordChange(AuditRecord(actor, CREATED, AuditTarget.user(id), ip, mapOf("role" to role.name)))
+        return transaction.execute { dsl ->
+            if (users.findByEmailIndex(dsl, emailIndex(address.value)) != null) throw EmailTaken()
+            ensureRoomForUser(dsl)
+            create(dsl, address, role, name, actor, ip)
         }
-        return id
     }
 
-    /** Safe to repeat: a provisioning step can die after this commits and before the step is recorded. */
-    fun inviteFirstAdmin(email: String): UUID =
-        transaction.execute { dsl ->
-            users.findByEmailIndex(dsl, emailIndex(email))?.id ?: invite(email, UserRole.TENANT_ADMIN, Actor.System)
+    /** Safe to repeat: a provisioning step can die after this commits and before the step is recorded. Exempt from the user limit. */
+    fun inviteFirstAdmin(email: String): UUID {
+        val address = Email.of(email)
+        return transaction.execute { dsl ->
+            users.findByEmailIndex(dsl, emailIndex(address.value))?.id
+                ?: create(dsl, address, UserRole.TENANT_ADMIN, name = null, Actor.System, ip = null)
         }
+    }
 
     /**
      * The way back for a tenant that lost its admin, after the customer was proved outside the system. Whoever holds [email] starts
-     * over as an invited admin, so the factors go. The caller revokes the sessions in the same transaction.
+     * over as an invited admin, so the factors go. The caller revokes the sessions in the same transaction. Exempt from the user limit,
+     * so a full tenant can still be recovered.
      */
     fun reinviteAdmin(email: String): UUID {
-        val address = Email.of(email).value
+        val address = Email.of(email)
         return transaction.execute { dsl ->
             val user =
-                users.findByEmailIndex(dsl, emailIndex(address))
-                    ?: return@execute invite(address, UserRole.TENANT_ADMIN, Actor.System)
+                users.findByEmailIndex(dsl, emailIndex(address.value))
+                    ?: return@execute create(dsl, address, UserRole.TENANT_ADMIN, name = null, Actor.System, ip = null)
             user.reinvite()
             removeFactors(dsl, user.id)
             passwordResets.delete(dsl, user.id)
@@ -382,7 +387,9 @@ class IdentityService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            users.save(dsl, load(dsl, userId).apply { unblock() })
+            val user = load(dsl, userId).apply { unblock() }
+            ensureRoomForUser(dsl)
+            users.save(dsl, user)
             audit.recordChange(AuditRecord(actor, UNBLOCKED, AuditTarget.user(userId), ip))
         }
     }
@@ -456,6 +463,8 @@ class IdentityService(
 
     fun user(id: UUID): UserView? = transaction.execute { dsl -> users.find(dsl, id)?.view() }
 
+    fun invitedOrActiveCount(): Long = transaction.execute { dsl -> users.countInvitedOrActive(dsl) }
+
     /** The admin invited at provisioning, until someone erases them. Null before that step. */
     fun firstAdmin(): UUID? = transaction.execute { dsl -> users.firstAdmin(dsl) }
 
@@ -508,6 +517,39 @@ class IdentityService(
         field: String,
         userId: UUID,
     ): String? = ciphertext?.let { decrypt(it, FieldContext(field, userId)).decodeToString() }
+
+    private fun create(
+        dsl: DSLContext,
+        address: Email,
+        role: UserRole,
+        name: String?,
+        actor: Actor,
+        ip: String?,
+    ): UUID {
+        val id = UUID.randomUUID()
+        keys.createUserKey(id)
+        val cipher = keys.userCipher(id)
+        val ciphertext = cipher.encrypt(address.value.toByteArray(), FieldContext(EMAIL_FIELD, id))
+        val user = User.invited(id, emailIndex(address.value), ciphertext, role)
+        if (!users.add(dsl, user)) throw EmailTaken()
+        val nameCiphertext = name?.let { cipher.encrypt(it.toByteArray(), FieldContext(NAME_FIELD, id)) }
+        profiles.add(dsl, UserProfile.created(id, nameCiphertext))
+        outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, id, user.version, IdentityEvents.INVITED))
+        audit.recordChange(AuditRecord(actor, CREATED, AuditTarget.user(id), ip, mapOf("role" to role.name)))
+        return id
+    }
+
+    /**
+     * Takes the lock before counting and holds it to the commit, so parallel creations at the limit let only one through. Without
+     * entitlements, as in `worker`, `ops` and the migrator, there is no limit to check: a job that creates users for a customer binds
+     * them from `TenancyService.entitlements` first.
+     */
+    private fun ensureRoomForUser(dsl: DSLContext) {
+        val context = TenantContext.current()
+        val limit = context.entitlements?.limit(Limit.MAX_USERS) ?: return
+        users.lockLimit(dsl, context.tenantId)
+        if (users.countInvitedOrActive(dsl) >= limit) throw UserLimitReached()
+    }
 
     private fun emailIndex(email: String): ByteArray = keys.blindIndex().email(email)
 

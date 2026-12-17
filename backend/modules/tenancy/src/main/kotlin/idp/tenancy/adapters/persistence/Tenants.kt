@@ -1,17 +1,38 @@
 package idp.tenancy.adapters.persistence
 
+import idp.db.jooq.platform.tables.TenantApplications.TENANT_APPLICATIONS
 import idp.db.jooq.platform.tables.TenantDomains.TENANT_DOMAINS
 import idp.db.jooq.platform.tables.Tenants.TENANTS
-import idp.db.jooq.platform.tables.records.TenantsRecord
 import idp.sharedkernel.persistence.VersionedUpdate
+import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.StoredEntitlements
 import idp.sharedkernel.tenant.TenantStatus
+import idp.tenancy.domain.Subdomain
 import idp.tenancy.domain.Tenant
+import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Record
+import org.jooq.impl.DSL
 import java.time.ZoneOffset
 import java.util.UUID
 
+/** Only the bootstrap of `ops` can apply for the reserved name, so its application marks the service tenant. */
+private val SERVICE =
+    DSL
+        .exists(
+            DSL
+                .selectOne()
+                .from(TENANT_APPLICATIONS)
+                .where(
+                    TENANT_APPLICATIONS.TENANT_ID.eq(TENANTS.ID),
+                    TENANT_APPLICATIONS.REQUESTED_SUBDOMAIN.eq(Subdomain.serviceTenant().value),
+                ),
+        ).`as`("service")
+
 internal class Tenants {
     private val versioned = VersionedUpdate(TENANTS, TENANTS.ID, TENANTS.VERSION)
+    private val entitlements = TenantEntitlements()
+    private val storedEntitlements = StoredEntitlements(TENANTS.ID)
 
     fun add(
         dsl: DSLContext,
@@ -22,26 +43,34 @@ internal class Tenants {
             .set(TENANTS.ID, tenant.id)
             .set(TENANTS.NAME, tenant.name)
             .set(TENANTS.STATUS, tenant.status.name)
+            .set(TENANTS.PLAN, tenant.entitlements.plan.name)
             .execute()
     }
 
     fun find(
         dsl: DSLContext,
         id: UUID,
-    ): Tenant? = dsl.selectFrom(TENANTS).where(TENANTS.ID.eq(id)).fetchOne(::tenant)
+    ): Tenant? = select(dsl, TENANTS.ID.eq(id)).singleOrNull()
 
     fun withKek(
         dsl: DSLContext,
         statuses: Collection<TenantStatus>,
+    ): List<Tenant> = select(dsl, TENANTS.STATUS.`in`(statuses.map { it.name }), TENANTS.KEK_URI.isNotNull)
+
+    private fun select(
+        dsl: DSLContext,
+        vararg conditions: Condition,
     ): List<Tenant> =
         dsl
-            .selectFrom(TENANTS)
-            .where(TENANTS.STATUS.`in`(statuses.map { it.name }), TENANTS.KEK_URI.isNotNull)
+            .select(listOf(TENANTS.asterisk(), SERVICE) + storedEntitlements.fields)
+            .from(TENANTS)
+            .where(*conditions)
             .orderBy(TENANTS.ID)
             .fetch(::tenant)
 
-    private fun tenant(row: TenantsRecord) =
-        Tenant(
+    private fun tenant(record: Record): Tenant {
+        val row = record.into(TENANTS)
+        return Tenant(
             row.id!!,
             row.name!!,
             TenantStatus.valueOf(row.status!!),
@@ -51,7 +80,10 @@ internal class Tenants {
             row.offboardingAfter?.toInstant(),
             row.previousKekUri,
             row.previousKekDestroyAfter?.toInstant(),
+            storedEntitlements.of(record, row.id!!, row.plan!!),
+            record.get(SERVICE),
         )
+    }
 
     fun save(
         dsl: DSLContext,
@@ -70,6 +102,19 @@ internal class Tenants {
                 TENANTS.PREVIOUS_KEK_DESTROY_AFTER to tenant.previousKekDestroyAfter?.atOffset(ZoneOffset.UTC),
             ),
         )
+
+    /** Bumps the version, so of two operators changing the same tenant at once only one wins. */
+    fun saveEntitlements(
+        dsl: DSLContext,
+        tenant: Tenant,
+        before: Entitlements,
+    ): Long {
+        val plan = tenant.entitlements.plan
+        val changes = if (plan == before.plan) emptyMap() else mapOf(TENANTS.PLAN to plan.name)
+        val version = versioned.execute(dsl, tenant.id, tenant.version, changes)
+        entitlements.save(dsl, tenant.id, before, tenant.entitlements)
+        return version
+    }
 
     fun domainExists(
         dsl: DSLContext,
