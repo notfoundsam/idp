@@ -42,6 +42,12 @@ data class Entitlements(
     /** Null when unlimited. */
     fun limit(limit: Limit): Long? = overrides[limit] ?: plan.limits[limit]
 
+    /** Every feature the tenant has, in the order of [Feature]. */
+    val features: List<Feature> get() = Feature.entries.filter(::has)
+
+    /** Every limit, null when unlimited. */
+    val limits: Map<Limit, Long?> get() = Limit.entries.associateWith(::limit)
+
     companion object {
         val DEFAULT = Entitlements(Plan.FREE)
 

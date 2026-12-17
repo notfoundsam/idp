@@ -149,8 +149,6 @@ export const ENTITY_ID_TAKEN = 'A service with the EntityID of this file is conn
 export const USER_GONE = 'A user of the selection no longer exists, so nobody was assigned. Leave them out and try again.'
 export const ROTATION_IN_PROGRESS = 'A rotation is in progress already. The page now shows it.'
 export const NO_ROTATION = 'No rotation is in progress. The page now shows the keys as they are.'
-export const USERS_FULL =
-  'Your organisation has as many invited and active users as its plan allows, so nobody can be invited or unblocked. Block or erase a user to make room.'
 
 export function useUserCard(id: Ref<string>) {
   const { admin } = useConsole()

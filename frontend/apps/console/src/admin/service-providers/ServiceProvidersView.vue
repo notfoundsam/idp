@@ -14,12 +14,14 @@ import {
   SERVICE_PROVIDERS,
   useServiceProviders,
 } from '../admin'
+import { useFeature } from '../entitlements'
 import HubBanner from '../HubBanner.vue'
 import { useAdminStore } from '../store'
 
 const { admin } = useConsole()
 const router = useRouter()
 const store = useAdminStore()
+const connects = useFeature('CUSTOM_APPS')
 const notice = ref(store.take())
 const providers = useServiceProviders()
 
@@ -71,7 +73,7 @@ function submit() {
     </template>
   </section>
 
-  <section v-if="store.has('CUSTOM_APPS')" aria-labelledby="import-heading">
+  <section v-if="connects" aria-labelledby="import-heading">
     <h2 id="import-heading">Connect a service</h2>
     <p>
       Upload the SAML metadata file the service gives you, at most 128 KiB. Only its content is read. The service starts with a persistent

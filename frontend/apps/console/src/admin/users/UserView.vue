@@ -23,6 +23,7 @@ import {
   USERS,
 } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
+import { ENTITLEMENTS, useFeature } from '../entitlements'
 import HubBanner from '../HubBanner.vue'
 import { useAdminStore } from '../store'
 
@@ -32,6 +33,7 @@ const { admin } = useConsole()
 const router = useRouter()
 const store = useAdminStore()
 const queries = useQueryClient()
+const managesUsers = useFeature('CONSOLE_USERS')
 const card = useUserCard(toRef(props, 'id'))
 const notice = ref(store.take())
 const role = ref<Role>('USER')
@@ -46,9 +48,8 @@ watch(
 
 /** A change tells what it did and reads the card anew, its status and journal included, and the count of users if it [counts]. */
 function change(run: (id: string) => Promise<unknown>, done: string, counts = false) {
-  return useChange(() => run(props.id), [USERS], () => {
+  return useChange(() => run(props.id), counts ? [USERS, ENTITLEMENTS] : [USERS], () => {
     notice.value = done
-    if (counts) void store.loadEntitlements(admin, true)
   })
 }
 
@@ -64,7 +65,7 @@ const resetMfa = change(
 /** The card leaves the cache, so going back to it shows that the user is gone rather than what they were. */
 const erase = useChange(() => admin.eraseUser(props.id), [], async () => {
   store.notice = `${card.data.value?.email ?? 'The user'} is erased.`
-  void store.loadEntitlements(admin, true)
+  void queries.invalidateQueries({ queryKey: ENTITLEMENTS })
   await router.push({ name: 'users' })
   queries.removeQueries({ queryKey: [...USERS, props.id] })
 })
@@ -98,7 +99,7 @@ function act(action: { mutate: (variables: undefined) => void }) {
         <ProblemMessage :error="resend.error.value" :rejected="ALREADY_ACCEPTED" />
         <button type="button" :disabled="resend.isPending.value" @click="act(resend)">Send the invitation again</button>
       </template>
-      <form v-if="store.has('CONSOLE_USERS')" data-testid="role-form" @submit.prevent="act(changeRole)">
+      <form v-if="managesUsers" data-testid="role-form" @submit.prevent="act(changeRole)">
         <label for="user-role-choice">Role</label>
         <select id="user-role-choice" v-model="role" name="role">
           <option v-for="option in ROLES" :key="option" :value="option">{{ roleOf(option) }}</option>

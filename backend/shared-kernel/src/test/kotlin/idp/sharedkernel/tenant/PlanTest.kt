@@ -93,4 +93,13 @@ class PlanTest :
         test("the default is FREE") {
             Entitlements.DEFAULT shouldBe Entitlements(Plan.FREE)
         }
+
+        test("features and limits list everything the tenant has, a limit null when unlimited") {
+            val granted = Entitlements(Plan.FREE, setOf(Feature.GROUPS, Feature.CUSTOM_APPS), mapOf(Limit.MAX_USERS to 5))
+
+            granted.features shouldBe listOf(Feature.CUSTOM_APPS, Feature.GROUPS)
+            granted.limits shouldBe mapOf(Limit.MAX_USERS to 5L)
+            Entitlements(Plan.HUB).features shouldBe Feature.entries
+            Entitlements(Plan.HUB).limits shouldBe mapOf(Limit.MAX_USERS to null)
+        }
     })

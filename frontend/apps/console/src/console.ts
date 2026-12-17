@@ -3,7 +3,7 @@ import { MutationCache, QueryCache, QueryClient, VueQueryPlugin } from '@tanstac
 import { createPinia } from 'pinia'
 import { createApp, type App, type Plugin } from 'vue'
 import { createRouter, type RouterHistory } from 'vue-router'
-import { useAdminStore } from './admin/store'
+import { ENTITLEMENTS } from './admin/entitlements'
 import ConsoleApp from './App.vue'
 import { CONSOLE, LOGIN_PATH, type Browser } from './context'
 import { resettable } from './store'
@@ -61,17 +61,17 @@ export function createConsole({ client, admin, release, browser, history }: Cons
     leaving = true
     browser.assign(LOGIN_PATH)
   }
-  const pinia = createPinia()
   /** The plan or the count of users changed since the page read them, so the page reads them anew and hides what is gone. */
   const onError = (error: unknown) => {
     signIn(error)
-    if (lacksFeature(error) || reachedUserLimit(error)) void useAdminStore(pinia).loadEntitlements(admin, true)
+    if (lacksFeature(error) || reachedUserLimit(error)) void queries.invalidateQueries({ queryKey: ENTITLEMENTS })
   }
   const queries = new QueryClient({
     queryCache: new QueryCache({ onError }),
     mutationCache: new MutationCache({ onError }),
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+  const pinia = createPinia()
   const resetStores = resettable(pinia)
   const router = createRouter({ history, routes })
 

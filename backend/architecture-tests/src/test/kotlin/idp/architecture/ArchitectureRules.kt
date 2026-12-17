@@ -122,6 +122,8 @@ object ArchitectureRules {
             "audience.admin.application.command.EndUserSessions" to "protective: ends the sessions of a user at once",
             "audience.admin.application.command.EndAllSessions" to "protective: ends every session of the tenant at once",
             "audience.admin.application.command.EraseUser" to "the right to erasure holds on every plan",
+            "audience.admin.application.command.RemoveServiceProvider" to "protective: an SP no longer trusted gets no more assertions",
+            "audience.admin.application.command.UnassignUsers" to "protective: takes access away",
             "audience.admin.application.command.ResetPolicy" to "leaves a policy saved under a former plan",
             "audience.admin.application.command.StartKeyRotation" to "keeps the signing key of every plan fresh",
             "audience.admin.application.command.CompleteKeyRotation" to "keeps the signing key of every plan fresh",

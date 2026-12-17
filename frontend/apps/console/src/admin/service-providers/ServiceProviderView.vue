@@ -31,6 +31,7 @@ import {
   useVersionedForm,
 } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
+import { useFeature } from '../entitlements'
 import HubBanner from '../HubBanner.vue'
 import { useAdminStore } from '../store'
 
@@ -45,8 +46,8 @@ const provider = useServiceProvider(id)
 const assigned = useAssignedUsers(id)
 const notice = ref(store.take())
 const current = computed(() => provider.data.value?.serviceProvider)
-const configurable = computed(() => store.has('CUSTOM_APPS'))
-const assignable = computed(() => store.has('CONSOLE_USERS'))
+const configurable = useFeature('CUSTOM_APPS')
+const assignable = useFeature('CONSOLE_USERS')
 
 const form = reactive<SpSettings>({ nameIdFormat: 'PERSISTENT', signedPart: 'ASSERTION', signatureAlgorithm: 'RSA_PSS_SHA256', attributes: [] })
 
@@ -221,26 +222,21 @@ const remove = useChange(() => admin.removeServiceProvider(props.id), [], async 
         <form v-if="assigned.data.value.length > 0" data-testid="revoke-form" @submit.prevent="act(revoke, revoking)">
           <ul>
             <li v-for="user in assigned.data.value" :key="user.id" data-testid="assigned-user">
-              <template v-if="assignable">
-                <input :id="`revoke-${user.id}`" v-model="revoking" type="checkbox" name="revoke" :value="user.id" />
-                <label :for="`revoke-${user.id}`">User {{ user.id }}</label>,
-              </template>
-              <span v-else>User {{ user.id }}</span>,
+              <input :id="`revoke-${user.id}`" v-model="revoking" type="checkbox" name="revoke" :value="user.id" />
+              <label :for="`revoke-${user.id}`">User {{ user.id }}</label>,
               <span>{{ roleOf(user.role) }}</span>,
               <span>{{ statusOf(user.status) }}</span>
               <RouterLink :to="{ name: 'user', params: { id: user.id } }">Card</RouterLink>
             </li>
           </ul>
-          <template v-if="assignable">
-            <ProblemMessage :error="revoke.error.value" />
-            <button type="submit" :disabled="revoke.isPending.value || revoking.length === 0">Revoke selected</button>
-          </template>
+          <ProblemMessage :error="revoke.error.value" />
+          <button type="submit" :disabled="revoke.isPending.value || revoking.length === 0">Revoke selected</button>
         </form>
         <p v-else data-testid="no-assigned-users">Nobody is assigned, so nobody signs in to it.</p>
       </template>
     </section>
 
-    <HubBanner v-if="!assignable" :what="IN_HUB.CONSOLE_USERS">The users above keep signing in to it.</HubBanner>
+    <HubBanner v-if="!assignable" :what="IN_HUB.CONSOLE_USERS">Revoking the users above stays available on every plan.</HubBanner>
     <section v-else aria-labelledby="assign-heading">
       <h2 id="assign-heading">Assign users</h2>
       <p>Find each user by the whole address and add them to the selection, then assign everyone selected at once.</p>
@@ -264,7 +260,7 @@ const remove = useChange(() => admin.removeServiceProvider(props.id), [], async 
       </template>
     </section>
 
-    <section v-if="configurable" aria-labelledby="remove-heading">
+    <section aria-labelledby="remove-heading">
       <h2 id="remove-heading">Remove</h2>
       <p>Removing the service removes every assignment to it, so its users can no longer sign in to it.</p>
       <ProblemMessage :error="remove.error.value" />

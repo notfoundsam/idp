@@ -4,6 +4,8 @@ import idp.app.login.Browser
 import idp.app.login.LoginEnvironment
 import idp.app.login.Reply
 import idp.app.login.text
+import idp.audience.admin.application.query.GetEntitlements
+import idp.audience.admin.application.query.GetEntitlementsHandler
 import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
@@ -13,6 +15,7 @@ import idp.sharedkernel.security.UserStatus
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -82,10 +85,6 @@ class AdminEntitlementsApiTest :
                         Action("invite", 201) { it.post(USERS, inviteBody(unique("invitee"), UserRole.USER)) },
                         Action("change a role", 204) { it.put("$USERS/${member()}/role", roleBody(UserRole.TENANT_ADMIN)) },
                         Action("assign to an SP", 204) { it.post("$SPS/${serviceProvider()}/users", usersBody(member())) },
-                        Action("remove from an SP", 204) {
-                            val (sp, user) = assigned()
-                            it.post("$SPS/$sp/users/removal", usersBody(user))
-                        },
                     ),
                 Feature.CUSTOM_APPS to
                     listOf(
@@ -98,7 +97,6 @@ class AdminEntitlementsApiTest :
                             val etag = it.get("$SPS/$sp").header(ETAG).shouldNotBeNull()
                             it.put("$SPS/$sp/settings", spSettingsBody(attributes = listOf("EMAIL")), IF_MATCH, etag)
                         },
-                        Action("remove an SP", 204) { it.delete("$SPS/${serviceProvider()}") },
                     ),
                 Feature.CUSTOM_POLICY to
                     listOf(
@@ -153,6 +151,11 @@ class AdminEntitlementsApiTest :
                     Action("list the SPs", 200) { it.get(SPS) },
                     Action("read an SP", 200) { it.get("$SPS/$sp") },
                     Action("list the users of an SP", 200) { it.get("$SPS/$sp/users") },
+                    Action("remove from an SP", 204) {
+                        val (assignedTo, user) = assigned()
+                        it.post("$SPS/$assignedTo/users/removal", usersBody(user))
+                    },
+                    Action("remove an SP", 204) { it.delete("$SPS/${serviceProvider()}") },
                     Action("list the signing keys", 200) { it.get("/api/admin/signing-keys") },
                     Action("start a key rotation", 201) { it.post("/api/admin/signing-keys/rotation") },
                     Action("complete a key rotation", 204) { it.post("/api/admin/signing-keys/rotation/completion") },
@@ -182,6 +185,12 @@ class AdminEntitlementsApiTest :
                     }
                 }
             }
+        }
+
+        test("are never reported without entitlements in the context, rather than reported as FREE") {
+            val handler = GetEntitlementsHandler(application.getBean(IdentityService::class.java))
+
+            shouldThrow<IllegalStateException> { acme.acting { handler.handle(GetEntitlements()) } }
         }
 
         context("the entitlements") {
@@ -304,15 +313,23 @@ class AdminEntitlementsApiTest :
                 val (browser, _) = admin("hub-inviter")
                 val blocked = member(status = "BLOCKED")
                 environment.entitle(acme, Plan.HUB)
-                environment.sql.update(
-                    "INSERT INTO ${acme.table("users")} (id, email_index, email_ciphertext, role, status) " +
-                        "SELECT gen_random_uuid(), decode(md5(random()::text || g), 'hex'), decode('00', 'hex'), 'USER', 'ACTIVE' " +
-                        "FROM generate_series(1, ?) g",
-                    FREE_LIMIT - environment.invitedOrActive(),
-                )
-
-                browser.post(USERS, inviteBody(unique("hub-invitee"), UserRole.USER)).status shouldBe 201
-                browser.post("$USERS/$blocked/unblock").status shouldBe 204
+                val seeded =
+                    environment.sql.queryForList(
+                        "INSERT INTO ${acme.table("users")} (id, email_index, email_ciphertext, role, status) " +
+                            "SELECT gen_random_uuid(), decode(md5(random()::text || g), 'hex'), decode('00', 'hex'), 'USER', 'ACTIVE' " +
+                            "FROM generate_series(1, ?) g RETURNING id",
+                        UUID::class.java,
+                        FREE_LIMIT - environment.invitedOrActive(),
+                    )
+                try {
+                    browser.post(USERS, inviteBody(unique("hub-invitee"), UserRole.USER)).status shouldBe 201
+                    browser.post("$USERS/$blocked/unblock").status shouldBe 204
+                } finally {
+                    environment.sql.update(
+                        "DELETE FROM ${acme.table("users")} WHERE id = ANY (?::uuid[])",
+                        seeded.joinToString(",", "{", "}"),
+                    )
+                }
             }
         }
 

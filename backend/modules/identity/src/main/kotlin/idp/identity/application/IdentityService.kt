@@ -149,6 +149,7 @@ class IdentityService(
     ): UUID {
         val address = Email.of(email)
         return transaction.execute { dsl ->
+            if (users.findByEmailIndex(dsl, emailIndex(address.value)) != null) throw EmailTaken()
             ensureRoomForUser(dsl)
             create(dsl, address, role, name, actor, ip)
         }
@@ -541,7 +542,8 @@ class IdentityService(
 
     /**
      * Takes the lock before counting and holds it to the commit, so parallel creations at the limit let only one through. Without
-     * entitlements, as in `worker`, `ops` and the migrator, there is no limit to check.
+     * entitlements, as in `worker`, `ops` and the migrator, there is no limit to check: a job that creates users for a customer binds
+     * them from `TenancyService.entitlements` first.
      */
     private fun ensureRoomForUser(dsl: DSLContext) {
         val context = TenantContext.current()

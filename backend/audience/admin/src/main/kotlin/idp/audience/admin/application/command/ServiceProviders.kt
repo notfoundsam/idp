@@ -48,7 +48,6 @@ class ChangeSpSettingsHandler(
 }
 
 /** Cannot be undone: the assignments leave with it. */
-@RequiresFeature(Feature.CUSTOM_APPS)
 class RemoveServiceProvider(
     val spId: UUID,
 ) : Command<Unit>,
@@ -81,7 +80,6 @@ class AssignUsersHandler(
     override fun handle(message: AssignUsers) = federation.assign(message.spId, message.userIds, currentAdmin(), clientIp())
 }
 
-@RequiresFeature(Feature.CONSOLE_USERS)
 class UnassignUsers(
     val spId: UUID,
     val userIds: List<UUID>,

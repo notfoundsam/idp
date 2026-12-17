@@ -23,6 +23,7 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -388,7 +389,14 @@ class OpsCliTest :
             }
 
             test("the service tenant keeps its plan") {
-                val tenant = fresh.sql.queryForObject("SELECT tenant_id FROM platform.tenant_domains", UUID::class.java)!!
+                fun serviceTenant() =
+                    fresh.sql
+                        .queryForList(
+                            "SELECT tenant_id FROM platform.tenant_domains WHERE domain = 'ops-sso.idp.test'",
+                            UUID::class.java,
+                        ).singleOrNull()
+                if (serviceTenant() == null) bootstrap.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 0
+                val tenant = serviceTenant().shouldNotBeNull()
                 fresh.sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
                 err.reset()
 

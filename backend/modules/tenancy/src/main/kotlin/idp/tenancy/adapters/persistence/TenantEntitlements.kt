@@ -6,28 +6,11 @@ import idp.sharedkernel.tenant.Entitlements
 import org.jooq.DSLContext
 import java.util.UUID
 
-/** Writes one row at a time, so a name only a newer release knows survives a change made by this one. */
+/**
+ * Writes one row at a time, so a name only a newer release knows survives a change made by this one. The tenant's version is bumped
+ * first, so no other change inserts the same grant meanwhile.
+ */
 internal class TenantEntitlements {
-    fun load(
-        dsl: DSLContext,
-        tenantId: UUID,
-        plan: String,
-    ): Entitlements {
-        val grants =
-            dsl
-                .select(TENANT_FEATURE_GRANTS.FEATURE)
-                .from(TENANT_FEATURE_GRANTS)
-                .where(TENANT_FEATURE_GRANTS.TENANT_ID.eq(tenantId))
-                .fetch(TENANT_FEATURE_GRANTS.FEATURE)
-        val overrides =
-            dsl
-                .select(TENANT_LIMIT_OVERRIDES.LIMIT_NAME, TENANT_LIMIT_OVERRIDES.VALUE)
-                .from(TENANT_LIMIT_OVERRIDES)
-                .where(TENANT_LIMIT_OVERRIDES.TENANT_ID.eq(tenantId))
-                .fetchMap(TENANT_LIMIT_OVERRIDES.LIMIT_NAME, TENANT_LIMIT_OVERRIDES.VALUE)
-        return Entitlements.stored(tenantId, plan, grants, overrides)
-    }
-
     fun save(
         dsl: DSLContext,
         tenantId: UUID,
@@ -39,7 +22,6 @@ internal class TenantEntitlements {
                 .insertInto(TENANT_FEATURE_GRANTS)
                 .set(TENANT_FEATURE_GRANTS.TENANT_ID, tenantId)
                 .set(TENANT_FEATURE_GRANTS.FEATURE, it.name)
-                .onConflictDoNothing()
                 .execute()
         }
         (before.grants - after.grants).forEach {

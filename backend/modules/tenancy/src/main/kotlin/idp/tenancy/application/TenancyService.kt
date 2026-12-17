@@ -63,7 +63,7 @@ data class TenantView(
     val offboardingAfter: Instant?,
     val previousKekUri: String? = null,
     val previousKekDestroyAfter: Instant? = null,
-    val entitlements: Entitlements = Entitlements.DEFAULT,
+    val entitlements: Entitlements,
 ) {
     /** Everything that must go to make the tenant's data unreadable, backups included. */
     val keks: List<String> get() = listOfNotNull(kekUri, previousKekUri)
@@ -393,7 +393,10 @@ class TenancyService(
         id: UUID,
     ): Tenant = tenants.find(dsl, id) ?: throw TenancyNotFound(id)
 
-    /** Nothing evicts the tenant cache of `app`, so it serves the change once the cached entry expires. */
+    /**
+     * Nothing evicts the tenant cache of `app`, so it serves the change once the cached entry expires. A change that changes nothing
+     * leaves the version, the outbox and the journal alone.
+     */
     private fun changeEntitlements(
         tenantId: UUID,
         actor: Actor.Operator,
@@ -405,6 +408,7 @@ class TenancyService(
             val tenant = load(dsl, tenantId)
             val before = tenant.entitlements
             val details = tenant.change()
+            if (tenant.entitlements == before) return@execute before
             publish(dsl, tenant, tenants.saveEntitlements(dsl, tenant, before), TenancyEvents.ENTITLEMENTS_CHANGED)
             audit.recordChange(AuditRecord(actor, action, AuditTarget.tenant(tenant.id), ip, details))
             tenant.entitlements

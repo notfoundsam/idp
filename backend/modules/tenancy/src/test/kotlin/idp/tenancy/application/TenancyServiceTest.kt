@@ -1100,6 +1100,36 @@ class TenancyServiceTest :
                 }
             }
 
+            test("a change that changes nothing leaves the version, the outbox and the journal alone") {
+                Platform().run {
+                    val tenant = active()
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR)
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    val version = ops.tenant(tenant).shouldNotBeNull().version
+                    val published = events(tenant)
+                    audit.changes.clear()
+
+                    ops.changePlan(tenant, Plan.FREE, OPERATOR)
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    ops.revokeGrant(tenant, Feature.OUTBOUND_SCIM, OPERATOR)
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR).limit(Limit.MAX_USERS) shouldBe 7
+                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR)
+                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
+
+                    ops.tenant(tenant).shouldNotBeNull().version shouldBe version + 1
+                    events(tenant) shouldBe published + TenancyEvents.ENTITLEMENTS_CHANGED
+                    audit.changes.map { it.action }.shouldContainExactly("tenant.limit_override_cleared")
+                }
+            }
+
+            test("a change that changes nothing is still refused for the service tenant") {
+                Platform().run {
+                    val tenant = tenantOf(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR))
+
+                    shouldThrow<ForbiddenTenantChange> { ops.changePlan(tenant, Plan.HUB, OPERATOR) }
+                }
+            }
+
             test("a failing audit stores nothing") {
                 Platform().run {
                     val tenant = active()

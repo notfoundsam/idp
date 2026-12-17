@@ -5,6 +5,7 @@ import idp.db.jooq.platform.tables.TenantDomains.TENANT_DOMAINS
 import idp.db.jooq.platform.tables.Tenants.TENANTS
 import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.StoredEntitlements
 import idp.sharedkernel.tenant.TenantStatus
 import idp.tenancy.domain.Subdomain
 import idp.tenancy.domain.Tenant
@@ -31,6 +32,7 @@ private val SERVICE =
 internal class Tenants {
     private val versioned = VersionedUpdate(TENANTS, TENANTS.ID, TENANTS.VERSION)
     private val entitlements = TenantEntitlements()
+    private val stored = StoredEntitlements(TENANTS.ID)
 
     fun add(
         dsl: DSLContext,
@@ -60,16 +62,13 @@ internal class Tenants {
         vararg conditions: Condition,
     ): List<Tenant> =
         dsl
-            .select(TENANTS.asterisk(), SERVICE)
+            .select(listOf(TENANTS.asterisk(), SERVICE) + stored.fields)
             .from(TENANTS)
             .where(*conditions)
             .orderBy(TENANTS.ID)
-            .fetch { tenant(dsl, it) }
+            .fetch(::tenant)
 
-    private fun tenant(
-        dsl: DSLContext,
-        record: Record,
-    ): Tenant {
+    private fun tenant(record: Record): Tenant {
         val row = record.into(TENANTS)
         return Tenant(
             row.id!!,
@@ -81,7 +80,7 @@ internal class Tenants {
             row.offboardingAfter?.toInstant(),
             row.previousKekUri,
             row.previousKekDestroyAfter?.toInstant(),
-            entitlements.load(dsl, row.id!!, row.plan!!),
+            stored.of(record, row.id!!, row.plan!!),
             record.get(SERVICE),
         )
     }

@@ -15,14 +15,14 @@ export const FACTOR_REQUIRED = 'Your organization requires this kind of sign-in.
 export const PLAN_LACKS_FEATURE = 'Your plan does not include this. The page now shows what your plan includes.'
 
 /** Blocked users do not count, so blocking or erasing one makes room. */
-export const USER_LIMIT_REACHED =
-  'Your organisation has as many invited and active users as its plan allows. Block or erase a user to make room, then try again.'
+export const USERS_FULL =
+  'Your organisation has as many invited and active users as its plan allows, so nobody can be invited or unblocked. Block or erase a user to make room.'
 
 /** What a failed call means to the user. A refusal of the input reads differently on each form, so [rejected] names it there. */
 export function messageOf(error: unknown, rejected = REJECTED): string {
   if (needsReauthentication(error)) return 'For this change, sign in again: your last sign-in is too old.'
   if (lacksFeature(error)) return PLAN_LACKS_FEATURE
-  if (reachedUserLimit(error)) return USER_LIMIT_REACHED
+  if (reachedUserLimit(error)) return USERS_FULL
   if (!(error instanceof ApiError)) return error instanceof DOMException ? 'The browser did not create a passkey. Try again.' : UNREACHABLE
   switch (error.status) {
     case 422:

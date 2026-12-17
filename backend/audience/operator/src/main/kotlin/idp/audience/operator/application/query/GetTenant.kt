@@ -3,7 +3,6 @@ package idp.audience.operator.application.query
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
 import idp.sharedkernel.bus.TransactionScope
-import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
@@ -53,13 +52,7 @@ class GetTenantHandler(
             entitlements.plan,
             entitlements.grants.sorted(),
             entitlements.overrides.toSortedMap(),
-            entitlements.effective(),
+            EffectiveEntitlements(entitlements.features, entitlements.limits),
         )
     }
-
-    private fun Entitlements.effective() =
-        EffectiveEntitlements(
-            Feature.entries.filter(::has),
-            Limit.entries.associateWith(::limit),
-        )
 }

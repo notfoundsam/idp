@@ -1,19 +1,18 @@
 <script setup lang="ts">
 import { PRECONDITION_FAILED, type VersionedPolicy } from '@idp/api-client'
 import { useMutation } from '@tanstack/vue-query'
-import { computed, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { ABSOLUTE_MAX_MINUTES, hasStatus, IDLE_MINUTES, IN_HUB, POLICY, TIMEOUTS_REFUSED, usePolicy, useVersionedForm } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
+import { useFeature } from '../entitlements'
 import HubBanner from '../HubBanner.vue'
-import { useAdminStore } from '../store'
 
 const { admin } = useConsole()
-const store = useAdminStore()
 const policy = usePolicy()
 const form = reactive({ mfaForUsers: true, passkeyRequired: false, idleMinutes: 30, absoluteMinutes: 720 })
-const editable = computed(() => store.has('CUSTOM_POLICY'))
+const editable = useFeature('CUSTOM_POLICY')
 
 function fill(read: VersionedPolicy) {
   form.mfaForUsers = read.policy.mfaForUsers

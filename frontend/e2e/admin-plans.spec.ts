@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { api } from './support/admin'
-import { acceptInvitation, atConsole, enrollTotp, FREE_ADMIN, FREE_MEMBER, GLOBEX, newBrowser, newPassword } from './support/login'
+import { acceptInvitation, atConsole, enrollTotp, FREE_ADMIN, FREE_SECOND_ADMIN, GLOBEX, newBrowser, newPassword } from './support/login'
 import { linkFromMail, mailIds } from './support/mail'
 
 const CONSOLE = `${GLOBEX}/console/`
@@ -27,7 +27,8 @@ async function card(page: Page, email: string) {
 
 /**
  * `globex` stays on FREE with a user limit of 1, which `dev-tools/e2e-invitation.sh` sets below the two admins it invites, as a
- * downgrade would leave a tenant. A plan change reaches `app` within its cache of 30 seconds, so the test waits for the limit.
+ * downgrade would leave a tenant. A plan change reaches `app` within its cache of 30 seconds, so the test waits for the limit. FREE
+ * invites nobody, so the test erases the second admin that script invited, and a run again needs the script first.
  */
 test('a FREE tenant sees read-only sections, and still blocks, re-sends an invitation and erases', async ({ page, request, browser }) => {
   test.setTimeout(150_000)
@@ -56,19 +57,19 @@ test('a FREE tenant sees read-only sections, and still blocks, re-sends an invit
   await expect(page.getByTestId('import-form')).toHaveCount(0)
   await expect(page.getByTestId('hub-banner')).toContainText('Connecting your own services')
 
-  await card(page, FREE_MEMBER)
+  await card(page, FREE_SECOND_ADMIN)
   await expect(page.getByTestId('user-status')).toContainText('Invited')
   await expect(page.getByTestId('role-form')).toHaveCount(0)
-  const earlier = await mailIds(request, FREE_MEMBER, 'You are invited')
+  const earlier = await mailIds(request, FREE_SECOND_ADMIN, 'You are invited')
   await page.getByRole('button', { name: 'Send the invitation again' }).click()
   await expect(page.getByTestId('admin-notice')).toContainText('A new invitation is on its way')
 
   const member = await newBrowser(browser)
-  await member.page.goto(await linkFromMail(request, { to: FREE_MEMBER, subject: 'You are invited', path: '/invite', skip: earlier }))
+  await member.page.goto(await linkFromMail(request, { to: FREE_SECOND_ADMIN, subject: 'You are invited', path: '/invite', skip: earlier }))
   await member.page.getByLabel('New password').fill(newPassword())
   await member.page.getByRole('button', { name: 'Set password' }).click()
   await enrollTotp(member.page)
-  await atConsole(member.page, FREE_MEMBER, GLOBEX)
+  await atConsole(member.page, FREE_SECOND_ADMIN, GLOBEX)
   await member.context.close()
 
   await page.reload()
@@ -82,6 +83,6 @@ test('a FREE tenant sees read-only sections, and still blocks, re-sends an invit
   await page.getByRole('button', { name: 'Erase user' }).click()
   await page.getByRole('button', { name: 'Erase for good' }).click()
   await expect(page).toHaveURL(`${CONSOLE}admin/users`)
-  await expect(page.getByTestId('admin-notice')).toHaveText(`${FREE_MEMBER} is erased.`)
+  await expect(page.getByTestId('admin-notice')).toHaveText(`${FREE_SECOND_ADMIN} is erased.`)
   await expect(page.getByTestId('user-count')).toContainText(`${read.usage.MAX_USERS - 1} of 1 users`)
 })

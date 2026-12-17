@@ -301,16 +301,15 @@ class AdminContractTest :
                         { browser.post(USERS, inviteBody("contract-free@acme.test", UserRole.USER)) },
                     Triple(PUT, ROLE, Feature.CONSOLE_USERS) to { browser.put(ROLE.of(id), roleBody(UserRole.USER)) },
                     Triple(POST, SP_USERS, Feature.CONSOLE_USERS) to { browser.post(SP_USERS.of(id), usersBody(id)) },
-                    Triple(POST, SP_REMOVAL, Feature.CONSOLE_USERS) to { browser.post(SP_REMOVAL.of(id), usersBody(id)) },
                     Triple(POST, SPS, Feature.CUSTOM_APPS) to { browser.multipart(SPS, metadataForm("Free", content)) },
                     Triple(PUT, SP_SETTINGS, Feature.CUSTOM_APPS) to
                         { browser.put(SP_SETTINGS.of(id), spSettingsBody(), IF_MATCH, version) },
-                    Triple(DELETE, SP, Feature.CUSTOM_APPS) to { browser.delete(SP.of(id)) },
                     Triple(PUT, POLICY, Feature.CUSTOM_POLICY) to { browser.put(POLICY, policyBody(), IF_MATCH, version) },
                 ).forEach { (operation, call) ->
                     val (method, template, feature) = operation
                     val reply = call().conforms(method, template)
                     reply.status shouldBe 403
+                    reply.json().text("error") shouldBe "feature_required"
                     reply.json().text("feature") shouldBe feature.name
                 }
             } finally {

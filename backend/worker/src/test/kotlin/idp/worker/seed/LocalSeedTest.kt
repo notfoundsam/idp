@@ -98,12 +98,15 @@ class LocalSeedTest :
                         "SELECT d.domain, t.plan FROM platform.tenant_domains d JOIN platform.tenants t ON t.id = d.tenant_id",
                     ).associate { it["domain"] to it["plan"] }
 
-            test("acme and the service tenant are on HUB, globex on FREE, and the operator journal says who moved acme") {
-                plans() shouldBe mapOf("acme.idp.test" to "HUB", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
+            fun seedPlanChanges(): Int =
                 jdbc.queryForObject(
                     "SELECT count(*) FROM platform.operator_audit WHERE action = 'tenant.plan_changed' AND actor LIKE '%local-seed%'",
                     Int::class.java,
-                ) shouldBe 1
+                )!!
+
+            test("acme and the service tenant are on HUB, globex on FREE, and the operator journal says who moved acme") {
+                plans() shouldBe mapOf("acme.idp.test" to "HUB", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
+                seedPlanChanges() shouldBe 1
             }
 
             test("the service tenant becomes the IdP of ops, with its first operator assigned") {
@@ -138,13 +141,28 @@ class LocalSeedTest :
 
             test("a restart changes nothing") {
                 val keys = tenantIds().associateWith(::wrappedKey)
+                val planChanges = seedPlanChanges()
 
                 runApplication<WorkerApplication>(*arguments).close()
 
                 tenants() shouldContainExactlyInAnyOrder LOCAL_TENANTS
                 jdbc.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 3
                 plans()["acme.idp.test"] shouldBe "HUB"
+                seedPlanChanges() shouldBe planChanges
                 tenantIds().forEach { id -> wrappedKey(id) shouldBe keys[id] }
+            }
+
+            test("a restart puts acme back on HUB when a start before never got there, and leaves globex on FREE") {
+                jdbc.update(
+                    "UPDATE platform.tenants SET plan = 'FREE' WHERE id = " +
+                        "(SELECT tenant_id FROM platform.tenant_domains WHERE domain = 'acme.idp.test')",
+                )
+                val planChanges = seedPlanChanges()
+
+                runApplication<WorkerApplication>(*arguments).close()
+
+                plans() shouldBe mapOf("acme.idp.test" to "HUB", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
+                seedPlanChanges() shouldBe planChanges + 1
             }
 
             test("acme gets the users, the SimpleSAMLphp SP and one assignment, also after the restart") {

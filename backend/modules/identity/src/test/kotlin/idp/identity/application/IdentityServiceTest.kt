@@ -58,6 +58,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val EMAIL = "ada.lovelace@acme.test"
 private const val NAME = "Ada Lovelace"
@@ -65,6 +66,7 @@ private const val PHONE = "+81 90 1234 5678"
 private const val IP = "198.51.100.7"
 private const val WAIT_SECONDS = 30L
 private const val FREE_LIMIT = 100
+private const val POLL_MILLIS = 10L
 private val ADMIN = Actor.User(UUID.randomUUID())
 private val KEY_CACHE_TTL: Duration = Duration.ofMinutes(1)
 private val TTL: Duration = Duration.ofHours(72)
@@ -105,6 +107,13 @@ private class Identity {
     }
 
     fun <T> TenantContext.acting(block: IdentityService.() -> T): T = TenantContext.with(this) { service.block() }
+
+    fun waitingForLock(): Boolean =
+        sql.queryForObject(
+            "SELECT exists (SELECT FROM pg_locks l JOIN pg_database d ON d.oid = l.database " +
+                "WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = current_database())",
+            Boolean::class.java,
+        ) == true
 
     fun TenantContext.table(name: String) = "\"${TenantSchema(tenantId).name}\".$name"
 
@@ -394,13 +403,29 @@ class IdentityServiceTest :
                 }
             }
 
+            test("a full tenant inviting an address it already has hears that the address is taken") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    tenant.invite("grace@acme.example")
+                    tenant.seed(FREE_LIMIT - 1)
+
+                    shouldThrow<EmailTaken> { tenant.invite("grace@acme.example") }
+                    shouldThrow<UserLimitReached> { tenant.invite("edsger@acme.example") }
+                }
+            }
+
             test("two parallel creations at 99 let only one through") {
                 Identity().run {
                     val tenant = tenant().on(Plan.FREE)
                     tenant.seed(FREE_LIMIT - 1)
-                    // The audit record runs after the insert and before the commit. Both reach it only if nothing locks them apart.
-                    val bothInserted = CyclicBarrier(2)
-                    audit.onChange = { runCatching { bothInserted.await(1, TimeUnit.SECONDS) } }
+                    // The audit record runs after the insert and before the commit. The first to reach it waits there until the other
+                    // reaches it too, which only happens without the lock, or waits for the lock. A stall of either cannot fake a pass.
+                    val inserted = AtomicInteger()
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
+                    audit.onChange = {
+                        inserted.incrementAndGet()
+                        while (inserted.get() < 2 && !waitingForLock() && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS)
+                    }
 
                     val outcomes =
                         listOf("grace@acme.example", "edsger@acme.example")

@@ -684,15 +684,6 @@ export interface components {
                 "application/json": components["schemas"]["FeatureRequired"] | components["schemas"]["ReauthenticationRequired"];
             };
         };
-        /** @description The user of the session is not an admin or the CSRF token is missing, with no body, or the plan of the tenant lacks the feature, with `feature_required` in the body */
-        FeatureRefused: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["FeatureRequired"];
-            };
-        };
         /** @description The tenant has no such user */
         UserNotFound: {
             headers: {
@@ -1375,7 +1366,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["PaidRefused"];
+            403: components["responses"]["Refused"];
             404: components["responses"]["ServiceProviderNotFound"];
             422: components["responses"]["ServiceProviderManaged"];
             426: components["responses"]["UpgradeRequired"];
@@ -1520,7 +1511,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["FeatureRefused"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["ServiceProviderNotFound"];
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];

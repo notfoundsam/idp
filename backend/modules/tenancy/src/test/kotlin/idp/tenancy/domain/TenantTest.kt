@@ -17,6 +17,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import java.time.Instant
 import java.util.UUID
 
@@ -264,7 +265,7 @@ class TenantTest :
             val changes =
                 mapOf<String, Tenant.() -> Unit>(
                     "change the plan" to { changePlan(Plan.HUB) },
-                    "grant a feature" to { grantFeature(Feature.GROUPS) },
+                    "grant a feature" to { grantFeature(Feature.OUTBOUND_SCIM) },
                     "revoke a grant" to { revokeGrant(Feature.GROUPS) },
                     "override a limit" to { overrideLimit(Limit.MAX_USERS, 500) },
                     "clear a limit override" to { clearLimitOverride(Limit.MAX_USERS) },
@@ -327,7 +328,12 @@ class TenantTest :
             changes.forEach { (name, change) ->
                 listOf(ACTIVE, SUSPENDED).forEach { status ->
                     test("$name is allowed in $status") {
-                        shouldNotThrowAny { tenant(status).change() }
+                        val granted = Entitlements(Plan.FREE, setOf(Feature.GROUPS), mapOf(Limit.MAX_USERS to 5))
+                        val tenant = Tenant(UUID.randomUUID(), "Acme", status, 0, STEP, KEK, null, entitlements = granted)
+
+                        tenant.change()
+
+                        tenant.entitlements shouldNotBe granted
                     }
                 }
 

@@ -1,19 +1,24 @@
 <script setup lang="ts">
 import type { FoundUser, Role } from '@idp/api-client'
-import { useMutation } from '@tanstack/vue-query'
+import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { useLogout } from '../../logout'
-import { IN_HUB, INVITATION_REFUSED, isFull, ROLES, roleOf, statusOf, userCountOf, USERS_FULL } from '../admin'
+import { USERS_FULL } from '../../messages'
+import { IN_HUB, INVITATION_REFUSED, isFull, ROLES, roleOf, statusOf, userCountOf } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
+import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
 import HubBanner from '../HubBanner.vue'
 import { useAdminStore } from '../store'
 
 const { admin } = useConsole()
 const router = useRouter()
 const store = useAdminStore()
+const queries = useQueryClient()
+const entitlements = useEntitlements()
+const managesUsers = useFeature('CONSOLE_USERS')
 const { logout } = useLogout()
 const notice = ref(store.take())
 
@@ -38,7 +43,7 @@ const invite = useMutation({
   mutationFn: () => admin.inviteUser({ email: invitee.value.trim(), role: role.value }),
   onSuccess: async (invited) => {
     store.notice = `An invitation is on its way to ${invitee.value.trim()}.`
-    void store.loadEntitlements(admin, true)
+    void queries.invalidateQueries({ queryKey: ENTITLEMENTS })
     await router.push({ name: 'user', params: { id: invited.id } })
   },
 })
@@ -50,9 +55,9 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
 <template>
   <h1>Users</h1>
   <p v-if="notice" role="status" data-testid="admin-notice">{{ notice }}</p>
-  <template v-if="store.entitlements">
-    <p data-testid="user-count">{{ userCountOf(store.entitlements) }}, invited and active. Blocked users do not count.</p>
-    <p v-if="isFull(store.entitlements)" role="status" data-testid="user-limit">{{ USERS_FULL }}</p>
+  <template v-if="entitlements.data.value">
+    <p data-testid="user-count">{{ userCountOf(entitlements.data.value) }}, invited and active. Blocked users do not count.</p>
+    <p v-if="isFull(entitlements.data.value)" role="status" data-testid="user-limit">{{ USERS_FULL }}</p>
   </template>
 
   <section aria-labelledby="search-heading">
@@ -78,7 +83,7 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
 
   <section aria-labelledby="invite-heading">
     <h2 id="invite-heading">Invite a user</h2>
-    <form v-if="store.has('CONSOLE_USERS')" data-testid="invite-form" @submit.prevent="invite.mutate(undefined)">
+    <form v-if="managesUsers" data-testid="invite-form" @submit.prevent="invite.mutate(undefined)">
       <label for="invite-email">Email of the new user</label>
       <input id="invite-email" v-model="invitee" name="invite-email" type="email" autocomplete="off" required />
       <label for="invite-role">Role</label>

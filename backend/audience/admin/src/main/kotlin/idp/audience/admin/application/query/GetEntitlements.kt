@@ -3,7 +3,6 @@ package idp.audience.admin.application.query
 import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
-import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
@@ -25,11 +24,11 @@ class GetEntitlementsHandler(
     override val messageType = GetEntitlements::class
 
     override fun handle(message: GetEntitlements): EntitlementsView {
-        val entitlements = TenantContext.current().entitlements ?: Entitlements.DEFAULT
+        val entitlements = checkNotNull(TenantContext.current().entitlements) { "The tenant filter binds the entitlements" }
         return EntitlementsView(
             entitlements.plan,
-            Feature.entries.filter(entitlements::has),
-            Limit.entries.associateWith(entitlements::limit),
+            entitlements.features,
+            entitlements.limits,
             mapOf(Limit.MAX_USERS to identity.invitedOrActiveCount().toLong()),
         )
     }

@@ -3,7 +3,7 @@
 # tenant, which first creates the user and later turns it back into an invited admin without factors. So `operator@ops-sso.test`
 # loses the passkeys it had. Older mails to an address go first, so a test finds the new one. Mailpit keeps mail only until it is
 # recreated, which this also covers. `globex` stays on FREE with a user limit of 1, below the two admins it gets here, so a test
-# finds it over the limit as after a downgrade.
+# finds it over the limit as after a downgrade. That test erases `deputy@globex.test`, so it needs this run before each run.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -42,6 +42,6 @@ reinvite ops-sso.$IDP_DOMAIN operator@ops-sso.test
 reinvite ops-sso.$IDP_DOMAIN outsider@ops-sso.test
 reinvite ops-sso.$IDP_DOMAIN onboarding@ops-sso.test
 reinvite globex.$IDP_DOMAIN admin@globex.test
-reinvite globex.$IDP_DOMAIN member@globex.test
+reinvite globex.$IDP_DOMAIN deputy@globex.test
 globex="$(tenant_of globex.$IDP_DOMAIN)"
 cli limit "$globex" MAX_USERS 1

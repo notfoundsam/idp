@@ -22,7 +22,7 @@ export const ADMIN_USER = 'admin@acme.test'
 export const SP_ADMIN = 'services@acme.test'
 /** Admins of `globex`, which stays on FREE over its user limit, invited anew like the ones of `acme`. */
 export const FREE_ADMIN = 'admin@globex.test'
-export const FREE_MEMBER = 'member@globex.test'
+export const FREE_SECOND_ADMIN = 'deputy@globex.test'
 
 /** Hex has none of the words the password policy refuses, such as parts of the address or the product name. */
 export const newPassword = () => randomBytes(16).toString('hex')

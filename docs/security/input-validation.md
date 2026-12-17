@@ -23,10 +23,12 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Time and ID of a journal cursor | `GET /api/admin/audit` | An ISO 8601 instant and a UUID | `400` |
 | Session timeouts of the policy | `PUT /api/admin/policy` | Idle 300 to 3,600 seconds, absolute from the idle one up to 86,400 (`TenantPolicy`) | `422` |
 | Page of the journal | `GET /api/admin/audit` | `limit` 1 to 100, 50 when left out | `400` |
-| `If-Match` | Policy, SP settings | A quoted version of at most 18 digits | `428` without it, `412` for another version or another form |
+| `If-Match` | Policy, its reset (`POST /api/admin/policy/reset`), SP settings | A quoted version of at most 18 digits | `428` without it, `412` for another version or another form |
 | Users of an assignment | `POST .../users`, `.../users/removal` | 1 to 500 UUIDs, none null | `400` |
 | Name of an SP | Upload | 1 to 200 characters after trimming | `422` |
 | Subdomain | Application | A DNS label in lower case, not punycode, not reserved (`Subdomain`) | `422` |
+| Plan, feature, limit | Operator API (`/api/tenants/{id}/plan`, `.../features/{feature}`, `.../limits/{limit}`) and CLI | One of the values the contract lists, in upper case | `400`, a usage error of the CLI |
+| Limit override | `PUT /api/tenants/{id}/limits/{limit}`, `cli limit` | A whole number of at least 0 (`Tenant.overrideLimit`, and a CHECK of the table) | `400` for no number, `422` for a negative one |
 | Company name | Application | Any text within the body limit. Only the operator enters it, behind VPN and IAM | |
 | SAML messages | `/saml/*` | See [limits.md](limits.md) and `AuthnRequestValidator`: one value per parameter, size, age, issuer, signature and ACS of a registered SP | Error page or SAML error at the ACS |
 
