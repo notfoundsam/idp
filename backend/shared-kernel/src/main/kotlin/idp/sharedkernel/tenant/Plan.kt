@@ -1,5 +1,6 @@
 package idp.sharedkernel.tenant
 
+import idp.sharedkernel.domain.Conflict
 import org.slf4j.LoggerFactory
 import java.util.UUID
 
@@ -17,6 +18,9 @@ enum class Feature {
 enum class Limit {
     MAX_USERS,
 }
+
+/** Lives here because the shared web layer answers for it, and every context that creates users throws it. */
+class UserLimitReached : Conflict("The tenant has reached its user limit")
 
 /** A limit a plan leaves out is unlimited. */
 enum class Plan(

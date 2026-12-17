@@ -54,8 +54,13 @@ Postgres counts these, so they hold without Valkey and with `THROTTLE_ENABLED=fa
 |---|---|---|
 | Open flows | 100,000 | `429` |
 | Accepted SAML requests waiting for the browser | 100,000 | `429` |
+| Users, invited and active | `MAX_USERS` of the plan: 100 on `FREE`, none on `HUB`. The operator can override it either way | `409 user_limit_reached` |
 
 A flow lives for 15 minutes and is one of the few rows an anonymous caller can add. The others are the challenge of a passkey, which needs a flow and expires in 5 minutes, and the event and the audit row of a reset request, which only the limits by caller bound. The tenant limit on starting flows lets in 90,000 in that time, so with Valkey up this limit cannot be reached, and nobody can shut logins out by filling it. It exists for the time Valkey is down, when it bounds the rows. Then a botnet can fill it, and every login of that tenant waits until flows expire. Other tenants do not notice, since each counts its own schema.
+
+The user limit counts invited and active users. Blocked users do not count, so blocking one makes room, and unblocking one needs room as much as creating one does. Every way of creating a user that the limit covers goes through `IdentityService.invite`, which takes a transaction-scoped advisory lock keyed by the tenant, counts, and creates in the same transaction, so two parallel creations at the last free place let one through, also behind PgBouncer in transaction mode. Unblocking takes the same lock. The check runs only where `app` bound the entitlements of the request: `worker`, `ops` and the migrator do not check it. The system paths are exempt by name as well, so the first admin of provisioning and the re-invited admin of a recovery are created in a full tenant.
+
+After a downgrade or a lowered override a tenant may hold more users than its limit. Nobody is blocked or removed, but no user is created or unblocked until the count drops below the limit. A plan change reaches `app` within the TTL of the tenant cache.
 
 ## Limits on a request
 

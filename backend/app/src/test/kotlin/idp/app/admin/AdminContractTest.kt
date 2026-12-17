@@ -10,6 +10,7 @@ import idp.federation.application.FederationService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.testing.OpenApiContract
 import idp.sharedkernel.testing.asMap
@@ -286,6 +287,27 @@ class AdminContractTest :
                     val reply = call().conforms(method, template)
                     reply.status shouldBe 403
                     reply.json().text("feature") shouldBe feature.name
+                }
+            } finally {
+                environment.entitle(environment.acme, Plan.HUB)
+            }
+        }
+
+        test("a refusal for the user limit conforms on inviting and unblocking") {
+            val (browser, _) = admin("contract-full-admin")
+            val (_, blocked) = member("contract-full-blocked")
+            browser.post(BLOCK.of(blocked)).status shouldBe 204
+            val limits = mapOf(Limit.MAX_USERS to environment.invitedOrActive())
+            environment.entitle(environment.acme, Plan.FREE, Feature.CONSOLE_USERS, limits = limits)
+            try {
+                listOf(
+                    (POST to USERS) to { browser.post(USERS, inviteBody("contract-full@acme.test", UserRole.USER)) },
+                    (POST to UNBLOCK) to { browser.post(UNBLOCK.of(blocked)) },
+                ).forEach { (operation, call) ->
+                    val (method, template) = operation
+                    val reply = call().conforms(method, template)
+                    reply.status shouldBe 409
+                    reply.json().text("error") shouldBe "user_limit_reached"
                 }
             } finally {
                 environment.entitle(environment.acme, Plan.HUB)

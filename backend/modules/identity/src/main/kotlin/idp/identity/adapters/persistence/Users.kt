@@ -9,6 +9,9 @@ import idp.sharedkernel.security.UserStatus
 import org.jooq.DSLContext
 import java.util.UUID
 
+/** Advisory locks are shared by every schema of the database: this class keeps the key apart from those of other uses. */
+private const val USER_LIMIT_LOCK = 1_746_220_115
+
 internal class Users {
     private val versioned = VersionedUpdate(USERS, USERS.ID, USERS.VERSION)
 
@@ -58,6 +61,21 @@ internal class Users {
             .orderBy(USERS.CREATED_AT, USERS.ID)
             .limit(1)
             .fetchOne(USERS.ID)
+
+    /**
+     * Held until the transaction ends, so two creations at the limit cannot both count the last free place. Transaction-scoped, so it
+     * stays safe with PgBouncer in transaction mode. Tenants whose keys collide only wait for each other.
+     */
+    fun lockLimit(
+        dsl: DSLContext,
+        tenantId: UUID,
+    ) {
+        dsl.fetch("SELECT pg_advisory_xact_lock(?, ?)", USER_LIMIT_LOCK, tenantId.hashCode())
+    }
+
+    /** What the user limit counts: a blocked user is left out. */
+    fun countInvitedOrActive(dsl: DSLContext): Int =
+        dsl.fetchCount(USERS, USERS.STATUS.`in`(UserStatus.INVITED.name, UserStatus.ACTIVE.name))
 
     /** Sorted, so two callers cannot deadlock on each other's rows. */
     fun lockActiveAdmins(dsl: DSLContext): Set<UUID> =

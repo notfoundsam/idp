@@ -13,7 +13,8 @@ info:
     removing them need the feature `CONSOLE_USERS`, registering, configuring and removing a Service Provider `CUSTOM_APPS`, and saving
     the policy `CUSTOM_POLICY`. A tenant whose plan and grants lack the feature gets 403 with `feature_required` and the feature,
     checked before the age of the login. Everything else is open on every plan, so a tenant keeps a policy saved under a former plan
-    until it resets it. A client states its version in `X-Client-Version`, every response states the backend's in `X-App-Version`, and a
+    until it resets it. Inviting a user and unblocking one get 409 with `user_limit_reached` when the tenant already has as many invited
+    and active users as its plan allows. A client states its version in `X-Client-Version`, every response states the backend's in `X-App-Version`, and a
     client older than the minimum gets 426.
 paths:
   /api/admin/users:
@@ -39,6 +40,8 @@ paths:
           $ref: "#/components/responses/NoSession"
         "403":
           $ref: "#/components/responses/PaidRefused"
+        "409":
+          $ref: "#/components/responses/UserLimit"
         "413":
           $ref: "#/components/responses/TooLarge"
         "422":
@@ -176,6 +179,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/UserNotFound"
+        "409":
+          $ref: "#/components/responses/UserLimit"
         "413":
           $ref: "#/components/responses/TooLarge"
         "422":
@@ -801,6 +806,14 @@ components:
       description: The platform manages this Service Provider, such as `ops` at the service tenant, so no admin changes it
     LastAdmin:
       description: The user is the last admin who can act, so the tenant would be left without one
+    UserLimit:
+      description: >-
+        The tenant already has as many invited and active users as its plan allows. Blocked users do not count, so blocking or erasing
+        one makes room
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/UserLimitReached"
     TooLarge:
       description: The request is over the size limit
     UpgradeRequired:
@@ -1207,6 +1220,14 @@ components:
       type: string
       description: A feature of a plan, or one granted on top of it
       enum: [CONSOLE_USERS, CUSTOM_POLICY, CUSTOM_APPS, GROUPS, OUTBOUND_SCIM, DIRECTORY_IMPORT]
+    UserLimitReached:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [user_limit_reached]
     ReauthenticationRequired:
       type: object
       additionalProperties: false

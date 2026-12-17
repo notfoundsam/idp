@@ -8,6 +8,7 @@ import idp.sharedkernel.persistence.VersionConflictException
 import idp.sharedkernel.security.AccessDeniedException
 import idp.sharedkernel.security.FeatureRequired
 import idp.sharedkernel.security.ReauthenticationRequiredException
+import idp.sharedkernel.tenant.UserLimitReached
 import idp.sharedkernel.throttle.TooManyRequestsException
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
@@ -39,6 +40,11 @@ class BusExceptionAdvice {
     @ExceptionHandler
     fun featureRequired(failure: FeatureRequired): ResponseEntity<Map<String, String>> =
         ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf("error" to "feature_required", "feature" to failure.feature.name))
+
+    /** A body of its own, so the console can tell the plan's limit from a user that changed meanwhile. */
+    @ExceptionHandler
+    fun userLimitReached(failure: UserLimitReached): ResponseEntity<Map<String, String>> =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(mapOf("error" to "user_limit_reached"))
 
     @ExceptionHandler
     fun notFound(failure: NotFound): ResponseEntity<Void> = ResponseEntity.notFound().build()

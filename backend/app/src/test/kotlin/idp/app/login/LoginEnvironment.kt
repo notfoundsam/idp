@@ -13,6 +13,7 @@ import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.migration.TenantSchema
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
@@ -129,13 +130,21 @@ class LoginEnvironment {
         tenant: TestTenant,
         plan: Plan,
         vararg grants: Feature,
+        limits: Map<Limit, Long> = emptyMap(),
     ) {
-        sql.update("UPDATE platform.tenants SET plan = ? WHERE id = ?", plan.name, tenant.context.tenantId)
-        sql.update("DELETE FROM platform.tenant_feature_grants WHERE tenant_id = ?", tenant.context.tenantId)
-        grants.forEach {
-            sql.update("INSERT INTO platform.tenant_feature_grants (tenant_id, feature) VALUES (?, ?)", tenant.context.tenantId, it.name)
+        val id = tenant.context.tenantId
+        sql.update("UPDATE platform.tenants SET plan = ? WHERE id = ?", plan.name, id)
+        sql.update("DELETE FROM platform.tenant_feature_grants WHERE tenant_id = ?", id)
+        grants.forEach { sql.update("INSERT INTO platform.tenant_feature_grants (tenant_id, feature) VALUES (?, ?)", id, it.name) }
+        sql.update("DELETE FROM platform.tenant_limit_overrides WHERE tenant_id = ?", id)
+        limits.forEach { (limit, value) ->
+            sql.update("INSERT INTO platform.tenant_limit_overrides (tenant_id, limit_name, value) VALUES (?, ?, ?)", id, limit.name, value)
         }
     }
+
+    /** What the user limit counts. */
+    fun invitedOrActive(tenant: TestTenant = acme): Long =
+        sql.queryForObject("SELECT count(*) FROM ${tenant.table("users")} WHERE status IN ('INVITED', 'ACTIVE')", Long::class.java)!!
 
     fun ConfigurableApplicationContext.audit(tenant: TestTenant = acme): List<AuditEntryView> =
         tenant.acting { (getBean(AuditLog::class.java) as AuditService).read(AUDIT_PAGE) }

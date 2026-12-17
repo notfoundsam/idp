@@ -6,9 +6,12 @@ import idp.app.login.Reply
 import idp.app.login.text
 import idp.federation.TestSp
 import idp.federation.application.FederationService
+import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.UserRole
+import idp.sharedkernel.security.UserStatus
 import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -24,6 +27,8 @@ private const val SPS = "/api/admin/service-providers"
 private const val IF_MATCH = "If-Match"
 private const val ETAG = "ETag"
 private const val FEATURE_REQUIRED = "access.feature_required"
+private const val USER_LIMIT_REACHED = "user_limit_reached"
+private const val FREE_LIMIT = 100
 
 /** An admin action and the status it answers when the tenant may take it. */
 private class Action(
@@ -175,6 +180,77 @@ class AdminEntitlementsApiTest :
                         }
                     }
                 }
+            }
+        }
+
+        context("the user limit") {
+            fun Reply.limitReached() {
+                status shouldBe 409
+                json().text("error") shouldBe USER_LIMIT_REACHED
+            }
+
+            fun full(
+                plan: Plan = Plan.FREE,
+                vararg grants: Feature,
+            ) = environment.entitle(acme, plan, *grants, limits = mapOf(Limit.MAX_USERS to environment.invitedOrActive()))
+
+            test("a full tenant refuses an invitation and creates nobody") {
+                val (browser, _) = admin("full-inviter")
+                full(Plan.FREE, Feature.CONSOLE_USERS)
+                val before = environment.invitedOrActive()
+
+                browser.post(USERS, inviteBody(unique("refused"), UserRole.USER)).limitReached()
+
+                environment.invitedOrActive() shouldBe before
+            }
+
+            test("a full tenant refuses to unblock and the user stays blocked") {
+                val (browser, _) = admin("full-unblocker")
+                val blocked = member(status = "BLOCKED")
+                full()
+
+                browser.post("$USERS/$blocked/unblock").limitReached()
+
+                acme.acting { application.getBean(IdentityService::class.java).user(blocked) }.shouldNotBeNull().status shouldBe
+                    UserStatus.BLOCKED
+            }
+
+            test("blocking a user makes room for the next") {
+                val (browser, _) = admin("full-blocker")
+                val target = member()
+                full(Plan.FREE, Feature.CONSOLE_USERS)
+
+                browser.post(USERS, inviteBody(unique("waiting"), UserRole.USER)).limitReached()
+                browser.post("$USERS/$target/block").status shouldBe 204
+                browser.post(USERS, inviteBody(unique("admitted"), UserRole.USER)).status shouldBe 201
+            }
+
+            test("a raised limit lets the invitation in") {
+                val (browser, _) = admin("raised-inviter")
+                environment.entitle(
+                    acme,
+                    Plan.FREE,
+                    Feature.CONSOLE_USERS,
+                    limits = mapOf(Limit.MAX_USERS to environment.invitedOrActive() + 1),
+                )
+
+                browser.post(USERS, inviteBody(unique("raised"), UserRole.USER)).status shouldBe 201
+                browser.post(USERS, inviteBody(unique("beyond"), UserRole.USER)).limitReached()
+            }
+
+            test("HUB invites and unblocks beyond the limit of FREE") {
+                val (browser, _) = admin("hub-inviter")
+                val blocked = member(status = "BLOCKED")
+                environment.entitle(acme, Plan.HUB)
+                environment.sql.update(
+                    "INSERT INTO ${acme.table("users")} (id, email_index, email_ciphertext, role, status) " +
+                        "SELECT gen_random_uuid(), decode(md5(random()::text || g), 'hex'), decode('00', 'hex'), 'USER', 'ACTIVE' " +
+                        "FROM generate_series(1, ?) g",
+                    FREE_LIMIT - environment.invitedOrActive(),
+                )
+
+                browser.post(USERS, inviteBody(unique("hub-invitee"), UserRole.USER)).status shouldBe 201
+                browser.post("$USERS/$blocked/unblock").status shouldBe 204
             }
         }
 

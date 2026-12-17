@@ -598,6 +598,10 @@ export interface components {
          * @enum {string}
          */
         Feature: "CONSOLE_USERS" | "CUSTOM_POLICY" | "CUSTOM_APPS" | "GROUPS" | "OUTBOUND_SCIM" | "DIRECTORY_IMPORT";
+        UserLimitReached: {
+            /** @enum {string} */
+            error: "user_limit_reached";
+        };
         ReauthenticationRequired: {
             /** @enum {string} */
             error: "reauthentication_required";
@@ -680,6 +684,15 @@ export interface components {
             };
             content?: never;
         };
+        /** @description The tenant already has as many invited and active users as its plan allows. Blocked users do not count, so blocking or erasing one makes room */
+        UserLimit: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["UserLimitReached"];
+            };
+        };
         /** @description The request is over the size limit */
         TooLarge: {
             headers: {
@@ -741,6 +754,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
             403: components["responses"]["PaidRefused"];
+            409: components["responses"]["UserLimit"];
             413: components["responses"]["TooLarge"];
             /** @description The address is not valid, or the tenant already has a user with it. The answer does not say which */
             422: {
@@ -905,6 +919,7 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["UserNotFound"];
+            409: components["responses"]["UserLimit"];
             413: components["responses"]["TooLarge"];
             /** @description The user is not blocked */
             422: {
