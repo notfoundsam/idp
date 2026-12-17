@@ -144,7 +144,7 @@ The services log one JSON object per line, so `docker compose logs app` shows JS
 
 A request span carries `tenant_id`. In Tempo, search with TraceQL, for example `{ resource.service.name = "app" && span.tenant_id = "<id>" }`. In Loki a line carries `tenant_id` and `correlation_id` as structured metadata, for example `{service_name="worker"} | correlation_id = "<id>"` follows a request into the events it published. Metrics take about a minute to appear, because they are pushed once a minute.
 
-`dev-tools/lgtm` provisions the dashboard IdP overview in the folder IdP and the alerts of `logging.md`, both read only in Grafana: change the files and restart LGTM. The alerts fire in Grafana only and send nothing.
+`dev-tools/lgtm` provisions the dashboard IdP overview in the folder IdP and the alerts of `logging.md`, both read only in Grafana: change the files and restart LGTM. The alerts fire in Grafana only and send nothing. The Services row of the dashboard reads the metrics of Micrometer, among them the latency of requests, which `app` and `ops` export as a base-2 exponential histogram that Prometheus keeps as a native one. The JVM and RED dashboards that LGTM brings expect the metric names of the OpenTelemetry Java agent and stay mostly empty.
 
 LGTM takes about 730 MiB when idle and about 790 MiB after a few hundred requests, while `app`, `worker` and `ops` take 330 to 410 MiB each. Measured on 2026-11-02 with `docker stats`.
 

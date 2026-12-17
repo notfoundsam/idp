@@ -2,11 +2,16 @@ package idp.ops
 
 import idp.sharedkernel.testing.OTLP_EXPORT
 import idp.sharedkernel.testing.OTLP_SSL_BUNDLES
+import idp.sharedkernel.testing.OtlpMetricsReceiver
 import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.shutdownBudget
 import idp.sharedkernel.throttle.RateLimiter
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.inspectors.forAll
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.maps.shouldNotBeEmpty
@@ -15,6 +20,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.micrometer.registry.otlp.OtlpMeterRegistry
+import io.opentelemetry.proto.metrics.v1.Metric
 import io.opentelemetry.sdk.trace.export.SpanExporter
 import org.springframework.boot.runApplication
 import org.springframework.boot.ssl.SslBundles
@@ -26,6 +32,7 @@ import java.net.http.HttpResponse
 import java.security.cert.X509Certificate
 import java.time.Duration
 import javax.net.ssl.SSLContext
+import kotlin.time.Duration.Companion.seconds
 
 class OpsApplicationTest :
     StringSpec({
@@ -130,6 +137,23 @@ class OpsApplicationTest :
                 val store = bundle.stores.trustStore.shouldNotBeNull()
                 store.aliases().toList().map { (store.getCertificate(it) as X509Certificate).subjectX500Principal.name } shouldBe
                     listOf("CN=Test collector CA")
+            }
+        }
+
+        "requests export a base-2 exponential histogram of their latency, and other timers no buckets" {
+            OtlpMetricsReceiver().use { collector ->
+                runApplication<OpsApplication>(*arguments, *collector.arguments).use { context ->
+                    get(context.environment.getProperty("local.server.port"), "/nothing")
+                    eventually(10.seconds) {
+                        val metrics = collector.metrics()
+                        metrics.filter { it.name == "http.server.requests" }.shouldNotBeEmpty().forAll {
+                            it.dataCase shouldBe Metric.DataCase.EXPONENTIAL_HISTOGRAM
+                        }
+                        metrics.filter { it.dataCase == Metric.DataCase.HISTOGRAM }.shouldNotBeEmpty().forAll { metric ->
+                            metric.histogram.dataPointsList.forAll { it.explicitBoundsList.shouldBeEmpty() }
+                        }
+                    }
+                }
             }
         }
     })

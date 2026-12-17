@@ -23,7 +23,7 @@ No service writes log files. `migrator` has no exporter, its lines reach the con
 | Spans | X-Ray with Transaction Search | The log group `aws/spans` |
 | Console of the collector | CloudWatch Logs | `/<env>/otel-collector` |
 
-The services send metrics as deltas (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`), as EMF takes them. Other metrics of Micrometer stop at the collector, each would cost a custom metric.
+The services send metrics as deltas (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`), as EMF takes them. Other metrics of Micrometer stop at the collector, each would cost a custom metric, and so does the histogram of request latency that `app` and `ops` export for the local dashboard.
 
 The store is apart from the services. Their task roles deny every call of CloudWatch Logs, X-Ray and CloudWatch, and their execution roles, which ECS writes the console with, deny reading, shortening and deleting lines. The collector only appends to its three groups and denies the same, and only X-Ray writes `aws/spans`. Every log group has deletion protection, so a line leaves only when its retention ends, or after somebody with rights on the account turned the protection off, which CloudTrail records.
 
