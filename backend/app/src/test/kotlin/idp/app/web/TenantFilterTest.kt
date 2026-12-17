@@ -3,6 +3,7 @@ package idp.app.web
 import idp.app.AppApplication
 import idp.sharedkernel.migration.TenantSchema
 import idp.sharedkernel.migration.TenantSchemaFactory
+import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.testing.TestDatabase
@@ -28,7 +29,8 @@ private class ProbeController(
     fun probe(): String {
         val tenant = TenantContext.current()
         val role = transaction.execute { it.fetchOne("SELECT current_user")!!.get(0).toString() }
-        return "${tenant.tenantId} ${tenant.kekUri} $role"
+        val entitlements = tenant.entitlements
+        return "${tenant.tenantId} ${tenant.kekUri} $role ${entitlements?.plan} ${entitlements?.has(Feature.GROUPS)}"
     }
 }
 
@@ -52,6 +54,7 @@ class TenantFilterTest :
         }
 
         tenant(active, "acme.idp.test", "ACTIVE")
+        owner.update("INSERT INTO platform.tenant_feature_grants (tenant_id, feature) VALUES ('$active', 'GROUPS')")
         TenantSchemaFactory(owner).create(active)
         listOf("REQUESTED", "APPROVED", "PROVISIONING", "SUSPENDED", "OFFBOARDING", "DELETED").forEach {
             tenant(UUID.randomUUID(), "${it.lowercase()}.idp.test", it)
@@ -87,11 +90,11 @@ class TenantFilterTest :
                 HttpResponse.BodyHandlers.ofString(),
             )
 
-        test("an active tenant reaches the application with its context and database role") {
+        test("an active tenant reaches the application with its context, entitlements and database role") {
             val response = get("acme.idp.test", "/probe")
 
             response.statusCode() shouldBe 200
-            response.body() shouldBe "$active hcvault://acme.idp.test ${TenantSchema(active).name}"
+            response.body() shouldBe "$active hcvault://acme.idp.test ${TenantSchema(active).name} FREE true"
         }
 
         test("the port in the Host header does not matter") {

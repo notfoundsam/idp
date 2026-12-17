@@ -5,19 +5,24 @@ import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.bus.Message
 import idp.sharedkernel.security.AccessDeniedException
+import idp.sharedkernel.security.FeatureRequired
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.ReauthenticationRequiredException
+import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.RequiresFreshAuthentication
 import idp.sharedkernel.security.SecurityConfig
 import idp.sharedkernel.security.SecurityContext
+import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.web.ClientIp
 import java.time.Clock
 import java.time.Duration
 import kotlin.reflect.KClass
 
 private const val ACCESS_DENIED = "access.denied"
+private const val FEATURE_REQUIRED = "access.feature_required"
 private const val REAUTHENTICATION_REQUIRED = "access.reauthentication_required"
 private const val MESSAGE = "message"
+private const val FEATURE = "feature"
 
 /** Runs before Transaction, so a denial needs no second connection and survives whatever happens next. */
 class SecurityDecorator(
@@ -44,6 +49,11 @@ class SecurityDecorator(
             deny(message, principal, ACCESS_DENIED)
             throw AccessDeniedException(authenticated = principal != null)
         }
+        val required = message.javaClass.getAnnotation(RequiresFeature::class.java)?.feature
+        if (required != null && TenantContext.currentOrNull()?.entitlements?.has(required) != true) {
+            deny(message, principal, FEATURE_REQUIRED, mapOf(FEATURE to required.name))
+            throw FeatureRequired(required)
+        }
         if (message is RequiresFreshAuthentication && !isFresh(principal)) {
             deny(message, principal, REAUTHENTICATION_REQUIRED)
             throw ReauthenticationRequiredException()
@@ -55,13 +65,14 @@ class SecurityDecorator(
         message: Message<*>,
         principal: Principal?,
         action: String,
+        details: Map<String, String> = emptyMap(),
     ) {
         audit.recordDenial(
             AuditRecord(
                 actor = principal?.actor ?: Actor.Anonymous,
                 action = action,
                 ip = ClientIp.currentOrNull()?.address,
-                details = mapOf(MESSAGE to message.javaClass.name),
+                details = mapOf(MESSAGE to message.javaClass.name) + details,
             ),
         )
     }

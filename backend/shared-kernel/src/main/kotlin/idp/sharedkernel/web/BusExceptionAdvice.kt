@@ -6,6 +6,7 @@ import idp.sharedkernel.domain.Expired
 import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.persistence.VersionConflictException
 import idp.sharedkernel.security.AccessDeniedException
+import idp.sharedkernel.security.FeatureRequired
 import idp.sharedkernel.security.ReauthenticationRequiredException
 import idp.sharedkernel.throttle.TooManyRequestsException
 import org.springframework.http.HttpHeaders
@@ -29,10 +30,15 @@ class BusExceptionAdvice {
     fun accessDenied(failure: AccessDeniedException): ResponseEntity<Void> =
         ResponseEntity.status(if (failure.authenticated) HttpStatus.FORBIDDEN else HttpStatus.UNAUTHORIZED).build()
 
-    /** The only refusal with a body: 403 alone cannot tell a client that logging in again would help. */
+    /** A refusal with a body: 403 alone cannot tell a client that logging in again would help. */
     @ExceptionHandler
     fun reauthenticationRequired(failure: ReauthenticationRequiredException): ResponseEntity<Map<String, String>> =
         ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf("error" to "reauthentication_required"))
+
+    /** Names the feature, so the console can tell a plan limit from a missing role. */
+    @ExceptionHandler
+    fun featureRequired(failure: FeatureRequired): ResponseEntity<Map<String, String>> =
+        ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf("error" to "feature_required", "feature" to failure.feature.name))
 
     @ExceptionHandler
     fun notFound(failure: NotFound): ResponseEntity<Void> = ResponseEntity.notFound().build()
