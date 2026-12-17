@@ -30,6 +30,9 @@ export default defineConfig(
       'no-new-func': 'error',
       'no-script-url': 'error',
       'vue/no-v-html': 'error',
+      'vue/no-static-inline-styles': 'error',
+      // The primitives of @idp/ui are named as the design system names them; a template tells <Button> from <button> by its case.
+      'vue/multi-word-component-names': ['error', { ignores: ['Badge', 'Banner', 'Button', 'Field', 'Logo', 'Meter', 'Section'] }],
       'no-restricted-syntax': [
         'error',
         { selector: "CallExpression[callee.property.name='addEventListener'][arguments.0.value='message']", message: NO_MESSAGES },

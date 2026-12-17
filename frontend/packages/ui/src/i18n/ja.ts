@@ -3,6 +3,9 @@ import type { en } from './en'
 
 export const ja: Messages<typeof en> = {
   'language.label': '言語',
+  'logo.label': 'ID プロバイダー',
+  'meter.usage': '{used} / {limit}',
+  'meter.unlimited': '{used}（上限なし）',
   'newPassword.label': '新しいパスワード',
   'newPassword.rules': '{min}〜{max}文字で入力してください。{recommended}文字以上を推奨します。ランダムな単語をいくつか並べると、長くて覚えやすいパスワードになります。よく使われるパスワードや、名前、メールアドレス、このサービスの名前を含むパスワードは使用できません。',
   'problem.rejected': 'うまくいきませんでした。入力内容を確認して、もう一度お試しください。',

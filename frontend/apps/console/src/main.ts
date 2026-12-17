@@ -1,3 +1,4 @@
+import '@idp/ui/styles'
 import { browserPage, createAccountClient, createAdminClient, createReloader, Release, reloadOnChunkError } from '@idp/api-client'
 import { passkeysSupported } from '@idp/ui'
 import { reactive } from 'vue'

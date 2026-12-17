@@ -1,6 +1,9 @@
 /** The texts of `@idp/ui` in English, the dictionary the others follow. */
 export const en = {
   'language.label': 'Language',
+  'logo.label': 'Identity provider',
+  'meter.usage': '{used} of {limit}',
+  'meter.unlimited': '{used}, unlimited',
   'newPassword.label': 'New password',
   'newPassword.rules': 'Use {min} to {max} characters, {recommended} or more is recommended: a few random words are long and easy to remember. A common password, or one that contains your name, your email address or the name of this service, is refused.',
   'problem.rejected': 'That did not work. Check what you entered and try again.',

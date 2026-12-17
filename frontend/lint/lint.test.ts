@@ -31,6 +31,12 @@ describe('the lint refuses', () => {
     expect(await problems('<template><p v-html="text"></p></template>', 'apps/login/src/LintFixture.vue')).toContain('vue/no-v-html')
   })
 
+  test('a static inline style, which the CSP of the pages blocks', async () => {
+    expect(await problems('<template><p style="color: red">text</p></template>', 'apps/login/src/LintFixture.vue')).toContain(
+      'vue/no-static-inline-styles',
+    )
+  })
+
   test('loose equality in a component', async () => {
     const code = '<script setup lang="ts">\nconst a: unknown = 1\nexport const same = a == 1\n</script>\n<template><p /></template>'
     expect(await problems(code, 'apps/login/src/LintFixture.vue')).toContain('eqeqeq')
@@ -44,6 +50,11 @@ describe('the lint accepts', () => {
 
   test('text bound in a template', async () => {
     expect(await problems('<template><p>{{ text }}</p></template>', 'apps/login/src/LintFixture.vue')).toEqual([])
+  })
+
+  test('a style bound to a value, which the CSSOM sets past the CSP', async () => {
+    const code = '<script setup lang="ts">\nconst width = 1\n</script>\n<template><p :style="{ width: `${width}px` }">text</p></template>'
+    expect(await problems(code, 'apps/login/src/LintFixture.vue')).toEqual([])
   })
 
   test('generated code, which it does not read', async () => {
