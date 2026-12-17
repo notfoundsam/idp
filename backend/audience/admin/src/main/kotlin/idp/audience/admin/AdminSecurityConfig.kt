@@ -2,13 +2,14 @@ package idp.audience.admin
 
 import idp.audience.admin.application.command.AssignUsers
 import idp.audience.admin.application.command.BlockUser
-import idp.audience.admin.application.command.ChangeRole
 import idp.audience.admin.application.command.ChangeSpSettings
 import idp.audience.admin.application.command.CompleteKeyRotation
+import idp.audience.admin.application.command.DemoteToUser
 import idp.audience.admin.application.command.EndAllSessions
 import idp.audience.admin.application.command.EndUserSessions
 import idp.audience.admin.application.command.EraseUser
 import idp.audience.admin.application.command.InviteUser
+import idp.audience.admin.application.command.PromoteToAdmin
 import idp.audience.admin.application.command.RegisterServiceProvider
 import idp.audience.admin.application.command.RemoveServiceProvider
 import idp.audience.admin.application.command.ResendInvitation
@@ -52,7 +53,8 @@ object AdminSecurityConfig : SecurityConfig {
             GetUserCard::class to MANAGE_USERS,
             InviteUser::class to MANAGE_USERS,
             ResendInvitation::class to MANAGE_USERS,
-            ChangeRole::class to MANAGE_USERS,
+            PromoteToAdmin::class to MANAGE_USERS,
+            DemoteToUser::class to MANAGE_USERS,
             BlockUser::class to MANAGE_USERS,
             UnblockUser::class to MANAGE_USERS,
             EraseUser::class to MANAGE_USERS,

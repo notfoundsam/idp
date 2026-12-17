@@ -15,18 +15,34 @@ import java.util.UUID
  * An admin role outlives the session that granted it, so a stolen session alone must not be enough.
  */
 @RequiresFeature(Feature.CONSOLE_USERS)
-class ChangeRole(
+class PromoteToAdmin(
     val userId: UUID,
-    val role: UserRole,
 ) : Command<Unit>,
     RequiresFreshAuthentication
 
-class ChangeRoleHandler(
+class PromoteToAdminHandler(
     private val identity: IdentityService,
-) : MessageHandler<ChangeRole, Unit> {
-    override val messageType = ChangeRole::class
+) : MessageHandler<PromoteToAdmin, Unit> {
+    override val messageType = PromoteToAdmin::class
 
-    override fun handle(message: ChangeRole) = identity.changeRole(message.userId, message.role, currentAdmin(), clientIp())
+    override fun handle(message: PromoteToAdmin) = identity.changeRole(message.userId, UserRole.TENANT_ADMIN, currentAdmin(), clientIp())
+}
+
+/**
+ * Free on every plan, so a downgraded tenant can still take the role from a co-admin. The live sessions of the user lose it on
+ * their next request. A stolen session alone must not oust the other admins.
+ */
+class DemoteToUser(
+    val userId: UUID,
+) : Command<Unit>,
+    RequiresFreshAuthentication
+
+class DemoteToUserHandler(
+    private val identity: IdentityService,
+) : MessageHandler<DemoteToUser, Unit> {
+    override val messageType = DemoteToUser::class
+
+    override fun handle(message: DemoteToUser) = identity.changeRole(message.userId, UserRole.USER, currentAdmin(), clientIp())
 }
 
 class BlockUser(

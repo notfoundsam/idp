@@ -63,6 +63,10 @@ class AdminEntitlementsApiTest :
         fun member(status: String = "ACTIVE"): UUID =
             with(environment) { application.user(unique("member"), password = null, status = status, role = UserRole.USER) }
 
+        fun coAdmin(): UUID = with(environment) { application.user(unique("co-admin"), password = null, role = UserRole.TENANT_ADMIN) }
+
+        fun roleOf(user: UUID) = acme.acting { application.getBean(IdentityService::class.java).user(user) }.shouldNotBeNull().role
+
         fun serviceProvider(): UUID =
             acme.acting {
                 val metadata = TestSp("https://${UUID.randomUUID()}.example/saml").metadata().toByteArray()
@@ -83,7 +87,7 @@ class AdminEntitlementsApiTest :
                 Feature.CONSOLE_USERS to
                     listOf(
                         Action("invite", 201) { it.post(USERS, inviteBody(unique("invitee"), UserRole.USER)) },
-                        Action("change a role", 204) { it.put("$USERS/${member()}/role", roleBody(UserRole.TENANT_ADMIN)) },
+                        Action("make a user an admin", 204) { it.put("$USERS/${member()}/role", roleBody(UserRole.TENANT_ADMIN)) },
                         Action("assign to an SP", 204) { it.post("$SPS/${serviceProvider()}/users", usersBody(member())) },
                     ),
                 Feature.CUSTOM_APPS to
@@ -144,6 +148,7 @@ class AdminEntitlementsApiTest :
                     Action("unblock", 204) { it.post("$USERS/$target/unblock") },
                     Action("reset MFA", 204) { it.post("$USERS/$target/mfa-reset") },
                     Action("end the sessions of a user", 204) { it.delete("$USERS/$target/sessions") },
+                    Action("make an admin a user", 204) { it.put("$USERS/${coAdmin()}/role", roleBody(UserRole.USER)) },
                     Action("erase", 204) { it.delete("$USERS/$target") },
                     Action("read the journal", 200) { it.get("/api/admin/audit") },
                     Action("read the policy", 200) { it.get(POLICY) },
@@ -161,6 +166,32 @@ class AdminEntitlementsApiTest :
                     Action("complete a key rotation", 204) { it.post("/api/admin/signing-keys/rotation/completion") },
                     Action("end every session", 204) { it.delete("/api/admin/sessions") },
                 ).forEach { action -> withClue(action.name) { action.call(browser).status shouldBe action.succeeds } }
+            }
+
+            test("an admin is made a user and it is audited, and the user is not made an admin again") {
+                val (browser, admin) = admin("free-demoter")
+                val target = coAdmin()
+                environment.entitle(acme, Plan.FREE)
+
+                browser.put("$USERS/$target/role", roleBody(UserRole.USER)).status shouldBe 204
+                browser.put("$USERS/$target/role", roleBody(UserRole.TENANT_ADMIN)).refusedFor(Feature.CONSOLE_USERS)
+
+                roleOf(target) shouldBe UserRole.USER
+                audit(admin).filter { it.action == "user.role_changed" }.map { it.details } shouldBe
+                    listOf(mapOf("from" to "TENANT_ADMIN", "to" to "USER"))
+            }
+
+            test("taking the admin role away still needs a fresh login") {
+                val (browser, admin) = admin("aged-demoter")
+                val target = coAdmin()
+                environment.entitle(acme, Plan.FREE)
+                environment.age(admin)
+
+                val reply = browser.put("$USERS/$target/role", roleBody(UserRole.USER))
+
+                reply.status shouldBe 403
+                reply.json().text("error") shouldBe "reauthentication_required"
+                roleOf(target) shouldBe UserRole.TENANT_ADMIN
             }
         }
 

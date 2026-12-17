@@ -3,7 +3,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { PLAN_LACKS_FEATURE, USERS_FULL } from '../messages'
 import { adminAt, button, click, consoleAt, factorsWith, FREE, HUB, refused, sessionsOf, settle, submit } from '../testing'
-import { isFull, userCountOf } from './admin'
+import { isFull, LAST_ADMIN, userCountOf } from './admin'
 import { ENTITLEMENTS } from './entitlements'
 
 let mounted: VueWrapper | null = null
@@ -242,6 +242,29 @@ describe('the card of a user on FREE', () => {
     expect(hasText(wrapper, 'Erase user')).toBe(true)
     await click(wrapper, 'Send the invitation again')
     expect(page.called('resendInvitation')).toHaveLength(1)
+  })
+
+  test('of an admin takes the admin role away, refused only for the last admin, and then offers no role change', async () => {
+    const page = await adminAt(`/admin/users/${ID}`, FREE)
+    page.answer('getUser', cardWith({ role: 'TENANT_ADMIN' }), cardWith())
+    page.answer('changeRole', refused(422), undefined)
+    const wrapper = await start(page)
+    expect(banners(wrapper)).toHaveLength(1)
+    expect(button(wrapper, 'Change role').element.disabled).toBe(true)
+
+    await wrapper.get('#user-role-choice').setValue('USER')
+    await submit(wrapper, 'role-form')
+    expect(wrapper.get('[data-testid="role-form"] [role="alert"]').text()).toBe(LAST_ADMIN)
+    expect(wrapper.get('[data-testid="user-role"]').text()).toBe('Admin')
+
+    await submit(wrapper, 'role-form')
+    expect(page.called('changeRole').map((it) => it.args)).toEqual([
+      [ID, 'USER'],
+      [ID, 'USER'],
+    ])
+    expect(wrapper.get('[data-testid="user-role"]').text()).toBe('User')
+    expect(has(wrapper, '[data-testid="role-form"]')).toBe(false)
+    expect(banners(wrapper)).toHaveLength(1)
   })
 
   test('blocking reads the count anew, and an unblock over the limit says why', async () => {

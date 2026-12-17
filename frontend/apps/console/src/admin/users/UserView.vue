@@ -99,7 +99,7 @@ function act(action: { mutate: (variables: undefined) => void }) {
         <ProblemMessage :error="resend.error.value" :rejected="ALREADY_ACCEPTED" />
         <button type="button" :disabled="resend.isPending.value" @click="act(resend)">Send the invitation again</button>
       </template>
-      <form v-if="managesUsers" data-testid="role-form" @submit.prevent="act(changeRole)">
+      <form v-if="managesUsers || card.data.value.role === 'TENANT_ADMIN'" data-testid="role-form" @submit.prevent="act(changeRole)">
         <label for="user-role-choice">Role</label>
         <select id="user-role-choice" v-model="role" name="role">
           <option v-for="option in ROLES" :key="option" :value="option">{{ roleOf(option) }}</option>
@@ -107,7 +107,7 @@ function act(action: { mutate: (variables: undefined) => void }) {
         <ProblemMessage :error="changeRole.error.value" :rejected="LAST_ADMIN" />
         <button type="submit" :disabled="changeRole.isPending.value || role === card.data.value.role">Change role</button>
       </form>
-      <HubBanner v-else :what="IN_HUB.CONSOLE_USERS" />
+      <HubBanner v-if="!managesUsers" :what="IN_HUB.CONSOLE_USERS">Taking the admin role away stays available on every plan.</HubBanner>
       <template v-if="card.data.value.status === 'ACTIVE'">
         <ProblemMessage :error="block.error.value" :rejected="BLOCK_REFUSED" />
         <button type="button" :disabled="block.isPending.value" @click="act(block)">Block</button>

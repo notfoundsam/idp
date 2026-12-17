@@ -299,7 +299,7 @@ class AdminContractTest :
                 listOf(
                     Triple(POST, USERS, Feature.CONSOLE_USERS) to
                         { browser.post(USERS, inviteBody("contract-free@acme.test", UserRole.USER)) },
-                    Triple(PUT, ROLE, Feature.CONSOLE_USERS) to { browser.put(ROLE.of(id), roleBody(UserRole.USER)) },
+                    Triple(PUT, ROLE, Feature.CONSOLE_USERS) to { browser.put(ROLE.of(id), roleBody(UserRole.TENANT_ADMIN)) },
                     Triple(POST, SP_USERS, Feature.CONSOLE_USERS) to { browser.post(SP_USERS.of(id), usersBody(id)) },
                     Triple(POST, SPS, Feature.CUSTOM_APPS) to { browser.multipart(SPS, metadataForm("Free", content)) },
                     Triple(PUT, SP_SETTINGS, Feature.CUSTOM_APPS) to

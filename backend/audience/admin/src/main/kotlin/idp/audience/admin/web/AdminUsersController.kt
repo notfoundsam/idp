@@ -1,11 +1,12 @@
 package idp.audience.admin.web
 
 import idp.audience.admin.application.command.BlockUser
-import idp.audience.admin.application.command.ChangeRole
+import idp.audience.admin.application.command.DemoteToUser
 import idp.audience.admin.application.command.EndAllSessions
 import idp.audience.admin.application.command.EndUserSessions
 import idp.audience.admin.application.command.EraseUser
 import idp.audience.admin.application.command.InviteUser
+import idp.audience.admin.application.command.PromoteToAdmin
 import idp.audience.admin.application.command.ResendInvitation
 import idp.audience.admin.application.command.ResetMfa
 import idp.audience.admin.application.command.UnblockUser
@@ -138,7 +139,12 @@ class AdminUsersController(
     fun changeRole(
         @PathVariable id: UUID,
         @RequestBody request: RoleChangeRequest,
-    ) = commands.dispatch(ChangeRole(id, request.role))
+    ) = commands.dispatch(
+        when (request.role) {
+            UserRole.TENANT_ADMIN -> PromoteToAdmin(id)
+            UserRole.USER -> DemoteToUser(id)
+        },
+    )
 
     @PostMapping("/users/{id}/block")
     @ResponseStatus(HttpStatus.NO_CONTENT)

@@ -30,7 +30,7 @@ async function card(page: Page, email: string) {
  * downgrade would leave a tenant. A plan change reaches `app` within its cache of 30 seconds, so the test waits for the limit. FREE
  * invites nobody, so the test erases the second admin that script invited, and a run again needs the script first.
  */
-test('a FREE tenant sees read-only sections, and still blocks, re-sends an invitation and erases', async ({ page, request, browser }) => {
+test('a FREE tenant sees read-only sections, and still re-sends an invitation, takes the admin role away, blocks and erases', async ({ page, request, browser }) => {
   test.setTimeout(150_000)
   await acceptInvitation(page, request, FREE_ADMIN)
   await enrollTotp(page)
@@ -59,7 +59,7 @@ test('a FREE tenant sees read-only sections, and still blocks, re-sends an invit
 
   await card(page, FREE_SECOND_ADMIN)
   await expect(page.getByTestId('user-status')).toContainText('Invited')
-  await expect(page.getByTestId('role-form')).toHaveCount(0)
+  await expect(page.getByTestId('role-form')).toBeVisible()
   const earlier = await mailIds(request, FREE_SECOND_ADMIN, 'You are invited')
   await page.getByRole('button', { name: 'Send the invitation again' }).click()
   await expect(page.getByTestId('admin-notice')).toContainText('A new invitation is on its way')
@@ -74,6 +74,10 @@ test('a FREE tenant sees read-only sections, and still blocks, re-sends an invit
 
   await page.reload()
   await expect(page.getByTestId('user-status')).toHaveText('Active')
+  await page.getByLabel('Role', { exact: true }).selectOption('USER')
+  await page.getByRole('button', { name: 'Change role' }).click()
+  await expect(page.getByTestId('user-role')).toHaveText('User')
+  await expect(page.getByTestId('role-form')).toHaveCount(0)
   await page.getByRole('button', { name: 'Block' }).click()
   await expect(page.getByTestId('user-status')).toHaveText('Blocked')
   await page.getByRole('button', { name: 'Unblock' }).click()

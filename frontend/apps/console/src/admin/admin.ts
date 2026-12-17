@@ -129,7 +129,7 @@ export const isFull = ({ limits, usage }: Entitlements) => limits.MAX_USERS !== 
 
 /** What each paid part of the console does, as the banner names it where the plan lacks it. */
 export const IN_HUB = {
-  CONSOLE_USERS: 'Inviting users, changing their roles and assigning them to services here.',
+  CONSOLE_USERS: 'Inviting users, making them admins and assigning them to services here.',
   CUSTOM_POLICY: 'Choosing the sign-in and session policy.',
   CUSTOM_APPS: 'Connecting your own services and changing their settings.',
 } as const

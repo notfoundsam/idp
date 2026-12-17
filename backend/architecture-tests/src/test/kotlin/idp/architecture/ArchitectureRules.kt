@@ -121,6 +121,7 @@ object ArchitectureRules {
             "audience.admin.application.command.ResendInvitation" to "recovers a user the product created",
             "audience.admin.application.command.EndUserSessions" to "protective: ends the sessions of a user at once",
             "audience.admin.application.command.EndAllSessions" to "protective: ends every session of the tenant at once",
+            "audience.admin.application.command.DemoteToUser" to "protective: takes the admin role away",
             "audience.admin.application.command.EraseUser" to "the right to erasure holds on every plan",
             "audience.admin.application.command.RemoveServiceProvider" to "protective: an SP no longer trusted gets no more assertions",
             "audience.admin.application.command.UnassignUsers" to "protective: takes access away",

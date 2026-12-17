@@ -4,13 +4,14 @@ import idp.audience.admin.AdminSecurityConfig
 import idp.audience.admin.AdminThrottleConfig
 import idp.audience.admin.application.command.AssignUsersHandler
 import idp.audience.admin.application.command.BlockUserHandler
-import idp.audience.admin.application.command.ChangeRoleHandler
 import idp.audience.admin.application.command.ChangeSpSettingsHandler
 import idp.audience.admin.application.command.CompleteKeyRotationHandler
+import idp.audience.admin.application.command.DemoteToUserHandler
 import idp.audience.admin.application.command.EndAllSessionsHandler
 import idp.audience.admin.application.command.EndUserSessionsHandler
 import idp.audience.admin.application.command.EraseUserHandler
 import idp.audience.admin.application.command.InviteUserHandler
+import idp.audience.admin.application.command.PromoteToAdminHandler
 import idp.audience.admin.application.command.RegisterServiceProviderHandler
 import idp.audience.admin.application.command.RemoveServiceProviderHandler
 import idp.audience.admin.application.command.ResendInvitationHandler
@@ -61,7 +62,10 @@ class AdminConfiguration {
     fun resendInvitationHandler(identity: IdentityService) = ResendInvitationHandler(identity)
 
     @Bean
-    fun changeRoleHandler(identity: IdentityService) = ChangeRoleHandler(identity)
+    fun promoteToAdminHandler(identity: IdentityService) = PromoteToAdminHandler(identity)
+
+    @Bean
+    fun demoteToUserHandler(identity: IdentityService) = DemoteToUserHandler(identity)
 
     @Bean
     fun blockUserHandler(

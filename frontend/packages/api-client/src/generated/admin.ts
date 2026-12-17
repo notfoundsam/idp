@@ -64,7 +64,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change the role of a user, which a live session of theirs follows on its next request */
+        /**
+         * Change the role of a user, which a live session of theirs follows on its next request
+         * @description Making a user an admin needs `CONSOLE_USERS`. Taking the admin role away is free on every plan, so a downgraded tenant can still take it from a co-admin.
+         */
         put: operations["changeRole"];
         post?: never;
         delete?: never;
