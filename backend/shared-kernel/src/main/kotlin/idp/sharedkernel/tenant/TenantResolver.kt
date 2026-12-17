@@ -3,7 +3,10 @@ package idp.sharedkernel.tenant
 import com.github.benmanes.caffeine.cache.Caffeine
 import com.github.benmanes.caffeine.cache.Ticker
 import idp.db.jooq.platform.tables.TenantDomains.TENANT_DOMAINS
+import idp.db.jooq.platform.tables.TenantFeatureGrants.TENANT_FEATURE_GRANTS
+import idp.db.jooq.platform.tables.TenantLimitOverrides.TENANT_LIMIT_OVERRIDES
 import idp.db.jooq.platform.tables.Tenants.TENANTS
+import org.jooq.DSLContext
 import java.time.Duration
 import java.util.Optional
 import java.util.UUID
@@ -26,6 +29,7 @@ data class ResolvedTenant(
     val status: TenantStatus,
     val kekUri: String?,
     val name: String,
+    val entitlements: Entitlements,
 ) {
     fun context() = TenantContext(id, kekUri)
 }
@@ -52,11 +56,34 @@ class TenantResolver(
     private fun load(host: String): ResolvedTenant? =
         platform.execute { dsl ->
             dsl
-                .select(TENANTS.ID, TENANTS.STATUS, TENANTS.KEK_URI, TENANTS.NAME)
+                .select(TENANTS.ID, TENANTS.STATUS, TENANTS.KEK_URI, TENANTS.NAME, TENANTS.PLAN)
                 .from(TENANT_DOMAINS)
                 .join(TENANTS)
                 .on(TENANTS.ID.eq(TENANT_DOMAINS.TENANT_ID))
                 .where(TENANT_DOMAINS.DOMAIN.eq(host))
-                .fetchOne { ResolvedTenant(it.value1(), TenantStatus.valueOf(it.value2()), it.value3(), it.value4()) }
+                .fetchOne()
+                ?.let { (id, status, kekUri, name, plan) ->
+                    ResolvedTenant(id, TenantStatus.valueOf(status), kekUri, name, entitlements(dsl, id, plan))
+                }
         }
+
+    private fun entitlements(
+        dsl: DSLContext,
+        tenantId: UUID,
+        plan: String,
+    ): Entitlements {
+        val grants =
+            dsl
+                .select(TENANT_FEATURE_GRANTS.FEATURE)
+                .from(TENANT_FEATURE_GRANTS)
+                .where(TENANT_FEATURE_GRANTS.TENANT_ID.eq(tenantId))
+                .fetch(TENANT_FEATURE_GRANTS.FEATURE)
+        val overrides =
+            dsl
+                .select(TENANT_LIMIT_OVERRIDES.LIMIT_NAME, TENANT_LIMIT_OVERRIDES.VALUE)
+                .from(TENANT_LIMIT_OVERRIDES)
+                .where(TENANT_LIMIT_OVERRIDES.TENANT_ID.eq(tenantId))
+                .fetchMap(TENANT_LIMIT_OVERRIDES.LIMIT_NAME, TENANT_LIMIT_OVERRIDES.VALUE)
+        return Entitlements.stored(tenantId, plan, grants, overrides)
+    }
 }

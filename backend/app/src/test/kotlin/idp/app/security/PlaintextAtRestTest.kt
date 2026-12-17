@@ -75,6 +75,8 @@ private val NOTHING_TO_FIND =
         "processed_events" to "ids of handled events",
         "scheduled_locks" to "names of the jobs and when they ran",
         "tenant_policies" to "switches and durations",
+        "tenant_feature_grants" to "names of features granted to a tenant",
+        "tenant_limit_overrides" to "names of limits and their numbers",
         "passkey_challenges" to "random challenges, which go to the browser in clear and are spent on use",
     )
 

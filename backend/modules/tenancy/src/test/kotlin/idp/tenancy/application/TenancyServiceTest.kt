@@ -10,6 +10,10 @@ import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.migration.TenantSchemaFactory
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.persistence.VersionConflictException
+import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Limit
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantStatus
@@ -28,6 +32,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.date.shouldBeBetween
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -114,6 +119,16 @@ private class Platform {
         worker.activate(tenant)
         return tenant
     }
+
+    fun serviceTenant(): UUID {
+        val tenant = tenantOf(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR))
+        worker.startProvisioning(tenant)
+        worker.recordProvisioningStep(tenant, "keys", KEK)
+        worker.activate(tenant)
+        return tenant
+    }
+
+    fun planOf(tenant: UUID): String? = sql.queryForObject("SELECT plan FROM platform.tenants WHERE id = ?", String::class.java, tenant)
 
     fun statusOf(tenant: UUID) = ops.tenant(tenant).shouldNotBeNull().status
 
@@ -926,6 +941,239 @@ class TenancyServiceTest :
             }
         }
 
+        context("entitlements") {
+            val changes =
+                mapOf<String, TenancyService.(UUID) -> Entitlements>(
+                    "change the plan" to { changePlan(it, Plan.HUB, OPERATOR) },
+                    "grant a feature" to { grantFeature(it, Feature.GROUPS, OPERATOR) },
+                    "revoke a grant" to { revokeGrant(it, Feature.GROUPS, OPERATOR) },
+                    "override a limit" to { overrideLimit(it, Limit.MAX_USERS, 500, OPERATOR) },
+                    "clear a limit override" to { clearLimitOverride(it, Limit.MAX_USERS, OPERATOR) },
+                )
+
+            test("a new tenant starts on FREE") {
+                Platform().run {
+                    val tenant = tenantOf(submit())
+
+                    planOf(tenant) shouldBe "FREE"
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
+                }
+            }
+
+            test("the service tenant starts on HUB") {
+                Platform().run {
+                    val tenant = tenantOf(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR))
+
+                    planOf(tenant) shouldBe "HUB"
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.HUB)
+                }
+            }
+
+            test("a plan change is stored, audited and published inside the tenant") {
+                Platform().run {
+                    val tenant = active()
+                    audit.changes.clear()
+
+                    ops.changePlan(tenant, Plan.HUB, OPERATOR, IP) shouldBe Entitlements(Plan.HUB)
+
+                    planOf(tenant) shouldBe "HUB"
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.HUB)
+                    audit.changes.single() shouldBe
+                        AuditRecord(OPERATOR, "tenant.plan_changed", AuditTarget.tenant(tenant), IP, mapOf("from" to "FREE", "to" to "HUB"))
+                    events(tenant).last() shouldBe TenancyEvents.ENTITLEMENTS_CHANGED
+                    sql.queryForObject(
+                        "SELECT tenant_id FROM platform.outbox WHERE event_type = ?",
+                        UUID::class.java,
+                        TenancyEvents.ENTITLEMENTS_CHANGED,
+                    ) shouldBe tenant
+                }
+            }
+
+            test("a downgrade goes back to FREE") {
+                Platform().run {
+                    val tenant = active()
+                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
+
+                    ops.changePlan(tenant, Plan.FREE, OPERATOR) shouldBe Entitlements(Plan.FREE)
+
+                    planOf(tenant) shouldBe "FREE"
+                }
+            }
+
+            test("a grant and its revocation are stored, audited and published") {
+                Platform().run {
+                    val tenant = active()
+                    audit.changes.clear()
+
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR, IP) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
+                    worker.entitlements(tenant).has(Feature.GROUPS) shouldBe true
+
+                    ops.revokeGrant(tenant, Feature.GROUPS, OPERATOR, IP) shouldBe Entitlements(Plan.FREE)
+                    worker.entitlements(tenant).has(Feature.GROUPS) shouldBe false
+
+                    audit.changes.map { it.action to it.details }.shouldContainExactly(
+                        "tenant.feature_granted" to mapOf("feature" to "GROUPS"),
+                        "tenant.feature_grant_revoked" to mapOf("feature" to "GROUPS"),
+                    )
+                    events(tenant).takeLast(2).shouldContainExactly(TenancyEvents.ENTITLEMENTS_CHANGED, TenancyEvents.ENTITLEMENTS_CHANGED)
+                }
+            }
+
+            test("an override up, down and cleared is stored and audited") {
+                Platform().run {
+                    val tenant = active()
+                    audit.changes.clear()
+
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 500, OPERATOR).limit(Limit.MAX_USERS) shouldBe 500
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 20, OPERATOR).limit(Limit.MAX_USERS) shouldBe 20
+                    worker.entitlements(tenant).limit(Limit.MAX_USERS) shouldBe 20
+
+                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR) shouldBe Entitlements(Plan.FREE)
+                    worker.entitlements(tenant).limit(Limit.MAX_USERS) shouldBe 100
+
+                    audit.changes.map { it.action to it.details }.shouldContainExactly(
+                        "tenant.limit_overridden" to mapOf("limit" to "MAX_USERS", "from" to "100", "to" to "500"),
+                        "tenant.limit_overridden" to mapOf("limit" to "MAX_USERS", "from" to "500", "to" to "20"),
+                        "tenant.limit_override_cleared" to mapOf("limit" to "MAX_USERS"),
+                    )
+                }
+            }
+
+            test("an override of an unlimited plan records where it came from") {
+                Platform().run {
+                    val tenant = active()
+                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
+
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 1_000, OPERATOR)
+
+                    audit.changes.last().details shouldBe mapOf("limit" to "MAX_USERS", "from" to "unlimited", "to" to "1000")
+                }
+            }
+
+            test("a negative override is refused and stores nothing") {
+                Platform().run {
+                    val tenant = active()
+                    audit.changes.clear()
+
+                    shouldThrow<ForbiddenTenantChange> { ops.overrideLimit(tenant, Limit.MAX_USERS, -1, OPERATOR) }
+
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
+                    audit.changes.shouldBeEmpty()
+                }
+            }
+
+            test("a suspended tenant can change its plan") {
+                Platform().run {
+                    val tenant = active()
+                    ops.suspend(tenant, OPERATOR)
+
+                    ops.changePlan(tenant, Plan.HUB, OPERATOR) shouldBe Entitlements(Plan.HUB)
+                }
+            }
+
+            test("each change bumps the version of the tenant and of its event") {
+                Platform().run {
+                    val tenant = active()
+                    val version = ops.tenant(tenant).shouldNotBeNull().version
+
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
+
+                    ops.tenant(tenant).shouldNotBeNull().version shouldBe version + 2
+                    sql.queryForList(
+                        "SELECT aggregate_version FROM platform.outbox WHERE event_type = ? ORDER BY aggregate_version",
+                        Long::class.java,
+                        TenancyEvents.ENTITLEMENTS_CHANGED,
+                    ) shouldBe listOf(version + 1, version + 2)
+                }
+            }
+
+            test("a failing audit stores nothing") {
+                Platform().run {
+                    val tenant = active()
+                    audit.failing = true
+
+                    shouldThrow<IllegalStateException> { ops.grantFeature(tenant, Feature.GROUPS, OPERATOR) }
+
+                    audit.failing = false
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
+                    events(tenant) shouldNotContain TenancyEvents.ENTITLEMENTS_CHANGED
+                }
+            }
+
+            test("a name only a newer release knows survives a change of this one") {
+                Platform().run {
+                    val tenant = active()
+                    sql.update("INSERT INTO platform.tenant_feature_grants (tenant_id, feature) VALUES ('$tenant', 'TELEPATHY')")
+                    sql.update(
+                        "INSERT INTO platform.tenant_limit_overrides (tenant_id, limit_name, value) VALUES ('$tenant', 'MAX_PLANETS', 3)",
+                    )
+
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
+                    ops.revokeGrant(tenant, Feature.GROUPS, OPERATOR)
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR)
+                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR)
+
+                    sql.queryForList("SELECT feature FROM platform.tenant_feature_grants", String::class.java) shouldBe listOf("TELEPATHY")
+                    sql.queryForList("SELECT limit_name FROM platform.tenant_limit_overrides", String::class.java) shouldBe
+                        listOf("MAX_PLANETS")
+                }
+            }
+
+            changes.forEach { (name, change) ->
+                test("$name is refused before the tenant is active, and leaves no trace") {
+                    Platform().run {
+                        val tenant = approved()
+                        audit.changes.clear()
+                        val before = events(tenant)
+
+                        shouldThrow<ForbiddenTenantChange> { ops.change(tenant) }
+
+                        worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
+                        audit.changes.shouldBeEmpty()
+                        events(tenant) shouldBe before
+                    }
+                }
+
+                test("$name is refused for the service tenant") {
+                    Platform().run {
+                        val tenant = serviceTenant()
+                        audit.changes.clear()
+
+                        shouldThrow<ForbiddenTenantChange> { ops.change(tenant) }
+
+                        planOf(tenant) shouldBe "HUB"
+                        audit.changes.shouldBeEmpty()
+                    }
+                }
+
+                test("$name of an unknown tenant is not found") {
+                    Platform().run {
+                        shouldThrow<TenancyNotFound> { ops.change(UUID.randomUUID()) }
+                    }
+                }
+            }
+
+            test("are read from inside a tenant transaction, whose role cannot see platform") {
+                Platform().run {
+                    val tenant = active()
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    TenantSchemaFactory(owner).create(tenant)
+                    val transaction = TenantTransaction(database.pooled("worker_runtime"))
+
+                    TenantContext.with(TenantContext(tenant, KEK)) {
+                        transaction.execute { worker.entitlements(tenant) }
+                    } shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
+                }
+            }
+
+            test("of an unknown tenant are not found") {
+                Platform().run {
+                    shouldThrow<TenancyNotFound> { worker.entitlements(UUID.randomUUID()) }
+                }
+            }
+        }
+
         context("optimistic lock") {
             test("a tenant read before a concurrent change cannot overwrite it") {
                 Platform().run {
@@ -938,6 +1186,23 @@ class TenancyServiceTest :
                     shouldThrow<VersionConflictException> { opsTransaction.execute { dsl -> tenants.save(dsl, stale) } }
 
                     ops.tenant(tenant).shouldNotBeNull().version shouldBe stale.version + 1
+                }
+            }
+
+            test("entitlements read before a concurrent change cannot overwrite it") {
+                Platform().run {
+                    val tenant = active()
+                    val tenants = Tenants()
+                    val stale = opsTransaction.execute { dsl -> tenants.find(dsl, tenant) }.shouldNotBeNull()
+                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
+                    val before = stale.entitlements
+                    stale.grantFeature(Feature.GROUPS)
+
+                    shouldThrow<VersionConflictException> {
+                        opsTransaction.execute { dsl -> tenants.saveEntitlements(dsl, stale, before) }
+                    }
+
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.HUB)
                 }
             }
         }

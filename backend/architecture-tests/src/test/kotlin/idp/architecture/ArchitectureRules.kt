@@ -39,6 +39,8 @@ object ArchitectureRules {
         mapOf(
             "Tenants" to listOf("tenancy", "sharedkernel"),
             "TenantDomains" to listOf("tenancy", "sharedkernel"),
+            "TenantFeatureGrants" to listOf("tenancy", "sharedkernel"),
+            "TenantLimitOverrides" to listOf("tenancy", "sharedkernel"),
             "TenantApplications" to listOf("tenancy"),
             "AdminReinvites" to listOf("tenancy"),
             "OperatorAudit" to listOf("audit"),

@@ -147,6 +147,65 @@ class DatabaseRolesTest :
             }
         }
 
+        context("plans, grants and overrides") {
+            val tables = listOf("tenant_feature_grants", "tenant_limit_overrides")
+
+            fun Fixture.write(table: String) =
+                when (table) {
+                    "tenant_feature_grants" ->
+                        "INSERT INTO platform.tenant_feature_grants (tenant_id, feature) VALUES ('$tenantId', 'GROUPS')"
+                    else ->
+                        "INSERT INTO platform.tenant_limit_overrides (tenant_id, limit_name, value) VALUES ('$tenantId', 'MAX_USERS', 5)"
+                }
+
+            listOf("app_runtime", "worker_runtime").forEach { role ->
+                test("$role reads them and the plan, and changes none") {
+                    Fixture().run {
+                        val runtime = database.role(role)
+                        runtime.query("SELECT plan FROM platform.tenants") shouldBe "FREE"
+                        tables.forEach { table ->
+                            runtime.query("SELECT count(*) FROM platform.$table") shouldBe "0"
+                            denied { runtime.update(write(table)) }
+                            denied { runtime.update("DELETE FROM platform.$table") }
+                        }
+                    }
+                }
+            }
+
+            test("ops_runtime reads and writes them and changes the plan") {
+                Fixture().run {
+                    val ops = database.role("ops_runtime")
+                    ops.update("UPDATE platform.tenants SET plan = 'HUB' WHERE id = '$tenantId'")
+                    tables.forEach { table ->
+                        ops.update(write(table))
+                        ops.update("UPDATE platform.$table SET created_at = now()")
+                        ops.query("SELECT count(*) FROM platform.$table") shouldBe "1"
+                        ops.update("DELETE FROM platform.$table")
+                    }
+                    owner.query("SELECT plan FROM platform.tenants") shouldBe "HUB"
+                }
+            }
+
+            test("a tenant role sees none of them") {
+                Fixture().run {
+                    tables.forEach { table ->
+                        denied { database.role("app_runtime").asRole(tenant.name, "SELECT * FROM platform.$table") }
+                    }
+                }
+            }
+
+            test("a new tenant is on FREE, and an override cannot be negative") {
+                Fixture().run {
+                    owner.query("SELECT plan FROM platform.tenants WHERE id = '$tenantId'") shouldBe "FREE"
+                    shouldThrow<PSQLException> {
+                        owner.update(
+                            "INSERT INTO platform.tenant_limit_overrides (tenant_id, limit_name, value) VALUES ('$tenantId', 'MAX_USERS', -1)",
+                        )
+                    }.message shouldContain "check constraint"
+                }
+            }
+        }
+
         test("ops_runtime stays inside platform") {
             Fixture().run {
                 val ops = database.role("ops_runtime")

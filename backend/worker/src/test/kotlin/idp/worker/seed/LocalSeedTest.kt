@@ -92,6 +92,14 @@ class LocalSeedTest :
                 ) shouldBe 3
             }
 
+            test("the service tenant is on HUB and the others on FREE") {
+                jdbc
+                    .queryForList(
+                        "SELECT d.domain, t.plan FROM platform.tenant_domains d JOIN platform.tenants t ON t.id = d.tenant_id",
+                    ).associate { it["domain"] to it["plan"] } shouldBe
+                    mapOf("acme.idp.test" to "FREE", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
+            }
+
             test("the service tenant becomes the IdP of ops, with its first operator assigned") {
                 val serviceTenant =
                     jdbc.queryForObject(

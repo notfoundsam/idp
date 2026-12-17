@@ -10,4 +10,5 @@ object TenancyEvents {
     const val OFFBOARDING_STARTED = "tenant.offboarding_started"
     const val ADMIN_REINVITE_REQUESTED = "tenant.admin_reinvite_requested"
     const val SERVICE_TENANT_BOOTSTRAPPED = "tenant.service_tenant_bootstrapped"
+    const val ENTITLEMENTS_CHANGED = "tenant.entitlements_changed"
 }

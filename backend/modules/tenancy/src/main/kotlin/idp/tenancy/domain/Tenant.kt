@@ -1,6 +1,10 @@
 package idp.tenancy.domain
 
 import idp.sharedkernel.domain.DomainRuleViolation
+import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Limit
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.tenant.TenantStatus.ACTIVE
 import idp.sharedkernel.tenant.TenantStatus.APPROVED
@@ -26,6 +30,8 @@ internal class Tenant(
     offboardingAfter: Instant?,
     previousKekUri: String? = null,
     previousKekDestroyAfter: Instant? = null,
+    entitlements: Entitlements = Entitlements.DEFAULT,
+    val service: Boolean = false,
 ) {
     var status = status
         private set
@@ -38,6 +44,8 @@ internal class Tenant(
     var previousKekUri = previousKekUri
         private set
     var previousKekDestroyAfter = previousKekDestroyAfter
+        private set
+    var entitlements = entitlements
         private set
 
     fun approve() = move(REQUESTED, to = APPROVED)
@@ -119,6 +127,29 @@ internal class Tenant(
         previousKekDestroyAfter = null
     }
 
+    fun changePlan(plan: Plan) = changeEntitlements { copy(plan = plan) }
+
+    fun grantFeature(feature: Feature) = changeEntitlements { copy(grants = grants + feature) }
+
+    fun revokeGrant(feature: Feature) = changeEntitlements { copy(grants = grants - feature) }
+
+    fun overrideLimit(
+        limit: Limit,
+        value: Long,
+    ) {
+        if (value < 0) throw ForbiddenTenantChange("A limit cannot be negative")
+        changeEntitlements { copy(overrides = overrides + (limit to value)) }
+    }
+
+    fun clearLimitOverride(limit: Limit) = changeEntitlements { copy(overrides = overrides - limit) }
+
+    /** Operators sign in through the service tenant, so it keeps every feature for good. */
+    private fun changeEntitlements(change: Entitlements.() -> Entitlements) {
+        if (service) throw ForbiddenTenantChange("The service tenant keeps its plan")
+        if (status != ACTIVE && status != SUSPENDED) throw ForbiddenTenantChange("A tenant in $status keeps its plan")
+        entitlements = entitlements.change()
+    }
+
     /** After a restore the journal outranks the row: the tenant was deleted, whatever status the backup kept. */
     fun deleteAgain() {
         status = DELETED
@@ -137,9 +168,19 @@ internal class Tenant(
         fun requested(
             id: UUID,
             name: String,
+            plan: Plan = Plan.FREE,
         ): Tenant {
             if (name.isBlank()) throw InvalidApplication("A tenant needs a name")
-            return Tenant(id, name, REQUESTED, version = 0, provisioningStep = null, kekUri = null, offboardingAfter = null)
+            return Tenant(
+                id,
+                name,
+                REQUESTED,
+                version = 0,
+                provisioningStep = null,
+                kekUri = null,
+                offboardingAfter = null,
+                entitlements = Entitlements(plan),
+            )
         }
     }
 }
