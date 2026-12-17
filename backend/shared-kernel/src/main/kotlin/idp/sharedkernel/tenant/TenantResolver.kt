@@ -37,7 +37,7 @@ class TenantResolver(
     ttl: Duration,
     ticker: Ticker = Ticker.systemTicker(),
 ) {
-    private val entitlements = StoredEntitlements(TENANTS.ID)
+    private val storedEntitlements = StoredEntitlements(TENANTS.ID)
 
     private val cache =
         Caffeine
@@ -55,7 +55,7 @@ class TenantResolver(
     private fun load(host: String): ResolvedTenant? =
         platform.execute { dsl ->
             dsl
-                .select(listOf(TENANTS.ID, TENANTS.STATUS, TENANTS.KEK_URI, TENANTS.NAME, TENANTS.PLAN) + entitlements.fields)
+                .select(listOf(TENANTS.ID, TENANTS.STATUS, TENANTS.KEK_URI, TENANTS.NAME, TENANTS.PLAN) + storedEntitlements.fields)
                 .from(TENANT_DOMAINS)
                 .join(TENANTS)
                 .on(TENANTS.ID.eq(TENANT_DOMAINS.TENANT_ID))
@@ -68,7 +68,7 @@ class TenantResolver(
                         TenantStatus.valueOf(checkNotNull(it[TENANTS.STATUS])),
                         it[TENANTS.KEK_URI],
                         checkNotNull(it[TENANTS.NAME]),
-                        entitlements.of(it, id, checkNotNull(it[TENANTS.PLAN])),
+                        storedEntitlements.of(it, id, checkNotNull(it[TENANTS.PLAN])),
                     )
                 }
         }

@@ -6,7 +6,7 @@ import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.bus.decorators.SecurityDecorator
 import idp.sharedkernel.migration.update
 import idp.sharedkernel.security.AccessDeniedException
-import idp.sharedkernel.security.FeatureRequired
+import idp.sharedkernel.security.FeatureRequiredException
 import idp.sharedkernel.security.Permission
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.ReauthenticationRequiredException
@@ -98,7 +98,7 @@ class SecurityDecoratorTest :
         }
 
         test("a marked message is refused without the feature, and the refusal is journaled") {
-            val refusal = shouldThrow<FeatureRequired> { send(CreateGroup(), Entitlements(Plan.FREE)) }
+            val refusal = shouldThrow<FeatureRequiredException> { send(CreateGroup(), Entitlements(Plan.FREE)) }
 
             refusal.feature shouldBe Feature.GROUPS
             val record = audit.records.single()
@@ -109,7 +109,7 @@ class SecurityDecoratorTest :
         }
 
         test("a grant of another feature does not help") {
-            shouldThrow<FeatureRequired> {
+            shouldThrow<FeatureRequiredException> {
                 send(CreateGroup(), Entitlements(Plan.FREE, grants = setOf(Feature.CUSTOM_APPS)))
             }
         }
@@ -132,16 +132,16 @@ class SecurityDecoratorTest :
         test("a stale login without the feature gets the feature refusal") {
             val stale = Principal(ACTOR, ADMIN, clock.instant().minus(Duration.ofHours(1)))
 
-            shouldThrow<FeatureRequired> { send(RegisterApp(), Entitlements(Plan.FREE), stale) }
+            shouldThrow<FeatureRequiredException> { send(RegisterApp(), Entitlements(Plan.FREE), stale) }
             shouldThrow<ReauthenticationRequiredException> { send(RegisterApp(), Entitlements(Plan.HUB), stale) }
 
             audit.records.map { it.action } shouldBe listOf("access.feature_required", "access.reauthentication_required")
         }
 
         test("without bound entitlements a marked message is refused") {
-            shouldThrow<FeatureRequired> { send(CreateGroup(), null) }
+            shouldThrow<FeatureRequiredException> { send(CreateGroup(), null) }
 
-            shouldThrow<FeatureRequired> {
+            shouldThrow<FeatureRequiredException> {
                 SecurityContext.with(admin) { decorator.around(CreateGroup()) { "done" } }
             }
             audit.records.map { it.action } shouldBe List(2) { "access.feature_required" }
@@ -166,11 +166,11 @@ class SecurityDecoratorTest :
                     }
                 }
 
-            shouldThrow<FeatureRequired> { create() }
+            shouldThrow<FeatureRequiredException> { create() }
             owner.update("UPDATE platform.tenants SET plan = 'HUB' WHERE id = '$id'")
 
             nanos.addAndGet(ttl.minusSeconds(1).toNanos())
-            shouldThrow<FeatureRequired> { create() }
+            shouldThrow<FeatureRequiredException> { create() }
 
             nanos.addAndGet(Duration.ofSeconds(1).toNanos())
             create() shouldBe "done"

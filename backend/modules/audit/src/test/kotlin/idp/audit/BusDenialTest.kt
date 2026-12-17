@@ -13,7 +13,7 @@ import idp.sharedkernel.bus.decorators.TransactionDecorator
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.security.AccessDeniedException
-import idp.sharedkernel.security.FeatureRequired
+import idp.sharedkernel.security.FeatureRequiredException
 import idp.sharedkernel.security.Permission
 import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.Role
@@ -106,7 +106,7 @@ class BusDenialTest :
 
         test("a message refused for its feature lands in the journal too") {
             TenantContext.with(tenant.copy(entitlements = Entitlements(Plan.FREE))) {
-                shouldThrow<FeatureRequired> {
+                shouldThrow<FeatureRequiredException> {
                     ClientIp.with(ClientIp(ATTACKER_IP)) { bus.dispatch(CreateGroup()) }
                 }
 

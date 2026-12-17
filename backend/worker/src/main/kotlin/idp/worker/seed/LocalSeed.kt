@@ -96,9 +96,9 @@ class LocalSeed(
             null
         }
 
-    private fun awaitActive(tenants: List<UUID>) {
+    private fun awaitActive(ids: List<UUID>) {
         val deadline = Instant.now().plus(TIMEOUT)
-        while (tenants.any { tenancy.tenant(it)?.status != TenantStatus.ACTIVE }) {
+        while (ids.any { tenancy.tenant(it)?.status != TenantStatus.ACTIVE }) {
             check(Instant.now().isBefore(deadline)) { "Local tenants did not become active within $TIMEOUT" }
             Thread.sleep(POLL_INTERVAL)
         }

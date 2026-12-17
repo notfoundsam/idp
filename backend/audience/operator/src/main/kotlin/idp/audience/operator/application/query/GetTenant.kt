@@ -6,6 +6,7 @@ import idp.sharedkernel.bus.TransactionScope
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
+import idp.sharedkernel.tenant.TenantStatus
 import idp.tenancy.application.TenancyNotFound
 import idp.tenancy.application.TenancyService
 import java.time.Instant
@@ -20,7 +21,7 @@ data class GetTenant(
 data class TenantResponse(
     val id: UUID,
     val name: String,
-    val status: String,
+    val status: TenantStatus,
     val provisioningStep: String?,
     val offboardingAfter: Instant?,
     val plan: Plan,
@@ -46,7 +47,7 @@ class GetTenantHandler(
         return TenantResponse(
             tenant.id,
             tenant.name,
-            tenant.status.name,
+            tenant.status,
             tenant.provisioningStep,
             tenant.offboardingAfter,
             entitlements.plan,

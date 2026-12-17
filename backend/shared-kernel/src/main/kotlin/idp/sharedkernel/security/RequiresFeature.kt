@@ -9,6 +9,6 @@ annotation class RequiresFeature(
     val feature: Feature,
 )
 
-class FeatureRequired(
+class FeatureRequiredException(
     val feature: Feature,
 ) : RuntimeException("Feature $feature required")

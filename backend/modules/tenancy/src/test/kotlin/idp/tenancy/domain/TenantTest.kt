@@ -266,7 +266,7 @@ class TenantTest :
                 mapOf<String, Tenant.() -> Unit>(
                     "change the plan" to { changePlan(Plan.HUB) },
                     "grant a feature" to { grantFeature(Feature.OUTBOUND_SCIM) },
-                    "revoke a grant" to { revokeGrant(Feature.GROUPS) },
+                    "revoke a grant" to { revokeFeature(Feature.GROUPS) },
                     "override a limit" to { overrideLimit(Limit.MAX_USERS, 500) },
                     "clear a limit override" to { clearLimitOverride(Limit.MAX_USERS) },
                 )
@@ -295,14 +295,14 @@ class TenantTest :
                 tenant.grantFeature(Feature.GROUPS)
                 tenant.entitlements.has(Feature.GROUPS) shouldBe true
 
-                tenant.revokeGrant(Feature.GROUPS)
+                tenant.revokeFeature(Feature.GROUPS)
                 tenant.entitlements.has(Feature.GROUPS) shouldBe false
             }
 
             test("revoking a feature that was never granted changes nothing") {
                 val tenant = tenant(ACTIVE).apply { changePlan(Plan.HUB) }
 
-                tenant.revokeGrant(Feature.GROUPS)
+                tenant.revokeFeature(Feature.GROUPS)
 
                 tenant.entitlements shouldBe Entitlements(Plan.HUB)
             }

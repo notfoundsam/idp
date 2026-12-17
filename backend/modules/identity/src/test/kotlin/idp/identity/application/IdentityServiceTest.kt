@@ -316,7 +316,7 @@ class IdentityServiceTest :
                     tenant.seed(2, UserStatus.INVITED)
                     tenant.seed(4, UserStatus.BLOCKED)
 
-                    tenant.acting { invitedOrActiveCount() } shouldBe 5
+                    tenant.acting { invitedOrActiveCount() } shouldBe 5L
                 }
             }
 

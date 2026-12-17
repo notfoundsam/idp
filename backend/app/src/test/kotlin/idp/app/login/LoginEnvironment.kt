@@ -142,7 +142,6 @@ class LoginEnvironment {
         }
     }
 
-    /** What the user limit counts. */
     fun invitedOrActive(tenant: TestTenant = acme): Long =
         sql.queryForObject("SELECT count(*) FROM ${tenant.table("users")} WHERE status IN ('INVITED', 'ACTIVE')", Long::class.java)!!
 

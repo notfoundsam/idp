@@ -5,7 +5,7 @@ import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.bus.Message
 import idp.sharedkernel.security.AccessDeniedException
-import idp.sharedkernel.security.FeatureRequired
+import idp.sharedkernel.security.FeatureRequiredException
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.ReauthenticationRequiredException
 import idp.sharedkernel.security.RequiresFeature
@@ -52,7 +52,7 @@ class SecurityDecorator(
         val required = message.javaClass.getAnnotation(RequiresFeature::class.java)?.feature
         if (required != null && TenantContext.currentOrNull()?.entitlements?.has(required) != true) {
             deny(message, principal, FEATURE_REQUIRED, mapOf(FEATURE to required.name))
-            throw FeatureRequired(required)
+            throw FeatureRequiredException(required)
         }
         if (message is RequiresFreshAuthentication && !isFresh(principal)) {
             deny(message, principal, REAUTHENTICATION_REQUIRED)

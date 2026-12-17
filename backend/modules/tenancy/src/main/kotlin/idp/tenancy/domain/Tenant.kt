@@ -131,7 +131,7 @@ internal class Tenant(
 
     fun grantFeature(feature: Feature) = changeEntitlements { copy(grants = grants + feature) }
 
-    fun revokeGrant(feature: Feature) = changeEntitlements { copy(grants = grants - feature) }
+    fun revokeFeature(feature: Feature) = changeEntitlements { copy(grants = grants - feature) }
 
     fun overrideLimit(
         limit: Limit,

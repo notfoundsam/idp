@@ -1,6 +1,6 @@
 package idp.audience.admin.web
 
-import idp.audience.admin.application.query.EntitlementsView
+import idp.audience.admin.application.query.EntitlementsResponse
 import idp.audience.admin.application.query.GetEntitlements
 import idp.sharedkernel.bus.QueryBus
 import org.springframework.web.bind.annotation.GetMapping
@@ -13,5 +13,5 @@ class AdminEntitlementsController(
     private val queries: QueryBus,
 ) {
     @GetMapping
-    fun entitlements(): EntitlementsView = queries.ask(GetEntitlements())
+    fun entitlements(): EntitlementsResponse = queries.ask(GetEntitlements())
 }

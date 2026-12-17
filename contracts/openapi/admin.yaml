@@ -9,14 +9,14 @@ info:
     changing a role, erasing a user, resetting their MFA, saving or resetting the policy, saving the settings of a Service Provider,
     assigning users to one, removing a Service Provider and completing a rotation of the signing key need a session whose full login is
     at most 10 minutes old: otherwise the answer is 403 with `reauthentication_required`, and the client walks a flow of the login API
-    started with `reauthenticate`, then repeats the call. Inviting a user, changing a role and assigning users to a Service Provider
-    need the feature `CONSOLE_USERS`, registering and configuring a Service Provider `CUSTOM_APPS`, and saving the policy
+    started with `reauthenticate`, then repeats the call. Inviting a user, making a user an admin and assigning users to a Service
+    Provider need the feature `CONSOLE_USERS`, registering and configuring a Service Provider `CUSTOM_APPS`, and saving the policy
     `CUSTOM_POLICY`. A tenant whose plan and grants lack the feature gets 403 with `feature_required` and the feature, checked before
-    the age of the login. Everything else is open on every plan: taking access away, such as removing users from a Service Provider or
-    removing the Service Provider, stays possible after a downgrade, and a tenant keeps a policy saved under a former plan until it
-    resets it. Inviting a user and unblocking one get 409 with `user_limit_reached` when the tenant already has as many invited
-    and active users as its plan allows. A client states its version in `X-Client-Version`, every response states the backend's in `X-App-Version`, and a
-    client older than the minimum gets 426.
+    the age of the login. Everything else is open on every plan: taking access away, such as removing users from a Service Provider,
+    removing the Service Provider or taking the admin role away, stays possible after a downgrade, and a tenant keeps a policy saved
+    under a former plan until it resets it. Inviting a user and unblocking one get 409 with `user_limit_reached` when the tenant
+    already has as many invited and active users as its plan allows. A client states its version in `X-Client-Version`, every
+    response states the backend's in `X-App-Version`, and a client older than the minimum gets 426.
 paths:
   /api/admin/users:
     post:

@@ -8,10 +8,10 @@ import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.TenantContext
 
-class GetEntitlements : Query<EntitlementsView>
+class GetEntitlements : Query<EntitlementsResponse>
 
 /** Every limit is listed, null when unlimited, and [usage] says how much of each is taken. */
-data class EntitlementsView(
+data class EntitlementsResponse(
     val plan: Plan,
     val features: List<Feature>,
     val limits: Map<Limit, Long?>,
@@ -20,16 +20,16 @@ data class EntitlementsView(
 
 class GetEntitlementsHandler(
     private val identity: IdentityService,
-) : MessageHandler<GetEntitlements, EntitlementsView> {
+) : MessageHandler<GetEntitlements, EntitlementsResponse> {
     override val messageType = GetEntitlements::class
 
-    override fun handle(message: GetEntitlements): EntitlementsView {
+    override fun handle(message: GetEntitlements): EntitlementsResponse {
         val entitlements = checkNotNull(TenantContext.current().entitlements) { "The tenant filter binds the entitlements" }
-        return EntitlementsView(
+        return EntitlementsResponse(
             entitlements.plan,
             entitlements.features,
             entitlements.limits,
-            mapOf(Limit.MAX_USERS to identity.invitedOrActiveCount().toLong()),
+            mapOf(Limit.MAX_USERS to identity.invitedOrActiveCount()),
         )
     }
 }

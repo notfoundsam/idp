@@ -74,8 +74,8 @@ internal class Users {
     }
 
     /** What the user limit counts: a blocked user is left out. */
-    fun countInvitedOrActive(dsl: DSLContext): Int =
-        dsl.fetchCount(USERS, USERS.STATUS.`in`(UserStatus.INVITED.name, UserStatus.ACTIVE.name))
+    fun countInvitedOrActive(dsl: DSLContext): Long =
+        dsl.fetchCount(USERS, USERS.STATUS.`in`(UserStatus.INVITED.name, UserStatus.ACTIVE.name)).toLong()
 
     /** Sorted, so two callers cannot deadlock on each other's rows. */
     fun lockActiveAdmins(dsl: DSLContext): Set<UUID> =

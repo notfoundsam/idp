@@ -463,8 +463,7 @@ class IdentityService(
 
     fun user(id: UUID): UserView? = transaction.execute { dsl -> users.find(dsl, id)?.view() }
 
-    /** The users the user limit counts. */
-    fun invitedOrActiveCount(): Int = transaction.execute { dsl -> users.countInvitedOrActive(dsl) }
+    fun invitedOrActiveCount(): Long = transaction.execute { dsl -> users.countInvitedOrActive(dsl) }
 
     /** The admin invited at provisioning, until someone erases them. Null before that step. */
     fun firstAdmin(): UUID? = transaction.execute { dsl -> users.firstAdmin(dsl) }
@@ -534,7 +533,7 @@ class IdentityService(
         val user = User.invited(id, emailIndex(address.value), ciphertext, role)
         if (!users.add(dsl, user)) throw EmailTaken()
         val nameCiphertext = name?.let { cipher.encrypt(it.toByteArray(), FieldContext(NAME_FIELD, id)) }
-        profiles.add(dsl, UserProfile.new(id, nameCiphertext))
+        profiles.add(dsl, UserProfile.created(id, nameCiphertext))
         outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, id, user.version, IdentityEvents.INVITED))
         audit.recordChange(AuditRecord(actor, CREATED, AuditTarget.user(id), ip, mapOf("role" to role.name)))
         return id

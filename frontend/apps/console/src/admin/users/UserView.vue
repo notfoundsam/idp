@@ -6,7 +6,7 @@ import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { dateOf } from '../../format'
-import { useChange } from '../../queries'
+import { type QueryKeys, useChange } from '../../queries'
 import {
   actorOf,
   ALREADY_ACCEPTED,
@@ -46,26 +46,25 @@ watch(
   { immediate: true },
 )
 
-/** A change tells what it did and reads the card anew, its status and journal included, and the count of users if it [counts]. */
-function change(run: (id: string) => Promise<unknown>, done: string, counts = false) {
-  return useChange(() => run(props.id), counts ? [USERS, ENTITLEMENTS] : [USERS], () => {
+/** A change tells what it did and reads the card anew, its status and journal included. */
+function change(run: (id: string) => Promise<unknown>, done: string, stale: QueryKeys = [USERS]) {
+  return useChange(() => run(props.id), stale, () => {
     notice.value = done
   })
 }
 
 const resend = change((id) => admin.resendInvitation(id), 'A new invitation is on its way. The link of the one before no longer works.')
 const changeRole = change((id) => admin.changeRole(id, role.value), 'The role is changed. Their sessions follow it on their next request.')
-const block = change((id) => admin.blockUser(id), 'The user is blocked, and their sessions are ended.', true)
-const unblock = change((id) => admin.unblockUser(id), 'The user can sign in again.', true)
+const block = change((id) => admin.blockUser(id), 'The user is blocked, and their sessions are ended.', [USERS, ENTITLEMENTS])
+const unblock = change((id) => admin.unblockUser(id), 'The user can sign in again.', [USERS, ENTITLEMENTS])
 const endSessions = change((id) => admin.endUserSessions(id), 'Their sessions are ended.')
 const resetMfa = change(
   (id) => admin.resetMfa(id),
   'Their authenticator apps, passkeys and recovery codes are removed, and their sessions are ended. They set up new ones at their next sign-in.',
 )
 /** The card leaves the cache, so going back to it shows that the user is gone rather than what they were. */
-const erase = useChange(() => admin.eraseUser(props.id), [], async () => {
+const erase = useChange(() => admin.eraseUser(props.id), [ENTITLEMENTS], async () => {
   store.notice = `${card.data.value?.email ?? 'The user'} is erased.`
-  void queries.invalidateQueries({ queryKey: ENTITLEMENTS })
   await router.push({ name: 'users' })
   queries.removeQueries({ queryKey: [...USERS, props.id] })
 })

@@ -37,8 +37,8 @@ const { version, saved, save, submit, reload } = useVersionedForm(
   () => POLICY,
 )
 
-/** Open on every plan, so a policy saved under a former plan can always go back to the defaults. */
 const resetDone = ref(false)
+/** Open on every plan, so a policy saved under a former plan can always go back to the defaults. */
 const reset = useMutation({
   mutationFn: (read: string) => admin.resetPolicy(read),
   onSuccess: async () => {

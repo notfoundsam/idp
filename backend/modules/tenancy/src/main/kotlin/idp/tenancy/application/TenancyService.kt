@@ -37,7 +37,7 @@ private const val RESUMED = "tenant.resumed"
 private const val OFFBOARDING_CANCELLED = "tenant.offboarding_cancelled"
 private const val PLAN_CHANGED = "tenant.plan_changed"
 private const val FEATURE_GRANTED = "tenant.feature_granted"
-private const val GRANT_REVOKED = "tenant.feature_grant_revoked"
+private const val FEATURE_GRANT_REVOKED = "tenant.feature_grant_revoked"
 private const val LIMIT_OVERRIDDEN = "tenant.limit_overridden"
 private const val LIMIT_OVERRIDE_CLEARED = "tenant.limit_override_cleared"
 private const val UNLIMITED = "unlimited"
@@ -174,34 +174,31 @@ class TenancyService(
         plan: Plan,
         actor: Actor.Operator,
         ip: String? = null,
-    ): Entitlements =
-        changeEntitlements(tenantId, actor, ip, PLAN_CHANGED) {
-            val from = entitlements.plan
-            changePlan(plan)
-            mapOf("from" to from.name, "to" to plan.name)
-        }
+    ) = changeEntitlements(tenantId, actor, ip, PLAN_CHANGED) {
+        val from = entitlements.plan
+        changePlan(plan)
+        mapOf("from" to from.name, "to" to plan.name)
+    }
 
     fun grantFeature(
         tenantId: UUID,
         feature: Feature,
         actor: Actor.Operator,
         ip: String? = null,
-    ): Entitlements =
-        changeEntitlements(tenantId, actor, ip, FEATURE_GRANTED) {
-            grantFeature(feature)
-            mapOf("feature" to feature.name)
-        }
+    ) = changeEntitlements(tenantId, actor, ip, FEATURE_GRANTED) {
+        grantFeature(feature)
+        mapOf("feature" to feature.name)
+    }
 
-    fun revokeGrant(
+    fun revokeFeature(
         tenantId: UUID,
         feature: Feature,
         actor: Actor.Operator,
         ip: String? = null,
-    ): Entitlements =
-        changeEntitlements(tenantId, actor, ip, GRANT_REVOKED) {
-            revokeGrant(feature)
-            mapOf("feature" to feature.name)
-        }
+    ) = changeEntitlements(tenantId, actor, ip, FEATURE_GRANT_REVOKED) {
+        revokeFeature(feature)
+        mapOf("feature" to feature.name)
+    }
 
     fun overrideLimit(
         tenantId: UUID,
@@ -209,23 +206,21 @@ class TenancyService(
         value: Long,
         actor: Actor.Operator,
         ip: String? = null,
-    ): Entitlements =
-        changeEntitlements(tenantId, actor, ip, LIMIT_OVERRIDDEN) {
-            val from = entitlements.limit(limit)
-            overrideLimit(limit, value)
-            mapOf("limit" to limit.name, "from" to (from?.toString() ?: UNLIMITED), "to" to value.toString())
-        }
+    ) = changeEntitlements(tenantId, actor, ip, LIMIT_OVERRIDDEN) {
+        val from = entitlements.limit(limit)
+        overrideLimit(limit, value)
+        mapOf("limit" to limit.name, "from" to (from?.toString() ?: UNLIMITED), "to" to value.toString())
+    }
 
     fun clearLimitOverride(
         tenantId: UUID,
         limit: Limit,
         actor: Actor.Operator,
         ip: String? = null,
-    ): Entitlements =
-        changeEntitlements(tenantId, actor, ip, LIMIT_OVERRIDE_CLEARED) {
-            clearLimitOverride(limit)
-            mapOf("limit" to limit.name)
-        }
+    ) = changeEntitlements(tenantId, actor, ip, LIMIT_OVERRIDE_CLEARED) {
+        clearLimitOverride(limit)
+        mapOf("limit" to limit.name)
+    }
 
     /** On a connection of its own, because a `worker` handler calls it inside a tenant transaction. */
     fun entitlements(tenantId: UUID): Entitlements = transaction.executeSeparately { dsl -> load(dsl, tenantId).entitlements }
@@ -403,16 +398,16 @@ class TenancyService(
         ip: String?,
         action: String,
         change: Tenant.() -> Map<String, String>,
-    ): Entitlements =
+    ) {
         transaction.execute { dsl ->
             val tenant = load(dsl, tenantId)
             val before = tenant.entitlements
             val details = tenant.change()
-            if (tenant.entitlements == before) return@execute before
+            if (tenant.entitlements == before) return@execute
             publish(dsl, tenant, tenants.saveEntitlements(dsl, tenant, before), TenancyEvents.ENTITLEMENTS_CHANGED)
             audit.recordChange(AuditRecord(actor, action, AuditTarget.tenant(tenant.id), ip, details))
-            tenant.entitlements
         }
+    }
 
     /** The publisher takes `tenant_id` from the context, and `ops` runs outside any tenant. */
     private fun publish(

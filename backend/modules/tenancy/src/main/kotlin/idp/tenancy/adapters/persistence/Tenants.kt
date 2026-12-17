@@ -32,7 +32,7 @@ private val SERVICE =
 internal class Tenants {
     private val versioned = VersionedUpdate(TENANTS, TENANTS.ID, TENANTS.VERSION)
     private val entitlements = TenantEntitlements()
-    private val stored = StoredEntitlements(TENANTS.ID)
+    private val storedEntitlements = StoredEntitlements(TENANTS.ID)
 
     fun add(
         dsl: DSLContext,
@@ -62,7 +62,7 @@ internal class Tenants {
         vararg conditions: Condition,
     ): List<Tenant> =
         dsl
-            .select(listOf(TENANTS.asterisk(), SERVICE) + stored.fields)
+            .select(listOf(TENANTS.asterisk(), SERVICE) + storedEntitlements.fields)
             .from(TENANTS)
             .where(*conditions)
             .orderBy(TENANTS.ID)
@@ -80,7 +80,7 @@ internal class Tenants {
             row.offboardingAfter?.toInstant(),
             row.previousKekUri,
             row.previousKekDestroyAfter?.toInstant(),
-            stored.of(record, row.id!!, row.plan!!),
+            storedEntitlements.of(record, row.id!!, row.plan!!),
             record.get(SERVICE),
         )
     }

@@ -943,10 +943,10 @@ class TenancyServiceTest :
 
         context("entitlements") {
             val changes =
-                mapOf<String, TenancyService.(UUID) -> Entitlements>(
+                mapOf<String, TenancyService.(UUID) -> Unit>(
                     "change the plan" to { changePlan(it, Plan.HUB, OPERATOR) },
                     "grant a feature" to { grantFeature(it, Feature.GROUPS, OPERATOR) },
-                    "revoke a grant" to { revokeGrant(it, Feature.GROUPS, OPERATOR) },
+                    "revoke a grant" to { revokeFeature(it, Feature.GROUPS, OPERATOR) },
                     "override a limit" to { overrideLimit(it, Limit.MAX_USERS, 500, OPERATOR) },
                     "clear a limit override" to { clearLimitOverride(it, Limit.MAX_USERS, OPERATOR) },
                 )
@@ -974,7 +974,7 @@ class TenancyServiceTest :
                     val tenant = active()
                     audit.changes.clear()
 
-                    ops.changePlan(tenant, Plan.HUB, OPERATOR, IP) shouldBe Entitlements(Plan.HUB)
+                    ops.changePlan(tenant, Plan.HUB, OPERATOR, IP)
 
                     planOf(tenant) shouldBe "HUB"
                     worker.entitlements(tenant) shouldBe Entitlements(Plan.HUB)
@@ -1006,7 +1006,8 @@ class TenancyServiceTest :
                     val tenant = active()
                     ops.changePlan(tenant, Plan.HUB, OPERATOR)
 
-                    ops.changePlan(tenant, Plan.FREE, OPERATOR) shouldBe Entitlements(Plan.FREE)
+                    ops.changePlan(tenant, Plan.FREE, OPERATOR)
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
 
                     planOf(tenant) shouldBe "FREE"
                 }
@@ -1017,10 +1018,12 @@ class TenancyServiceTest :
                     val tenant = active()
                     audit.changes.clear()
 
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR, IP) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR, IP)
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
                     worker.entitlements(tenant).has(Feature.GROUPS) shouldBe true
 
-                    ops.revokeGrant(tenant, Feature.GROUPS, OPERATOR, IP) shouldBe Entitlements(Plan.FREE)
+                    ops.revokeFeature(tenant, Feature.GROUPS, OPERATOR, IP)
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
                     worker.entitlements(tenant).has(Feature.GROUPS) shouldBe false
 
                     audit.changes.map { it.action to it.details }.shouldContainExactly(
@@ -1036,11 +1039,13 @@ class TenancyServiceTest :
                     val tenant = active()
                     audit.changes.clear()
 
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 500, OPERATOR).limit(Limit.MAX_USERS) shouldBe 500
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 20, OPERATOR).limit(Limit.MAX_USERS) shouldBe 20
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 500, OPERATOR)
+                    worker.entitlements(tenant).limit(Limit.MAX_USERS) shouldBe 500
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 20, OPERATOR)
                     worker.entitlements(tenant).limit(Limit.MAX_USERS) shouldBe 20
 
-                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR) shouldBe Entitlements(Plan.FREE)
+                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR)
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
                     worker.entitlements(tenant).limit(Limit.MAX_USERS) shouldBe 100
 
                     audit.changes.map { it.action to it.details }.shouldContainExactly(
@@ -1079,7 +1084,8 @@ class TenancyServiceTest :
                     val tenant = active()
                     ops.suspend(tenant, OPERATOR)
 
-                    ops.changePlan(tenant, Plan.HUB, OPERATOR) shouldBe Entitlements(Plan.HUB)
+                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.HUB)
                 }
             }
 
@@ -1111,10 +1117,12 @@ class TenancyServiceTest :
 
                     ops.changePlan(tenant, Plan.FREE, OPERATOR)
                     ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
-                    ops.revokeGrant(tenant, Feature.OUTBOUND_SCIM, OPERATOR)
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR).limit(Limit.MAX_USERS) shouldBe 7
+                    ops.revokeFeature(tenant, Feature.OUTBOUND_SCIM, OPERATOR)
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR)
+                    worker.entitlements(tenant).limit(Limit.MAX_USERS) shouldBe 7
                     ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR)
-                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
+                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR)
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
 
                     ops.tenant(tenant).shouldNotBeNull().version shouldBe version + 1
                     events(tenant) shouldBe published + TenancyEvents.ENTITLEMENTS_CHANGED
@@ -1151,8 +1159,9 @@ class TenancyServiceTest :
                         "INSERT INTO platform.tenant_limit_overrides (tenant_id, limit_name, value) VALUES ('$tenant', 'MAX_PLANETS', 3)",
                     )
 
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
-                    ops.revokeGrant(tenant, Feature.GROUPS, OPERATOR)
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
+                    ops.revokeFeature(tenant, Feature.GROUPS, OPERATOR)
                     ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR)
                     ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR)
 

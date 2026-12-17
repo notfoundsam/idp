@@ -6,7 +6,7 @@ import idp.sharedkernel.domain.Expired
 import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.persistence.VersionConflictException
 import idp.sharedkernel.security.AccessDeniedException
-import idp.sharedkernel.security.FeatureRequired
+import idp.sharedkernel.security.FeatureRequiredException
 import idp.sharedkernel.security.ReauthenticationRequiredException
 import idp.sharedkernel.tenant.UserLimitReached
 import idp.sharedkernel.throttle.TooManyRequestsException
@@ -38,7 +38,7 @@ class BusExceptionAdvice {
 
     /** Names the feature, so the console can tell a plan limit from a missing role. */
     @ExceptionHandler
-    fun featureRequired(failure: FeatureRequired): ResponseEntity<Map<String, String>> =
+    fun featureRequired(failure: FeatureRequiredException): ResponseEntity<Map<String, String>> =
         ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf("error" to "feature_required", "feature" to failure.feature.name))
 
     /** A body of its own, so the console can tell the plan's limit from a user that changed meanwhile. */
