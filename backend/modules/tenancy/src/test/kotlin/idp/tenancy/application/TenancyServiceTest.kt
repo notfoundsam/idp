@@ -989,6 +989,18 @@ class TenancyServiceTest :
                 }
             }
 
+            test("the view of a tenant carries its entitlements") {
+                Platform().run {
+                    val tenant = active()
+                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 500, OPERATOR)
+
+                    ops.tenant(tenant).shouldNotBeNull().entitlements shouldBe
+                        Entitlements(Plan.HUB, setOf(Feature.GROUPS), mapOf(Limit.MAX_USERS to 500L))
+                }
+            }
+
             test("a downgrade goes back to FREE") {
                 Platform().run {
                     val tenant = active()

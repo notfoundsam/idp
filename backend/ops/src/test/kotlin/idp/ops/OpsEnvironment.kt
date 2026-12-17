@@ -130,6 +130,15 @@ class OpsClient(
             .POST(body?.let(HttpRequest.BodyPublishers::ofString) ?: HttpRequest.BodyPublishers.noBody()),
     )
 
+    fun put(
+        path: String,
+        body: String? = null,
+    ) = send(
+        unsafe(request(path))
+            .header("Content-Type", "application/json")
+            .PUT(body?.let(HttpRequest.BodyPublishers::ofString) ?: HttpRequest.BodyPublishers.noBody()),
+    )
+
     fun postForm(
         path: String,
         fields: Map<String, String?>,

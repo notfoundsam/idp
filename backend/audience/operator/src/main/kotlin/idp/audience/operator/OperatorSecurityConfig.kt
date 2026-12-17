@@ -3,8 +3,13 @@ package idp.audience.operator
 import idp.audience.operator.application.command.ApproveApplication
 import idp.audience.operator.application.command.BootstrapServiceTenant
 import idp.audience.operator.application.command.CancelOffboarding
+import idp.audience.operator.application.command.ChangePlan
+import idp.audience.operator.application.command.ClearLimitOverride
+import idp.audience.operator.application.command.GrantFeature
 import idp.audience.operator.application.command.OffboardTenant
+import idp.audience.operator.application.command.OverrideLimit
 import idp.audience.operator.application.command.ResumeTenant
+import idp.audience.operator.application.command.RevokeFeature
 import idp.audience.operator.application.command.SubmitApplication
 import idp.audience.operator.application.command.SuspendTenant
 import idp.audience.operator.application.command.reinvite.ReinviteAdmin
@@ -19,6 +24,7 @@ import kotlin.reflect.KClass
 private val MANAGE = Permission("tenants.manage")
 private val READ = Permission("tenants.read")
 private val BOOTSTRAP = Permission("tenants.bootstrap")
+private val ENTITLEMENTS = Permission("tenants.entitlements")
 
 object OperatorSecurityConfig : SecurityConfig {
     val OPERATOR = Role("Operator")
@@ -35,6 +41,11 @@ object OperatorSecurityConfig : SecurityConfig {
             OffboardTenant::class to MANAGE,
             CancelOffboarding::class to MANAGE,
             ReinviteAdmin::class to MANAGE,
+            ChangePlan::class to ENTITLEMENTS,
+            GrantFeature::class to ENTITLEMENTS,
+            RevokeFeature::class to ENTITLEMENTS,
+            OverrideLimit::class to ENTITLEMENTS,
+            ClearLimitOverride::class to ENTITLEMENTS,
             GetTenant::class to READ,
             GetApplication::class to READ,
             BootstrapServiceTenant::class to BOOTSTRAP,
@@ -42,7 +53,7 @@ object OperatorSecurityConfig : SecurityConfig {
 
     override val roles: Map<Role, Set<Permission>> =
         mapOf(
-            OPERATOR to setOf(MANAGE, READ),
-            OPERATOR_CLI to setOf(MANAGE, READ, BOOTSTRAP),
+            OPERATOR to setOf(MANAGE, READ, ENTITLEMENTS),
+            OPERATOR_CLI to setOf(MANAGE, READ, ENTITLEMENTS, BOOTSTRAP),
         )
 }

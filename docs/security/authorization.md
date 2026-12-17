@@ -36,10 +36,11 @@ Who may call which function, reach which data and read which field. A new messag
 | `admin` | `admin.audit` | `TENANT_ADMIN` | Read the journal of the tenant, whole or about one target | |
 | `operator` | `tenants.read` | `Operator`, `OperatorCli` | Read a tenant and an application | |
 | `operator` | `tenants.manage` | `Operator`, `OperatorCli` | Submit and approve an application, suspend, resume, offboard, cancel offboarding, reinvite the admin | |
+| `operator` | `tenants.entitlements` | `Operator`, `OperatorCli` | Change the plan of a tenant, grant and revoke a feature, override a limit and clear the override | Only an active or suspended tenant, never the service tenant. No fresh login, like every operator action: the CLI has none |
 | `operator` | `tenants.bootstrap` | `OperatorCli` | Bootstrap the service tenant | The API never holds this role |
 | SAML | none, outside the bus | anyone | AuthnRequest, resume, metadata | A Response goes only to a user assigned to the SP, checked after the login |
 
-Domain rules stand on top of permissions: the last active admin of a tenant cannot step down, be blocked or be erased, and MFA of `TENANT_ADMIN` cannot be switched off. At the service tenant `ops-sso` an admin cannot remove or reconfigure the SP `ops` or drop the passkeys of the policy, which `worker` set up: operators would be locked out of `ops`. Its signing key still rotates in the admin area, and the operator then replaces the metadata `ops` trusts, see [crypto-inventory.md](crypto-inventory.md).
+Domain rules stand on top of permissions: the last active admin of a tenant cannot step down, be blocked or be erased, and MFA of `TENANT_ADMIN` cannot be switched off. At the service tenant `ops-sso` an admin cannot remove or reconfigure the SP `ops` or drop the passkeys of the policy, which `worker` set up: operators would be locked out of `ops`. Its signing key still rotates in the admin area, and the operator then replaces the metadata `ops` trusts, see [crypto-inventory.md](crypto-inventory.md). The service tenant keeps the plan `HUB` for good, so no operator can take from it what operators need to be invited and assigned.
 
 ## Data
 

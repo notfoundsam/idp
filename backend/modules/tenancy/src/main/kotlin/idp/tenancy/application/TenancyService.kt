@@ -63,6 +63,7 @@ data class TenantView(
     val offboardingAfter: Instant?,
     val previousKekUri: String? = null,
     val previousKekDestroyAfter: Instant? = null,
+    val entitlements: Entitlements = Entitlements.DEFAULT,
 ) {
     /** Everything that must go to make the tenant's data unreadable, backups included. */
     val keks: List<String> get() = listOfNotNull(kekUri, previousKekUri)
@@ -423,7 +424,18 @@ class TenancyService(
     }
 
     private fun Tenant.view() =
-        TenantView(id, name, status, version, provisioningStep, kekUri, offboardingAfter, previousKekUri, previousKekDestroyAfter)
+        TenantView(
+            id,
+            name,
+            status,
+            version,
+            provisioningStep,
+            kekUri,
+            offboardingAfter,
+            previousKekUri,
+            previousKekDestroyAfter,
+            entitlements,
+        )
 
     private fun TenantApplication.view() = TenantApplicationView(id, tenantId, companyName, subdomain.value, contactMask, status.name)
 }
