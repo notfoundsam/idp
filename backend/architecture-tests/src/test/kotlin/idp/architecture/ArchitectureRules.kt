@@ -17,6 +17,7 @@ import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.Message
+import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.RequiresFreshAuthentication
 import idp.sharedkernel.security.SecurityConfig
 
@@ -109,6 +110,29 @@ object ArchitectureRules {
             "audience.admin.application.command.ResendInvitation" to "gives no access the invitation did not give",
             "audience.admin.application.command.UnassignUsers" to "takes access away",
             "audience.admin.application.command.StartKeyRotation" to "publishes the next key, which signs nothing until completed",
+        )
+
+    /** Names below the root package of the messages of `admin` that every plan may send, and why. */
+    val freeAdminMessages =
+        mapOf(
+            "audience.admin.application.command.BlockUser" to "protective: stops a user at once",
+            "audience.admin.application.command.UnblockUser" to "gives no access the user did not have",
+            "audience.admin.application.command.ResetMfa" to "recovers a user who lost a factor",
+            "audience.admin.application.command.ResendInvitation" to "recovers a user the product created",
+            "audience.admin.application.command.EndUserSessions" to "protective: ends the sessions of a user at once",
+            "audience.admin.application.command.EndAllSessions" to "protective: ends every session of the tenant at once",
+            "audience.admin.application.command.EraseUser" to "the right to erasure holds on every plan",
+            "audience.admin.application.command.ResetPolicy" to "leaves a policy saved under a former plan",
+            "audience.admin.application.command.StartKeyRotation" to "keeps the signing key of every plan fresh",
+            "audience.admin.application.command.CompleteKeyRotation" to "keeps the signing key of every plan fresh",
+            "audience.admin.application.query.FindUserByEmail" to "reads only",
+            "audience.admin.application.query.GetUserCard" to "reads only",
+            "audience.admin.application.query.GetPolicy" to "reads only",
+            "audience.admin.application.query.ListServiceProviders" to "reads only",
+            "audience.admin.application.query.GetServiceProvider" to "reads only",
+            "audience.admin.application.query.GetAssignedUsers" to "reads only",
+            "audience.admin.application.query.ListSigningKeys" to "reads only",
+            "audience.admin.application.query.ReadJournal" to "reads only",
         )
 
     private const val JOOQ_SCHEMAS = """db\.jooq\.(platform|tenant)\.tables"""
@@ -349,6 +373,30 @@ object ArchitectureRules {
             .areNotInterfaces()
             .should(freshOrListed(root))
 
+    private fun featureOrListed(root: String) =
+        object : ArchCondition<JavaClass>("need a feature or be listed in freeAdminMessages") {
+            override fun check(
+                message: JavaClass,
+                events: ConditionEvents,
+            ) {
+                val listed = freeAdminMessages.keys.map { "$root.$it" }
+                if (!message.isAnnotatedWith(RequiresFeature::class.java) && message.name !in listed) {
+                    events.add(SimpleConditionEvent.violated(message, "${message.name} needs a feature or a reason to be free"))
+                }
+            }
+        }
+
+    /** A new message of `admin` decides whether a tenant on the free plan may send it. */
+    private fun adminFeatures(root: String): ArchRule =
+        classes()
+            .that()
+            .resideInAPackage("$root.audience.admin..")
+            .and()
+            .areAssignableTo(Message::class.java)
+            .and()
+            .areNotInterfaces()
+            .should(featureOrListed(root))
+
     private fun isContextType(
         type: JavaClass,
         root: String,
@@ -452,6 +500,7 @@ object ArchitectureRules {
             "throttleonlyinapp" to ::throttleOnlyInApp,
             "audiencemessages" to ::audienceMessages,
             "freshauthentication" to ::freshAuthentication,
+            "adminfeatures" to ::adminFeatures,
             "publicmessages" to ::publicMessagesListed,
             "audienceresponses" to ::audienceResponses,
             "jooqusage" to ::jooqUsage,

@@ -187,6 +187,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/policy/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace the policy read with the `ETag` sent back in `If-Match` with the defaults of a new tenant, on every plan. A policy saved meanwhile by someone else gets 412. The service tenant keeps the passkeys the platform requires there */
+        post: operations["resetPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/sessions": {
         parameters: {
             query?: never;
@@ -571,6 +588,16 @@ export interface components {
                 [key: string]: string;
             } | null;
         };
+        FeatureRequired: {
+            /** @enum {string} */
+            error: "feature_required";
+            feature: components["schemas"]["Feature"];
+        };
+        /**
+         * @description A feature of a plan, or one granted on top of it
+         * @enum {string}
+         */
+        Feature: "CONSOLE_USERS" | "CUSTOM_POLICY" | "CUSTOM_APPS" | "GROUPS" | "OUTBOUND_SCIM" | "DIRECTORY_IMPORT";
         ReauthenticationRequired: {
             /** @enum {string} */
             error: "reauthentication_required";
@@ -605,6 +632,24 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["ReauthenticationRequired"];
+            };
+        };
+        /** @description The user of the session is not an admin or the CSRF token is missing, with no body. Or the plan of the tenant lacks the feature, with `feature_required` in the body, or the login is too old, with `reauthentication_required` */
+        PaidRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["FeatureRequired"] | components["schemas"]["ReauthenticationRequired"];
+            };
+        };
+        /** @description The user of the session is not an admin or the CSRF token is missing, with no body, or the plan of the tenant lacks the feature, with `feature_required` in the body */
+        FeatureRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["FeatureRequired"];
             };
         };
         /** @description The tenant has no such user */
@@ -695,7 +740,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             413: components["responses"]["TooLarge"];
             /** @description The address is not valid, or the tenant already has a user with it. The answer does not say which */
             422: {
@@ -796,7 +841,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             404: components["responses"]["UserNotFound"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["LastAdmin"];
@@ -1030,7 +1075,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             /** @description The policy changed since the client read it, or `If-Match` names no version of it */
             412: {
                 headers: {
@@ -1041,6 +1086,45 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             /** @description A timeout is out of bounds. The idle one is from 300 to 3600 seconds, the absolute one from the idle one to 86400 seconds. Or the policy drops passkeys of the service tenant, which the platform requires there */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            426: components["responses"]["UpgradeRequired"];
+            /** @description The request has no `If-Match` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    resetPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy is at the defaults, with its new version in `ETag`, or with the same one when it was there already */
+            204: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Refused"];
+            /** @description The policy changed since the client read it, or `If-Match` names no version of it */
+            412: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1133,7 +1217,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             /** @description The tenant already has a Service Provider with this EntityID */
             409: {
                 headers: {
@@ -1215,7 +1299,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             404: components["responses"]["ServiceProviderNotFound"];
             422: components["responses"]["ServiceProviderManaged"];
             426: components["responses"]["UpgradeRequired"];
@@ -1249,7 +1333,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             404: components["responses"]["ServiceProviderNotFound"];
             /** @description The settings changed since the client read them, or `If-Match` names no version of them */
             412: {
@@ -1323,7 +1407,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Refused"];
+            403: components["responses"]["PaidRefused"];
             /** @description The tenant has no such Service Provider or no such user */
             404: {
                 headers: {
@@ -1360,7 +1444,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["FeatureRefused"];
             404: components["responses"]["ServiceProviderNotFound"];
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];

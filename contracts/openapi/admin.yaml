@@ -6,11 +6,15 @@ info:
     The tenant admin area. Every call needs a live session of a `TENANT_ADMIN` of the tenant the host names, and anyone else gets 403.
     A session belongs to its tenant, so a session of another tenant counts as none and gets 401, and a user of another tenant reads as
     missing. A call that changes something echoes the `__Host-csrf` cookie in `X-CSRF-Token` and gets 403 without it. Inviting a user,
-    changing a role, erasing a user, resetting their MFA, saving the policy or the settings of a Service Provider, removing a Service Provider and completing a rotation of
-    the signing key need a session whose full login is at most 10 minutes old: otherwise the answer is 403 with
-    `reauthentication_required`, and the client walks a flow of the login API started with `reauthenticate`, then repeats the call. A
-    client states its version in `X-Client-Version`, every response states the backend's in `X-App-Version`, and a client older than
-    the minimum gets 426.
+    changing a role, erasing a user, resetting their MFA, saving or resetting the policy, saving the settings of a Service Provider,
+    assigning users to one, removing a Service Provider and completing a rotation of the signing key need a session whose full login is
+    at most 10 minutes old: otherwise the answer is 403 with `reauthentication_required`, and the client walks a flow of the login API
+    started with `reauthenticate`, then repeats the call. Inviting a user, changing a role and assigning users to a Service Provider or
+    removing them need the feature `CONSOLE_USERS`, registering, configuring and removing a Service Provider `CUSTOM_APPS`, and saving
+    the policy `CUSTOM_POLICY`. A tenant whose plan and grants lack the feature gets 403 with `feature_required` and the feature,
+    checked before the age of the login. Everything else is open on every plan, so a tenant keeps a policy saved under a former plan
+    until it resets it. A client states its version in `X-Client-Version`, every response states the backend's in `X-App-Version`, and a
+    client older than the minimum gets 426.
 paths:
   /api/admin/users:
     post:
@@ -34,7 +38,7 @@ paths:
         "401":
           $ref: "#/components/responses/NoSession"
         "403":
-          $ref: "#/components/responses/Refused"
+          $ref: "#/components/responses/PaidRefused"
         "413":
           $ref: "#/components/responses/TooLarge"
         "422":
@@ -119,7 +123,7 @@ paths:
         "401":
           $ref: "#/components/responses/NoSession"
         "403":
-          $ref: "#/components/responses/Refused"
+          $ref: "#/components/responses/PaidRefused"
         "404":
           $ref: "#/components/responses/UserNotFound"
         "413":
@@ -323,7 +327,7 @@ paths:
         "401":
           $ref: "#/components/responses/NoSession"
         "403":
-          $ref: "#/components/responses/Refused"
+          $ref: "#/components/responses/PaidRefused"
         "412":
           description: The policy changed since the client read it, or `If-Match` names no version of it
         "413":
@@ -332,6 +336,36 @@ paths:
           description: >-
             A timeout is out of bounds. The idle one is from 300 to 3600 seconds, the absolute one from the idle one to 86400 seconds.
             Or the policy drops passkeys of the service tenant, which the platform requires there
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "428":
+          description: The request has no `If-Match`
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/policy/reset:
+    post:
+      operationId: resetPolicy
+      summary: >-
+        Replace the policy read with the `ETag` sent back in `If-Match` with the defaults of a new tenant, on every plan. A policy saved
+        meanwhile by someone else gets 412. The service tenant keeps the passkeys the platform requires there
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The policy is at the defaults, with its new version in `ETag`, or with the same one when it was there already
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "412":
+          description: The policy changed since the client read it, or `If-Match` names no version of it
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "428":
@@ -395,7 +429,7 @@ paths:
         "401":
           $ref: "#/components/responses/NoSession"
         "403":
-          $ref: "#/components/responses/Refused"
+          $ref: "#/components/responses/PaidRefused"
         "409":
           description: The tenant already has a Service Provider with this EntityID
         "413":
@@ -449,7 +483,7 @@ paths:
         "401":
           $ref: "#/components/responses/NoSession"
         "403":
-          $ref: "#/components/responses/Refused"
+          $ref: "#/components/responses/PaidRefused"
         "404":
           $ref: "#/components/responses/ServiceProviderNotFound"
         "422":
@@ -489,7 +523,7 @@ paths:
         "401":
           $ref: "#/components/responses/NoSession"
         "403":
-          $ref: "#/components/responses/Refused"
+          $ref: "#/components/responses/PaidRefused"
         "404":
           $ref: "#/components/responses/ServiceProviderNotFound"
         "412":
@@ -548,7 +582,7 @@ paths:
         "401":
           $ref: "#/components/responses/NoSession"
         "403":
-          $ref: "#/components/responses/Refused"
+          $ref: "#/components/responses/PaidRefused"
         "404":
           description: The tenant has no such Service Provider or no such user
         "413":
@@ -579,7 +613,7 @@ paths:
         "401":
           $ref: "#/components/responses/NoSession"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/FeatureRefused"
         "404":
           $ref: "#/components/responses/ServiceProviderNotFound"
         "413":
@@ -741,6 +775,24 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ReauthenticationRequired"
+    PaidRefused:
+      description: >-
+        The user of the session is not an admin or the CSRF token is missing, with no body. Or the plan of the tenant lacks the
+        feature, with `feature_required` in the body, or the login is too old, with `reauthentication_required`
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/FeatureRequired"
+              - $ref: "#/components/schemas/ReauthenticationRequired"
+    FeatureRefused:
+      description: >-
+        The user of the session is not an admin or the CSRF token is missing, with no body, or the plan of the tenant lacks the
+        feature, with `feature_required` in the body
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/FeatureRequired"
     UserNotFound:
       description: The tenant has no such user
     ServiceProviderNotFound:
@@ -1141,6 +1193,20 @@ components:
           additionalProperties:
             type: string
           description: What the action changed, never personal data of anyone but the actor. Null once the actor was erased
+    FeatureRequired:
+      type: object
+      additionalProperties: false
+      required: [error, feature]
+      properties:
+        error:
+          type: string
+          enum: [feature_required]
+        feature:
+          $ref: "#/components/schemas/Feature"
+    Feature:
+      type: string
+      description: A feature of a plan, or one granted on top of it
+      enum: [CONSOLE_USERS, CUSTOM_POLICY, CUSTOM_APPS, GROUPS, OUTBOUND_SCIM, DIRECTORY_IMPORT]
     ReauthenticationRequired:
       type: object
       additionalProperties: false

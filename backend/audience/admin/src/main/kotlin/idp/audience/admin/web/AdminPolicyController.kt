@@ -1,5 +1,6 @@
 package idp.audience.admin.web
 
+import idp.audience.admin.application.command.ResetPolicy
 import idp.audience.admin.application.command.SavePolicy
 import idp.audience.admin.application.query.GetPolicy
 import idp.authentication.application.PolicyChange
@@ -8,6 +9,7 @@ import idp.sharedkernel.bus.QueryBus
 import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
@@ -65,4 +67,9 @@ class AdminPolicyController(
             )
         return ResponseEntity.noContent().eTag(etag(commands.dispatch(SavePolicy(change, version)))).build()
     }
+
+    @PostMapping("/reset")
+    fun reset(
+        @RequestHeader(HttpHeaders.IF_MATCH, required = false) ifMatch: String?,
+    ): ResponseEntity<Void> = ResponseEntity.noContent().eTag(etag(commands.dispatch(ResetPolicy(versionOf(ifMatch))))).build()
 }

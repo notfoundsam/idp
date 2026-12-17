@@ -9,6 +9,8 @@ import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.UserRole
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.testing.OpenApiContract
 import idp.sharedkernel.testing.asMap
 import idp.sharedkernel.testing.mappedOperations
@@ -31,6 +33,7 @@ private const val USER_SESSIONS = "/api/admin/users/{id}/sessions"
 private const val ALL_SESSIONS = "/api/admin/sessions"
 private const val SEARCH = "/api/admin/users/search"
 private const val POLICY = "/api/admin/policy"
+private const val POLICY_RESET = "/api/admin/policy/reset"
 private const val SPS = "/api/admin/service-providers"
 private const val SP = "/api/admin/service-providers/{id}"
 private const val SP_SETTINGS = "/api/admin/service-providers/{id}/settings"
@@ -54,7 +57,7 @@ class AdminContractTest :
     FunSpec({
         val contract = OpenApiContract(File("../../contracts/openapi/admin.yaml"))
         val environment = LoginEnvironment()
-        val application = environment.start()
+        val application = environment.start("--idp.tenants.cache-ttl=0s")
 
         afterSpec { application.close() }
 
@@ -234,6 +237,59 @@ class AdminContractTest :
             browser.put(POLICY, policyBody(), IF_MATCH, current).conforms(PUT, POLICY).status shouldBe 204
             environment.age(admin)
             browser.put(POLICY, policyBody(idleSeconds = 1200), IF_MATCH, current).conforms(PUT, POLICY).status shouldBe 403
+        }
+
+        test("the policy reset conforms with its ETag, also when refused") {
+            val (browser, admin) = admin("contract-policy-resetter")
+            val (ordinary, _) = member("contract-policy-reset-onlooker")
+            val etag = browser.get(POLICY).header(ETAG).shouldNotBeNull()
+
+            val reset = browser.post(POLICY_RESET, null, IF_MATCH, etag).conforms(POST, POLICY_RESET)
+            reset.status shouldBe 204
+            contract.responseHeaders(POST, POLICY_RESET, 204).forEach { reset.header(it).shouldNotBeNull() }
+            val current = reset.header(ETAG).shouldNotBeNull()
+            browser.put(POLICY, policyBody(), IF_MATCH, current).status shouldBe 204
+            browser.post(POLICY_RESET, null, IF_MATCH, current).conforms(POST, POLICY_RESET).status shouldBe 412
+            browser.post(POLICY_RESET).conforms(POST, POLICY_RESET).status shouldBe 428
+            ordinary.post(POLICY_RESET, null, IF_MATCH, current).conforms(POST, POLICY_RESET).status shouldBe 403
+            Browser(application).post(POLICY_RESET, null, IF_MATCH, current).conforms(POST, POLICY_RESET).status shouldBe 401
+            environment.age(admin)
+            val aged = browser.post(POLICY_RESET, null, IF_MATCH, browser.get(POLICY).header(ETAG)!!).conforms(POST, POLICY_RESET)
+            aged.status shouldBe 403
+            aged.json().text("error") shouldBe "reauthentication_required"
+        }
+
+        test("the features of the contract are the features of the plans") {
+            contract.schema("Feature")["enum"] shouldBe Feature.entries.map { it.name }
+        }
+
+        test("a refusal for the plan conforms on every paid operation") {
+            val (browser, _) = admin("contract-free-admin")
+            val id = UUID.randomUUID()
+            val version = "\"1\""
+            val content = TestSp("https://contract-free-${UUID.randomUUID()}.example/saml").metadata().toByteArray()
+            environment.entitle(environment.acme, Plan.FREE)
+            try {
+                listOf(
+                    Triple(POST, USERS, Feature.CONSOLE_USERS) to
+                        { browser.post(USERS, inviteBody("contract-free@acme.test", UserRole.USER)) },
+                    Triple(PUT, ROLE, Feature.CONSOLE_USERS) to { browser.put(ROLE.of(id), roleBody(UserRole.USER)) },
+                    Triple(POST, SP_USERS, Feature.CONSOLE_USERS) to { browser.post(SP_USERS.of(id), usersBody(id)) },
+                    Triple(POST, SP_REMOVAL, Feature.CONSOLE_USERS) to { browser.post(SP_REMOVAL.of(id), usersBody(id)) },
+                    Triple(POST, SPS, Feature.CUSTOM_APPS) to { browser.multipart(SPS, metadataForm("Free", content)) },
+                    Triple(PUT, SP_SETTINGS, Feature.CUSTOM_APPS) to
+                        { browser.put(SP_SETTINGS.of(id), spSettingsBody(), IF_MATCH, version) },
+                    Triple(DELETE, SP, Feature.CUSTOM_APPS) to { browser.delete(SP.of(id)) },
+                    Triple(PUT, POLICY, Feature.CUSTOM_POLICY) to { browser.put(POLICY, policyBody(), IF_MATCH, version) },
+                ).forEach { (operation, call) ->
+                    val (method, template, feature) = operation
+                    val reply = call().conforms(method, template)
+                    reply.status shouldBe 403
+                    reply.json().text("feature") shouldBe feature.name
+                }
+            } finally {
+                environment.entitle(environment.acme, Plan.HUB)
+            }
         }
 
         test("the card conforms, also when refused") {

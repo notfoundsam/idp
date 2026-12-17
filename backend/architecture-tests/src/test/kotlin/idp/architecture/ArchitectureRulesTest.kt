@@ -1,6 +1,7 @@
 package idp.architecture
 
 import com.tngtech.archunit.core.importer.ClassFileImporter
+import idp.sharedkernel.security.RequiresFeature
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -28,6 +29,23 @@ class ArchitectureRulesTest :
             val missing = ArchitectureRules.withoutFreshAuthentication.keys.filterNot { code.contain("idp.$it") }
 
             missing.shouldBeEmpty()
+        }
+
+        test("every free admin message still exists and carries no feature, so the list names no message of the past") {
+            val stale =
+                ArchitectureRules.freeAdminMessages.keys.filterNot {
+                    code.contain("idp.$it") && !code.get("idp.$it").isAnnotatedWith(RequiresFeature::class.java)
+                }
+
+            stale.shouldBeEmpty()
+        }
+
+        test("an admin message with a feature passes without a place in the list") {
+            val failure =
+                shouldThrow<AssertionError> {
+                    ArchitectureRules.all.getValue("adminfeatures")("archfixtures.adminfeatures").check(fixtures)
+                }
+            failure.message shouldNotContain "Paid"
         }
 
         test("the SAML adapter is the only allowed controller in a context") {

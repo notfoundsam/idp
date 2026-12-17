@@ -4,13 +4,16 @@ import idp.federation.application.FederationService
 import idp.federation.application.SpSettings
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
+import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.RequiresFreshAuthentication
+import idp.sharedkernel.tenant.Feature
 import java.util.UUID
 
 /**
  * Only the content of the file arrives here, never its name. An SP with an ACS of one's own is where assertions of the tenant go,
  * so a stolen session alone must not be enough.
  */
+@RequiresFeature(Feature.CUSTOM_APPS)
 class RegisterServiceProvider(
     val name: String,
     val metadata: ByteArray,
@@ -27,6 +30,7 @@ class RegisterServiceProviderHandler(
 }
 
 /** Can release personal data to the SP or pick the legacy algorithm, so a stolen session alone must not be enough. Returns the version. */
+@RequiresFeature(Feature.CUSTOM_APPS)
 class ChangeSpSettings(
     val spId: UUID,
     val settings: SpSettings,
@@ -44,6 +48,7 @@ class ChangeSpSettingsHandler(
 }
 
 /** Cannot be undone: the assignments leave with it. */
+@RequiresFeature(Feature.CUSTOM_APPS)
 class RemoveServiceProvider(
     val spId: UUID,
 ) : Command<Unit>,
@@ -61,6 +66,7 @@ class RemoveServiceProviderHandler(
  * The whole list in one transaction, so a user who is not there leaves everyone of the list unassigned. It lets the SP receive
  * assertions for these users, so it needs a fresh login like registering one.
  */
+@RequiresFeature(Feature.CONSOLE_USERS)
 class AssignUsers(
     val spId: UUID,
     val userIds: List<UUID>,
@@ -75,6 +81,7 @@ class AssignUsersHandler(
     override fun handle(message: AssignUsers) = federation.assign(message.spId, message.userIds, currentAdmin(), clientIp())
 }
 
+@RequiresFeature(Feature.CONSOLE_USERS)
 class UnassignUsers(
     val spId: UUID,
     val userIds: List<UUID>,

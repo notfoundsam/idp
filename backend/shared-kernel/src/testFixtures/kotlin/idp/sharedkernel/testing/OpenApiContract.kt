@@ -96,11 +96,18 @@ class OpenApiContract(
                 .asMap(),
         )
 
-    /** Walks into the items of arrays and the properties of nested objects, which the generated client types come from too. */
+    /**
+     * Walks into the items of arrays and the properties of nested objects, which the generated client types come from too. A body of
+     * several shapes matches the one that names its fields.
+     */
     fun shouldMatch(
         body: JsonNode,
         schema: Map<String, Any?>,
-    ) = matchObject(body, schema, "$")
+    ) {
+        val alternatives = alternativesOf(schema)
+        val fields = body.propertyNames().toSet()
+        matchObject(body, alternatives.firstOrNull { it["properties"]?.asMap()?.keys == fields } ?: alternatives.first(), "$")
+    }
 
     private fun matchObject(
         body: JsonNode,

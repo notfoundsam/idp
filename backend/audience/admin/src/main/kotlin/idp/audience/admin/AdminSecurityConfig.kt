@@ -13,6 +13,7 @@ import idp.audience.admin.application.command.RegisterServiceProvider
 import idp.audience.admin.application.command.RemoveServiceProvider
 import idp.audience.admin.application.command.ResendInvitation
 import idp.audience.admin.application.command.ResetMfa
+import idp.audience.admin.application.command.ResetPolicy
 import idp.audience.admin.application.command.SavePolicy
 import idp.audience.admin.application.command.StartKeyRotation
 import idp.audience.admin.application.command.UnassignUsers
@@ -58,6 +59,7 @@ object AdminSecurityConfig : SecurityConfig {
             EndAllSessions::class to MANAGE_USERS,
             GetPolicy::class to MANAGE_POLICY,
             SavePolicy::class to MANAGE_POLICY,
+            ResetPolicy::class to MANAGE_POLICY,
             ListServiceProviders::class to MANAGE_SERVICE_PROVIDERS,
             GetServiceProvider::class to MANAGE_SERVICE_PROVIDERS,
             RegisterServiceProvider::class to MANAGE_SERVICE_PROVIDERS,

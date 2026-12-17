@@ -15,6 +15,7 @@ import idp.audience.admin.application.command.RegisterServiceProviderHandler
 import idp.audience.admin.application.command.RemoveServiceProviderHandler
 import idp.audience.admin.application.command.ResendInvitationHandler
 import idp.audience.admin.application.command.ResetMfaHandler
+import idp.audience.admin.application.command.ResetPolicyHandler
 import idp.audience.admin.application.command.SavePolicyHandler
 import idp.audience.admin.application.command.StartKeyRotationHandler
 import idp.audience.admin.application.command.UnassignUsersHandler
@@ -89,6 +90,9 @@ class AdminConfiguration {
 
     @Bean
     fun savePolicyHandler(authentication: AuthenticationService) = SavePolicyHandler(authentication)
+
+    @Bean
+    fun resetPolicyHandler(authentication: AuthenticationService) = ResetPolicyHandler(authentication)
 
     @Bean
     fun getPolicyHandler(authentication: AuthenticationService) = GetPolicyHandler(authentication)

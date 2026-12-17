@@ -4,14 +4,17 @@ import idp.authentication.application.AuthenticationService
 import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
+import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.RequiresFreshAuthentication
 import idp.sharedkernel.security.UserRole
+import idp.sharedkernel.tenant.Feature
 import java.util.UUID
 
 /**
  * The role is read on every request, so a live session of the user gets the new one on its next request.
  * An admin role outlives the session that granted it, so a stolen session alone must not be enough.
  */
+@RequiresFeature(Feature.CONSOLE_USERS)
 class ChangeRole(
     val userId: UUID,
     val role: UserRole,

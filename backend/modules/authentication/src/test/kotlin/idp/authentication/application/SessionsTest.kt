@@ -434,6 +434,78 @@ class SessionsTest :
                 }
             }
 
+            context("resetting the policy") {
+                val defaults = TenantPolicy()
+                val custom = PolicyChange(false, true, Duration.ofMinutes(5), Duration.ofHours(24))
+
+                test("falls back to the defaults of a new tenant, records what changed and returns the new version") {
+                    val tenant = newTenant()
+                    val saved = tenant.acting { savePolicy(custom, policy().version, ADMIN) }
+                    audit.changes.clear()
+
+                    val reset = tenant.acting { resetPolicy(saved, ADMIN, IP) }
+
+                    reset shouldBe saved + 1
+                    tenant.acting { policy() } shouldBe
+                        PolicyView(true, false, defaults.sessionIdleTimeout, defaults.sessionAbsoluteTimeout, reset)
+                    audit.changes.single().run {
+                        actor shouldBe ADMIN
+                        action shouldBe "policy.changed"
+                        ip shouldBe IP
+                        details shouldBe
+                            mapOf(
+                                "mfa_for_users" to "true",
+                                "passkey_required" to "false",
+                                "session_idle_seconds" to "${defaults.sessionIdleTimeout.seconds}",
+                                "session_absolute_seconds" to "${defaults.sessionAbsoluteTimeout.seconds}",
+                            )
+                    }
+                    audit.changes.clear()
+                }
+
+                test("a policy at the defaults keeps its version and records nothing") {
+                    val tenant = newTenant()
+                    val read = tenant.acting { policy() }
+                    audit.changes.clear()
+
+                    tenant.acting { resetPolicy(read.version, ADMIN) } shouldBe read.version
+
+                    tenant.acting { policy() } shouldBe read
+                    audit.changes.shouldBeEmpty()
+                }
+
+                test("keeps the passkeys of a tenant whose passkeys the platform locked, as of the service tenant") {
+                    val tenant = tenant(TenantPolicy(mfaForUsers = false, sessionIdleTimeout = Duration.ofMinutes(5)))
+                    tenant.acting { requirePasskeys(Actor.System) }
+                    val read = tenant.acting { policy() }
+                    audit.changes.clear()
+
+                    tenant.acting { resetPolicy(read.version, ADMIN) }
+
+                    tenant.acting { policy() }.run {
+                        passkeyRequired shouldBe true
+                        mfaForUsers shouldBe true
+                        sessionIdleTimeout shouldBe defaults.sessionIdleTimeout
+                    }
+                    audit.changes.single().details shouldBe
+                        mapOf("mfa_for_users" to "true", "session_idle_seconds" to "${defaults.sessionIdleTimeout.seconds}")
+                    audit.changes.clear()
+                }
+
+                test("a stale version loses, and nothing is stored or recorded") {
+                    val tenant = newTenant()
+                    val stale = tenant.acting { policy() }
+                    tenant.acting { savePolicy(custom, stale.version, ADMIN) }
+                    val current = tenant.acting { policy() }
+                    audit.changes.clear()
+
+                    shouldThrow<VersionConflictException> { tenant.acting { resetPolicy(stale.version, ADMIN) } }
+
+                    tenant.acting { policy() } shouldBe current
+                    audit.changes.shouldBeEmpty()
+                }
+            }
+
             context("a flow") {
                 test("is stored with what the caller demands") {
                     val tenant = tenant()

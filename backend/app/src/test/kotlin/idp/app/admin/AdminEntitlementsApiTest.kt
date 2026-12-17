@@ -1,0 +1,213 @@
+package idp.app.admin
+
+import idp.app.login.Browser
+import idp.app.login.LoginEnvironment
+import idp.app.login.Reply
+import idp.app.login.text
+import idp.federation.TestSp
+import idp.federation.application.FederationService
+import idp.sharedkernel.audit.Actor
+import idp.sharedkernel.security.UserRole
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Plan
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import java.util.UUID
+
+private const val USERS = "/api/admin/users"
+private const val POLICY = "/api/admin/policy"
+private const val SPS = "/api/admin/service-providers"
+private const val IF_MATCH = "If-Match"
+private const val ETAG = "ETag"
+private const val FEATURE_REQUIRED = "access.feature_required"
+
+/** An admin action and the status it answers when the tenant may take it. */
+private class Action(
+    val name: String,
+    val succeeds: Int,
+    val call: (Browser) -> Reply,
+)
+
+class AdminEntitlementsApiTest :
+    FunSpec({
+        val environment = LoginEnvironment()
+        val application = environment.start("--idp.tenants.cache-ttl=0s")
+        val acme = environment.acme
+        val federation = application.getBean(FederationService::class.java)
+        acme.acting { federation.createIdentity(acme.host) }
+
+        afterTest {
+            environment.entitle(acme, Plan.HUB)
+            environment.resetPolicies()
+        }
+
+        afterSpec { application.close() }
+
+        fun unique(name: String) = "$name-${UUID.randomUUID()}@${acme.host}"
+
+        fun admin(name: String) = environment.signedIn(application, unique(name))
+
+        fun member(status: String = "ACTIVE"): UUID =
+            with(environment) { application.user(unique("member"), password = null, status = status, role = UserRole.USER) }
+
+        fun serviceProvider(): UUID =
+            acme.acting {
+                val metadata = TestSp("https://${UUID.randomUUID()}.example/saml").metadata().toByteArray()
+                federation.registerServiceProvider("App", metadata, Actor.System)
+            }
+
+        fun assigned(): Pair<UUID, UUID> {
+            val sp = serviceProvider()
+            val user = member()
+            acme.acting { federation.assign(sp, listOf(user), Actor.System) }
+            return sp to user
+        }
+
+        fun audit(actor: UUID) = with(environment) { application.audit(acme) }.filter { it.actor == Actor.User(actor) }
+
+        val paid =
+            mapOf(
+                Feature.CONSOLE_USERS to
+                    listOf(
+                        Action("invite", 201) { it.post(USERS, inviteBody(unique("invitee"), UserRole.USER)) },
+                        Action("change a role", 204) { it.put("$USERS/${member()}/role", roleBody(UserRole.TENANT_ADMIN)) },
+                        Action("assign to an SP", 204) { it.post("$SPS/${serviceProvider()}/users", usersBody(member())) },
+                        Action("remove from an SP", 204) {
+                            val (sp, user) = assigned()
+                            it.post("$SPS/$sp/users/removal", usersBody(user))
+                        },
+                    ),
+                Feature.CUSTOM_APPS to
+                    listOf(
+                        Action("register an SP", 201) {
+                            val content = TestSp("https://${UUID.randomUUID()}.example/saml").metadata().toByteArray()
+                            it.multipart(SPS, metadataForm("Registered", content))
+                        },
+                        Action("change the settings of an SP", 204) {
+                            val sp = serviceProvider()
+                            val etag = it.get("$SPS/$sp").header(ETAG).shouldNotBeNull()
+                            it.put("$SPS/$sp/settings", spSettingsBody(attributes = listOf("EMAIL")), IF_MATCH, etag)
+                        },
+                        Action("remove an SP", 204) { it.delete("$SPS/${serviceProvider()}") },
+                    ),
+                Feature.CUSTOM_POLICY to
+                    listOf(
+                        Action(
+                            "save the policy",
+                            204,
+                        ) { it.put(POLICY, policyBody(idleSeconds = 900), IF_MATCH, it.get(POLICY).header(ETAG)!!) },
+                    ),
+            )
+
+        fun Reply.refusedFor(feature: Feature) {
+            status shouldBe 403
+            json().text("error") shouldBe "feature_required"
+            json().text("feature") shouldBe feature.name
+        }
+
+        context("on FREE") {
+            test("each paid action is refused with the feature it needs, audited, and nothing else happens") {
+                val (browser, admin) = admin("free-admin")
+                environment.entitle(acme, Plan.FREE)
+                val before = audit(admin).map { it.id }.toSet()
+
+                paid.forEach { (feature, actions) ->
+                    actions.forEach { action -> withClue(action.name) { action.call(browser).refusedFor(feature) } }
+                }
+
+                val recorded = audit(admin).filter { it.id !in before }
+                recorded.filter { it.action != FEATURE_REQUIRED }.shouldBeEmpty()
+                recorded.map { it.details?.get("feature") } shouldContainExactlyInAnyOrder
+                    paid.flatMap { (feature, actions) -> actions.map { feature.name } }
+            }
+
+            test("every free action is taken") {
+                val (browser, _) = admin("free-keeper")
+                val target = member()
+                val invited = member(status = "INVITED")
+                val sp = serviceProvider()
+                environment.entitle(acme, Plan.FREE)
+
+                listOf(
+                    Action("search", 200) { it.post("$USERS/search", searchBody("nobody@${acme.host}")) },
+                    Action("read a user", 200) { it.get("$USERS/$target") },
+                    Action("resend an invitation", 204) { it.post("$USERS/$invited/invitation") },
+                    Action("block", 204) { it.post("$USERS/$target/block") },
+                    Action("unblock", 204) { it.post("$USERS/$target/unblock") },
+                    Action("reset MFA", 204) { it.post("$USERS/$target/mfa-reset") },
+                    Action("end the sessions of a user", 204) { it.delete("$USERS/$target/sessions") },
+                    Action("erase", 204) { it.delete("$USERS/$target") },
+                    Action("read the journal", 200) { it.get("/api/admin/audit") },
+                    Action("read the policy", 200) { it.get(POLICY) },
+                    Action("reset the policy", 204) { it.post("$POLICY/reset", null, IF_MATCH, it.get(POLICY).header(ETAG)!!) },
+                    Action("list the SPs", 200) { it.get(SPS) },
+                    Action("read an SP", 200) { it.get("$SPS/$sp") },
+                    Action("list the users of an SP", 200) { it.get("$SPS/$sp/users") },
+                    Action("list the signing keys", 200) { it.get("/api/admin/signing-keys") },
+                    Action("start a key rotation", 201) { it.post("/api/admin/signing-keys/rotation") },
+                    Action("complete a key rotation", 204) { it.post("/api/admin/signing-keys/rotation/completion") },
+                    Action("end every session", 204) { it.delete("/api/admin/sessions") },
+                ).forEach { action -> withClue(action.name) { action.call(browser).status shouldBe action.succeeds } }
+            }
+        }
+
+        test("on HUB each paid action is taken") {
+            val (browser, _) = admin("hub-admin")
+            environment.entitle(acme, Plan.HUB)
+
+            paid.values.flatten().forEach { action -> withClue(action.name) { action.call(browser).status shouldBe action.succeeds } }
+        }
+
+        test("a single grant on FREE opens its actions and no others") {
+            val (browser, _) = admin("granted-admin")
+
+            paid.keys.forEach { granted ->
+                environment.entitle(acme, Plan.FREE, granted)
+                paid.forEach { (feature, actions) ->
+                    actions.forEach { action ->
+                        withClue("$granted: ${action.name}") {
+                            val reply = action.call(browser)
+                            if (feature == granted) reply.status shouldBe action.succeeds else reply.refusedFor(feature)
+                        }
+                    }
+                }
+            }
+        }
+
+        test("a policy saved on HUB keeps applying after a downgrade until it is reset") {
+            val (browser, admin) = admin("downgraded-admin")
+            val saved =
+                browser.put(
+                    POLICY,
+                    policyBody(idleSeconds = 300, absoluteSeconds = 600),
+                    IF_MATCH,
+                    browser.get(POLICY).header(ETAG)!!,
+                )
+            saved.status shouldBe 204
+            environment.entitle(acme, Plan.FREE)
+            val outlived = environment.signedIn(application, unique("outlived"), role = UserRole.USER)
+            environment.age(outlived.user)
+
+            outlived.browser.get("/api/account/factors").status shouldBe 401
+            browser
+                .get(POLICY)
+                .json()
+                .get("sessionAbsoluteSeconds")
+                .asLong() shouldBe 600
+            browser.put(POLICY, policyBody(), IF_MATCH, saved.header(ETAG)!!).refusedFor(Feature.CUSTOM_POLICY)
+
+            browser.post("$POLICY/reset", null, IF_MATCH, saved.header(ETAG)!!).status shouldBe 204
+
+            browser.get(POLICY).json().run {
+                get("mfaForUsers").asBoolean() shouldBe true
+                get("sessionIdleSeconds").asLong() shouldBe 1800
+                get("sessionAbsoluteSeconds").asLong() shouldBe 43200
+            }
+            audit(admin).first { it.action == "policy.changed" }.details shouldBe
+                mapOf("mfa_for_users" to "true", "session_idle_seconds" to "1800", "session_absolute_seconds" to "43200")
+        }
+    })
