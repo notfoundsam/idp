@@ -1,8 +1,8 @@
 import type { UserCard, VersionedPolicy } from '@idp/api-client'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test } from 'vitest'
-import { adminAt, button, click, consoleAt, hasButton, refused, sessionsOf, settle, type Operation } from '../testing'
-import { INVITATION_REFUSED, LAST_ADMIN, TIMEOUTS_REFUSED } from './admin'
+import { adminAt, button, click, consoleAt, en, hasButton, refused, sessionsOf, settle, type Operation } from '../testing'
+import { timeoutsRefused } from './admin'
 
 let mounted: VueWrapper | null = null
 
@@ -81,6 +81,7 @@ describe('the admin pages', () => {
       ['Signing keys', '/console/admin/signing-keys'],
       ['Policy', '/console/admin/policy'],
       ['Journal', '/console/admin/audit'],
+      ['Plan', '/console/admin/plan'],
     ])
   })
 
@@ -161,7 +162,7 @@ describe('users', () => {
     const wrapper = await start(page)
     await wrapper.get('#invite-email').setValue('alice@acme.test')
     await submit(wrapper, 'invite-form')
-    expect(wrapper.get('[role="alert"]').text()).toBe(INVITATION_REFUSED)
+    expect(wrapper.get('[role="alert"]').text()).toBe(en('refused.invitation'))
     expect((wrapper.get('#invite-email').element as HTMLInputElement).value).toBe('alice@acme.test')
     expect(page.router.currentRoute.value.name).toBe('users')
   })
@@ -270,7 +271,7 @@ describe('the card of a user', () => {
 
     await wrapper.get('#user-role-choice').setValue('USER')
     await submit(wrapper, 'role-form')
-    expect(wrapper.get('[role="alert"]').text()).toBe(LAST_ADMIN)
+    expect(wrapper.get('[role="alert"]').text()).toBe(en('refused.lastAdmin'))
     expect(wrapper.get('[data-testid="user-role"]').text()).toBe('Admin')
   })
 
@@ -338,7 +339,7 @@ describe('the card of a user', () => {
     const wrapper = await start(page)
     await click(wrapper, 'Erase user')
     await click(wrapper, 'Erase for good')
-    expect(wrapper.get('[role="alert"]').text()).toBe(LAST_ADMIN)
+    expect(wrapper.get('[role="alert"]').text()).toBe(en('refused.lastAdmin'))
     expect(page.router.currentRoute.value.name).toBe('user')
   })
 })
@@ -404,7 +405,7 @@ describe('the policy', () => {
     const wrapper = await start(page)
     await wrapper.get('#absolute-minutes').setValue('10')
     await submit(wrapper, 'policy-form')
-    expect(wrapper.get('[role="alert"]').text()).toBe(TIMEOUTS_REFUSED)
+    expect(wrapper.get('[role="alert"]').text()).toBe(timeoutsRefused(en))
     expect(field(wrapper, '#absolute-minutes').value).toBe('10')
   })
 

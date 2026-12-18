@@ -1,26 +1,30 @@
 <script setup lang="ts">
+import { useI18n } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { useDates } from '../../format'
+import { CONSOLE_TEXTS } from '../../i18n'
 import { useChange } from '../../queries'
-import { hasStatus, NO_ROTATION, ROTATION_IN_PROGRESS, SIGNING_KEYS, useSigningKeys } from '../admin'
+import { hasStatus, SIGNING_KEYS, useSigningKeys } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
+import { noticeText, type AdminNotice } from '../store'
 
 const { admin, browser } = useConsole()
 const dateOf = useDates()
+const { t } = useI18n(CONSOLE_TEXTS)
 const queries = useQueryClient()
 const keys = useSigningKeys()
-const notice = ref<string | null>(null)
+const notice = ref<AdminNotice | null>(null)
 const metadata = computed(() => `https://${browser.host}/saml/metadata`)
 const rotating = computed(() => keys.data.value?.some((it) => it.status === 'NEXT') ?? false)
 
 const start = useChange(() => admin.startKeyRotation(), [SIGNING_KEYS], () => {
-  notice.value = 'The next key is published in the metadata. Once every service has read it, complete the rotation.'
+  notice.value = { key: 'notice.rotationStarted' }
 })
 const complete = useChange(() => admin.completeKeyRotation(), [SIGNING_KEYS], () => {
-  notice.value = 'The next key signs now, and the one before is deleted.'
+  notice.value = { key: 'notice.rotationCompleted' }
 })
 
 /** A conflict means another admin started or completed a rotation meanwhile, so the page shows the keys as they are now. */
@@ -47,9 +51,9 @@ function completeRotation() {
     Your services check the SAML responses of your organisation with the certificates of its metadata at
     <a :href="metadata" data-testid="metadata-url">{{ metadata }}</a>.
   </p>
-  <p v-if="notice" role="status" data-testid="admin-notice">{{ notice }}</p>
-  <p v-if="hasStatus(start.error.value, 409)" role="alert">{{ ROTATION_IN_PROGRESS }}</p>
-  <p v-else-if="hasStatus(complete.error.value, 409)" role="alert">{{ NO_ROTATION }}</p>
+  <p v-if="notice" role="status" data-testid="admin-notice">{{ noticeText(t, notice) }}</p>
+  <p v-if="hasStatus(start.error.value, 409)" role="alert">{{ t('refused.rotationInProgress') }}</p>
+  <p v-else-if="hasStatus(complete.error.value, 409)" role="alert">{{ t('refused.noRotation') }}</p>
   <ProblemMessage :error="keys.error.value" />
   <p v-if="keys.isPending.value && !keys.error.value" role="status">Loading…</p>
   <template v-if="keys.data.value">

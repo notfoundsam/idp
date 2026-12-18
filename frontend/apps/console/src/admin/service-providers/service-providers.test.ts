@@ -1,8 +1,8 @@
 import type { ServiceProvider, SigningKey, VersionedServiceProvider } from '@idp/api-client'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test } from 'vitest'
-import { adminAt, button, click, hasButton, refused, settle, submit } from '../../testing'
-import { ENTITY_ID_TAKEN, METADATA_REFUSED, METADATA_TOO_LARGE, NO_ROTATION, ROTATION_IN_PROGRESS, USER_GONE } from '../admin'
+import { adminAt, button, click, en, hasButton, refused, settle, submit } from '../../testing'
+import { metadataTooLarge } from '../admin'
 
 let mounted: VueWrapper | null = null
 
@@ -94,7 +94,7 @@ describe('connecting a service', () => {
     await pick(wrapper, new File(['x'.repeat(128 * 1024 + 1)], 'big.xml'))
     await submit(wrapper, 'import-form')
     expect(page.called('registerServiceProvider')).toHaveLength(0)
-    expect(alert(wrapper)).toBe(METADATA_TOO_LARGE)
+    expect(alert(wrapper)).toBe(metadataTooLarge(en))
   })
 
   test('an old login leads to a fresh one before the service is connected', async () => {
@@ -106,9 +106,9 @@ describe('connecting a service', () => {
   })
 
   test.each([
-    [422, METADATA_REFUSED],
-    [409, ENTITY_ID_TAKEN],
-    [413, METADATA_TOO_LARGE],
+    [422, en('refused.metadata')],
+    [409, en('refused.entityIdTaken')],
+    [413, metadataTooLarge(en)],
   ])('a refusal with %i names why, and the page stays', async (status, message) => {
     const { page, wrapper } = await importing(refused(status))
     await pick(wrapper, new File(['<md:EntityDescriptor/>'], 'wiki.xml'))
@@ -289,7 +289,7 @@ describe('the card of a service', () => {
     await wrapper.get('#pick-email').setValue('carol@acme.test')
     await submit(wrapper, 'pick-form')
     await click(wrapper, 'Assign selected')
-    expect(alert(wrapper)).toBe(USER_GONE)
+    expect(alert(wrapper)).toBe(en('refused.userGone'))
     expect(wrapper.findAll('[data-testid="picked-user"]')).toHaveLength(1)
   })
 
@@ -409,7 +409,7 @@ describe('the signing keys', () => {
     page.answer('startKeyRotation', refused(409))
     const wrapper = await start(page)
     await click(wrapper, 'Start rotation')
-    expect(alert(wrapper)).toBe(ROTATION_IN_PROGRESS)
+    expect(alert(wrapper)).toBe(en('refused.rotationInProgress'))
     expect(hasButton(wrapper, 'Complete rotation')).toBe(true)
   })
 
@@ -421,7 +421,7 @@ describe('the signing keys', () => {
     await click(wrapper, 'Complete rotation')
     await click(wrapper, 'Complete now')
     await settle()
-    expect(alert(wrapper)).toBe(NO_ROTATION)
+    expect(alert(wrapper)).toBe(en('refused.noRotation'))
     expect(fingerprints(wrapper)).toEqual([['ACTIVE', '22:22']])
   })
 

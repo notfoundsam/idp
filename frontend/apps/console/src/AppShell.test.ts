@@ -78,6 +78,7 @@ describe('the shell', () => {
           ['Signing keys', '/console/admin/signing-keys'],
           ['Policy', '/console/admin/policy'],
           ['Journal', '/console/admin/audit'],
+          ['Plan', '/console/admin/plan'],
         ],
       },
     ])

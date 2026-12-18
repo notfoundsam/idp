@@ -1,24 +1,17 @@
 <script setup lang="ts">
+import { Banner, useI18n } from '@idp/ui'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
+import { CONSOLE_TEXTS } from '../../i18n'
 import { useChange } from '../../queries'
-import {
-  ENTITY_ID_TAKEN,
-  hasStatus,
-  IN_HUB,
-  MAX_METADATA_BYTES,
-  METADATA_REFUSED,
-  METADATA_TOO_LARGE,
-  SERVICE_PROVIDERS,
-  useServiceProviders,
-} from '../admin'
+import { hasStatus, MAX_METADATA_BYTES, metadataTooLarge, SERVICE_PROVIDERS, useServiceProviders } from '../admin'
 import { useFeature } from '../entitlements'
-import HubBanner from '../HubBanner.vue'
-import { useAdminStore } from '../store'
+import { noticeText, useAdminStore } from '../store'
 
 const { admin } = useConsole()
+const { t } = useI18n(CONSOLE_TEXTS)
 const router = useRouter()
 const store = useAdminStore()
 const connects = useFeature('CUSTOM_APPS')
@@ -38,7 +31,7 @@ const register = useChange(
   (upload: { name: string; file: File }) => admin.registerServiceProvider(upload.name, upload.file),
   [SERVICE_PROVIDERS],
   async (id) => {
-    store.notice = `${name.value.trim()} is connected. Nobody is assigned to it yet, so nobody signs in to it.`
+    store.notice = { key: 'notice.connected', name: name.value.trim() }
     await router.push({ name: 'service-provider', params: { id } })
   },
 )
@@ -55,7 +48,7 @@ function submit() {
 
 <template>
   <h1>Services</h1>
-  <p v-if="notice" role="status" data-testid="admin-notice">{{ notice }}</p>
+  <p v-if="notice" role="status" data-testid="admin-notice">{{ noticeText(t, notice) }}</p>
   <p>The services your users sign in to through SAML. Only the users assigned to a service sign in to it.</p>
 
   <section aria-labelledby="providers-heading">
@@ -91,11 +84,13 @@ function submit() {
         required
         @change="picked"
       />
-      <p v-if="tooLarge || hasStatus(register.error.value, 413)" role="alert">{{ METADATA_TOO_LARGE }}</p>
-      <p v-else-if="hasStatus(register.error.value, 409)" role="alert">{{ ENTITY_ID_TAKEN }}</p>
-      <ProblemMessage v-else :error="register.error.value" :rejected="METADATA_REFUSED" />
+      <p v-if="tooLarge || hasStatus(register.error.value, 413)" role="alert">{{ metadataTooLarge(t) }}</p>
+      <p v-else-if="hasStatus(register.error.value, 409)" role="alert">{{ t('refused.entityIdTaken') }}</p>
+      <ProblemMessage v-else :error="register.error.value" :rejected="t('refused.metadata')" />
       <button type="submit" :disabled="register.isPending.value">Connect</button>
     </form>
   </section>
-  <HubBanner v-else :what="IN_HUB.CUSTOM_APPS">The services connected already keep their settings, and their users keep signing in.</HubBanner>
+  <Banner v-else variant="hub" :title="t('hub.available')" data-testid="hub-banner">
+    {{ t('hub.feature.CUSTOM_APPS') }} {{ t('hub.notIncluded') }} {{ t('hub.note.services') }}
+  </Banner>
 </template>

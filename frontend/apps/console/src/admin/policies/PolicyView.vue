@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { PRECONDITION_FAILED, type VersionedPolicy } from '@idp/api-client'
+import { Banner, useI18n } from '@idp/ui'
 import { useMutation } from '@tanstack/vue-query'
 import { reactive, ref } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
-import { ABSOLUTE_MAX_MINUTES, hasStatus, IDLE_MINUTES, IN_HUB, POLICY, TIMEOUTS_REFUSED, usePolicy, useVersionedForm } from '../admin'
+import { CONSOLE_TEXTS } from '../../i18n'
+import { ABSOLUTE_MAX_MINUTES, hasStatus, IDLE_MINUTES, POLICY, timeoutsRefused, usePolicy, useVersionedForm } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
 import { useFeature } from '../entitlements'
-import HubBanner from '../HubBanner.vue'
 
 const { admin } = useConsole()
+const { t } = useI18n(CONSOLE_TEXTS)
 const policy = usePolicy()
 const form = reactive({ mfaForUsers: true, passkeyRequired: false, idleMinutes: 30, absoluteMinutes: 720 })
 const editable = useFeature('CUSTOM_POLICY')
@@ -65,9 +67,9 @@ async function reloadForReset() {
   <h1>Policy</h1>
   <ProblemMessage :error="policy.error.value" />
   <p v-if="policy.isPending.value && !policy.error.value" role="status">Loading…</p>
-  <HubBanner v-if="!editable" :what="IN_HUB.CUSTOM_POLICY">
-    The policy below stays in effect as it was saved. You can still reset it to the defaults.
-  </HubBanner>
+  <Banner v-if="!editable" variant="hub" :title="t('hub.available')" data-testid="hub-banner">
+    {{ t('hub.feature.CUSTOM_POLICY') }} {{ t('hub.notIncluded') }} {{ t('hub.note.policy') }}
+  </Banner>
   <form v-if="version !== null" data-testid="policy-form" @submit.prevent="submit">
     <fieldset :disabled="!editable">
       <legend>Sign-in</legend>
@@ -103,7 +105,7 @@ async function reloadForReset() {
         <p>Someone else saved the policy after you opened it. Load their version, then make your change again.</p>
         <button type="button" :disabled="policy.isFetching.value" @click="reload">Load the current policy</button>
       </div>
-      <ProblemMessage v-else :error="save.error.value" :rejected="TIMEOUTS_REFUSED" />
+      <ProblemMessage v-else :error="save.error.value" :rejected="timeoutsRefused(t)" />
       <p v-if="saved" role="status" data-testid="policy-saved">The policy is saved.</p>
       <button type="submit" :disabled="save.isPending.value">Save policy</button>
     </template>

@@ -2,6 +2,9 @@ import { parityProblems, type Plural } from '@idp/ui'
 import { describe, expect, test } from 'vitest'
 import { CONSOLE_TEXTS } from '.'
 
+/** The name of the paid plan is a name, the same in every language. */
+const NAMES = new Set(['plan.HUB', 'hub.badge'])
+
 describe('the dictionaries of the console', () => {
   test('have the keys, the plural texts and the placeholders of the English one in every language', () => {
     expect(parityProblems(CONSOLE_TEXTS)).toEqual([])
@@ -14,7 +17,9 @@ describe('the dictionaries of the console', () => {
       }
     }
     for (const other of [CONSOLE_TEXTS.ru, CONSOLE_TEXTS.ja]) {
-      const english = Object.entries(CONSOLE_TEXTS.en).filter(([key, text]) => Object.entries(other).some(([k, t]) => k === key && t === text))
+      const english = Object.entries(CONSOLE_TEXTS.en).filter(
+        ([key, text]) => !NAMES.has(key) && Object.entries(other).some(([k, t]) => k === key && t === text),
+      )
       expect(english).toEqual([])
     }
   })

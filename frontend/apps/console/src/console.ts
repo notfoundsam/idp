@@ -5,6 +5,7 @@ import { createPinia } from 'pinia'
 import { createApp, type App, type Plugin } from 'vue'
 import { createRouter, type RouterHistory } from 'vue-router'
 import { ENTITLEMENTS } from './admin/entitlements'
+import { useAdminStore } from './admin/store'
 import ConsoleApp from './App.vue'
 import { CONSOLE, LOGIN_PATH, type Browser } from './context'
 import { resettable } from './store'
@@ -48,6 +49,7 @@ export const routes = [
           },
           { path: 'signing-keys', name: 'signing-keys', component: () => import('./admin/service-providers/SigningKeysView.vue') },
           { path: 'audit', name: 'audit', component: () => import('./admin/audit/AuditView.vue') },
+          { path: 'plan', name: 'plan', component: () => import('./admin/plan/PlanView.vue') },
         ],
       },
     ],
@@ -64,17 +66,23 @@ export function createConsole({ client, admin, release, browser, history, strict
     leaving = true
     browser.assign(LOGIN_PATH)
   }
+  const pinia = createPinia()
   /** The plan or the count of users changed since the page read them, so the page reads them anew and hides what is gone. */
   const onError = (error: unknown) => {
     signIn(error)
     if (lacksFeature(error) || reachedUserLimit(error)) void queries.invalidateQueries({ queryKey: ENTITLEMENTS })
   }
+  /** A change the plan refused also tells the admin why; the read anew above stays the only one. */
+  const onChangeError = (error: unknown) => {
+    onError(error)
+    if (lacksFeature(error)) useAdminStore(pinia).refusal = 'feature-required'
+    else if (reachedUserLimit(error)) useAdminStore(pinia).refusal = 'user-limit'
+  }
   const queries = new QueryClient({
     queryCache: new QueryCache({ onError }),
-    mutationCache: new MutationCache({ onError }),
+    mutationCache: new MutationCache({ onError: onChangeError }),
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  const pinia = createPinia()
   const resetStores = resettable(pinia)
   const router = createRouter({ history, routes })
   const i18n = createI18n(browser, { strict: strictTexts })

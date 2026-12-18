@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { PRECONDITION_FAILED, type Role, type SpSettings, type UserStatus, type VersionedServiceProvider } from '@idp/api-client'
+import { Banner, useI18n } from '@idp/ui'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, reactive, ref, toRef } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { useDates } from '../../format'
+import { CONSOLE_TEXTS } from '../../i18n'
 import { useChange } from '../../queries'
 import {
   assignedUsersKey,
   ATTRIBUTES,
   attributeOf,
   hasStatus,
-  IN_HUB,
   journalOf,
   MAX_USERS_PER_CALL,
   NAME_ID_FORMATS,
@@ -25,18 +26,17 @@ import {
   signedPartOf,
   statusOf,
   useAssignedUsers,
-  USER_GONE,
   USERS,
   useServiceProvider,
   useVersionedForm,
 } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
 import { useFeature } from '../entitlements'
-import HubBanner from '../HubBanner.vue'
-import { useAdminStore } from '../store'
+import { noticeText, useAdminStore, type AdminNotice } from '../store'
 
 const props = defineProps<{ id: string }>()
 const dateOf = useDates()
+const { t } = useI18n(CONSOLE_TEXTS)
 
 const { admin } = useConsole()
 const router = useRouter()
@@ -45,7 +45,7 @@ const queries = useQueryClient()
 const id = toRef(props, 'id')
 const provider = useServiceProvider(id)
 const assigned = useAssignedUsers(id)
-const notice = ref(store.take())
+const notice = ref<AdminNotice | null>(store.take())
 const current = computed(() => provider.data.value?.serviceProvider)
 const configurable = useFeature('CUSTOM_APPS')
 const assignable = useFeature('CONSOLE_USERS')
@@ -80,7 +80,7 @@ const revoke = useChange(
   (ids: string[]) => admin.unassignUsers(props.id, ids),
   usersOfProvider,
   () => {
-    notice.value = `${countOf(revoking.value.length)} can no longer sign in to it. A session already open at the service lasts as the service decides.`
+    notice.value = { key: 'notice.revoked', count: revoking.value.length }
     revoking.value = []
   },
 )
@@ -121,14 +121,10 @@ const assign = useChange(
   (ids: string[]) => admin.assignUsers(props.id, ids),
   usersOfProvider,
   () => {
-    notice.value = `${countOf(picked.value.length)} can sign in to it now.`
+    notice.value = { key: 'notice.assigned', count: picked.value.length }
     picked.value = []
   },
 )
-
-function countOf(users: number): string {
-  return users === 1 ? '1 user' : `${users} users`
-}
 
 function act<V>(action: { mutate: (variables: V) => void }, variables: V) {
   notice.value = null
@@ -137,7 +133,7 @@ function act<V>(action: { mutate: (variables: V) => void }, variables: V) {
 
 /** The card leaves the cache, so going back to it shows that the service is gone rather than what it was. */
 const remove = useChange(() => admin.removeServiceProvider(props.id), [], async () => {
-  store.notice = `${current.value?.name ?? 'The service'} is removed. Its users can no longer sign in to it.`
+  store.notice = { key: 'notice.removed', name: current.value?.name ?? props.id }
   await router.push({ name: 'service-providers' })
   queries.removeQueries({ queryKey: [...SERVICE_PROVIDERS, props.id] })
   await Promise.all([SERVICE_PROVIDERS, USERS].map((queryKey) => queries.invalidateQueries({ queryKey })))
@@ -153,7 +149,7 @@ const remove = useChange(() => admin.removeServiceProvider(props.id), [], async 
   <ProblemMessage v-else :error="provider.error.value" />
   <template v-if="current">
     <h1 data-testid="sp-name">{{ current.name }}</h1>
-    <p v-if="notice" role="status" data-testid="admin-notice">{{ notice }}</p>
+    <p v-if="notice" role="status" data-testid="admin-notice">{{ noticeText(t, notice) }}</p>
     <dl>
       <dt>EntityID</dt>
       <dd data-testid="sp-entity-id">{{ current.entityId }}</dd>
@@ -181,26 +177,28 @@ const remove = useChange(() => admin.removeServiceProvider(props.id), [], async 
 
     <section aria-labelledby="settings-heading">
       <h2 id="settings-heading">Settings</h2>
-      <HubBanner v-if="!configurable" :what="IN_HUB.CUSTOM_APPS">The settings below stay in effect as they were saved.</HubBanner>
+      <Banner v-if="!configurable" variant="hub" :title="t('hub.available')" data-testid="hub-banner">
+        {{ t('hub.feature.CUSTOM_APPS') }} {{ t('hub.notIncluded') }} {{ t('hub.note.settings') }}
+      </Banner>
       <form v-if="version !== null" data-testid="settings-form" @submit.prevent="submitSettings">
         <fieldset :disabled="!configurable">
           <label for="sp-name-id">NameID</label>
           <select id="sp-name-id" v-model="form.nameIdFormat" name="name-id">
-            <option v-for="option in NAME_ID_FORMATS" :key="option" :value="option">{{ nameIdFormatOf(option) }}</option>
+            <option v-for="option in NAME_ID_FORMATS" :key="option" :value="option">{{ nameIdFormatOf(t, option) }}</option>
           </select>
           <label for="sp-signed-part">Signed part</label>
           <select id="sp-signed-part" v-model="form.signedPart" name="signed-part">
-            <option v-for="option in SIGNED_PARTS" :key="option" :value="option">{{ signedPartOf(option) }}</option>
+            <option v-for="option in SIGNED_PARTS" :key="option" :value="option">{{ signedPartOf(t, option) }}</option>
           </select>
           <label for="sp-algorithm">Signature algorithm</label>
           <select id="sp-algorithm" v-model="form.signatureAlgorithm" name="algorithm">
-            <option v-for="option in SIGNATURE_ALGORITHMS" :key="option" :value="option">{{ signatureAlgorithmOf(option) }}</option>
+            <option v-for="option in SIGNATURE_ALGORITHMS" :key="option" :value="option">{{ signatureAlgorithmOf(t, option) }}</option>
           </select>
           <fieldset>
             <legend>Attributes the service receives</legend>
             <label v-for="attribute in ATTRIBUTES" :key="attribute">
               <input v-model="form.attributes" type="checkbox" name="attributes" :value="attribute" />
-              {{ attributeOf(attribute) }}
+              {{ attributeOf(t, attribute) }}
             </label>
           </fieldset>
         </fieldset>
@@ -225,8 +223,8 @@ const remove = useChange(() => admin.removeServiceProvider(props.id), [], async 
             <li v-for="user in assigned.data.value" :key="user.id" data-testid="assigned-user">
               <input :id="`revoke-${user.id}`" v-model="revoking" type="checkbox" name="revoke" :value="user.id" />
               <label :for="`revoke-${user.id}`">User {{ user.id }}</label>,
-              <span>{{ roleOf(user.role) }}</span>,
-              <span>{{ statusOf(user.status) }}</span>
+              <span>{{ roleOf(t, user.role) }}</span>,
+              <span>{{ statusOf(t, user.status) }}</span>
               <RouterLink :to="{ name: 'user', params: { id: user.id } }">Card</RouterLink>
             </li>
           </ul>
@@ -237,7 +235,9 @@ const remove = useChange(() => admin.removeServiceProvider(props.id), [], async 
       </template>
     </section>
 
-    <HubBanner v-if="!assignable" :what="IN_HUB.CONSOLE_USERS">Revoking the users above stays available on every plan.</HubBanner>
+    <Banner v-if="!assignable" variant="hub" :title="t('hub.available')" data-testid="hub-banner">
+      {{ t('hub.feature.CONSOLE_USERS') }} {{ t('hub.notIncluded') }} {{ t('hub.note.revoke') }}
+    </Banner>
     <section v-else aria-labelledby="assign-heading">
       <h2 id="assign-heading">Assign users</h2>
       <p>Find each user by the whole address and add them to the selection, then assign everyone selected at once.</p>
@@ -251,11 +251,11 @@ const remove = useChange(() => admin.removeServiceProvider(props.id), [], async 
       <template v-if="picked.length > 0">
         <ul>
           <li v-for="user in picked" :key="user.id" data-testid="picked-user">
-            <span>{{ user.email }}</span>, <span>{{ roleOf(user.role) }}</span>, <span>{{ statusOf(user.status) }}</span>
+            <span>{{ user.email }}</span>, <span>{{ roleOf(t, user.role) }}</span>, <span>{{ statusOf(t, user.status) }}</span>
             <button type="button" @click="leaveOut(user.id)">Leave out</button>
           </li>
         </ul>
-        <p v-if="hasStatus(assign.error.value, 404)" role="alert">{{ USER_GONE }}</p>
+        <p v-if="hasStatus(assign.error.value, 404)" role="alert">{{ t('refused.userGone') }}</p>
         <ProblemMessage v-else :error="assign.error.value" />
         <button type="button" :disabled="assign.isPending.value" @click="act(assign, picked.map((it) => it.id))">Assign selected</button>
       </template>

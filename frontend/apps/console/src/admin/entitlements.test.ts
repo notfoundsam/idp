@@ -2,16 +2,25 @@ import type { Entitlements, ServiceProvider, UserCard, VersionedPolicy } from '@
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { consoleEn } from '../i18n'
-import { adminAt, button, click, consoleAt, factorsWith, FREE, HUB, refused, sessionsOf, settle, signOut, submit } from '../testing'
-import { isFull, LAST_ADMIN, userCountOf } from './admin'
-import { ENTITLEMENTS } from './entitlements'
+import { adminAt, button, click, consoleAt, en, factorsWith, FREE, HUB, inBody, refused, SCRIPT_URL, sessionsOf, settle, signOut, submit } from '../testing'
+import { isFull, userCountOf } from './admin'
+import { ENTITLEMENTS, FEATURES, salesLinkOf, SHOWN_FEATURES, shownOf } from './entitlements'
 
 let mounted: VueWrapper | null = null
 
-afterEach(() => {
+afterEach(async () => {
   mounted?.unmount()
   mounted = null
+  await new Promise((resolve) => setTimeout(resolve))
+  document.body.replaceChildren()
 })
+
+const explanation = () => document.querySelector('[data-testid="hub-explanation"]')
+
+async function closeExplanation() {
+  inBody<HTMLButtonElement>('button[aria-label="Close"]')[0]?.click()
+  await settle()
+}
 
 async function start(page: Awaited<ReturnType<typeof adminAt>>) {
   mounted = await page.start()
@@ -150,6 +159,11 @@ describe('the admin pages', () => {
     expect(page.called('getEntitlements')).toHaveLength(2)
     expect(has(wrapper, '[data-testid="invite-form"]')).toBe(false)
     expect(banners(wrapper)).toHaveLength(1)
+    expect(explanation()?.textContent).toContain(en('hub.refused'))
+
+    await closeExplanation()
+    expect(explanation()).toBeNull()
+    expect(page.called('getEntitlements')).toHaveLength(2)
   })
 
   test('a refusal for the plan names it where the page still shows the action', async () => {
@@ -161,14 +175,51 @@ describe('the admin pages', () => {
 
     await submit(wrapper, 'settings-form')
     expect(wrapper.get('[role="alert"]').text()).toBe(consoleEn['problem.planLacksFeature'])
+    expect(explanation()?.textContent).toContain(en('hub.refused'))
+  })
+
+  test('a refusal of a read opens no explanation, only a change does', async () => {
+    const page = await adminAt('/admin/policy', HUB)
+    page.answer('getPolicy', refused(403, 'feature_required'))
+    const wrapper = await start(page)
+    expect(wrapper.get('[role="alert"]').text()).toBe(consoleEn['problem.planLacksFeature'])
+    expect(explanation()).toBeNull()
+  })
+
+  test('a refusal for something else opens no explanation', async () => {
+    const page = await adminAt('/admin/users', HUB)
+    page.answer('inviteUser', refused(422))
+    const wrapper = await start(page)
+
+    await wrapper.get('#invite-email').setValue('carol@acme.test')
+    await submit(wrapper, 'invite-form')
+    expect(wrapper.get('[data-testid="invite-form"] [role="alert"]').text()).toBe(en('refused.invitation'))
+    expect(explanation()).toBeNull()
+    expect(page.called('getEntitlements')).toHaveLength(1)
+  })
+})
+
+describe('the features', () => {
+  test('of the console are those it has pages for, decided on for every feature of the API', () => {
+    expect(FEATURES.map(shownOf)).toEqual(['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', null, null, null])
+    expect(SHOWN_FEATURES).toEqual(['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS'])
+    expect(new Set(FEATURES)).toEqual(new Set(HUB.features))
+  })
+
+  test('link a sales contact only through https or mail', () => {
+    expect(salesLinkOf('mailto:sales@idp.test')).toBe('mailto:sales@idp.test')
+    expect(salesLinkOf('https://idp.example/sales')).toBe('https://idp.example/sales')
+    for (const contact of [null, undefined, '', 'http://idp.example', SCRIPT_URL, ' https://idp.example', 'HTTPS://idp.example']) {
+      expect(salesLinkOf(contact)).toBeNull()
+    }
   })
 })
 
 describe('the count of users', () => {
   test('names one user alone, and the limit with the plural', () => {
-    expect(userCountOf({ ...HUB, usage: { MAX_USERS: 1 } })).toBe('1 user')
-    expect(userCountOf({ ...HUB, usage: { MAX_USERS: 0 } })).toBe('0 users')
-    expect(userCountOf({ ...FREE, usage: { MAX_USERS: 1 } })).toBe('1 of 100 users')
+    expect(userCountOf(en, { ...HUB, usage: { MAX_USERS: 1 } })).toBe('1 user')
+    expect(userCountOf(en, { ...HUB, usage: { MAX_USERS: 0 } })).toBe('0 users')
+    expect(userCountOf(en, { ...FREE, usage: { MAX_USERS: 1 } })).toBe('1 of 100 users')
   })
 
   test('is full at the limit and above it, as after a lowered limit, and never without one', () => {
@@ -192,7 +243,7 @@ describe('users', () => {
     expect(wrapper.get('[data-testid="user-count"]').text()).toContain('12 of 100 users')
     expect(has(wrapper, '[data-testid="user-limit"]')).toBe(false)
     expect(has(wrapper, '[data-testid="invite-form"]')).toBe(false)
-    expect(banners(wrapper).map((it) => it.text())).toEqual([expect.stringContaining('Available in the hub. Inviting users')])
+    expect(banners(wrapper).map((it) => it.text())).toEqual([expect.stringContaining(consoleEn['hub.feature.CONSOLE_USERS'])])
     expect(has(wrapper, '[data-testid="search-form"]')).toBe(true)
     expect(hasText(wrapper, 'Sign everyone out')).toBe(true)
   })
@@ -226,6 +277,20 @@ describe('users', () => {
     await submit(wrapper, 'invite-form')
     expect(wrapper.get('[data-testid="invite-form"] [role="alert"]').text()).toBe(consoleEn['problem.usersFull'])
     expect(page.called('getEntitlements')).toHaveLength(2)
+    expect(explanation()?.textContent?.trim()).toBe(en('hub.limit.FREE'))
+  })
+
+  test('an invitation refused for the limit on HUB explains the override, with the sales contact', async () => {
+    const full: Entitlements = { ...HUB, limits: { MAX_USERS: 12 }, salesContact: 'mailto:sales@idp.test' }
+    const page = await adminAt('/admin/users', full)
+    page.answer('inviteUser', refused(409, 'user_limit_reached'))
+    const wrapper = await start(page)
+
+    await wrapper.get('#invite-email').setValue('carol@acme.test')
+    await submit(wrapper, 'invite-form')
+    expect(explanation()?.textContent?.trim()).toBe(en('hub.limit.HUB'))
+    expect(document.querySelector('[data-testid="sales-contact"]')?.getAttribute('href')).toBe('mailto:sales@idp.test')
+    expect(page.called('getEntitlements')).toHaveLength(2)
   })
 })
 
@@ -254,7 +319,7 @@ describe('the card of a user on FREE', () => {
 
     await wrapper.get('#user-role-choice').setValue('USER')
     await submit(wrapper, 'role-form')
-    expect(wrapper.get('[data-testid="role-form"] [role="alert"]').text()).toBe(LAST_ADMIN)
+    expect(wrapper.get('[data-testid="role-form"] [role="alert"]').text()).toBe(en('refused.lastAdmin'))
     expect(wrapper.get('[data-testid="user-role"]').text()).toBe('Admin')
 
     await submit(wrapper, 'role-form')
@@ -279,6 +344,8 @@ describe('the card of a user on FREE', () => {
     await click(wrapper, 'Unblock')
     expect(wrapper.get('[role="alert"]').text()).toBe(consoleEn['problem.usersFull'])
     expect(wrapper.get('[data-testid="user-status"]').text()).toBe('Blocked')
+    expect(explanation()?.textContent?.trim()).toBe(en('hub.limit.FREE'))
+    expect(page.called('getEntitlements')).toHaveLength(3)
   })
 
   test('unblocking reads the count anew', async () => {

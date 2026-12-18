@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import type { AuditEntry, AuditTargetType } from '@idp/api-client'
+import { useI18n } from '@idp/ui'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useDates } from '../../format'
+import { CONSOLE_TEXTS } from '../../i18n'
 import { actorOf, hasStatus, journalOf, TARGET_TYPES, targetOf, targetTypeOf, useJournal } from '../admin'
 
 const route = useRoute()
 const dateOf = useDates()
+const { t } = useI18n(CONSOLE_TEXTS)
 const router = useRouter()
 const target = computed(() => targetOf(route.query.targetType, route.query.targetId))
 const journal = useJournal(target)
@@ -40,14 +43,14 @@ const detailsOf = (entry: AuditEntry) => Object.entries(entry.details ?? {}).map
   <form data-testid="target-form" @submit.prevent="filter">
     <label for="target-type">Target</label>
     <select id="target-type" v-model="wantedType" name="target-type">
-      <option v-for="option in TARGET_TYPES" :key="option" :value="option">{{ targetTypeOf(option) }}</option>
+      <option v-for="option in TARGET_TYPES" :key="option" :value="option">{{ targetTypeOf(t, option) }}</option>
     </select>
     <label for="target-id">ID of the target</label>
     <input id="target-id" v-model="wantedId" name="target-id" type="text" autocomplete="off" required />
     <button type="submit">Show only this target</button>
   </form>
   <p v-if="target" data-testid="audit-filter">
-    Only the records about {{ targetTypeOf(target.type).toLowerCase() }} <code>{{ target.id }}</code>.
+    Only the records about {{ targetTypeOf(t, target.type).toLowerCase() }} <code>{{ target.id }}</code>.
     <RouterLink :to="{ name: 'audit' }">Show every record</RouterLink>
   </p>
 
@@ -72,13 +75,13 @@ const detailsOf = (entry: AuditEntry) => Object.entries(entry.details ?? {}).map
           <td><code data-testid="audit-action">{{ entry.action }}</code></td>
           <td>
             <RouterLink v-if="entry.actorType === 'USER' && entry.actorId" :to="{ name: 'user', params: { id: entry.actorId } }">
-              {{ actorOf(entry) }}
+              {{ actorOf(t, entry) }}
             </RouterLink>
-            <template v-else>{{ actorOf(entry) }}</template>
+            <template v-else>{{ actorOf(t, entry) }}</template>
           </td>
           <td>
             <template v-if="entry.targetType && entry.targetId">
-              {{ targetTypeOf(entry.targetType) }}
+              {{ targetTypeOf(t, entry.targetType) }}
               <RouterLink :to="journalOf({ type: entry.targetType, id: entry.targetId })" data-testid="audit-target">
                 <code>{{ entry.targetId }}</code>
               </RouterLink>

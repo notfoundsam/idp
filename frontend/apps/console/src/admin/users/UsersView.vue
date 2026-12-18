@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { FoundUser, Role } from '@idp/api-client'
-import { useI18n } from '@idp/ui'
+import { Banner, useI18n } from '@idp/ui'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -8,11 +8,10 @@ import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { useLogout } from '../../logout'
 import { CONSOLE_TEXTS } from '../../i18n'
-import { IN_HUB, INVITATION_REFUSED, isFull, ROLES, roleOf, statusOf, userCountOf } from '../admin'
+import { isFull, ROLES, roleOf, statusOf, userCountOf } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
-import HubBanner from '../HubBanner.vue'
-import { useAdminStore } from '../store'
+import { noticeText, useAdminStore } from '../store'
 
 const { admin } = useConsole()
 const { t } = useI18n(CONSOLE_TEXTS)
@@ -44,7 +43,7 @@ const role = ref<Role>('USER')
 const invite = useMutation({
   mutationFn: () => admin.inviteUser({ email: invitee.value.trim(), role: role.value }),
   onSuccess: async (invited) => {
-    store.notice = `An invitation is on its way to ${invitee.value.trim()}.`
+    store.notice = { key: 'notice.invited', name: invitee.value.trim() }
     void queries.invalidateQueries({ queryKey: ENTITLEMENTS })
     await router.push({ name: 'user', params: { id: invited.id } })
   },
@@ -56,9 +55,9 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
 
 <template>
   <h1>Users</h1>
-  <p v-if="notice" role="status" data-testid="admin-notice">{{ notice }}</p>
+  <p v-if="notice" role="status" data-testid="admin-notice">{{ noticeText(t, notice) }}</p>
   <template v-if="entitlements.data.value">
-    <p data-testid="user-count">{{ userCountOf(entitlements.data.value) }}, invited and active. Blocked users do not count.</p>
+    <p data-testid="user-count">{{ userCountOf(t, entitlements.data.value) }}, invited and active. Blocked users do not count.</p>
     <p v-if="isFull(entitlements.data.value)" role="status" data-testid="user-limit">{{ t('problem.usersFull') }}</p>
   </template>
 
@@ -75,8 +74,8 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
       <ul v-if="found.users.length > 0">
         <li v-for="user in found.users" :key="user.id" data-testid="found-user">
           <RouterLink :to="{ name: 'user', params: { id: user.id } }">{{ found.email }}</RouterLink>,
-          <span>{{ roleOf(user.role) }}</span>,
-          <span>{{ statusOf(user.status) }}</span>
+          <span>{{ roleOf(t, user.role) }}</span>,
+          <span>{{ statusOf(t, user.status) }}</span>
         </li>
       </ul>
       <p v-else data-testid="no-user">No user has the address {{ found.email }}.</p>
@@ -90,12 +89,14 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
       <input id="invite-email" v-model="invitee" name="invite-email" type="email" autocomplete="off" required />
       <label for="invite-role">Role</label>
       <select id="invite-role" v-model="role" name="invite-role">
-        <option v-for="option in ROLES" :key="option" :value="option">{{ roleOf(option) }}</option>
+        <option v-for="option in ROLES" :key="option" :value="option">{{ roleOf(t, option) }}</option>
       </select>
-      <ProblemMessage :error="invite.error.value" :rejected="INVITATION_REFUSED" />
+      <ProblemMessage :error="invite.error.value" :rejected="t('refused.invitation')" />
       <button type="submit" :disabled="invite.isPending.value">Invite</button>
     </form>
-    <HubBanner v-else :what="IN_HUB.CONSOLE_USERS" />
+    <Banner v-else variant="hub" :title="t('hub.available')" data-testid="hub-banner">
+      {{ t('hub.feature.CONSOLE_USERS') }} {{ t('hub.notIncluded') }}
+    </Banner>
   </section>
 
   <section aria-labelledby="everyone-heading">

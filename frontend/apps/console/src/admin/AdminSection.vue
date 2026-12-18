@@ -4,11 +4,18 @@ import ProblemMessage from '../components/ProblemMessage.vue'
 import { CONSOLE_TEXTS } from '../i18n'
 import { useIsAdmin, useSessions } from '../queries'
 import { useEntitlements } from './entitlements'
+import HubExplanation from './hub/HubExplanation.vue'
+import { useAdminStore } from './store'
 
 const { t } = useI18n(CONSOLE_TEXTS)
 const sessions = useSessions()
 const isAdmin = useIsAdmin()
 const entitlements = useEntitlements(isAdmin)
+const store = useAdminStore()
+
+function explained(open: boolean) {
+  if (!open) store.refusal = null
+}
 </script>
 
 <template>
@@ -30,6 +37,7 @@ const entitlements = useEntitlements(isAdmin)
         <div class="admin-page">
           <RouterView />
         </div>
+        <HubExplanation v-if="store.refusal" :reason="store.refusal" :open="true" @update:open="explained" />
       </template>
     </template>
     <Banner v-else-if="sessions.data.value" data-testid="admins-only">{{ t('admin.adminsOnly') }}</Banner>

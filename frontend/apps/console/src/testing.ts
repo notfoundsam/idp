@@ -1,11 +1,23 @@
 import { ApiError, Release, type AccountClient, type AdminClient, type Entitlements, type Factors, type Sessions } from '@idp/api-client'
-import type { MatchMedia, MediaQuery } from '@idp/ui'
+import { createI18n, translator, type Locale, type MatchMedia, type MediaQuery } from '@idp/ui'
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { vi } from 'vitest'
-import { reactive } from 'vue'
+import { reactive, type Component } from 'vue'
 import { createMemoryHistory } from 'vue-router'
+import { ENTITLEMENTS } from './admin/entitlements'
 import App from './App.vue'
 import { createConsole } from './console'
+import { CONSOLE_TEXTS } from './i18n'
+
+/** The texts of the console in [locale], as a page in that language shows them. */
+export function textsIn(locale: Locale) {
+  return translator(createI18n({ languages: [locale], storage: () => ({ getItem: () => null, setItem: () => undefined }) }), CONSOLE_TEXTS).t
+}
+
+export const en = textsIn('en')
+
+/** A link that would run a script, joined so that lint lets the tests name it. */
+export const SCRIPT_URL = ['java', 'script:alert(1)'].join('')
 
 export const refused = (status: number, error: string | null = null) => new ApiError(status, null, error)
 
@@ -158,6 +170,16 @@ export async function adminAt(path: string, ...entitlements: Entitlements[]) {
   page.answer('getFactors', factorsWith())
   page.answer('getEntitlements', ...(entitlements.length > 0 ? entitlements : [HUB]))
   return page
+}
+
+/** A component of the admin pages alone, over [entitlements] as if a page had read them; over none, their read fails. */
+export async function alone(component: Component, entitlements: Entitlements | null, options: { props?: object; slots?: object } = {}) {
+  const page = await consoleAt('/')
+  if (entitlements === null) page.answer('getEntitlements', refused(503))
+  else page.queries.setQueryData(ENTITLEMENTS, entitlements)
+  const wrapper = mount(component, { ...options, global: { plugins: [page.plugin] }, attachTo: document.body })
+  await settle()
+  return { ...page, wrapper }
 }
 
 export async function submit(wrapper: VueWrapper, form: string) {

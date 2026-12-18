@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from '@idp/ui'
-import { AppWindow, FileKey, KeyRound, MonitorSmartphone, ScrollText, ShieldCheck, Users } from '@lucide/vue'
+import { AppWindow, FileKey, KeyRound, Layers, MonitorSmartphone, ScrollText, ShieldCheck, Users } from '@lucide/vue'
 import { useId, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { CONSOLE_TEXTS } from './i18n'
@@ -10,7 +10,15 @@ const emit = defineEmits<{ navigated: [] }>()
 
 interface Item {
   readonly name: string
-  readonly label: 'nav.security' | 'nav.sessions' | 'nav.users' | 'nav.serviceProviders' | 'nav.signingKeys' | 'nav.policy' | 'nav.audit'
+  readonly label:
+    | 'nav.security'
+    | 'nav.sessions'
+    | 'nav.users'
+    | 'nav.serviceProviders'
+    | 'nav.signingKeys'
+    | 'nav.policy'
+    | 'nav.audit'
+    | 'nav.plan'
   readonly icon: Component
   /** The pages that open from this one, such as a user from the users, so the item stays marked on them. */
   readonly within?: readonly string[]
@@ -27,6 +35,7 @@ const ADMINISTRATION: readonly Item[] = [
   { name: 'signing-keys', label: 'nav.signingKeys', icon: FileKey },
   { name: 'policy', label: 'nav.policy', icon: ShieldCheck },
   { name: 'audit', label: 'nav.audit', icon: ScrollText },
+  { name: 'plan', label: 'nav.plan', icon: Layers },
 ]
 
 const { t } = useI18n(CONSOLE_TEXTS)

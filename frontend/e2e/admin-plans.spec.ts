@@ -31,7 +31,7 @@ async function card(page: Page, email: string) {
  * downgrade would leave a tenant. A plan change reaches `app` within its cache of 30 seconds, so the test waits for the limit. FREE
  * invites nobody, so the test erases the second admin that script invited, and a run again needs the script first.
  */
-test('a FREE tenant sees read-only sections, and still re-sends an invitation, takes the admin role away, blocks and erases', async ({ page, request, browser }) => {
+test('a FREE tenant sees its plan and read-only sections, and still re-sends an invitation, takes the admin role away, blocks and erases', async ({ page, request, browser }) => {
   test.setTimeout(150_000)
   await acceptInvitation(page, request, FREE_ADMIN)
   await enrollTotp(page)
@@ -44,7 +44,19 @@ test('a FREE tenant sees read-only sections, and still re-sends an invitation, t
   await expect(page.getByTestId('user-count')).toContainText(`${read.usage.MAX_USERS} of 1 users`)
   await expect(page.getByTestId('user-limit')).toContainText('nobody can be invited or unblocked')
   await expect(page.getByTestId('invite-form')).toHaveCount(0)
-  await expect(page.getByTestId('hub-banner')).toContainText('Available in the hub. Inviting users')
+  await expect(page.getByTestId('hub-banner')).toContainText('Available in Hub')
+  await expect(page.getByTestId('hub-banner')).toContainText('Inviting users')
+
+  await expect(page.getByTestId('plan-badge')).toHaveText('Free')
+  await page.getByRole('link', { name: 'Plan', exact: true }).click()
+  await expect(page).toHaveURL(`${CONSOLE}admin/plan`)
+  await expect(page.getByTestId('plan-name')).toHaveText('Free')
+  await expect(page.getByTestId('plan-feature')).toHaveText([/Managing users.*In Hub/, /Your own policy.*In Hub/, /Your own services.*In Hub/])
+  await expect(page.getByTestId('plan-users')).toContainText(`${read.usage.MAX_USERS} of 1`)
+  await expect(page.getByTestId('plan-users')).toHaveAttribute('data-state', 'danger')
+  await expect(page.getByTestId('sales-contact')).toHaveAttribute('href', 'mailto:sales@idp.test')
+  await page.reload()
+  await expect(page.getByTestId('plan-name')).toHaveText('Free')
 
   await page.getByRole('link', { name: 'Policy' }).click()
   await expect(page.getByTestId('hub-banner')).toContainText('Choosing the sign-in and session policy')
@@ -82,6 +94,10 @@ test('a FREE tenant sees read-only sections, and still re-sends an invitation, t
   await page.getByRole('button', { name: 'Block' }).click()
   await expect(page.getByTestId('user-status')).toHaveText('Blocked')
   await page.getByRole('button', { name: 'Unblock' }).click()
+  const limit = page.getByRole('dialog', { name: 'The user limit is reached' })
+  await expect(limit).toContainText('as many invited and active users as the Free plan allows')
+  await limit.getByRole('button', { name: 'Close' }).click()
+  await expect(limit).toHaveCount(0)
   await expect(page.getByRole('alert')).toContainText('as many invited and active users as its plan allows')
   await expect(page.getByTestId('user-status')).toHaveText('Blocked')
 
