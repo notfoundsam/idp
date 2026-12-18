@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { en, FREE, HUB, textsIn } from '../testing'
+import { en, textsIn } from '../testing'
 import {
   actorOf,
   attributeOf,
@@ -11,7 +11,6 @@ import {
   statusOf,
   targetTypeOf,
   timeoutsRefused,
-  userCountOf,
 } from './admin'
 import { noticeText } from './store'
 
@@ -59,20 +58,6 @@ describe('the labels of the admin pages', () => {
       'RSA-PSS с SHA-256',
     ])
     expect([attributeOf(ru, 'DISPLAY_NAME'), targetTypeOf(ru, 'SERVICE_PROVIDER')]).toEqual(['Отображаемое имя', 'Сервис'])
-  })
-
-  test('count users with the plural of each language', () => {
-    const counted = (used: number, limit: number | null = null) => ({ ...HUB, limits: { MAX_USERS: limit }, usage: { MAX_USERS: used } })
-    expect([0, 1, 2].map((used) => userCountOf(en, counted(used)))).toEqual(['0 users', '1 user', '2 users'])
-    expect(userCountOf(en, counted(2, 1))).toBe('2 of 1 users')
-    expect([1, 2, 5, 21].map((used) => userCountOf(ru, counted(used)))).toEqual([
-      '1 пользователь',
-      '2 пользователя',
-      '5 пользователей',
-      '21 пользователь',
-    ])
-    expect(userCountOf(ru, { ...FREE, usage: { MAX_USERS: 12 } })).toBe('12 из 100 пользователей')
-    expect(userCountOf(ru, counted(1, 21))).toBe('1 из 21 пользователя')
   })
 
   test('fill the bounds into the refusals', () => {

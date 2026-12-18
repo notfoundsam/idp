@@ -1,6 +1,6 @@
 import { ApiError, Release, type AccountClient, type AdminClient, type Entitlements, type Factors, type Sessions } from '@idp/api-client'
 import { createI18n, translator, type Locale, type MatchMedia, type MediaQuery } from '@idp/ui'
-import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { vi } from 'vitest'
 import { reactive, type Component } from 'vue'
 import { createMemoryHistory } from 'vue-router'
@@ -207,6 +207,20 @@ const press = (target: Element | null | undefined, key: string) =>
 export const inBody = <E extends Element = HTMLElement>(selector: string) => [...document.body.querySelectorAll<E>(selector)]
 
 export const bodyButton = (name: string) => inBody<HTMLButtonElement>('button').find((it) => it.textContent?.trim() === name)
+
+/** An element of an open dialog, which renders at the end of the body, to fill in or submit as in the app. */
+export function bodyGet<E extends Element = HTMLElement>(selector: string): DOMWrapper<E> {
+  const found = document.body.querySelector<E>(selector)
+  if (found === null) throw new Error(`No ${selector} in ${document.body.textContent}`)
+  return new DOMWrapper(found)
+}
+
+export async function clickInBody(name: string) {
+  const found = bodyButton(name)
+  if (found === undefined) throw new Error(`No button "${name}" in ${document.body.textContent}`)
+  found.click()
+  await settle()
+}
 
 /** Opens the menu that [label] names from the keyboard and picks the item [item], as a user would. */
 export async function chooseFrom(label: string, item: string) {

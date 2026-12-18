@@ -73,6 +73,15 @@ export async function registerSp(page: Page, name: string, entityId: string): Pr
   return (JSON.parse(answer.body) as { id: string }).id
 }
 
+/** Sends an invitation from the dialog of the users page, opening it unless a refused invitation left it open. */
+export async function invite(page: Page, email: string, role: 'USER' | 'TENANT_ADMIN' = 'USER') {
+  const dialog = page.getByRole('dialog', { name: 'Invite a user' })
+  if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'Invite a user' }).click()
+  await dialog.getByLabel('Email of the new user').fill(email)
+  await dialog.getByLabel('Role', { exact: true }).selectOption(role)
+  await dialog.getByRole('button', { name: 'Invite', exact: true }).click()
+}
+
 /** The ID of the user with [email], which only the whole address finds. */
 export async function userIdOf(page: Page, email: string): Promise<string | undefined> {
   const answer = await api(page, 'POST', '/api/admin/users/search', { email })

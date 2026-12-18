@@ -1,7 +1,7 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
-import { api, contextApi, metadataOf, registerSp, uniqueSp } from './support/admin'
+import { api, contextApi, invite, metadataOf, registerSp, uniqueSp } from './support/admin'
 import { host } from './support/domain'
 import {
   ACME,
@@ -229,8 +229,7 @@ test.describe.serial('an admin of the tenant', () => {
     })
 
     await page.goto(`${CONSOLE}admin/users`)
-    await page.getByLabel('Email of the new user').fill(invitee)
-    await page.getByRole('button', { name: 'Invite' }).click()
+    await invite(page, invitee)
     await expect(page).toHaveURL(USER_CARD)
     user = USER_CARD.exec(page.url())?.[1] ?? ''
 

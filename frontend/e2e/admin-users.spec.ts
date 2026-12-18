@@ -15,6 +15,7 @@ import {
   sentToLogin,
   sessionCookie,
 } from './support/login'
+import { invite } from './support/admin'
 import { linkFromMail, mailIds } from './support/mail'
 import { expect, test } from './support/test'
 
@@ -61,8 +62,10 @@ test.describe.serial('an admin of the tenant', () => {
 
     await page.getByRole('link', { name: 'Users' }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/users`)
-    await expect(page.getByTestId('user-count')).toContainText(/^\d+ users, invited and active/)
-    await expect(page.getByTestId('hub-banner')).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible()
+    await expect(page.getByTestId('user-count')).toContainText(/Invited and active users\s*\d+, unlimited/)
+    await expect(page.getByTestId('user-limit')).toHaveCount(0)
+    await expect(page.getByTestId('hub-action')).toHaveCount(0)
     await page.getByLabel('Email address').fill(ALICE.login.toUpperCase())
     await page.getByRole('button', { name: 'Find' }).click()
     await expect(page.getByTestId('found-user')).toContainText('User')
@@ -72,15 +75,13 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('no-user')).toHaveText('No user has the address alice@acme.')
     await expect(page.getByTestId('found-user')).toHaveCount(0)
 
-    await page.getByLabel('Email of the new user').fill(ALICE.login)
-    await page.getByRole('button', { name: 'Invite' }).click()
-    await expect(page.getByRole('alert')).toContainText('already has it')
+    await invite(page, ALICE.login)
+    await expect(page.getByRole('dialog', { name: 'Invite a user' }).getByRole('alert')).toContainText('already has it')
 
     const invitee = `e2e-${randomBytes(6).toString('hex')}@acme.test`
-    await page.getByLabel('Email of the new user').fill(invitee)
-    await page.getByLabel('Role', { exact: true }).selectOption('USER')
-    await page.getByRole('button', { name: 'Invite' }).click()
+    await invite(page, invitee)
     await expect(page).toHaveURL(CARD)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByTestId('admin-notice')).toHaveText(`An invitation is on its way to ${invitee}.`)
     await expect(page.getByTestId('user-email')).toHaveText(invitee)
     await expect(page.getByTestId('user-status')).toContainText('Invited')
@@ -106,16 +107,17 @@ test.describe.serial('an admin of the tenant', () => {
     await card(page)
     await expect(page.getByTestId('user-status')).toHaveText('Active')
     await expect(page.getByRole('button', { name: 'Send the invitation again' })).toHaveCount(0)
-    await page.getByLabel('Role', { exact: true }).selectOption('TENANT_ADMIN')
-    await page.getByRole('button', { name: 'Change role' }).click()
+    await page.getByRole('button', { name: 'Make admin' }).click()
     await expect(page.getByTestId('user-role')).toHaveText('Admin')
     await user.page.goto(CONSOLE)
     await expect(user.page.getByTestId('admin-nav')).toBeVisible()
-    await page.getByLabel('Role', { exact: true }).selectOption('USER')
-    await page.getByRole('button', { name: 'Change role' }).click()
+    await page.getByRole('button', { name: 'Take the admin role away' }).click()
     await expect(page.getByTestId('user-role')).toHaveText('User')
 
-    await page.getByRole('button', { name: 'Block' }).click()
+    await page.getByRole('button', { name: 'Block', exact: true }).click()
+    const blocking = page.getByRole('alertdialog', { name: `Block ${invitee}?` })
+    await blocking.getByRole('button', { name: 'Block user' }).click()
+    await expect(blocking).toHaveCount(0)
     await expect(page.getByTestId('user-status')).toHaveText('Blocked')
     await expect(page.getByTestId('user-event').filter({ hasText: 'user.blocked' })).toHaveCount(1)
     await sentToLogin(user.page)
@@ -123,7 +125,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('user-status')).toHaveText('Active')
 
     await page.getByRole('button', { name: 'Reset MFA' }).click()
-    await page.getByRole('button', { name: 'Remove their factors' }).click()
+    await page.getByRole('alertdialog', { name: `Reset the factors of ${invitee}?` }).getByRole('button', { name: 'Remove their factors' }).click()
     await expect(page.getByTestId('admin-notice')).toContainText('set up new ones at their next sign-in')
     await expect(page.getByTestId('user-event').filter({ hasText: 'user.mfa_reset' })).toHaveCount(1)
     await user.page.goto(`${ACME}/login/`)
@@ -134,8 +136,9 @@ test.describe.serial('an admin of the tenant', () => {
 
     const cardUrl = page.url()
     await page.getByRole('button', { name: 'Erase user' }).click()
-    await expect(page.getByTestId('confirmation')).toContainText(`Erase ${invitee} for good?`)
-    await page.getByRole('button', { name: 'Erase for good' }).click()
+    const erasing = page.getByRole('alertdialog', { name: `Erase ${invitee} for good?` })
+    await expect(erasing).toContainText('It cannot be undone.')
+    await erasing.getByRole('button', { name: 'Erase for good' }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/users`)
     await expect(page.getByTestId('admin-notice')).toHaveText(`${invitee} is erased.`)
     await page.getByLabel('Email address').fill(invitee)
@@ -220,7 +223,7 @@ test.describe.serial('an admin of the tenant', () => {
     await atConsole(page, ADMIN_USER)
     await page.getByRole('link', { name: 'Users' }).click()
     await page.getByRole('button', { name: 'Sign everyone out' }).click()
-    await page.getByRole('button', { name: 'Sign everyone out now' }).click()
+    await page.getByRole('alertdialog', { name: 'Sign everyone out?' }).getByRole('button', { name: 'Sign everyone out now' }).click()
     await expect(page.getByTestId('signed-out')).toBeVisible()
     expect(await sessionCookie(context)).toBeUndefined()
 

@@ -10,6 +10,7 @@ import {
   type UserEvent,
   type UserStatus,
 } from '@idp/api-client'
+import type { BadgeVariant } from '@idp/ui'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch, type Ref } from 'vue'
 import { useConsole } from '../context'
@@ -37,6 +38,17 @@ export const ABSOLUTE_MAX_MINUTES = 24 * 60
 export const roleOf = (t: ConsoleTranslate, role: Role) => t(`role.${role}` as const)
 
 export const statusOf = (t: ConsoleTranslate, status: UserStatus) => t(`status.${status}` as const)
+
+export function statusBadgeOf(status: UserStatus): BadgeVariant {
+  switch (status) {
+    case 'INVITED':
+      return 'accent'
+    case 'ACTIVE':
+      return 'success'
+    case 'BLOCKED':
+      return 'danger'
+  }
+}
 
 /** The card names the user who acted only by ID, so the user themselves is told apart from someone else. */
 export function actorOf(t: ConsoleTranslate, event: Pick<UserEvent, 'actorType' | 'actorId'>, user: string | null = null): string {
@@ -75,13 +87,6 @@ export function targetOf(type: unknown, id: unknown): AuditTarget | undefined {
 export const journalOf = (target: AuditTarget) => ({ name: 'audit', query: { targetType: target.type, targetId: target.id } })
 
 export const hasStatus = (error: unknown, status: number) => error instanceof ApiError && error.status === status
-
-/** Invited and active users count towards the limit, blocked ones do not. */
-export function userCountOf(t: ConsoleTranslate, { limits, usage }: Entitlements): string {
-  return limits.MAX_USERS === null
-    ? t('users.count', { count: usage.MAX_USERS })
-    : t('users.countOfLimit', { count: limits.MAX_USERS, used: usage.MAX_USERS })
-}
 
 export const isFull = ({ limits, usage }: Entitlements) => limits.MAX_USERS !== null && usage.MAX_USERS >= limits.MAX_USERS
 
