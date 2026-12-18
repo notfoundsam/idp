@@ -1,5 +1,7 @@
-const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+import { UI_TEXTS, useI18n } from '@idp/ui'
 
-export function dateOf(iso: string): string {
-  return dates.format(new Date(iso))
+/** Formats a time of the API in the language of the page, which a render reads anew. */
+export function useDates(): (iso: string) => string {
+  const { d } = useI18n(UI_TEXTS)
+  return (iso) => d(iso)
 }

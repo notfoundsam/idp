@@ -1,5 +1,5 @@
 import { ApiError, lacksFeature, reachedUserLimit, type AccountClient, type AdminClient, type Release } from '@idp/api-client'
-import { createI18n } from '@idp/ui'
+import { createI18n, MATCH_MEDIA } from '@idp/ui'
 import { MutationCache, QueryCache, QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
 import { createApp, type App, type Plugin } from 'vue'
@@ -93,6 +93,7 @@ export function createConsole({ client, admin, release, browser, history, strict
       app.use(router)
       app.use(VueQueryPlugin, { queryClient: queries })
       app.provide(CONSOLE, { client, admin, release, browser, resetStores })
+      app.provide(MATCH_MEDIA, browser.matchMedia)
     },
   }
   return { plugin, router, queries, pinia, i18n }

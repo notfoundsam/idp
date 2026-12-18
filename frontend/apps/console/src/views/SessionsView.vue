@@ -1,43 +1,95 @@
 <script setup lang="ts">
+import type { Session } from '@idp/api-client'
+import { Badge, Button, ConfirmDialog, DataList, PageHeader, Section, useI18n, type DataColumn, type MenuItem } from '@idp/ui'
 import { computed } from 'vue'
 import ProblemMessage from '../components/ProblemMessage.vue'
 import { useConsole } from '../context'
-import { dateOf } from '../format'
+import { useDates } from '../format'
+import { CONSOLE_TEXTS } from '../i18n'
 import { SESSIONS, useChange, useSessions } from '../queries'
 
+const { t } = useI18n(CONSOLE_TEXTS)
+const dateOf = useDates()
 const { client } = useConsole()
 const sessions = useSessions()
 const others = computed(() => (sessions.data.value?.sessions ?? []).filter((it) => !it.current).length)
 
 const endOne = useChange((id: string) => client.endSession(id), [SESSIONS])
 const endOthers = useChange(() => client.endOtherSessions(), [SESSIONS])
+
+const browserOf = (session: Session) => session.userAgent ?? t('sessions.unknownBrowser')
+
+const columns = computed<DataColumn<Session>[]>(() => [
+  { key: 'browser', label: t('sessions.browser') },
+  { key: 'address', label: t('sessions.address'), value: (it) => it.ip ?? t('sessions.unknownAddress') },
+  { key: 'signedIn', label: t('sessions.signedIn'), value: (it) => dateOf(it.authenticatedAt) },
+  { key: 'lastSeen', label: t('sessions.lastSeen'), value: (it) => dateOf(it.lastSeenAt) },
+])
+
+/** The session of this browser ends only by signing out, from the account menu. */
+const actionsOf = (session: Session): MenuItem[] =>
+  session.current ? [] : [{ label: t('sessions.end'), danger: true, disabled: endOne.isPending.value, select: () => endOne.mutate(session.id) }]
 </script>
 
 <template>
-  <h1>Sessions</h1>
-  <p>These browsers are signed in to your account. Sign out of this one with the button at the top.</p>
-  <ProblemMessage :error="sessions.error.value" />
-  <p v-if="sessions.isPending.value && !sessions.error.value" role="status">Loading…</p>
-  <ul v-if="sessions.data.value">
-    <li v-for="session in sessions.data.value.sessions" :key="session.id" data-testid="session" :data-current="session.current">
-      <strong v-if="session.current">This browser</strong>
-      <span>{{ session.userAgent ?? 'Unknown browser' }}</span>,
-      <span>from {{ session.ip ?? 'an unknown address' }}</span>,
-      <span>signed in {{ dateOf(session.authenticatedAt) }}</span>,
-      <span>last seen {{ dateOf(session.lastSeenAt) }}</span>
-      <button
-        v-if="!session.current"
-        type="button"
-        :disabled="endOne.isPending.value"
-        @click="endOne.mutate(session.id)"
-      >
-        End session
-      </button>
-    </li>
-  </ul>
-  <ProblemMessage :error="endOne.error.value" />
-  <ProblemMessage :error="endOthers.error.value" />
-  <button v-if="others > 0" type="button" :disabled="endOthers.isPending.value" @click="endOthers.mutate(undefined)">
-    Sign out everywhere else
-  </button>
+  <PageHeader :title="t('nav.sessions')" :description="t('sessions.description')" />
+  <div class="console-stack">
+    <ProblemMessage :error="sessions.error.value" />
+    <p v-if="sessions.isPending.value && !sessions.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
+    <template v-if="sessions.data.value">
+      <Section>
+        <DataList
+          :label="t('sessions.list')"
+          :columns="columns"
+          :rows="sessions.data.value.sessions"
+          :row-key="(it) => it.id"
+          :row-name="browserOf"
+          :actions="actionsOf"
+          row-test-id="session"
+          :current-row="(it) => it.current"
+          :empty-title="t('sessions.none')"
+        >
+          <template #cell-browser="{ row }">
+            <span class="session-browser">
+              <Badge v-if="row.current" variant="accent">{{ t('sessions.thisBrowser') }}</Badge>
+              <span>{{ browserOf(row) }}</span>
+            </span>
+          </template>
+        </DataList>
+        <ProblemMessage :error="endOne.error.value" />
+      </Section>
+      <Section v-if="others > 0" :title="t('sessions.dangerZone')" class="danger-zone">
+        <p class="console-muted">{{ t('sessions.endOthersDescription') }}</p>
+        <div class="console-actions">
+          <ConfirmDialog
+            :title="t('sessions.endOthersTitle')"
+            :confirm-label="t('sessions.endOthersConfirm')"
+            :action="() => endOthers.mutateAsync(undefined)"
+            danger
+          >
+            <template #trigger>
+              <Button variant="danger">{{ t('sessions.endOthers') }}</Button>
+            </template>
+            <p>{{ t('sessions.endOthersConsequence', { count: others }) }}</p>
+            <template #error="{ error }">
+              <ProblemMessage :error="error" />
+            </template>
+          </ConfirmDialog>
+        </div>
+      </Section>
+    </template>
+  </div>
 </template>
+
+<style scoped>
+.session-browser {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.danger-zone {
+  border-color: var(--color-danger-border);
+}
+</style>

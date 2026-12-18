@@ -1,8 +1,8 @@
 import type { Entitlements, ServiceProvider, UserCard, VersionedPolicy } from '@idp/api-client'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { PLAN_LACKS_FEATURE, USERS_FULL } from '../messages'
-import { adminAt, button, click, consoleAt, factorsWith, FREE, HUB, refused, sessionsOf, settle, submit } from '../testing'
+import { consoleEn } from '../i18n'
+import { adminAt, button, click, consoleAt, factorsWith, FREE, HUB, refused, sessionsOf, settle, signOut, submit } from '../testing'
 import { isFull, LAST_ADMIN, userCountOf } from './admin'
 import { ENTITLEMENTS } from './entitlements'
 
@@ -133,10 +133,10 @@ describe('the admin pages', () => {
   test('are forgotten at the logout', async () => {
     const page = await adminAt('/admin/users')
     page.answer('logout', undefined)
-    const wrapper = await start(page)
+    await start(page)
     expect(page.queries.getQueryData(ENTITLEMENTS)).toEqual(HUB)
 
-    await click(wrapper, 'Sign out')
+    await signOut()
     expect(page.queries.getQueryData(ENTITLEMENTS)).toBeUndefined()
   })
 
@@ -160,7 +160,7 @@ describe('the admin pages', () => {
     const wrapper = await start(page)
 
     await submit(wrapper, 'settings-form')
-    expect(wrapper.get('[role="alert"]').text()).toBe(PLAN_LACKS_FEATURE)
+    expect(wrapper.get('[role="alert"]').text()).toBe(consoleEn['problem.planLacksFeature'])
   })
 })
 
@@ -200,7 +200,7 @@ describe('users', () => {
   test('at the limit the page says that nobody can be invited or unblocked', async () => {
     const wrapper = await start(await adminAt('/admin/users', FULL))
     expect(wrapper.get('[data-testid="user-count"]').text()).toContain('100 of 100 users')
-    expect(wrapper.get('[data-testid="user-limit"]').text()).toBe(USERS_FULL)
+    expect(wrapper.get('[data-testid="user-limit"]').text()).toBe(consoleEn['problem.usersFull'])
   })
 
   test('an invitation reads the count anew', async () => {
@@ -224,7 +224,7 @@ describe('users', () => {
 
     await wrapper.get('#invite-email').setValue('carol@acme.test')
     await submit(wrapper, 'invite-form')
-    expect(wrapper.get('[data-testid="invite-form"] [role="alert"]').text()).toBe(USERS_FULL)
+    expect(wrapper.get('[data-testid="invite-form"] [role="alert"]').text()).toBe(consoleEn['problem.usersFull'])
     expect(page.called('getEntitlements')).toHaveLength(2)
   })
 })
@@ -277,7 +277,7 @@ describe('the card of a user on FREE', () => {
     await click(wrapper, 'Block')
     expect(page.called('getEntitlements')).toHaveLength(2)
     await click(wrapper, 'Unblock')
-    expect(wrapper.get('[role="alert"]').text()).toBe(USERS_FULL)
+    expect(wrapper.get('[role="alert"]').text()).toBe(consoleEn['problem.usersFull'])
     expect(wrapper.get('[data-testid="user-status"]').text()).toBe('Blocked')
   })
 

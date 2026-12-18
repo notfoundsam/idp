@@ -24,6 +24,7 @@ createConsoleApp({
     languages: window.navigator.languages,
     storage: () => window.localStorage,
     credentials: passkeysSupported(window) ? window.navigator.credentials : null,
+    matchMedia: (query) => window.matchMedia(query),
     assign: (url) => window.location.assign(url),
     reload: () => window.location.reload(),
   },

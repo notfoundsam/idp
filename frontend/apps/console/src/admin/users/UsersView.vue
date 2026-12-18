@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { FoundUser, Role } from '@idp/api-client'
+import { useI18n } from '@idp/ui'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { useLogout } from '../../logout'
-import { USERS_FULL } from '../../messages'
+import { CONSOLE_TEXTS } from '../../i18n'
 import { IN_HUB, INVITATION_REFUSED, isFull, ROLES, roleOf, statusOf, userCountOf } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
@@ -14,6 +15,7 @@ import HubBanner from '../HubBanner.vue'
 import { useAdminStore } from '../store'
 
 const { admin } = useConsole()
+const { t } = useI18n(CONSOLE_TEXTS)
 const router = useRouter()
 const store = useAdminStore()
 const queries = useQueryClient()
@@ -57,7 +59,7 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
   <p v-if="notice" role="status" data-testid="admin-notice">{{ notice }}</p>
   <template v-if="entitlements.data.value">
     <p data-testid="user-count">{{ userCountOf(entitlements.data.value) }}, invited and active. Blocked users do not count.</p>
-    <p v-if="isFull(entitlements.data.value)" role="status" data-testid="user-limit">{{ USERS_FULL }}</p>
+    <p v-if="isFull(entitlements.data.value)" role="status" data-testid="user-limit">{{ t('problem.usersFull') }}</p>
   </template>
 
   <section aria-labelledby="search-heading">

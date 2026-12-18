@@ -21,7 +21,12 @@ const props = defineProps<{
   rowKey: (row: T) => string
   /** Names a row in the label of its actions; the key stands in when it is left out. */
   rowName?: (row: T) => string
+  /** A row without actions shows no menu. */
   actions?: (row: T) => readonly MenuItem[]
+  /** The `data-testid` of every row, in either layout. */
+  rowTestId?: string
+  /** Marks the row of the user's own thing, such as the session of this browser, with `data-current`. */
+  currentRow?: (row: T) => boolean
   emptyTitle: string
   emptyDescription?: string
 }>()
@@ -30,6 +35,8 @@ defineSlots<{ [K in `cell-${string}`]?: (props: { row: T }) => unknown }>()
 const { t } = useI18n(UI_TEXTS)
 const wide = useMediaQuery(WIDE)
 const actionsLabel = (row: T) => t('dataList.rowActions', { name: (props.rowName ?? props.rowKey)(row) })
+const actionsOf = (row: T) => props.actions?.(row) ?? []
+const currentOf = (row: T) => (props.currentRow ? String(props.currentRow(row)) : undefined)
 </script>
 
 <template>
@@ -44,19 +51,32 @@ const actionsLabel = (row: T) => t('dataList.rowActions', { name: (props.rowName
         </tr>
       </thead>
       <tbody>
-        <tr v-for="row in rows" :key="rowKey(row)">
+        <tr
+          v-for="row in rows"
+          :key="rowKey(row)"
+          :data-testid="rowTestId"
+          :data-current="currentOf(row)"
+          :class="{ 'data-list__row--current': currentOf(row) === 'true' }"
+        >
           <td v-for="column in columns" :key="column.key">
             <slot :name="`cell-${column.key}`" :row="row">{{ column.value?.(row) }}</slot>
           </td>
           <td v-if="actions" class="data-list__actions">
-            <Menu :label="actionsLabel(row)" :items="actions(row)" />
+            <Menu v-if="actionsOf(row).length > 0" :label="actionsLabel(row)" :items="actionsOf(row)" />
           </td>
         </tr>
       </tbody>
     </table>
   </div>
   <ul v-else class="data-list-cards" :aria-label="label">
-    <li v-for="row in rows" :key="rowKey(row)" class="data-list-cards__card">
+    <li
+      v-for="row in rows"
+      :key="rowKey(row)"
+      class="data-list-cards__card"
+      :class="{ 'data-list-cards__card--current': currentOf(row) === 'true' }"
+      :data-testid="rowTestId"
+      :data-current="currentOf(row)"
+    >
       <dl class="data-list-cards__fields">
         <div v-for="column in columns" :key="column.key" class="data-list-cards__field">
           <dt>{{ column.label }}</dt>
@@ -65,8 +85,8 @@ const actionsLabel = (row: T) => t('dataList.rowActions', { name: (props.rowName
           </dd>
         </div>
       </dl>
-      <div v-if="actions" class="data-list-cards__actions">
-        <Menu :label="actionsLabel(row)" :items="actions(row)" />
+      <div v-if="actionsOf(row).length > 0" class="data-list-cards__actions">
+        <Menu :label="actionsLabel(row)" :items="actionsOf(row)" />
       </div>
     </li>
   </ul>
@@ -99,6 +119,10 @@ const actionsLabel = (row: T) => t('dataList.rowActions', { name: (props.rowName
   overflow-wrap: anywhere;
 }
 
+.data-list__row--current td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
 .data-list tbody tr:last-child td {
   border-bottom: 0;
 }
@@ -123,6 +147,10 @@ const actionsLabel = (row: T) => t('dataList.rowActions', { name: (props.rowName
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+}
+
+.data-list-cards__card--current {
+  border-color: var(--color-accent);
 }
 
 .data-list-cards__fields {

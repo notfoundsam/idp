@@ -3,12 +3,13 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
-import { dateOf } from '../../format'
+import { useDates } from '../../format'
 import { useChange } from '../../queries'
 import { hasStatus, NO_ROTATION, ROTATION_IN_PROGRESS, SIGNING_KEYS, useSigningKeys } from '../admin'
 import ConfirmAction from '../ConfirmAction.vue'
 
 const { admin, browser } = useConsole()
+const dateOf = useDates()
 const queries = useQueryClient()
 const keys = useSigningKeys()
 const notice = ref<string | null>(null)

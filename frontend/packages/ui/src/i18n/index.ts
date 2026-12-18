@@ -7,6 +7,9 @@ export type Locale = 'en' | 'ru' | 'ja'
 
 export const LOCALES: readonly Locale[] = ['en', 'ru', 'ja']
 
+/** Each language is named in itself, so a user who cannot read the page still finds theirs. */
+export const LANGUAGE_NAMES: { readonly [L in Locale]: string } = { en: 'English', ru: 'Русский', ja: '日本語' }
+
 /** The one key the pages keep in local storage, written only when the user picks a language, see V14.3.3. */
 export const LOCALE_KEY = 'idp:locale'
 

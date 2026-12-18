@@ -3,10 +3,11 @@ import type { AuditEntry, AuditTargetType } from '@idp/api-client'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
-import { dateOf } from '../../format'
+import { useDates } from '../../format'
 import { actorOf, hasStatus, journalOf, TARGET_TYPES, targetOf, targetTypeOf, useJournal } from '../admin'
 
 const route = useRoute()
+const dateOf = useDates()
 const router = useRouter()
 const target = computed(() => targetOf(route.query.targetType, route.query.targetId))
 const journal = useJournal(target)

@@ -1,4 +1,5 @@
 import { ApiError, Release, type AccountClient, type AdminClient, type Entitlements, type Factors, type Sessions } from '@idp/api-client'
+import type { MatchMedia, MediaQuery } from '@idp/ui'
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { vi } from 'vitest'
 import { reactive } from 'vue'
@@ -70,11 +71,41 @@ const storageOf = (stored: Map<string, string>) => ({
   setItem: (key: string, value: string) => void stored.set(key, value),
 })
 
+/** A viewport whose width a test sets and changes; it answers the `min-width` queries of the pages. */
+export function viewport(width: number) {
+  const queries = new Set<{ min: number; listeners: Set<(event: MediaQueryListEvent) => void> }>()
+  const matchMedia: MatchMedia = (query) => {
+    const min = Number(/\(min-width: (\d+)px\)/.exec(query)?.[1] ?? '0')
+    const listeners = new Set<(event: MediaQueryListEvent) => void>()
+    queries.add({ min, listeners })
+    return {
+      get matches() {
+        return width >= min
+      },
+      addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+    } as MediaQuery
+  }
+  function resize(to: number) {
+    const before = width
+    width = to
+    for (const { min, listeners } of queries) {
+      if (before >= min === to >= min) continue
+      for (const listener of listeners) listener({ matches: to >= min } as MediaQueryListEvent)
+    }
+  }
+  return { matchMedia, resize }
+}
+
+/** A phone, below the breakpoint from which the navigation stays beside the page. */
+export const PHONE = 390
+
 export async function consoleAt(
   path: string,
-  options: { credentials?: CredentialsContainer | null; version?: string; languages?: readonly string[] } = {},
+  options: { credentials?: CredentialsContainer | null; version?: string; languages?: readonly string[]; width?: number } = {},
 ) {
   const scripted = scriptedClient()
+  const screen = viewport(options.width ?? 1280)
   const release = reactive(new Release(options.version ?? '1.0.0'))
   const stored = new Map<string, string>()
   const browser = {
@@ -83,6 +114,7 @@ export async function consoleAt(
     stored,
     storage: () => storageOf(stored),
     credentials: options.credentials ?? null,
+    matchMedia: screen.matchMedia,
     assigned: [] as string[],
     reloads: 0,
     assign(url: string) {
@@ -99,6 +131,7 @@ export async function consoleAt(
     ...built,
     release,
     browser,
+    resize: screen.resize,
     async start() {
       await built.router.push(path)
       const wrapper = mount(App, { global: { plugins: [built.plugin] }, attachTo: document.body })
@@ -143,6 +176,30 @@ export async function click(wrapper: VueWrapper, name: string) {
   await button(wrapper, name).trigger('click')
   await settle()
 }
+
+const press = (target: Element | null | undefined, key: string) =>
+  target?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+
+/** The menus and dialogs render outside the app, at the end of the body. */
+export const inBody = <E extends Element = HTMLElement>(selector: string) => [...document.body.querySelectorAll<E>(selector)]
+
+export const bodyButton = (name: string) => inBody<HTMLButtonElement>('button').find((it) => it.textContent?.trim() === name)
+
+/** Opens the menu that [label] names from the keyboard and picks the item [item], as a user would. */
+export async function chooseFrom(label: string, item: string) {
+  const trigger = inBody<HTMLButtonElement>(`button[aria-label="${label}"]`)[0]
+  if (trigger === undefined) throw new Error(`No menu "${label}" in ${document.body.textContent}`)
+  trigger.focus()
+  press(trigger, 'Enter')
+  await flushPromises()
+  const found = inBody('[role="menuitem"], [role="menuitemradio"]').find((it) => it.textContent?.trim() === item)
+  if (found === undefined) throw new Error(`No item "${item}" in the menu "${label}"`)
+  found.focus()
+  press(found, 'Enter')
+  await settle()
+}
+
+export const signOut = () => chooseFrom('Account menu', 'Sign out')
 
 /** Lazy pages and queries resolve over several ticks. */
 export async function settle() {

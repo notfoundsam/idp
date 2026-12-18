@@ -77,9 +77,9 @@ describe('the admin pages', () => {
     const links = wrapper.get('[data-testid="admin-nav"]').findAll('a')
     expect(links.map((it) => [it.text(), it.attributes('href')])).toEqual([
       ['Users', '/console/admin/users'],
-      ['Policy', '/console/admin/policy'],
       ['Services', '/console/admin/service-providers'],
       ['Signing keys', '/console/admin/signing-keys'],
+      ['Policy', '/console/admin/policy'],
       ['Journal', '/console/admin/audit'],
     ])
   })

@@ -1,5 +1,5 @@
 import type { AccountClient, AdminClient, Release } from '@idp/api-client'
-import type { LocaleWindow } from '@idp/ui'
+import type { LocaleWindow, MatchMedia } from '@idp/ui'
 import { inject, type InjectionKey } from 'vue'
 
 export const LOGIN_PATH = '/login/'
@@ -9,6 +9,7 @@ export const REAUTHENTICATION_PATH = '/login/?reauthenticate'
 export interface Browser extends LocaleWindow {
   host: string
   credentials: CredentialsContainer | null
+  matchMedia: MatchMedia
   assign(url: string): void
   reload(): void
 }

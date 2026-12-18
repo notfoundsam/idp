@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { NewPassword } from '@idp/ui'
+import { Banner, Button, Field, NewPassword, Section, useI18n } from '@idp/ui'
 import { ref } from 'vue'
 import { useConsole } from '../context'
-import { PASSWORD_REFUSED } from '../messages'
+import { CONSOLE_TEXTS } from '../i18n'
 import { SESSIONS, useChange } from '../queries'
 import ProblemMessage from './ProblemMessage.vue'
 
+const { t } = useI18n(CONSOLE_TEXTS)
 const { client } = useConsole()
 const current = ref('')
 const password = ref('')
@@ -30,19 +31,44 @@ function submit() {
 </script>
 
 <template>
-  <section aria-labelledby="password-heading">
-    <h2 id="password-heading">Password</h2>
-    <form @submit.prevent="submit">
-      <label for="current-password">Current password</label>
-      <input id="current-password" v-model="current" name="current-password" type="password" autocomplete="current-password" required />
+  <Section :title="t('password.title')">
+    <form class="console-form password-form" @submit.prevent="submit">
+      <Field
+        id="current-password"
+        v-model="current"
+        :label="t('password.current')"
+        name="current-password"
+        type="password"
+        autocomplete="current-password"
+        required
+      />
       <NewPassword v-model="password" />
-      <label>
+      <label class="password-form__check">
         <input v-model="endOtherSessions" name="end-other-sessions" type="checkbox" />
-        Sign out everywhere else
+        {{ t('password.endOtherSessions') }}
       </label>
-      <ProblemMessage :error="change.error.value" :rejected="PASSWORD_REFUSED" />
-      <p v-if="changed" role="status" data-testid="password-changed">Your password is changed.</p>
-      <button type="submit" :disabled="change.isPending.value">Change password</button>
+      <ProblemMessage :error="change.error.value" :rejected="t('problem.passwordRefused')" />
+      <Banner v-if="changed" variant="success" data-testid="password-changed">{{ t('password.changed') }}</Banner>
+      <div class="console-actions">
+        <Button type="submit" variant="primary" :loading="change.isPending.value">{{ t('password.submit') }}</Button>
+      </div>
     </form>
-  </section>
+  </Section>
 </template>
+
+<style scoped>
+.password-form {
+  max-width: 28rem;
+}
+
+.password-form__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+}
+
+.password-form__check input {
+  flex: none;
+}
+</style>

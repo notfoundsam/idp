@@ -19,7 +19,7 @@ const editedApp: Plugin = {
   name: 'edited-app',
   transform(code, id) {
     if (id.endsWith('/src/context.ts')) return code.replace('The console is not provided', 'The console is missing')
-    if (id.endsWith('/src/messages.ts')) return code.replace('The browser did not create a passkey.', 'The browser made no passkey.')
+    if (id.endsWith('/src/i18n/en.ts')) return code.replace('The browser did not create a passkey.', 'The browser made no passkey.')
     return null
   },
 }

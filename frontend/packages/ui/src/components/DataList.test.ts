@@ -50,7 +50,7 @@ function viewport(wide: boolean) {
 
 const i18n = () => createI18n({ languages: ['en'], storage: () => ({ getItem: () => null, setItem: () => {} }) }, { strict: true })
 
-function mountList(props: { rows?: Service[]; withActions?: boolean; media?: MatchMedia } = {}) {
+function mountList(props: { rows?: Service[]; withActions?: boolean; actionsOf?: typeof actions; media?: MatchMedia } = {}) {
   return mount(DataList<Service>, {
     props: {
       label: 'Services',
@@ -58,7 +58,7 @@ function mountList(props: { rows?: Service[]; withActions?: boolean; media?: Mat
       rows: props.rows ?? services,
       rowKey: (it: Service) => it.id,
       rowName: (it: Service) => it.name,
-      actions: props.withActions === false ? undefined : actions,
+      actions: props.withActions === false ? undefined : (props.actionsOf ?? actions),
       emptyTitle: 'No services yet',
       emptyDescription: 'Connect the first one from its metadata.',
     },
@@ -146,6 +146,42 @@ describe('the data list', () => {
       const wrapper = mountList({ withActions: false, media })
       expect(wrapper.find('button').exists()).toBe(false)
       expect(wrapper.findAll('th').map((it) => it.text())).not.toContain('Actions')
+      wrapper.unmount()
+    }
+  })
+
+  test('marks every row with its test id and the current one with data-current, in both layouts', () => {
+    for (const media of [viewport(true).media, viewport(false).media]) {
+      const wrapper = mount(DataList<Service>, {
+        props: {
+          label: 'Services',
+          columns,
+          rows: services,
+          rowKey: (it: Service) => it.id,
+          rowTestId: 'service',
+          currentRow: (it: Service) => it.id === 's2',
+          emptyTitle: 'No services yet',
+        },
+        global: { plugins: [i18n()], provide: { [MATCH_MEDIA as symbol]: media } },
+      })
+      const rows = wrapper.findAll('[data-testid="service"]')
+      expect(rows.map((it) => it.attributes('data-current'))).toEqual(['false', 'true'])
+      expect(rows[1]?.text()).toContain('Payroll')
+      wrapper.unmount()
+    }
+  })
+
+  test('leaves out the test id and data-current unless asked', () => {
+    const wrapper = mountList()
+    expect(wrapper.find('[data-testid]').exists()).toBe(false)
+    expect(wrapper.find('[data-current]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  test('shows no menu for a row without actions, in both layouts', () => {
+    for (const media of [viewport(true).media, viewport(false).media]) {
+      const wrapper = mountList({ media, actionsOf: (service) => (service.id === 's1' ? [] : actions(service)) })
+      expect(wrapper.findAll('button[aria-haspopup="menu"]').map((it) => it.attributes('aria-label'))).toEqual(['Actions for Payroll'])
       wrapper.unmount()
     }
   })

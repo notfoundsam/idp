@@ -13,6 +13,7 @@ export { default as Menu, type MenuItem } from './components/Menu.vue'
 export { default as Meter, type MeterState } from './components/Meter.vue'
 export { default as PageHeader } from './components/PageHeader.vue'
 export { default as Section } from './components/Section.vue'
+export { default as UserMenu } from './components/UserMenu.vue'
 export {
   createI18n,
   detectLocale,

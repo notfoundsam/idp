@@ -19,6 +19,7 @@ const CONSOLE_ONLY = [
   { component: 'Dialog', css: '.dialog' },
   { component: 'Drawer', css: '.drawer' },
   { component: 'Menu', css: '.menu' },
+  { component: 'UserMenu', css: '.user-menu' },
 ]
 
 /** Stands in for a login that starts to use a part of the console, to prove that the check below sees it. */

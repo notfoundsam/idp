@@ -5,7 +5,7 @@ import { ref, toRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
-import { dateOf } from '../../format'
+import { useDates } from '../../format'
 import { type QueryKeys, useChange } from '../../queries'
 import {
   actorOf,
@@ -28,6 +28,7 @@ import HubBanner from '../HubBanner.vue'
 import { useAdminStore } from '../store'
 
 const props = defineProps<{ id: string }>()
+const dateOf = useDates()
 
 const { admin } = useConsole()
 const router = useRouter()

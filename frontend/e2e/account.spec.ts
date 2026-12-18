@@ -10,6 +10,8 @@ import {
   enterRecoveryCode,
   enterTotp,
   expectLocalStorage,
+  fitsWidth,
+  NARROW,
   newPassword,
   sentToLogin,
   sessionCookie,
@@ -30,8 +32,14 @@ async function shownCodes(page: Page): Promise<string[]> {
   return shown.map((it) => it.trim())
 }
 
+/** Signing out sits in the account menu, beside the language. */
+async function chooseSignOut(page: Page) {
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Sign out' }).click()
+}
+
 async function signOut(page: Page) {
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await chooseSignOut(page)
   await expect(page.getByTestId('signed-out')).toBeVisible()
 }
 
@@ -122,10 +130,11 @@ test.describe.serial('the account of a user', () => {
     const current = page.locator('[data-testid="session"][data-current="true"]')
     await expect(current).toHaveCount(1)
     await expect(current).toContainText('This browser')
-    await expect(current.getByRole('button', { name: 'End session' })).toHaveCount(0)
+    await expect(current.getByRole('button')).toHaveCount(0)
     const theOther = page.getByTestId('session').filter({ hasText: SECOND_BROWSER })
     await expect(theOther).toHaveCount(1)
-    await theOther.getByRole('button', { name: 'End session' }).click()
+    await theOther.getByRole('button', { name: `Actions for ${SECOND_BROWSER}` }).click()
+    await page.getByRole('menuitem', { name: 'End session' }).click()
     await expect(theOther).toHaveCount(0)
 
     await sentToLogin(second)
@@ -133,6 +142,10 @@ test.describe.serial('the account of a user', () => {
     await page.reload()
     await expect(theOther).toHaveCount(1)
     await page.getByRole('button', { name: 'Sign out everywhere else' }).click()
+    const confirmation = page.getByRole('alertdialog', { name: 'Sign out everywhere else?' })
+    await expect(confirmation).toContainText('The other browser signed in to your account is signed out')
+    await confirmation.getByRole('button', { name: 'End the other sessions' }).click()
+    await expect(confirmation).toHaveCount(0)
     await expect(page.getByTestId('session')).toHaveCount(1)
     await expect(current).toHaveCount(1)
 
@@ -162,15 +175,38 @@ test.describe.serial('the account of a user', () => {
     for (const path of ['', 'sessions']) {
       await page.goto(`${CONSOLE}${path}`)
       await expect(page.getByTestId('account-email')).toHaveText(ACCOUNT_USER)
-      await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible()
     }
+    await page.goto(CONSOLE)
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await page.getByRole('menuitemradio', { name: '日本語' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('サインイン方法')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+    expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)), 'ja')
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click()
+    await page.getByRole('menuitemradio', { name: 'English' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign-in methods')
+
+    await page.setViewportSize(NARROW)
+    await expect(page.getByRole('button', { name: 'Open the navigation' })).toBeVisible()
+    await expect(page.getByRole('navigation')).toHaveCount(0)
+    await fitsWidth(page)
+    await page.getByRole('button', { name: 'Open the navigation' }).click()
+    const drawer = page.getByRole('dialog', { name: 'Navigation' })
+    await drawer.getByRole('link', { name: 'Sessions' }).click()
+    await expect(drawer).toHaveCount(0)
+    await expect(page).toHaveURL(`${CONSOLE}sessions`)
+    await expect(page.getByTestId('session').first()).toBeVisible()
+    await fitsWidth(page)
+    await page.setViewportSize({ width: 1280, height: 720 })
+
     await page.goto(CONSOLE)
     await expect(page.getByTestId('totp-status')).toBeVisible()
     await page.getByRole('link', { name: 'Sessions' }).click()
     await expect(page.getByTestId('session').first()).toBeVisible()
 
     await page.route('**/api/account/logout', (route) => route.abort('internetdisconnected'))
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await chooseSignOut(page)
     await expect(page.getByTestId('signed-out-unconfirmed')).toContainText('did not confirm')
     await expect(page.getByText(ACCOUNT_USER)).toHaveCount(0)
 

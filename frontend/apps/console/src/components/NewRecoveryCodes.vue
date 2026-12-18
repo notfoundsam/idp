@@ -1,14 +1,23 @@
 <script setup lang="ts">
-import { RecoveryCodeList } from '@idp/ui'
+import { Button, RecoveryCodeList, Section, useI18n } from '@idp/ui'
+import { CONSOLE_TEXTS } from '../i18n'
 import { useAccountStore } from '../store'
 
+const { t } = useI18n(CONSOLE_TEXTS)
 const store = useAccountStore()
 </script>
 
 <template>
-  <section v-if="store.recoveryCodes.length > 0" aria-labelledby="new-codes-heading">
-    <h2 id="new-codes-heading">Your new recovery codes</h2>
+  <Section v-if="store.recoveryCodes.length > 0" :title="t('recovery.newTitle')" class="new-codes">
     <RecoveryCodeList :codes="store.recoveryCodes" />
-    <button type="button" @click="store.recoveryCodes = []">I have saved them</button>
-  </section>
+    <div class="console-actions">
+      <Button variant="primary" @click="store.recoveryCodes = []">{{ t('recovery.saved') }}</Button>
+    </div>
+  </Section>
 </template>
+
+<style scoped>
+.new-codes {
+  border-color: var(--color-success-border);
+}
+</style>

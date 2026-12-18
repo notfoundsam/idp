@@ -2,12 +2,15 @@ import { defineStore, type Pinia } from 'pinia'
 
 export type SignedOut = 'done' | 'unconfirmed'
 
+/** What the user is told after a change, kept as a key so that it shows in the language of the page. */
+export type AccountNotice = 'notice.sessionsEnded'
+
 /** What the console keeps between pages: codes shown once, and what the user is offered after a change. */
 export const useAccountStore = defineStore('account', {
   state: () => ({
     recoveryCodes: [] as string[],
     offerToEndSessions: false,
-    notice: null as string | null,
+    notice: null as AccountNotice | null,
     signedOut: null as SignedOut | null,
   }),
   actions: {
