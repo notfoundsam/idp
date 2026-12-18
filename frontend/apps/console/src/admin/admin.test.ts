@@ -522,6 +522,11 @@ describe('the policy', () => {
     expect(field(wrapper, 'input[name="passkey-required"]').checked).toBe(false)
     expect(field(wrapper, '#idle-minutes').value).toBe('30')
     expect(field(wrapper, '#absolute-minutes').value).toBe('720')
+    expect(wrapper.get('label[for="idle-minutes"]').text()).toBe('Idle timeout, minutes')
+    expect(wrapper.get(`#${field(wrapper, '#idle-minutes').getAttribute('aria-describedby')}`).text()).toBe('From 5 to 60 minutes.')
+    expect(wrapper.get(`#${field(wrapper, '#absolute-minutes').getAttribute('aria-describedby')}`).text()).toBe(
+      'From the idle timeout to 1440 minutes.',
+    )
 
     await wrapper.get('input[name="mfa-for-users"]').setValue(false)
     await wrapper.get('#idle-minutes').setValue('15')
@@ -581,5 +586,22 @@ describe('the policy', () => {
     const wrapper = await start(page)
     await submit(wrapper, 'policy-form')
     expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+  })
+})
+
+describe('the policy in Japanese', () => {
+  test('names the settings, the bounds and the actions in the language', async () => {
+    const page = await consoleAt('/admin/policy', { languages: ['ja'] })
+    page.answer('getSessions', { ...sessionsOf(), role: 'TENANT_ADMIN' })
+    page.answer('getFactors', factorsWith())
+    page.answer('getEntitlements', HUB)
+    page.answer('getPolicy', policyOf('"3"'))
+    const wrapper = await start(page)
+    expect(wrapper.get('h1').text()).toBe('ポリシー')
+    expect(wrapper.get('label[for="idle-minutes"]').text()).toBe('アイドルタイムアウト（分）')
+    expect(wrapper.text()).toContain('5〜60 分。')
+    expect(wrapper.text()).toContain('アイドルタイムアウトから 1440 分まで。')
+    expect(hasButton(wrapper, 'ポリシーを保存')).toBe(true)
+    expect(hasButton(wrapper, '既定値にリセット')).toBe(true)
   })
 })

@@ -1,7 +1,7 @@
 import type { AuditEntry, AuditJournal } from '@idp/api-client'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test } from 'vitest'
-import { adminAt, click, hasButton, refused, settle, submit } from '../../testing'
+import { adminAt, adminSessions, click, consoleAt, factorsWith, hasButton, HUB, PHONE, refused, settle, submit } from '../../testing'
 
 let mounted: VueWrapper | null = null
 
@@ -13,6 +13,15 @@ afterEach(() => {
 async function start(page: Awaited<ReturnType<typeof adminAt>>) {
   mounted = await page.start()
   return mounted
+}
+
+/** The journal of an admin whose browser asks for [languages] on a screen [width] wide. */
+async function journalAt(path: string, options: { languages?: readonly string[]; width?: number }) {
+  const page = await consoleAt(path, options)
+  page.answer('getSessions', adminSessions())
+  page.answer('getFactors', factorsWith())
+  page.answer('getEntitlements', HUB)
+  return page
 }
 
 const ADMIN = '5d2c8a90-7b1e-4f43-9c55-0e6a3b1f2d47'
@@ -34,6 +43,7 @@ const entryWith = (overrides: Partial<AuditEntry> = {}): AuditEntry => ({
 const page = (entries: AuditEntry[], next: AuditJournal['next'] = null): AuditJournal => ({ entries, next })
 
 const rows = (wrapper: VueWrapper) => wrapper.findAll('[data-testid="audit-entry"]')
+const headers = (wrapper: VueWrapper) => wrapper.findAll('th').map((it) => it.text())
 
 describe('the journal', () => {
   test('shows each record with who acted, the target, the address and the details', async () => {
@@ -75,6 +85,74 @@ describe('the journal', () => {
     expect(row?.get('[data-testid="audit-action"]').text()).toBe('sp.settings_changed')
     expect(row?.get('[data-testid="audit-erased"]').text()).toBe('Removed with the data of the user who acted')
     expect(row?.find('[data-testid="audit-ip"]').exists()).toBe(false)
+    expect(row?.find('[data-testid="audit-details"]').exists()).toBe(false)
+    expect(row?.findAll('td').map((it) => it.text())[5]).toBe('Removed')
+  })
+
+  test('is a table with a column for each part of a record on a wide screen', async () => {
+    const journal = await adminAt('/admin/audit')
+    journal.answer('readAuditJournal', page([entryWith()]))
+    const wrapper = await start(journal)
+    expect(wrapper.get('table caption').text()).toBe('Records')
+    expect(headers(wrapper)).toEqual(['Time', 'Action', 'By', 'Target', 'Address', 'Details'])
+    expect(rows(wrapper)[0]?.element.tagName).toBe('TR')
+    expect(rows(wrapper)[0]?.findAll('td').map((it) => it.text())[0]).toBe(
+      new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-11-04T09:00:00.123456Z')),
+    )
+  })
+
+  test('is a card for each record on a phone, with the same parts, links and paging', async () => {
+    const journal = await journalAt('/admin/audit', { width: PHONE })
+    const cursor = { before: '2026-11-04T08:00:00.000001Z', beforeId: 'e1' }
+    journal.answer('readAuditJournal', page([entryWith()], cursor), page([entryWith({ id: 'e2', ip: null, details: null })]))
+    const wrapper = await start(journal)
+    expect(wrapper.find('table').exists()).toBe(false)
+    const card = rows(wrapper)[0]
+    expect(card?.element.tagName).toBe('LI')
+    expect(card?.findAll('dt').map((it) => it.text())).toEqual(['Time', 'Action', 'By', 'Target', 'Address', 'Details'])
+    expect(card?.get('[data-testid="audit-action"]').text()).toBe('sp.settings_changed')
+    expect(card?.find('a').attributes('href')).toBe(`/console/admin/users/${ADMIN}`)
+    expect(card?.get('[data-testid="audit-target"]').attributes('href')).toBe(`/console/admin/audit?targetType=SERVICE_PROVIDER&targetId=${SP}`)
+    expect(card?.get('[data-testid="audit-ip"]').text()).toBe('192.0.2.10')
+    expect(card?.get('[data-testid="audit-details"]').text()).toBe('nameIdFormat: EMAIL')
+
+    await click(wrapper, 'Show older records')
+    expect(rows(wrapper)).toHaveLength(2)
+    expect(rows(wrapper)[1]?.get('[data-testid="audit-erased"]').text()).toBe('Removed with the data of the user who acted')
+    expect(wrapper.find('[data-testid="audit-end"]').exists()).toBe(true)
+  })
+
+  test('turns from a table into cards when the screen narrows', async () => {
+    const journal = await adminAt('/admin/audit')
+    journal.answer('readAuditJournal', page([entryWith(), entryWith({ id: 'e2' })]))
+    const wrapper = await start(journal)
+    expect(rows(wrapper).map((it) => it.element.tagName)).toEqual(['TR', 'TR'])
+    journal.resize(PHONE)
+    await settle()
+    expect(rows(wrapper).map((it) => it.element.tagName)).toEqual(['LI', 'LI'])
+    expect(journal.called('readAuditJournal')).toHaveLength(1)
+  })
+
+  test('is in Japanese with the dates, labels and actors of the language', async () => {
+    const journal = await journalAt(`/admin/audit?targetType=SERVICE_PROVIDER&targetId=${SP}`, { languages: ['ja'] })
+    journal.answer(
+      'readAuditJournal',
+      page([entryWith(), entryWith({ id: 'e2', actorType: 'SYSTEM', actorId: null, targetType: null, targetId: null, ip: null, details: {} })]),
+    )
+    const wrapper = await start(journal)
+    expect(wrapper.get('h1').text()).toBe('ジャーナル')
+    expect(headers(wrapper)).toEqual(['日時', '操作', '実行者', '対象', 'アドレス', '詳細'])
+    const [first, second] = rows(wrapper)
+    expect(first?.findAll('td').map((it) => it.text())[0]).toBe(
+      new Intl.DateTimeFormat('ja', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-11-04T09:00:00.123456Z')),
+    )
+    expect(first?.text()).toContain(`ユーザー ${ADMIN}`)
+    expect(first?.findAll('td').map((it) => it.text())[3]).toContain('サービス')
+    expect(second?.get('[data-testid="audit-ip"]').text()).toBe('なし')
+    expect(second?.get('[data-testid="audit-details"]').text()).toBe('なし')
+    expect(wrapper.get('[data-testid="audit-filter"]').text()).toContain('1 つの対象に関する記録のみ')
+    expect(wrapper.get('[data-testid="audit-filter"] a').text()).toBe('すべての記録を表示')
+    expect(wrapper.get('[data-testid="audit-end"]').text()).toBe('これですべての記録です。')
   })
 
   test('reads older pages from the cursor of the page before and keeps the ones read', async () => {
@@ -116,7 +194,9 @@ describe('the journal', () => {
     const wrapper = await start(journal)
     expect(journal.called('readAuditJournal')[0]?.args).toEqual([{ after: undefined, target: undefined }])
     expect(wrapper.find('[data-testid="audit-filter"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="no-audit-entries"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="no-audit-entries"]').text()).toContain('No records.')
+    expect(wrapper.find('table').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="audit-end"]').exists()).toBe(false)
   })
 
   test('a target typed in the form filters the journal, and an ID the server refuses is named', async () => {
@@ -129,5 +209,15 @@ describe('the journal', () => {
     expect(journal.router.currentRoute.value.query).toEqual({ targetType: 'USER', targetId: 'not-an-id' })
     expect(journal.called('readAuditJournal')[1]?.args).toEqual([{ after: undefined, target: { type: 'USER', id: 'not-an-id' } }])
     expect(wrapper.get('[data-testid="audit-refused"]').text()).toBe('That is not the ID of a target.')
+  })
+
+  test('a journal that cannot be read says so and shows no records', async () => {
+    const journal = await adminAt('/admin/audit')
+    journal.answer('readAuditJournal', refused(503))
+    const wrapper = await start(journal)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="audit-refused"]').exists()).toBe(false)
+    expect(rows(wrapper)).toHaveLength(0)
+    expect(wrapper.find('[data-testid="no-audit-entries"]').exists()).toBe(false)
   })
 })

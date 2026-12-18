@@ -20,6 +20,7 @@ import {
   settle,
   signOut,
   submit,
+  textsIn,
 } from '../testing'
 import { isFull } from './admin'
 import { ENTITLEMENTS, FEATURES, salesLinkOf, SHOWN_FEATURES, shownOf } from './entitlements'
@@ -77,7 +78,6 @@ const provider: ServiceProvider = {
 const banners = (wrapper: VueWrapper) => wrapper.findAll('[data-testid="hub-banner"]')
 const has = (wrapper: VueWrapper, selector: string) => wrapper.find(selector).exists()
 const hasText = (wrapper: VueWrapper, text: string) => wrapper.findAll('button').some((it) => it.text() === text)
-const disabled = (wrapper: VueWrapper) => wrapper.findAll('fieldset').map((it) => (it.element as HTMLFieldSetElement).disabled)
 
 /** What the header offers in place of the invitation: the dialog, the Hub explanation, the limit explanation, or nothing. */
 function invitation(wrapper: VueWrapper): 'dialog' | 'hub' | 'limit' | 'none' {
@@ -494,53 +494,159 @@ describe('the card of a user on FREE', () => {
 })
 
 describe('the policy', () => {
-  test('on FREE is shown as saved, read-only with the banner, and only resets', async () => {
+  const readOnly = (wrapper: VueWrapper) =>
+    wrapper.findAll('[data-testid="read-only-settings"] dt').map((it, index) => [it.text(), wrapper.findAll('[data-testid="read-only-settings"] dd')[index]?.text()])
+
+  test('on FREE is shown as saved, as text with the banner, and only resets', async () => {
     const page = await adminAt('/admin/policy', FREE)
     page.answer('getPolicy', policyOf('"3"'), policyOf('"4"', { mfaForUsers: true, sessionIdleSeconds: 1800, sessionAbsoluteSeconds: 43200 }))
     page.answer('resetPolicy', '"4"')
     const wrapper = await start(page)
 
     expect(banners(wrapper)).toHaveLength(1)
-    expect(disabled(wrapper)).toEqual([true, true])
-    expect((wrapper.get('#idle-minutes').element as HTMLInputElement).value).toBe('10')
+    expect(banners(wrapper)[0]?.text()).toContain(en('hub.feature.CUSTOM_POLICY'))
+    expect(has(wrapper, '[data-testid="policy-form"]')).toBe(false)
+    expect(wrapper.findAll('input')).toHaveLength(0)
     expect(hasText(wrapper, 'Save policy')).toBe(false)
+    expect(readOnly(wrapper)).toEqual([
+      ['Users sign in with a second factor', 'No'],
+      ['Everyone signs in with a passkey', 'No'],
+      ['Idle timeout, minutes', '10'],
+      ['Session lifetime, minutes', '60'],
+    ])
 
     await click(wrapper, 'Reset to the defaults')
     expect(page.called('resetPolicy')).toHaveLength(0)
-    await click(wrapper, 'Reset the policy')
+    expect(inBody('[role="alertdialog"]')[0]?.textContent).toContain(en('policy.resetConsequence'))
+    await clickInBody('Reset the policy')
     expect(page.called('resetPolicy')[0]?.args).toEqual(['"3"'])
+    expect(inBody('[role="alertdialog"]')).toHaveLength(0)
     expect(wrapper.get('[data-testid="policy-reset"]').text()).toBe('The policy is back at the defaults.')
-    expect((wrapper.get('#idle-minutes').element as HTMLInputElement).value).toBe('30')
+    expect(readOnly(wrapper)).toEqual([
+      ['Users sign in with a second factor', 'Yes'],
+      ['Everyone signs in with a passkey', 'No'],
+      ['Idle timeout, minutes', '30'],
+      ['Session lifetime, minutes', '720'],
+    ])
+  })
+
+  test('on FREE a reset cancelled in the dialog sends nothing', async () => {
+    const page = await adminAt('/admin/policy', FREE)
+    page.answer('getPolicy', policyOf('"3"'))
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Reset to the defaults')
+    await clickInBody('Cancel')
+    expect(inBody('[role="alertdialog"]')).toHaveLength(0)
+    expect(page.called('resetPolicy')).toHaveLength(0)
+    expect(has(wrapper, '[data-testid="policy-reset"]')).toBe(false)
+  })
+
+  test('on FREE a reset over a change made meanwhile closes the dialog and offers to load it, then resets that version', async () => {
+    const page = await adminAt('/admin/policy', FREE)
+    page.answer('getPolicy', policyOf('"3"'), policyOf('"5"', { passkeyRequired: true }), policyOf('"6"', { mfaForUsers: true }))
+    page.answer('resetPolicy', refused(412), '"6"')
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Reset to the defaults')
+    await clickInBody('Reset the policy')
+    expect(inBody('[role="alertdialog"]')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="reset-conflict"]').text()).toContain(en('policy.resetConflict'))
+    expect(has(wrapper, '[data-testid="policy-reset"]')).toBe(false)
+
+    await click(wrapper, 'Load the current policy')
+    expect(has(wrapper, '[data-testid="reset-conflict"]')).toBe(false)
+    expect(readOnly(wrapper)[1]).toEqual(['Everyone signs in with a passkey', 'Yes'])
+    await click(wrapper, 'Reset to the defaults')
+    await clickInBody('Reset the policy')
+    expect(page.called('resetPolicy')[1]?.args).toEqual(['"5"'])
+    expect(wrapper.get('[data-testid="policy-reset"]').text()).toBe('The policy is back at the defaults.')
   })
 
   test('on HUB saves and resets, and a reset over a change made meanwhile offers to load it', async () => {
     const page = await adminAt('/admin/policy', HUB)
-    page.answer('getPolicy', policyOf('"3"'), policyOf('"5"'))
+    page.answer('getPolicy', policyOf('"3"'), policyOf('"5"', { sessionIdleSeconds: 1200 }), policyOf('"6"'))
     page.answer('resetPolicy', refused(412), '"6"')
     const wrapper = await start(page)
 
     expect(banners(wrapper)).toHaveLength(0)
-    expect(disabled(wrapper)).toEqual([false, false])
+    expect(has(wrapper, '[data-testid="read-only-settings"]')).toBe(false)
+    expect((wrapper.get('#idle-minutes').element as HTMLInputElement).disabled).toBe(false)
     expect(hasText(wrapper, 'Save policy')).toBe(true)
 
     await click(wrapper, 'Reset to the defaults')
-    await click(wrapper, 'Reset the policy')
+    await clickInBody('Reset the policy')
+    expect(inBody('[role="alertdialog"]')).toHaveLength(0)
     expect(wrapper.get('[data-testid="reset-conflict"]').text()).toContain('Someone else saved the policy')
     await click(wrapper, 'Load the current policy')
     expect(has(wrapper, '[data-testid="reset-conflict"]')).toBe(false)
+    expect((wrapper.get('#idle-minutes').element as HTMLInputElement).value).toBe('20')
     await click(wrapper, 'Reset to the defaults')
-    await click(wrapper, 'Reset the policy')
+    await clickInBody('Reset the policy')
     expect(page.called('resetPolicy')[1]?.args).toEqual(['"5"'])
+    expect(wrapper.get('[data-testid="policy-reset"]').text()).toBe('The policy is back at the defaults.')
   })
 
-  test('a reset after an old login leads to a fresh one', async () => {
+  test('on HUB a reset clears the note of a save before it', async () => {
+    const page = await adminAt('/admin/policy', HUB)
+    page.answer('getPolicy', policyOf('"3"'), policyOf('"4"'), policyOf('"5"', { sessionIdleSeconds: 1800 }))
+    page.answer('savePolicy', '"4"')
+    page.answer('resetPolicy', '"5"')
+    const wrapper = await start(page)
+
+    await submit(wrapper, 'policy-form')
+    expect(has(wrapper, '[data-testid="policy-saved"]')).toBe(true)
+    await click(wrapper, 'Reset to the defaults')
+    await clickInBody('Reset the policy')
+    expect(page.called('resetPolicy')[0]?.args).toEqual(['"4"'])
+    expect(has(wrapper, '[data-testid="policy-saved"]')).toBe(false)
+    expect(has(wrapper, '[data-testid="policy-reset"]')).toBe(true)
+    expect((wrapper.get('#idle-minutes').element as HTMLInputElement).value).toBe('30')
+  })
+
+  test('a reset after an old login leads to a fresh one from inside the dialog', async () => {
     const page = await adminAt('/admin/policy', FREE)
     page.answer('getPolicy', policyOf('"3"'))
     page.answer('resetPolicy', refused(403, 'reauthentication_required'))
     const wrapper = await start(page)
 
     await click(wrapper, 'Reset to the defaults')
-    await click(wrapper, 'Reset the policy')
-    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    await clickInBody('Reset the policy')
+    expect(bodyGet('[role="alertdialog"] [role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(has(wrapper, '[data-testid="reset-conflict"]')).toBe(false)
+    expect(has(wrapper, '[data-testid="policy-reset"]')).toBe(false)
+  })
+
+  test('while the plan is unread shows neither the form nor the saved policy', async () => {
+    const page = await consoleAt('/admin/policy')
+    page.answer('getSessions', { ...sessionsOf(), role: 'TENANT_ADMIN' })
+    page.answer('getFactors', factorsWith())
+    page.answer('getEntitlements', refused(503))
+    page.answer('getPolicy', policyOf('"3"'))
+    const wrapper = await start(page)
+
+    expect(has(wrapper, '[data-testid="policy-form"]')).toBe(false)
+    expect(has(wrapper, '[data-testid="read-only-settings"]')).toBe(false)
+    expect(hasText(wrapper, 'Reset to the defaults')).toBe(false)
+  })
+
+  test('on FREE is in Russian, with the saved values and the reset of the language', async () => {
+    const page = await consoleAt('/admin/policy', { languages: ['ru'] })
+    page.answer('getSessions', { ...sessionsOf(), role: 'TENANT_ADMIN' })
+    page.answer('getFactors', factorsWith())
+    page.answer('getEntitlements', FREE)
+    page.answer('getPolicy', policyOf('"3"', { passkeyRequired: true }))
+    const wrapper = await start(page)
+
+    const ru = textsIn('ru')
+    expect(wrapper.get('h1').text()).toBe(ru('nav.policy'))
+    expect(banners(wrapper)[0]?.text()).toContain(ru('hub.readOnly'))
+    expect(readOnly(wrapper)).toEqual([
+      [ru('policy.mfaForUsers'), 'Нет'],
+      [ru('policy.passkeyRequired'), 'Да'],
+      [ru('policy.idle'), '10'],
+      [ru('policy.absolute'), '60'],
+    ])
+    expect(hasText(wrapper, ru('policy.reset'))).toBe(true)
   })
 })

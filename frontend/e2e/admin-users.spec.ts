@@ -150,7 +150,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('user-email')).toHaveCount(0)
   })
 
-  test('saves the policy, refuses timeouts out of bounds, offers to load it again on 412, and resets it', async ({ page, context }) => {
+  test('saves the policy, refuses timeouts out of bounds, offers to load it again on 412, and resets it, also over a stale version', async ({ page, context }) => {
     await page.goto(`${ACME}/login/`)
     await enterLogin(page, ADMIN_USER)
     await enterPassword(page, password)
@@ -198,8 +198,23 @@ test.describe.serial('an admin of the tenant', () => {
       await expect(page.getByLabel('Session lifetime, minutes')).toHaveValue('600')
 
       await expect(page.getByTestId('hub-banner')).toHaveCount(0)
+      const another = await context.newPage()
+      await another.goto(`${CONSOLE}admin/policy`)
+      await another.getByLabel('Idle timeout, minutes').fill('20')
+      await another.getByRole('button', { name: 'Save policy' }).click()
+      await expect(another.getByTestId('policy-saved')).toBeVisible()
+      await another.close()
+
+      const reset = page.getByRole('alertdialog', { name: 'Reset the policy to the defaults?' })
       await page.getByRole('button', { name: 'Reset to the defaults' }).click()
-      await page.getByRole('button', { name: 'Reset the policy' }).click()
+      await reset.getByRole('button', { name: 'Reset the policy' }).click()
+      await expect(reset).toHaveCount(0)
+      await expect(page.getByTestId('reset-conflict')).toContainText('Someone else saved the policy after you opened it')
+      await page.getByRole('button', { name: 'Load the current policy' }).click()
+      await expect(page.getByTestId('reset-conflict')).toHaveCount(0)
+      await expect(page.getByLabel('Idle timeout, minutes')).toHaveValue('20')
+      await page.getByRole('button', { name: 'Reset to the defaults' }).click()
+      await reset.getByRole('button', { name: 'Reset the policy' }).click()
       await expect(page.getByTestId('policy-reset')).toBeVisible()
       await expect(page.getByLabel('Idle timeout, minutes')).toHaveValue('30')
       await expect(page.getByLabel('Session lifetime, minutes')).toHaveValue('720')
