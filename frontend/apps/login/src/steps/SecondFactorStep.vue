@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { Factor } from '@idp/api-client'
+import { Banner, Button, Field, signInWithPasskey, useI18n } from '@idp/ui'
 import { computed, ref } from 'vue'
+import { LOGIN_TEXTS } from '../i18n'
 import type { Login } from '../login'
-import { signInWithPasskey } from '@idp/ui'
 import ProblemMessage from './ProblemMessage.vue'
 
 const props = defineProps<{
@@ -10,21 +11,30 @@ const props = defineProps<{
   credentials: CredentialsContainer | null
 }>()
 
-const PREFERENCE: readonly Factor[] = ['PASSKEY', 'TOTP', 'RECOVERY_CODE']
+const { t } = useI18n(LOGIN_TEXTS)
 
-const NAMES = new Map<Factor, string>([
-  ['PASSKEY', 'a passkey'],
-  ['TOTP', 'an authenticator app'],
-  ['RECOVERY_CODE', 'a recovery code'],
-])
+type SecondFactor = Exclude<Factor, 'PASSWORD'>
+
+const PREFERENCE: readonly SecondFactor[] = ['PASSKEY', 'TOTP', 'RECOVERY_CODE']
+
+function instead(factor: SecondFactor): string {
+  switch (factor) {
+    case 'PASSKEY':
+      return t('secondFactor.insteadPasskey')
+    case 'TOTP':
+      return t('secondFactor.insteadTotp')
+    case 'RECOVERY_CODE':
+      return t('secondFactor.insteadRecoveryCode')
+  }
+}
 
 const offered = computed(() =>
   PREFERENCE.filter((factor) => props.login.state.flow?.factors.includes(factor) && (factor !== 'PASSKEY' || props.credentials)),
 )
-const chosen = ref<Factor | undefined>(offered.value[0])
+const chosen = ref<SecondFactor | undefined>(offered.value[0])
 const code = ref('')
 
-function choose(factor: Factor) {
+function choose(factor: SecondFactor) {
   chosen.value = factor
   code.value = ''
 }
@@ -46,17 +56,19 @@ function passkey(credentials: CredentialsContainer) {
 </script>
 
 <template>
-  <section data-step="SECOND_FACTOR">
-    <div v-if="chosen === 'PASSKEY' && credentials">
-      <p>Confirm with your passkey.</p>
+  <section data-step="SECOND_FACTOR" class="auth-stack">
+    <div v-if="chosen === 'PASSKEY' && credentials" class="auth-stack">
+      <p>{{ t('secondFactor.passkeyPrompt') }}</p>
       <ProblemMessage :state="login.state" />
-      <button type="button" :disabled="login.state.busy" @click="passkey(credentials)">Use passkey</button>
+      <Button variant="primary" block :loading="login.state.busy" @click="passkey(credentials)">
+        {{ t('secondFactor.usePasskey') }}
+      </Button>
     </div>
-    <form v-else-if="chosen === 'TOTP'" @submit.prevent="submitCode">
-      <label for="totp">Code from your authenticator app</label>
-      <input
+    <form v-else-if="chosen === 'TOTP'" class="auth-stack" @submit.prevent="submitCode">
+      <Field
         id="totp"
         v-model="code"
+        :label="t('totp.label')"
         name="totp"
         type="text"
         inputmode="numeric"
@@ -65,13 +77,13 @@ function passkey(credentials: CredentialsContainer) {
         required
       />
       <ProblemMessage :state="login.state" />
-      <button type="submit" :disabled="login.state.busy">Verify</button>
+      <Button type="submit" variant="primary" block :loading="login.state.busy">{{ t('secondFactor.verify') }}</Button>
     </form>
-    <form v-else-if="chosen === 'RECOVERY_CODE'" @submit.prevent="submitCode">
-      <label for="recovery-code">Recovery code</label>
-      <input
+    <form v-else-if="chosen === 'RECOVERY_CODE'" class="auth-stack" @submit.prevent="submitCode">
+      <Field
         id="recovery-code"
         v-model="code"
+        :label="t('secondFactor.recoveryCode')"
         name="recovery-code"
         type="text"
         autocomplete="off"
@@ -80,13 +92,23 @@ function passkey(credentials: CredentialsContainer) {
         required
       />
       <ProblemMessage :state="login.state" />
-      <button type="submit" :disabled="login.state.busy">Verify</button>
+      <Button type="submit" variant="primary" block :loading="login.state.busy">{{ t('secondFactor.verify') }}</Button>
     </form>
-    <p v-else role="alert">This browser cannot use any of the methods your account has.</p>
-    <ul v-if="offered.length > 1">
+    <Banner v-else variant="danger">{{ t('secondFactor.noMethod') }}</Banner>
+    <ul v-if="offered.length > 1" class="second-factor__others">
       <li v-for="factor in offered.filter((it) => it !== chosen)" :key="factor">
-        <button type="button" @click="choose(factor)">Use {{ NAMES.get(factor) }} instead</button>
+        <Button variant="ghost" block @click="choose(factor)">{{ instead(factor) }}</Button>
       </li>
     </ul>
   </section>
 </template>
+
+<style scoped>
+.second-factor__others {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+</style>

@@ -29,6 +29,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     trace: 'retain-on-failure',
+    locale: 'en-US',
     launchOptions: { args: [`--ignore-certificate-errors-spki-list=${spki}`, `--host-resolver-rules=${tenantHosts}`] },
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],

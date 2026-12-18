@@ -11,8 +11,10 @@ import {
   enterPassword,
   enterTotp,
   expectLocalStorage,
+  fitsWidth,
   GLOBEX,
   INVITEE,
+  NARROW,
   newPassword,
   PASSKEY_USER,
   paste,
@@ -110,16 +112,37 @@ test.describe('the browser of a user', () => {
   })
 })
 
+test.describe('the language of the login', () => {
+  test('follows the browser until the user picks one, which is the only thing stored and outlasts a reload', async ({ page }) => {
+    await page.goto(`${ACME}/login/`)
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)), null)
+
+    await page.getByLabel('Language').selectOption('ru')
+    await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+    expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)), 'ru')
+
+    await page.reload()
+    await expect(page.getByLabel('Почта')).toBeVisible()
+    await page.getByLabel('Язык').selectOption('en')
+    await expect(page.getByLabel('Email')).toBeVisible()
+  })
+})
+
 test.describe.serial('an invited user', () => {
   const firstPassword = newPassword()
   let secret = ''
 
   test('the link of the invitation sets the first password and works once', async ({ page, request }) => {
+    await page.setViewportSize(NARROW)
     const link = await linkFromMail(request, { to: INVITEE, subject: 'You are invited', path: '/invite' })
     await page.goto(link)
     await expect(page.getByRole('heading', { name: 'Accept your invitation' })).toBeVisible()
     expect(page.url()).toBe(`${ACME}/invite`)
     await expect(page.locator('#password-rules')).toContainText('15 or more is recommended')
+    await fitsWidth(page)
     await expect(page.getByLabel('New password')).toHaveAttribute('type', 'password')
 
     await paste(page, 'New password', firstPassword)
@@ -134,14 +157,20 @@ test.describe.serial('an invited user', () => {
   })
 
   test('a direct login sets up the second factor the policy asks for and opens a session', async ({ page, context }) => {
+    await page.setViewportSize(NARROW)
     await page.goto(`${ACME}/login/`)
     await enterLogin(page, INVITEE)
+    await expect(page.getByTestId('flow-login')).toHaveText(INVITEE)
+    await fitsWidth(page)
     await enterPassword(page, firstPassword)
     await page.getByRole('button', { name: 'Set up an authenticator app' }).click()
+    await expect(page.getByTestId('qr-code')).toBeVisible()
+    await fitsWidth(page)
     secret = (await page.getByTestId('totp-secret').innerText()).replace(/\s/g, '')
     await page.getByLabel('Code from your authenticator app').fill(totp(secret))
     await page.getByRole('button', { name: 'Confirm' }).click()
     await expect(page.getByTestId('recovery-codes').locator('li').first()).toBeVisible()
+    await fitsWidth(page)
     expect(await sessionCookie(context)).toBeUndefined()
 
     await page.getByRole('button', { name: 'I have saved them' }).click()
@@ -185,8 +214,11 @@ test.describe('a user with a passkey', () => {
     request,
     context,
   }) => {
+    await page.setViewportSize(NARROW)
     const authenticator = await virtualAuthenticator(page)
     const password = await acceptInvitation(page, request, PASSKEY_USER)
+    await expect(page.getByRole('button', { name: 'Register a passkey' })).toBeVisible()
+    await fitsWidth(page)
     await page.getByRole('button', { name: 'Register a passkey' }).click()
     await saveRecoveryCodes(page)
     await atConsole(page, PASSKEY_USER)
@@ -203,6 +235,7 @@ test.describe('a user with a passkey', () => {
     await enterLogin(page, PASSKEY_USER)
     await enterPassword(page, password)
     await expect(page.getByText('Confirm with your passkey.')).toBeVisible()
+    await fitsWidth(page)
     await page.getByRole('button', { name: 'Use passkey' }).click()
     await atConsole(page, PASSKEY_USER)
     expect(await sessionCookie(context)).toBeDefined()

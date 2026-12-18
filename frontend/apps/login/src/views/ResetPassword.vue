@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import type { Client } from '@idp/api-client'
+import { Banner, Button, NewPassword, useI18n } from '@idp/ui'
 import { ref } from 'vue'
-import { messageOf, PASSWORD_LINK_REFUSED } from '../messages'
-import { NewPassword, UI_TEXTS, useI18n } from '@idp/ui'
+import { LOGIN_TEXTS } from '../i18n'
 import { FORGOT_PASSWORD_PATH, LOGIN_PATH } from '../pages'
 import { createRecovery } from '../recovery'
 import ProblemMessage from '../steps/ProblemMessage.vue'
 
 const props = defineProps<{ client: Client; token: string | null }>()
 
-const { t } = useI18n(UI_TEXTS)
+const { t } = useI18n(LOGIN_TEXTS)
 const recovery = createRecovery()
 const password = ref('')
 
@@ -20,20 +20,17 @@ function send(token: string) {
 </script>
 
 <template>
-  <h1>Set a new password</h1>
-  <p v-if="token === null" role="alert">{{ messageOf(t, 'broken-link', null) }}</p>
+  <Banner v-if="token === null" variant="danger">{{ t('problem.brokenLink') }}</Banner>
   <template v-else-if="recovery.state.done">
-    <p role="status" data-testid="password-changed">
-      Your password is changed, and every device that was signed in is signed out. Sign in with the new password.
-    </p>
-    <p><a :href="LOGIN_PATH">Sign in</a></p>
+    <Banner variant="success" data-testid="password-changed">{{ t('reset.done') }}</Banner>
+    <p class="auth-link"><a :href="LOGIN_PATH">{{ t('link.signIn') }}</a></p>
   </template>
   <template v-else>
-    <form @submit.prevent="send(token)">
+    <form class="auth-stack" @submit.prevent="send(token)">
       <NewPassword v-model="password" />
-      <ProblemMessage :state="recovery.state" :rejected="PASSWORD_LINK_REFUSED" />
-      <button type="submit" :disabled="recovery.state.busy">Set password</button>
+      <ProblemMessage :state="recovery.state" :rejected="t('problem.passwordLinkRefused')" />
+      <Button type="submit" variant="primary" block :loading="recovery.state.busy">{{ t('newPassword.submit') }}</Button>
     </form>
-    <p><a :href="FORGOT_PASSWORD_PATH">Ask for a new link</a></p>
+    <p class="auth-link"><a :href="FORGOT_PASSWORD_PATH">{{ t('reset.newLink') }}</a></p>
   </template>
 </template>

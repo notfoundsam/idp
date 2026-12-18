@@ -1,6 +1,6 @@
 import { ApiError, type Client, type EnrolledFlow, type Flow, type Release, type Step } from '@idp/api-client'
 import { reactive } from 'vue'
-import { troubleOf } from './messages'
+import { troubleOf } from './problems'
 import { LOGIN_PATH } from './pages'
 
 export const DIRECT_LOGIN_TARGET = '/console/'

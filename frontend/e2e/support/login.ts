@@ -32,6 +32,15 @@ export function expectLocalStorage(entries: [string, string][], picked: 'en' | '
   expect(entries).toEqual(picked === null ? [] : [['idp:locale', picked]])
 }
 
+/** The narrowest phone the pages support. */
+export const NARROW = { width: 360, height: 760 }
+
+/** Nothing on the page is wider than its viewport, so a phone needs no sideways scrolling. */
+export async function fitsWidth(page: Page) {
+  const widths = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: window.innerWidth }))
+  expect(widths.content).toBeLessThanOrEqual(widths.viewport)
+}
+
 /** Hex has none of the words the password policy refuses, such as parts of the address or the product name. */
 export const newPassword = () => randomBytes(16).toString('hex')
 

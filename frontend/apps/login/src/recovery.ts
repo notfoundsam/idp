@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import type { Problem } from './login'
-import { troubleOf } from './messages'
+import { troubleOf } from './problems'
 
 export interface RecoveryState {
   done: boolean

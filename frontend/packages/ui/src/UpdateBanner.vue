@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { Release } from '@idp/api-client'
+import Banner from './components/Banner.vue'
+import Button from './components/Button.vue'
 import { UI_TEXTS, useI18n } from './i18n'
 
 withDefaults(
@@ -14,9 +16,11 @@ const { t } = useI18n(UI_TEXTS)
 </script>
 
 <template>
-  <aside v-if="release.newer" class="update" role="status" data-testid="update-banner">
+  <Banner v-if="release.newer" :variant="release.required ? 'warning' : 'info'" data-testid="update-banner">
     <p v-if="release.required">{{ t('problem.outdated') }}</p>
     <p v-else>{{ next === 'page' ? t('update.availableNextPage') : t('update.availableNextStep') }}</p>
-    <button v-if="release.required" type="button" @click="reloadPage()">{{ t('update.reload') }}</button>
-  </aside>
+    <template v-if="release.required" #actions>
+      <Button @click="reloadPage()">{{ t('update.reload') }}</Button>
+    </template>
+  </Banner>
 </template>
