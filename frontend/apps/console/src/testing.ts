@@ -146,9 +146,10 @@ export const HUB: Entitlements = {
   features: ['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', 'GROUPS', 'OUTBOUND_SCIM', 'DIRECTORY_IMPORT'],
   limits: { MAX_USERS: null },
   usage: { MAX_USERS: 12 },
+  salesContact: null,
 }
 
-export const FREE: Entitlements = { plan: 'FREE', features: [], limits: { MAX_USERS: 100 }, usage: { MAX_USERS: 12 } }
+export const FREE: Entitlements = { plan: 'FREE', features: [], limits: { MAX_USERS: 100 }, usage: { MAX_USERS: 12 }, salesContact: null }
 
 /** The console of an admin, whose layout reads the sessions and the first page the factors, and whose admin pages the entitlements. */
 export async function adminAt(path: string, ...entitlements: Entitlements[]) {

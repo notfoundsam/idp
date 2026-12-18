@@ -632,6 +632,8 @@ export interface components {
                  */
                 MAX_USERS: number;
             };
+            /** @description An https or mailto link to the sales team of the platform, null when none is configured */
+            salesContact: string | null;
         };
         /**
          * @description A feature of a plan, or one granted on top of it

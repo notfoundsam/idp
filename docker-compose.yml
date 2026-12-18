@@ -222,6 +222,7 @@ services:
       KMS_NEW_KEYS: hcvault
       OPENBAO_ADDRESS: http://openbao:8200
       OPENBAO_TOKEN: local-dev-token
+      SALES_CONTACT: ${SALES_CONTACT:-mailto:sales@idp.test}
     volumes:
       - ./backend/app/build/libs/app.jar:/app/service.jar:ro
     ports:
