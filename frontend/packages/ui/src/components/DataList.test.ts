@@ -150,7 +150,7 @@ describe('the data list', () => {
     }
   })
 
-  test('marks every row with its test id and the current one with data-current, in both layouts', () => {
+  test('marks every row with its test id and status, and the current one with data-current, in both layouts', () => {
     for (const media of [viewport(true).media, viewport(false).media]) {
       const wrapper = mount(DataList<Service>, {
         props: {
@@ -160,21 +160,24 @@ describe('the data list', () => {
           rowKey: (it: Service) => it.id,
           rowTestId: 'service',
           currentRow: (it: Service) => it.id === 's2',
+          rowStatus: (it: Service) => (it.users > 5 ? 'BUSY' : 'QUIET'),
           emptyTitle: 'No services yet',
         },
         global: { plugins: [i18n()], provide: { [MATCH_MEDIA as symbol]: media } },
       })
       const rows = wrapper.findAll('[data-testid="service"]')
       expect(rows.map((it) => it.attributes('data-current'))).toEqual(['false', 'true'])
+      expect(rows.map((it) => it.attributes('data-status'))).toEqual(['BUSY', 'QUIET'])
       expect(rows[1]?.text()).toContain('Payroll')
       wrapper.unmount()
     }
   })
 
-  test('leaves out the test id and data-current unless asked', () => {
+  test('leaves out the test id, the status and data-current unless asked', () => {
     const wrapper = mountList()
     expect(wrapper.find('[data-testid]').exists()).toBe(false)
     expect(wrapper.find('[data-current]').exists()).toBe(false)
+    expect(wrapper.find('[data-status]').exists()).toBe(false)
     wrapper.unmount()
   })
 

@@ -31,10 +31,15 @@ const USER_CARD = /\/console\/admin\/users\/([0-9a-f-]{36})$/
 const SAML_METADATA = process.env.SAML_METADATA_DIR ?? '../../dev-tools/simplesamlphp/metadata'
 const TEST_SP = 'SimpleSAMLphp'
 
+const connecting = (page: Page) => page.getByRole('dialog', { name: 'Connect a service' })
+
+/** Uploads from the dialog of the services page, opening it unless a refused upload left it open. */
 async function upload(page: Page, name: string, content: string, file = 'metadata.xml') {
-  await page.getByLabel('Name', { exact: true }).fill(name)
-  await page.getByLabel('Metadata file').setInputFiles({ name: file, mimeType: 'text/xml', buffer: Buffer.from(content) })
-  await page.getByRole('button', { name: 'Connect' }).click()
+  const dialog = connecting(page)
+  if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'Connect a service' }).click()
+  await dialog.getByLabel('Name', { exact: true }).fill(name)
+  await dialog.getByLabel('Metadata file').setInputFiles({ name: file, mimeType: 'text/xml', buffer: Buffer.from(content) })
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click()
 }
 
 /** Leaves no service of the test behind, also when the test failed before its own removal. */
@@ -104,7 +109,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('hub-banner')).toHaveCount(0)
 
     await upload(page, sp.name, '<html>not metadata</html>')
-    await expect(page.getByRole('alert')).toContainText('not valid SAML metadata')
+    await expect(connecting(page).getByRole('alert')).toContainText('not valid SAML metadata')
     await upload(page, sp.name, metadataOf(sp.entityId), '../../etc/passwd')
     await expect(page).toHaveURL(SP_CARD)
     id = SP_CARD.exec(page.url())?.[1] ?? null
@@ -117,7 +122,9 @@ test.describe.serial('an admin of the tenant', () => {
 
     await page.getByRole('link', { name: 'Back to services' }).click()
     await upload(page, `${sp.name} again`, metadataOf(sp.entityId))
-    await expect(page.getByRole('alert')).toHaveText('A service with the EntityID of this file is connected already.')
+    await expect(connecting(page).getByRole('alert')).toHaveText('A service with the EntityID of this file is connected already.')
+    await connecting(page).getByRole('button', { name: 'Close' }).click()
+    await expect(connecting(page)).toHaveCount(0)
     await expect(page.getByTestId('service-provider-item').filter({ hasText: sp.entityId })).toHaveCount(1)
     await page.getByTestId('service-provider-item').getByRole('link', { name: sp.name, exact: true }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/service-providers/${id}`)
@@ -162,8 +169,9 @@ test.describe.serial('an admin of the tenant', () => {
     await page.goBack()
 
     await page.getByRole('button', { name: 'Remove service' }).click()
-    await expect(page.getByTestId('confirmation')).toContainText(`Remove ${sp.name}?`)
-    await page.getByRole('button', { name: 'Remove for good' }).click()
+    const removal = page.getByRole('alertdialog', { name: `Remove ${sp.name}?` })
+    await expect(removal).toContainText('its users can no longer sign in to it')
+    await removal.getByRole('button', { name: 'Remove for good' }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/service-providers`)
     await expect(page.getByTestId('admin-notice')).toHaveText(`${sp.name} is removed. Its users can no longer sign in to it.`)
     await expect(page.getByTestId('service-provider-item').filter({ hasText: sp.entityId })).toHaveCount(0)
@@ -297,8 +305,9 @@ test.describe.serial('an admin of the tenant', () => {
     expect(certificatesIn(await handMetadataToSimpleSaml(request))).toBe(2)
 
     await page.getByRole('button', { name: 'Complete rotation' }).click()
-    await expect(page.getByTestId('confirmation')).toContainText('fails every sign-in')
-    await page.getByRole('button', { name: 'Complete now' }).click()
+    const completion = page.getByRole('alertdialog', { name: 'Complete the rotation?' })
+    await expect(completion).toContainText('fails every sign-in')
+    await completion.getByRole('button', { name: 'Complete now' }).click()
     await expect(page.getByTestId('admin-notice')).toHaveText('The next key signs now, and the one before is deleted.')
     await expect(page.getByTestId('signing-key')).toHaveCount(1)
     await expect(page.locator('[data-testid="signing-key"][data-status="ACTIVE"] code')).toHaveText(next)

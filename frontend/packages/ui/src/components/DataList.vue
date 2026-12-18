@@ -27,6 +27,8 @@ const props = defineProps<{
   rowTestId?: string
   /** Marks the row of the user's own thing, such as the session of this browser, with `data-current`. */
   currentRow?: (row: T) => boolean
+  /** The state of every row, such as the status of a key, as `data-status`, so tests pick a row by it. */
+  rowStatus?: (row: T) => string
   emptyTitle: string
   emptyDescription?: string
 }>()
@@ -56,6 +58,7 @@ const currentOf = (row: T) => (props.currentRow ? String(props.currentRow(row)) 
           :key="rowKey(row)"
           :data-testid="rowTestId"
           :data-current="currentOf(row)"
+          :data-status="rowStatus?.(row)"
           :class="{ 'data-list__row--current': currentOf(row) === 'true' }"
         >
           <td v-for="column in columns" :key="column.key">
@@ -76,6 +79,7 @@ const currentOf = (row: T) => (props.currentRow ? String(props.currentRow(row)) 
       :class="{ 'data-list-cards__card--current': currentOf(row) === 'true' }"
       :data-testid="rowTestId"
       :data-current="currentOf(row)"
+      :data-status="rowStatus?.(row)"
     >
       <dl class="data-list-cards__fields">
         <div v-for="column in columns" :key="column.key" class="data-list-cards__field">

@@ -76,7 +76,16 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
   await page.getByRole('link', { name: 'Services' }).click()
   await expect(page.getByRole('heading', { name: 'Connected services' })).toBeVisible()
   await expect(page.getByTestId('import-form')).toHaveCount(0)
-  await expect(page.getByTestId('hub-banner')).toContainText('Connecting your own services')
+  await page.getByTestId('hub-action').filter({ hasText: 'Connect a service' }).click()
+  const services = page.getByRole('dialog', { name: 'Your own services' })
+  await expect(services).toContainText('Connecting your own services')
+  await services.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByTestId('import-form')).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Signing keys' }).click()
+  await expect(page.getByTestId('signing-key')).not.toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(Start|Complete) rotation$/ })).toBeVisible()
+  await expect(page.getByTestId('hub-action')).toHaveCount(0)
 
   await card(page, FREE_SECOND_ADMIN)
   await expect(page.getByTestId('user-status')).toContainText('Invited')

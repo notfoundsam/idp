@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useI18n } from '@idp/ui'
+import type { SigningKey } from '@idp/api-client'
+import { Badge, Banner, Button, ConfirmDialog, DataList, PageHeader, Section, useI18n, type DataColumn, type MenuItem } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
@@ -8,7 +9,6 @@ import { useDates } from '../../format'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { useChange } from '../../queries'
 import { hasStatus, SIGNING_KEYS, useSigningKeys } from '../admin'
-import ConfirmAction from '../ConfirmAction.vue'
 import { noticeText, type AdminNotice } from '../store'
 
 const { admin, browser } = useConsole()
@@ -19,6 +19,7 @@ const keys = useSigningKeys()
 const notice = ref<AdminNotice | null>(null)
 const metadata = computed(() => `https://${browser.host}/saml/metadata`)
 const rotating = computed(() => keys.data.value?.some((it) => it.status === 'NEXT') ?? false)
+const completing = ref(false)
 
 const start = useChange(() => admin.startKeyRotation(), [SIGNING_KEYS], () => {
   notice.value = { key: 'notice.rotationStarted' }
@@ -38,56 +39,108 @@ function startRotation() {
   start.mutate(undefined, { onError: refused })
 }
 
-function completeRotation() {
+/**
+ * A conflict closes the dialog: there is no rotation left to complete, and the page says so beside the keys as they are now. The keys
+ * are read anew before the dialog could close itself, and without a next key it is gone, so it is closed here.
+ */
+async function completeRotation() {
   notice.value = null
   start.reset()
-  complete.mutate(undefined, { onError: refused })
+  try {
+    await complete.mutateAsync(undefined)
+  } catch (error) {
+    if (!hasStatus(error, 409)) throw error
+    await refused(error)
+  }
+  completing.value = false
 }
+
+const columns = computed<DataColumn<SigningKey>[]>(() => [
+  { key: 'status', label: t('keys.status') },
+  { key: 'fingerprint', label: t('keys.fingerprint') },
+  { key: 'created', label: t('keys.created'), value: (it) => dateOf(it.createdAt) },
+  { key: 'validUntil', label: t('keys.validUntil'), value: (it) => dateOf(it.notAfter) },
+])
+
+const actionsOf = (key: SigningKey): MenuItem[] =>
+  key.status === 'NEXT'
+    ? [
+        {
+          label: t('keys.complete'),
+          select: () => {
+            completing.value = true
+          },
+        },
+      ]
+    : []
 </script>
 
 <template>
-  <h1>Signing keys</h1>
-  <p>
-    Your services check the SAML responses of your organisation with the certificates of its metadata at
-    <a :href="metadata" data-testid="metadata-url">{{ metadata }}</a>.
-  </p>
-  <p v-if="notice" role="status" data-testid="admin-notice">{{ noticeText(t, notice) }}</p>
-  <p v-if="hasStatus(start.error.value, 409)" role="alert">{{ t('refused.rotationInProgress') }}</p>
-  <p v-else-if="hasStatus(complete.error.value, 409)" role="alert">{{ t('refused.noRotation') }}</p>
-  <ProblemMessage :error="keys.error.value" />
-  <p v-if="keys.isPending.value && !keys.error.value" role="status">Loading…</p>
-  <template v-if="keys.data.value">
-    <ul>
-      <li v-for="key in keys.data.value" :key="key.id" data-testid="signing-key" :data-status="key.status">
-        <strong>{{ key.status === 'ACTIVE' ? 'Signs now' : 'Next, published but signing nothing yet' }}</strong>:
-        <code data-testid="key-fingerprint">{{ key.sha256Fingerprint }}</code>, created {{ dateOf(key.createdAt) }}, valid until
-        {{ dateOf(key.notAfter) }}
-      </li>
-    </ul>
+  <PageHeader :title="t('nav.signingKeys')" :description="t('keys.description')">
+    <template v-if="keys.data.value" #actions>
+      <ConfirmDialog
+        v-if="rotating"
+        v-model:open="completing"
+        :title="t('keys.completeTitle')"
+        :confirm-label="t('keys.completeConfirm')"
+        :action="completeRotation"
+        danger
+      >
+        <template #trigger>
+          <Button variant="primary">{{ t('keys.complete') }}</Button>
+        </template>
+        <p>{{ t('keys.completeConsequence') }}</p>
+        <template #error="{ error }">
+          <ProblemMessage :error="error" />
+        </template>
+      </ConfirmDialog>
+      <Button v-else variant="primary" :loading="start.isPending.value" @click="startRotation">{{ t('keys.start') }}</Button>
+    </template>
+  </PageHeader>
 
-    <section v-if="rotating" aria-labelledby="complete-heading">
-      <h2 id="complete-heading">Complete the rotation</h2>
-      <p>
-        Complete it once every service has the metadata with the next key. A service that has not read it fails every sign-in until it
-        does.
-      </p>
-      <ProblemMessage v-if="!hasStatus(complete.error.value, 409)" :error="complete.error.value" />
-      <ConfirmAction
-        label="Complete rotation"
-        question="Let the next key sign and delete the one signing now? A service without the next key fails every sign-in."
-        confirm="Complete now"
-        :busy="complete.isPending.value"
-        @confirmed="completeRotation"
-      />
-    </section>
-    <section v-else aria-labelledby="rotate-heading">
-      <h2 id="rotate-heading">Rotate</h2>
-      <p>
-        A rotation publishes a next key beside the one signing now. It signs nothing until you complete the rotation, so your services
-        have time to read it.
-      </p>
-      <ProblemMessage v-if="!hasStatus(start.error.value, 409)" :error="start.error.value" />
-      <button type="button" :disabled="start.isPending.value" @click="startRotation">Start rotation</button>
-    </section>
-  </template>
+  <div class="console-stack">
+    <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
+    <Banner v-if="hasStatus(start.error.value, 409)" variant="danger">{{ t('refused.rotationInProgress') }}</Banner>
+    <Banner v-else-if="hasStatus(complete.error.value, 409)" variant="danger">{{ t('refused.noRotation') }}</Banner>
+    <ProblemMessage v-if="!hasStatus(start.error.value, 409)" :error="start.error.value" />
+
+    <Section :title="t('keys.metadata')" :description="t('keys.metadataDescription')">
+      <a :href="metadata" class="keys-metadata" data-testid="metadata-url">{{ metadata }}</a>
+    </Section>
+
+    <Section :title="t('keys.list')" :description="rotating ? t('keys.completeDescription') : t('keys.startDescription')">
+      <ProblemMessage :error="keys.error.value" />
+      <p v-if="keys.isPending.value && !keys.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
+      <DataList
+        v-if="keys.data.value"
+        :label="t('keys.list')"
+        :columns="columns"
+        :rows="keys.data.value"
+        :row-key="(it) => it.id"
+        :row-name="(it) => t(`keys.${it.status}` as const)"
+        :actions="actionsOf"
+        row-test-id="signing-key"
+        :row-status="(it) => it.status"
+        :empty-title="t('keys.none')"
+      >
+        <template #cell-status="{ row }">
+          <Badge :variant="row.status === 'ACTIVE' ? 'success' : 'accent'">{{ t(`keys.${row.status}` as const) }}</Badge>
+        </template>
+        <template #cell-fingerprint="{ row }">
+          <code class="keys-fingerprint" data-testid="key-fingerprint">{{ row.sha256Fingerprint }}</code>
+        </template>
+      </DataList>
+    </Section>
+  </div>
 </template>
+
+<style scoped>
+.keys-metadata {
+  overflow-wrap: anywhere;
+}
+
+.keys-fingerprint {
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+</style>

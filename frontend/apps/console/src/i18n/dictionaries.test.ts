@@ -2,8 +2,8 @@ import { parityProblems, type Plural } from '@idp/ui'
 import { describe, expect, test } from 'vitest'
 import { CONSOLE_TEXTS } from '.'
 
-/** The name of the paid plan is a name, the same in every language. */
-const NAMES = new Set(['plan.HUB', 'hub.badge'])
+/** The name of the paid plan and the terms of SAML are names, the same in every language. */
+const NAMES = new Set(['plan.HUB', 'hub.badge', 'services.entityId', 'service.nameId'])
 
 describe('the dictionaries of the console', () => {
   test('have the keys, the plural texts and the placeholders of the English one in every language', () => {
