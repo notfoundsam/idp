@@ -456,6 +456,17 @@ describe('the language', () => {
     expect(document.documentElement.lang).toBe('en')
     expect(page.i18n.locale.value).toBe('en')
   })
+
+  test('names the tab in the language of the page and follows a pick', async () => {
+    document.title = ''
+    const page = await signedIn('/', factorsWith(), { languages: ['ru-RU'] })
+    await start(page)
+    expect(document.title).toBe('Ваш аккаунт')
+    await chooseFrom('Меню аккаунта', '日本語')
+    expect(document.title).toBe('アカウント')
+    await chooseFrom('アカウントメニュー', 'English')
+    expect(document.title).toBe(consoleEn['shell.title'])
+  })
 })
 
 describe('the account pages in another language', () => {

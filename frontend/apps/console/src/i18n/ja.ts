@@ -2,6 +2,7 @@ import type { Messages } from '@idp/ui'
 import type { en } from './en'
 
 export const ja: Messages<typeof en> = {
+  'shell.title': 'アカウント',
   'shell.navigation': 'ナビゲーション',
   'shell.openNavigation': 'ナビゲーションを開く',
   'shell.myAccount': 'マイアカウント',

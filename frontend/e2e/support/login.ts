@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { host } from './domain'
 import { linkFromMail } from './mail'
@@ -40,10 +40,18 @@ export function expectLocalStorage(entries: [string, string][], picked: 'en' | '
 /** The narrowest phone the pages support. */
 export const NARROW = { width: 360, height: 760 }
 
-/** Nothing on the page is wider than its viewport, so a phone needs no sideways scrolling. */
-export async function fitsWidth(page: Page) {
+/**
+ * Nothing on the page is wider than its viewport, so a phone needs no sideways scrolling. A dialog is fixed to the viewport and
+ * never widens the page, so [dialog] names one that must fit as well.
+ */
+export async function fitsWidth(page: Page, dialog?: Locator) {
   const widths = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: window.innerWidth }))
   expect(widths.content).toBeLessThanOrEqual(widths.viewport)
+  if (dialog === undefined) return
+  const box = await dialog.boundingBox()
+  expect(box).not.toBeNull()
+  expect(box?.x).toBeGreaterThanOrEqual(0)
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(widths.viewport)
 }
 
 /** Hex has none of the words the password policy refuses, such as parts of the address or the product name. */

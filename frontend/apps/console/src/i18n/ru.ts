@@ -2,6 +2,7 @@ import type { Messages } from '@idp/ui'
 import type { en } from './en'
 
 export const ru: Messages<typeof en> = {
+  'shell.title': 'Ваш аккаунт',
   'shell.navigation': 'Навигация',
   'shell.openNavigation': 'Открыть навигацию',
   'shell.myAccount': 'Мой аккаунт',

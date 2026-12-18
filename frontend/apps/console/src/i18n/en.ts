@@ -1,5 +1,6 @@
 /** The texts of the console in English, the dictionary the others follow. */
 export const en = {
+  'shell.title': 'Your account',
   'shell.navigation': 'Navigation',
   'shell.openNavigation': 'Open the navigation',
   'shell.myAccount': 'My account',

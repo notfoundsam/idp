@@ -112,6 +112,39 @@ test.describe('the browser of a user', () => {
   })
 })
 
+test.describe('a phone of 360px', () => {
+  test('shows every page of the sign-in without sideways scrolling', async ({ page }) => {
+    await page.setViewportSize(NARROW)
+    await page.goto(`${ACME}/login/`)
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await fitsWidth(page)
+    await enterLogin(page, ALICE.login)
+    await enterPassword(page, ALICE.password)
+    await expect(page.getByLabel('Code from your authenticator app')).toBeVisible()
+    await fitsWidth(page)
+
+    await page.goto(`${ACME}/login/?flow=${randomUUID()}`)
+    await expect(page.getByTestId(/^flow-(expired|failed)$/)).toBeVisible()
+    await fitsWidth(page)
+
+    await page.goto(`${ACME}/login/forgot-password`)
+    await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
+    await fitsWidth(page)
+
+    await page.goto(`${ACME}/reset-password#token=${randomUUID()}`)
+    await expect(page.locator('#password-rules')).toBeVisible()
+    await fitsWidth(page)
+
+    await page.goto(`${ACME}/confirm-email#token=${randomUUID()}`)
+    await expect(page.getByRole('heading', { name: 'Confirm your new email address' })).toBeVisible()
+    await fitsWidth(page)
+
+    await page.goto(`${ACME}/invite`)
+    await expect(page.getByRole('alert')).toBeVisible()
+    await fitsWidth(page)
+  })
+})
+
 test.describe('the language of the login', () => {
   test('follows the browser until the user picks one, which is the only thing stored and outlasts a reload', async ({ page }) => {
     await page.goto(`${ACME}/login/`)
