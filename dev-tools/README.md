@@ -149,6 +149,8 @@ docker compose run --rm --no-deps ops java -jar /app/service.jar cli plan "$acme
 
 `app` serves a change within `idp.tenants.cache-ttl`, 30 seconds, and the console reads it on the next page load. Grants and overrides outlive a plan change, and `make test-e2e` expects `acme` on `HUB` without them.
 
+The console names the sales contact on the Plan page and wherever it explains a Hub feature. `app` reads it from `SALES_CONTACT`, an `https:` or `mailto:` link, and does not start with any other value; without one the console shows no contact. Compose sets `mailto:sales@idp.test`, and another value in `.env` takes effect after `docker compose up -d app`.
+
 ## Observability
 
 The services log one JSON object per line, so `docker compose logs app` shows JSON, see [logging.md](../docs/security/logging.md). `app`, `worker` and `ops` send traces, logs and metrics over OTLP only when they get `OTEL_EXPORTER_OTLP_ENDPOINT`, and metrics also need `OTEL_METRICS_EXPORTER=otlp`. Spring Boot maps these OpenTelemetry variables to its own properties. `make up` passes neither, so the services export nothing. Compose passes them on from the shell, so a shell that sets them for something else sends telemetry there.
