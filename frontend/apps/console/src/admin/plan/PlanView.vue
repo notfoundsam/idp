@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { salesLinkOf, SHOWN_FEATURES, useEntitlements } from '../entitlements'
 import HubBadge from '../hub/HubBadge.vue'
+import SalesLink from '../hub/SalesLink.vue'
 
 const { t } = useI18n(CONSOLE_TEXTS)
 const entitlements = useEntitlements()
@@ -47,12 +48,8 @@ const sales = computed(() => salesLinkOf(entitlements.data.value?.salesContact))
       <p class="console-muted">{{ t('plan.usersHint') }}</p>
     </Section>
 
-    <Section v-if="sales" :title="t('plan.sales')" :description="t('plan.salesDescription')">
-      <p>
-        <a :href="sales" :target="sales.startsWith('https://') ? '_blank' : undefined" rel="noopener noreferrer" data-testid="sales-contact">
-          {{ t('hub.contactSales') }}
-        </a>
-      </p>
+    <Section v-if="sales" :title="t('plan.sales')" :description="t(`plan.salesDescription.${entitlements.data.value.plan}` as const)">
+      <p><SalesLink :href="sales" /></p>
     </Section>
   </template>
 </template>

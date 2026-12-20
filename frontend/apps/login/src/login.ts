@@ -216,7 +216,7 @@ export function createLogin({ client, release, reload, navigation }: LoginDepend
     state.problem = kind
   }
 
-  function remember(login: string): void {
+  function remember(login: string | null): void {
     state.login = login
   }
 

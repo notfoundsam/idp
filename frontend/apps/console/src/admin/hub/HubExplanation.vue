@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { salesLinkOf, useEntitlements, type Explanation } from '../entitlements'
 import HubBadge from './HubBadge.vue'
+import SalesLink from './SalesLink.vue'
 
 const props = defineProps<{ reason: Explanation }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -25,11 +26,12 @@ const title = computed(() => {
   }
 })
 
-/** On HUB the limit is one the operator set for the organisation, so Hub itself is no way out there. */
+/** On HUB the limit is one the operator set for the organisation, so Hub itself is no way out there, only sales if there is a contact. */
 const texts = computed(() => {
   switch (props.reason) {
     case 'user-limit':
-      return [plan.value === undefined ? t('problem.usersFull') : t(`hub.limit.${plan.value}` as const)]
+      if (plan.value === undefined) return [t('problem.usersFull')]
+      return plan.value === 'HUB' && sales.value !== null ? [t('hub.limit.HUB'), t('hub.raiseLimit')] : [t(`hub.limit.${plan.value}` as const)]
     case 'feature-required':
       return [t('hub.refused')]
     default:
@@ -46,15 +48,7 @@ const texts = computed(() => {
       <p v-for="text in texts" :key="text">{{ text }}</p>
     </div>
     <template v-if="sales" #actions>
-      <a
-        class="hub-explanation__sales"
-        :href="sales"
-        :target="sales.startsWith('https://') ? '_blank' : undefined"
-        rel="noopener noreferrer"
-        data-testid="sales-contact"
-      >
-        {{ t('hub.contactSales') }}
-      </a>
+      <SalesLink class="hub-explanation__sales" :href="sales" />
     </template>
   </Dialog>
 </template>

@@ -13,6 +13,8 @@ const state = computed<MeterState>(() => {
   if (props.used >= props.limit) return 'danger'
   return props.used * 10 >= props.limit * 9 ? 'warning' : 'normal'
 })
+/** A limit of 0 is reached before the first user, so the bar shows full, as at any other limit reached. */
+const max = computed(() => Math.max(props.limit ?? 0, 1))
 const text = computed(() =>
   props.limit === null ? t('meter.unlimited', { used: props.used }) : t('meter.usage', { used: props.used, limit: props.limit }),
 )
@@ -27,8 +29,8 @@ const text = computed(() =>
       :aria-labelledby="labelId"
       :aria-valuetext="text"
       min="0"
-      :max="limit"
-      :value="Math.min(used, limit)"
+      :max="max"
+      :value="used >= limit ? max : used"
     />
     <span class="meter__text">{{ text }}</span>
   </div>

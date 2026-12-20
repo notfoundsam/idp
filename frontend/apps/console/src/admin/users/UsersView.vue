@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FoundUser, Role } from '@idp/api-client'
+import { lacksFeature, reachedUserLimit, type FoundUser, type Role } from '@idp/api-client'
 import { Badge, Banner, Button, ConfirmDialog, Dialog, Field, Meter, PageHeader, Section, useI18n } from '@idp/ui'
 import { ChevronRight } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
@@ -22,6 +22,7 @@ const queries = useQueryClient()
 const entitlements = useEntitlements()
 const managesUsers = useFeature('CONSOLE_USERS')
 const full = computed(() => entitlements.data.value !== undefined && isFull(entitlements.data.value))
+const limitText = computed(() => (entitlements.data.value ? t(`users.limit.${entitlements.data.value.plan}` as const) : ''))
 const { logout } = useLogout()
 const notice = ref(store.take())
 
@@ -52,13 +53,27 @@ const invite = useMutation({
   },
 })
 
-/** A refusal for the plan or the limit opens its explanation, which takes the place of the form. */
+/**
+ * A refusal for the plan or the limit opens its explanation, which takes the place of the form, so the page keeps the reason: the
+ * banner of the limit once the count is read anew, or the refusal itself.
+ */
 watch(
   () => store.refusal,
   (refusal) => {
     if (refusal !== null) inviting.value = false
   },
 )
+const refused = computed(() => {
+  const error = invite.error.value
+  return lacksFeature(error) || (reachedUserLimit(error) && !full.value) ? error : null
+})
+
+watch(inviting, (open) => {
+  if (!open) return
+  invite.reset()
+  invitee.value = ''
+  role.value = 'USER'
+})
 
 /** The session of this page ends too, so the page signs out the way the account menu does. */
 const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess: () => logout() })
@@ -112,7 +127,8 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
 
   <div class="console-stack">
     <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
-    <Banner v-if="full" variant="warning" data-testid="user-limit">{{ t('problem.usersFull') }}</Banner>
+    <Banner v-if="full" variant="warning" data-testid="user-limit">{{ limitText }}</Banner>
+    <ProblemMessage v-if="!inviting" :error="refused" />
 
     <Section :title="t('users.findTitle')" :description="t('users.findDescription')">
       <form class="console-form users-search" data-testid="search-form" @submit.prevent="find">

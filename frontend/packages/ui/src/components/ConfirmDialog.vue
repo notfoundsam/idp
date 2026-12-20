@@ -33,14 +33,10 @@ defineSlots<{
 const { t } = useI18n(UI_TEXTS)
 
 const busy = ref(false)
-const failed = ref(false)
 const error = ref<unknown>(null)
 
 watch(open, (opened) => {
-  if (opened) {
-    failed.value = false
-    error.value = null
-  }
+  if (opened) error.value = null
 })
 
 function changed(opened: boolean) {
@@ -49,13 +45,12 @@ function changed(opened: boolean) {
 
 async function confirm() {
   busy.value = true
-  failed.value = false
+  error.value = null
   try {
     await props.action()
     open.value = false
   } catch (thrown) {
     error.value = thrown
-    failed.value = true
   } finally {
     busy.value = false
   }
@@ -73,7 +68,7 @@ async function confirm() {
           <AlertDialogTitle class="confirm__title">{{ title }}</AlertDialogTitle>
         </div>
         <AlertDialogDescription as="div" class="confirm__consequence"><slot /></AlertDialogDescription>
-        <div v-if="failed" class="confirm__error">
+        <div v-if="error !== null" class="confirm__error">
           <slot name="error" :error="error">
             <p role="alert">{{ t('problem.unexpected') }}</p>
           </slot>

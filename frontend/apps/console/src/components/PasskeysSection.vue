@@ -3,7 +3,6 @@ import type { Factors } from '@idp/api-client'
 import { Button, registerPasskey, Section, useI18n } from '@idp/ui'
 import { KeyRound } from '@lucide/vue'
 import { useConsole } from '../context'
-import { useDates } from '../format'
 import { CONSOLE_TEXTS } from '../i18n'
 import { FACTORS, useChange } from '../queries'
 import { useAccountStore } from '../store'
@@ -14,8 +13,7 @@ const props = defineProps<{
   email: string | null
 }>()
 
-const { t } = useI18n(CONSOLE_TEXTS)
-const dateOf = useDates()
+const { t, d } = useI18n(CONSOLE_TEXTS)
 const { client, browser } = useConsole()
 const store = useAccountStore()
 
@@ -37,16 +35,16 @@ const remove = useChange((id: string) => client.removePasskey(id), [FACTORS], ()
       <li v-for="passkey in factors.passkeys" :key="passkey.id" class="passkeys__item" data-testid="passkey">
         <KeyRound class="passkeys__icon" :size="20" aria-hidden="true" />
         <div class="passkeys__details">
-          <span class="passkeys__added">{{ t('passkeys.added', { date: dateOf(passkey.createdAt) }) }}</span>
+          <span class="passkeys__added">{{ t('passkeys.added', { date: d(passkey.createdAt) }) }}</span>
           <span class="passkeys__meta">
-            <span>{{ passkey.lastUsedAt ? t('passkeys.lastUsed', { date: dateOf(passkey.lastUsedAt) }) : t('passkeys.neverUsed') }}</span>
+            <span>{{ passkey.lastUsedAt ? t('passkeys.lastUsed', { date: d(passkey.lastUsedAt) }) : t('passkeys.neverUsed') }}</span>
             <span aria-hidden="true"> · </span>
             <span>{{ passkey.backedUp ? t('passkeys.synced') : t('passkeys.oneDevice') }}</span>
           </span>
         </div>
         <Button
           :disabled="remove.isPending.value"
-          :aria-label="t('passkeys.removeLabel', { date: dateOf(passkey.createdAt) })"
+          :aria-label="t('passkeys.removeLabel', { date: d(passkey.createdAt) })"
           @click="remove.mutate(passkey.id)"
         >
           {{ t('passkeys.remove') }}

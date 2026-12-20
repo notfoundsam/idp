@@ -8,8 +8,11 @@ export interface ReadOnlySetting {
   readonly value: string
 }
 
-/** Settings saved under a plan that included changing them: they stay in effect, so the page shows them, but only as text. */
-defineProps<{ feature: ShownFeature; settings: readonly ReadOnlySetting[] }>()
+/**
+ * Settings the page shows only as text: saved under a plan that included changing them, they stay in effect. While the plan is unread
+ * [feature] is null, and nothing claims that changing them is part of Hub.
+ */
+defineProps<{ feature: ShownFeature | null; settings: readonly ReadOnlySetting[] }>()
 defineSlots<{ default?: () => unknown }>()
 
 const { t } = useI18n(CONSOLE_TEXTS)
@@ -17,7 +20,7 @@ const { t } = useI18n(CONSOLE_TEXTS)
 
 <template>
   <div class="read-only" data-testid="read-only-settings">
-    <Banner variant="hub" :title="t('hub.available')" data-testid="hub-banner">
+    <Banner v-if="feature" variant="hub" :title="t('hub.available')" data-testid="hub-banner">
       {{ t(`hub.feature.${feature}` as const) }} {{ t('hub.readOnly') }}
     </Banner>
     <dl class="read-only__values">

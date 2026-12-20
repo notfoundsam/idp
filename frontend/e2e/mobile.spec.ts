@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
-import { api, contextApi } from './support/admin'
+import { api, contextApi, registerSp, uniqueSp } from './support/admin'
+import { expectAccessible } from './support/axe'
 import {
   acceptInvitation,
   ACME,
@@ -27,23 +28,26 @@ async function navigate(page: Page, link: string) {
   const drawer = page.getByRole('dialog', { name: 'Navigation' })
   await expect(drawer.getByRole('link', { name: link, exact: true })).toBeVisible()
   await fitsWidth(page)
+  await expectAccessible(page)
   await drawer.getByRole('link', { name: link, exact: true }).tap()
   await expect(drawer).toHaveCount(0)
 }
 
-/** Opens [path] of the console of [origin] and waits for [shown], which tells that the page has read what it shows. */
+/** Opens [path] of the console of [origin], waits for [shown], which tells that the page has read what it shows, and checks it. */
 async function opened(page: Page, origin: string, path: string, shown: Locator) {
   await page.goto(`${origin}/console/${path}`)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await expect(shown.first()).toBeVisible()
   await fitsWidth(page)
+  await expectAccessible(page)
 }
 
 /**
- * Every page of [admin], with a dialog of each kind open, on the narrowest phone the pages support. The invitation is a form on a
- * plan that has it and the explanation of Hub on one that lacks it.
+ * Every page of [admin], with a dialog of each kind open, on the narrowest phone the pages support, also for axe. The invitation is a
+ * form on a plan that has it and the explanation of Hub on one that lacks it. A tenant that may connect services has one, which the
+ * test connected.
  */
-async function everyPageFits(page: Page, origin: string, admin: string) {
+async function everyPageFits(page: Page, origin: string, admin: string, service?: string) {
   await page.setViewportSize(NARROW)
   await opened(page, origin, '', page.getByTestId('totp-status'))
   await opened(page, origin, 'sessions', page.getByTestId('session'))
@@ -53,12 +57,14 @@ async function everyPageFits(page: Page, origin: string, admin: string) {
   const inviting = page.getByRole('dialog')
   await expect(inviting).toBeVisible()
   await fitsWidth(page, inviting)
+  await expectAccessible(page)
   await inviting.getByRole('button', { name: 'Close' }).tap()
   await expect(inviting).toHaveCount(0)
   await page.getByRole('button', { name: 'Sign everyone out' }).tap()
   const endingAll = page.getByRole('alertdialog', { name: 'Sign everyone out?' })
   await expect(endingAll).toBeVisible()
   await fitsWidth(page, endingAll)
+  await expectAccessible(page)
   await endingAll.getByRole('button', { name: 'Cancel' }).tap()
   await expect(endingAll).toHaveCount(0)
   await page.getByLabel('Email address').fill(admin)
@@ -66,13 +72,22 @@ async function everyPageFits(page: Page, origin: string, admin: string) {
   await page.getByTestId('found-user').getByRole('link').tap()
   await expect(page.getByTestId('user-email')).toHaveText(admin)
   await fitsWidth(page)
+  await expectAccessible(page)
 
-  await opened(page, origin, 'admin/service-providers', page.getByTestId(/^(service-provider-item|no-service-providers)$/))
-  const services = page.getByTestId('service-provider-item')
-  if ((await services.count()) > 0) {
-    await services.first().getByRole('link').first().tap()
+  if (service === undefined) {
+    await opened(page, origin, 'admin/service-providers', page.getByTestId(/^(service-provider-item|no-service-providers)$/))
+  } else {
+    const row = page.getByTestId('service-provider-item').filter({ hasText: service })
+    await opened(page, origin, 'admin/service-providers', row)
+    await row.getByRole('button', { name: `Actions for ${service}` }).tap()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await expectAccessible(page)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await row.getByRole('link').first().tap()
     await expect(page.getByTestId('sp-entity-id')).toBeVisible()
     await fitsWidth(page)
+    await expectAccessible(page)
   }
   await opened(page, origin, 'admin/signing-keys', page.getByTestId('signing-key'))
   await opened(page, origin, 'admin/policy', page.getByRole('heading', { level: 2 }))
@@ -109,8 +124,11 @@ test('on a phone an admin signs in with the password and TOTP, finds a user thro
   await fitsWidth(page)
 
   const target = `e2e-${randomBytes(6).toString('hex')}@acme.test`
+  const sp = uniqueSp()
   let user = ''
+  let service = ''
   try {
+    service = await registerSp(page, sp.name, sp.entityId)
     const invited = await api(page, 'POST', '/api/admin/users', { email: target, role: 'USER' })
     expect(invited.status).toBe(201)
     user = (JSON.parse(invited.body) as { id: string }).id
@@ -141,9 +159,11 @@ test('on a phone an admin signs in with the password and TOTP, finds a user thro
     await expect(page.getByTestId('user-status')).toHaveText('Blocked')
     await expect(danger.getByRole('button', { name: 'Unblock' })).toBeVisible()
 
-    await everyPageFits(page, ACME, MOBILE_ADMIN)
+    await everyPageFits(page, ACME, MOBILE_ADMIN, sp.name)
   } finally {
-    if (user !== '') expect([204, 404]).toContain((await contextApi(context, 'DELETE', `/api/admin/users/${user}`)).status)
+    // Asserting here would hide the failure of the test behind one of the cleanup.
+    if (user !== '') await contextApi(context, 'DELETE', `/api/admin/users/${user}`).catch(() => undefined)
+    if (service !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${service}`).catch(() => undefined)
   }
 })
 

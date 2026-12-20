@@ -19,4 +19,12 @@ describe('the page header', () => {
     expect(wrapper.find('.page-header__description').exists()).toBe(false)
     expect(wrapper.find('.page-header__actions').exists()).toBe(false)
   })
+
+  test('gives its heading the focus on request, which Tab never reaches', () => {
+    const wrapper = mount(PageHeader, { props: { title: 'Users' }, attachTo: document.body })
+    expect(wrapper.get('h1').attributes('tabindex')).toBe('-1')
+    wrapper.vm.focus()
+    expect(document.activeElement).toBe(wrapper.get('h1').element)
+    wrapper.unmount()
+  })
 })

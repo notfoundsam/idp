@@ -34,7 +34,7 @@ Who may call which function, reach which data and read which field. A new messag
 | `admin` | `admin.service_providers` | `TENANT_ADMIN` | List, read, register from a metadata file and remove SPs, save their settings, list, assign and revoke their users | Registering an SP, assigning users and removing an SP need a login at most 10 minutes old, saving settings that and the current `If-Match`. Registering and configuring an SP need `CUSTOM_APPS`, assigning users `CONSOLE_USERS`. Revoking users and removing an SP are free, so a tenant on any plan takes access away from an SP it no longer trusts |
 | `admin` | `admin.signing_keys` | `TENANT_ADMIN` | List the SAML signing keys, start and complete a rotation | Completing needs a login at most 10 minutes old |
 | `admin` | `admin.audit` | `TENANT_ADMIN` | Read the journal of the tenant, whole or about one target | |
-| `admin` | `admin.entitlements` | `TENANT_ADMIN` | Read the plan, features and limits of the tenant with the count of its invited and active users | Free, so the console hides what the plan lacks. It hides only: every paid message is checked on the bus |
+| `admin` | `admin.entitlements` | `TENANT_ADMIN` | Read the plan, features and limits of the tenant with the count of its invited and active users, and the sales contact of the platform | Free, so the console hides what the plan lacks. It hides only: every paid message is checked on the bus |
 | `operator` | `tenants.read` | `Operator`, `OperatorCli` | Read a tenant and an application | |
 | `operator` | `tenants.manage` | `Operator`, `OperatorCli` | Submit and approve an application, suspend, resume, offboard, cancel offboarding, reinvite the admin | |
 | `operator` | `tenants.entitlements` | `Operator`, `OperatorCli` | Change the plan of a tenant, grant and revoke a feature, override a limit and clear the override | Only an active or suspended tenant, never the service tenant. No fresh login, like every operator action: the CLI has none |
@@ -71,6 +71,6 @@ Domain rules stand on top of permissions: the last active admin of a tenant cann
 | Audit journal of the tenant | No | Every record: time, action, actor type and ID, target, IP and details. A record whose actor was erased keeps the fact without the IP and the details | Never. The operator journal only |
 | Policy | No | Yes | Never |
 | Tenant | No | No | Name, status, provisioning step, offboarding date |
-| Plan, features, limits | No | Through `GET /api/admin/entitlements`: the plan, the features it gives with the grants, every limit and the count of invited and active users | Through `GET /api/tenants/{id}` and `cli tenant`: the plan, the grants, the overrides and the effective features and limits |
+| Plan, features, limits | No | Through `GET /api/admin/entitlements`: the plan, the features it gives with the grants, every limit, the count of invited and active users and the sales contact of the platform | Through `GET /api/tenants/{id}` and `cli tenant`: the plan, the grants, the overrides and the effective features and limits |
 
 The journal shows the IP and the details, because finding out who did what from where is what an admin reads it for, and the tenant is the controller of that data. Neither names anyone but the actor, see `AuditRecord`. The card leaves them out, since it is a summary that every look at a user opens.

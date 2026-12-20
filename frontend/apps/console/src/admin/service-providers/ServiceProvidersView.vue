@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ServiceProviderSummary } from '@idp/api-client'
+import { lacksFeature, type ServiceProviderSummary } from '@idp/api-client'
 import { Banner, Button, ConfirmDialog, DataList, Dialog, EmptyState, Field, PageHeader, Section, useI18n, type DataColumn, type MenuItem } from '@idp/ui'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -58,13 +58,22 @@ function submit() {
   if (!tooLarge.value) register.mutate({ name: name.value.trim(), file })
 }
 
-/** A refusal for the plan opens its explanation, which takes the place of the form. */
+/** A refusal for the plan opens its explanation, which takes the place of the form, so the page keeps the reason. */
 watch(
   () => store.refusal,
   (refusal) => {
     if (refusal !== null) connecting.value = false
   },
 )
+const refused = computed(() => (lacksFeature(register.error.value) ? register.error.value : null))
+
+watch(connecting, (open) => {
+  if (!open) return
+  register.reset()
+  name.value = ''
+  metadata.value = null
+  tooLarge.value = false
+})
 
 const removing = ref<ServiceProviderSummary | null>(null)
 const confirmingRemoval = computed({
@@ -140,6 +149,7 @@ const actionsOf = (provider: ServiceProviderSummary): MenuItem[] => [
 
   <div class="console-stack">
     <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
+    <ProblemMessage v-if="!connecting" :error="refused" />
 
     <Section :title="t('services.list')">
       <ProblemMessage :error="providers.error.value" />

@@ -211,6 +211,20 @@ describe('numbers and dates', () => {
     expect(textsIn('ja').d(at, utc)).toBe('2026年11月3日')
     expect(textsIn('en').d(at)).toBe(new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at)))
   })
+
+  test('follow a pick of another language in the default formats too', () => {
+    const at = '2026-11-03T08:00:00Z'
+    const defaultIn = (locale: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at))
+    const { i18n, n, d } = textsIn('en')
+    expect([n(1234.5), d(at)]).toEqual(['1,234.5', defaultIn('en')])
+    setLocale(i18n, 'ja')
+    expect([n(1234.5), d(at)]).toEqual(['1,234.5', defaultIn('ja')])
+    setLocale(i18n, 'ru')
+    expect(n(1234.5)).toMatch(/^1\s234,5$/)
+    expect(d(at)).toBe(defaultIn('ru'))
+    setLocale(i18n, 'en')
+    expect(d(at)).toBe(defaultIn('en'))
+  })
 })
 
 describe('the shared answers', () => {

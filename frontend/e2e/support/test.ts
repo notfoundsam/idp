@@ -1,4 +1,4 @@
-import { test as base, expect, type Browser, type BrowserContext } from '@playwright/test'
+import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { cspViolations } from './login'
 
 /** Watches every browser context of a worker, also those a spec opens itself and keeps across its tests. */
@@ -15,6 +15,16 @@ class CspWatch {
     this.watched.add(context)
     cspViolations(context, this.violations)
   }
+
+  /**
+   * The violations reported so far, after a round trip to every open page: the browser sends its events in order, so a report of the
+   * page before the answer has reached the watch by then, and a late one is not charged to the next test.
+   */
+  async take(browser: Browser): Promise<string[]> {
+    const answered = (page: Page) => Promise.race([page.evaluate(() => 0).catch(() => 0), new Promise((resolve) => setTimeout(resolve, 2_000))])
+    await Promise.all(browser.contexts().flatMap((context) => context.pages().map(answered)))
+    return this.violations.splice(0)
+  }
 }
 
 /**
@@ -24,10 +34,10 @@ class CspWatch {
 export const test = base.extend<{ cspFree: undefined }, { cspWatch: CspWatch }>({
   cspWatch: [async ({ browser }, use) => use(new CspWatch(browser)), { scope: 'worker', auto: true }],
   cspFree: [
-    async ({ context, cspWatch }, use) => {
+    async ({ browser, context, cspWatch }, use) => {
       cspWatch.watch(context)
       await use(undefined)
-      expect(cspWatch.violations.splice(0), 'violations of the CSP').toEqual([])
+      expect(await cspWatch.take(browser), 'violations of the CSP').toEqual([])
     },
     { auto: true },
   ],

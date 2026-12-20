@@ -89,11 +89,24 @@ describe('the explanation', () => {
     expect(explanation()?.querySelector('[data-testid="hub-badge"]')).toBeNull()
   })
 
-  test('of the limit on HUB offers blocking and erasing, or sales, and not Hub', async () => {
+  test('of the limit on HUB offers blocking and erasing, and not Hub, nor sales without a contact', async () => {
     await explain('user-limit', { ...HUB, limits: { MAX_USERS: 12 } })
-    expect(explanation()?.textContent?.trim()).toBe(en('hub.limit.HUB'))
-    expect(en('hub.limit.HUB')).toContain('contact sales')
+    expect([...(explanation()?.querySelectorAll('p') ?? [])].map((it) => it.textContent)).toEqual([en('hub.limit.HUB')])
     expect(en('hub.limit.HUB')).not.toContain('Hub')
+    expect(en('hub.limit.HUB')).not.toContain('sales')
+    expect(sales()).toBeNull()
+  })
+
+  test('of the limit on HUB offers sales too when there is a contact', async () => {
+    await explain('user-limit', { ...HUB, limits: { MAX_USERS: 12 }, salesContact: 'mailto:sales@idp.test' })
+    expect([...(explanation()?.querySelectorAll('p') ?? [])].map((it) => it.textContent)).toEqual([en('hub.limit.HUB'), en('hub.raiseLimit')])
+    expect(sales()?.getAttribute('href')).toBe('mailto:sales@idp.test')
+  })
+
+  test('of the limit on FREE offers Hub with a contact too, and never the raise of a limit', async () => {
+    await explain('user-limit', { ...FREE, usage: { MAX_USERS: 100 }, salesContact: 'mailto:sales@idp.test' })
+    expect(explanation()?.textContent?.trim()).toBe(en('hub.limit.FREE'))
+    expect(sales()?.getAttribute('href')).toBe('mailto:sales@idp.test')
   })
 
   test('of the limit while the plan is unknown names the limit alone', async () => {
@@ -130,6 +143,7 @@ describe('the explanation', () => {
     await explain('user-limit', { ...HUB, limits: { MAX_USERS: 12 }, salesContact: contact })
     expect(dialog()).not.toBeNull()
     expect(sales()).toBeNull()
+    expect(explanation()?.textContent).not.toContain(en('hub.raiseLimit'))
   })
 
   test('closes, and tells its owner', async () => {
@@ -167,5 +181,15 @@ describe('read-only settings', () => {
     expect(page.wrapper.get('[data-testid="hub-banner"]').text()).toContain(en('hub.feature.CUSTOM_POLICY'))
     expect(page.wrapper.find('.read-only__actions').exists()).toBe(false)
     expect(page.wrapper.findAll('button')).toHaveLength(0)
+  })
+
+  test('while the plan is unread show the values and the free actions without a hub banner', async () => {
+    const page = await show(ReadOnlySettings, null, {
+      props: { feature: null, settings },
+      slots: { default: () => h('button', { type: 'button' }, 'Reset') },
+    })
+    expect(page.wrapper.find('[data-testid="hub-banner"]').exists()).toBe(false)
+    expect(page.wrapper.findAll('dd').map((it) => it.text())).toEqual(['Email address', 'Email address, Display name'])
+    expect(page.wrapper.get('button').text()).toBe('Reset')
   })
 })

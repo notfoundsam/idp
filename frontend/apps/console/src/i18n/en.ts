@@ -22,7 +22,7 @@ export const en = {
   'problem.passkeyNotCreated': 'The browser did not create a passkey. Try again.',
   'problem.planLacksFeature': 'Your plan does not include this. The page now shows what your plan includes.',
   'problem.usersFull':
-    'Your organisation has as many invited and active users as its plan allows, so nobody can be invited or unblocked. Block or erase a user to make room.',
+    'Your organisation has reached its user limit, so nobody can be invited or unblocked. Block or erase a user to make room.',
   'problem.passwordRefused': 'The current password is wrong, or the new one was refused. Check both against the rules above and try again.',
   'problem.codeRefused': 'That code did not work. Wait for the next one in the app and try again.',
   'problem.factorRequired': 'Your organization requires this kind of sign-in. Add another one first, then remove this one.',
@@ -100,7 +100,8 @@ export const en = {
   'plan.users': 'Invited and active users',
   'plan.usersHint': 'Blocked users do not count.',
   'plan.sales': 'Change the plan',
-  'plan.salesDescription': 'To move to Hub or to raise a limit, contact sales.',
+  'plan.salesDescription.FREE': 'To move to Hub or to raise a limit, contact sales.',
+  'plan.salesDescription.HUB': 'To raise a limit, contact sales.',
   'hub.badge': 'Hub',
   'hub.available': 'Available in Hub',
   'hub.notIncluded': 'Your plan does not include this.',
@@ -118,7 +119,8 @@ export const en = {
   'hub.limit.FREE':
     'Your organisation has as many invited and active users as the Free plan allows. Hub has room for more, or block or erase a user to make room.',
   'hub.limit.HUB':
-    'Your organisation has as many invited and active users as its limit allows. Block or erase a user to make room, or contact sales to raise the limit.',
+    'Your organisation has as many invited and active users as its limit allows. Block or erase a user to make room.',
+  'hub.raiseLimit': 'Contact sales to raise the limit.',
   'hub.note.demotion': 'Taking the admin role away stays available on every plan.',
   'role.USER': 'User',
   'role.TENANT_ADMIN': 'Admin',
@@ -145,6 +147,10 @@ export const en = {
   'target.SIGNING_KEY': 'Signing key',
   'target.TENANT': 'Organisation',
   'users.description': 'Find a user by the whole address, invite new ones and manage what they can do.',
+  'users.limit.FREE':
+    'Your organisation has as many invited and active users as the Free plan allows, so nobody can be invited or unblocked. Block or erase a user to make room, or move to Hub, which has room for more.',
+  'users.limit.HUB':
+    'Your organisation has as many invited and active users as its limit allows, so nobody can be invited or unblocked. Block or erase a user to make room.',
   'users.invite': 'Invite a user',
   'users.inviteDescription': 'The new user gets an email with a link to set a password. The link works once.',
   'users.inviteEmail': 'Email of the new user',

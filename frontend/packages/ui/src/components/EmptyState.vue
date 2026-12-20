@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { Inbox } from '@lucide/vue'
 
-defineProps<{ title: string; description?: string }>()
+defineProps<{ title: string }>()
 </script>
 
 <template>
   <div class="empty-state">
     <Inbox class="empty-state__icon" :size="32" aria-hidden="true" />
     <p class="empty-state__title">{{ title }}</p>
-    <p v-if="description" class="empty-state__description">{{ description }}</p>
-    <div v-if="$slots.actions" class="empty-state__actions"><slot name="actions" /></div>
   </div>
 </template>
 
@@ -29,18 +27,5 @@ defineProps<{ title: string; description?: string }>()
 
 .empty-state__title {
   font-weight: var(--weight-bold);
-}
-
-.empty-state__description {
-  max-width: 40ch;
-  color: var(--color-text-muted);
-}
-
-.empty-state__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
 }
 </style>

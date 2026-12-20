@@ -60,7 +60,6 @@ function mountList(props: { rows?: Service[]; withActions?: boolean; actionsOf?:
       rowName: (it: Service) => it.name,
       actions: props.withActions === false ? undefined : (props.actionsOf ?? actions),
       emptyTitle: 'No services yet',
-      emptyDescription: 'Connect the first one from its metadata.',
     },
     slots: { 'cell-users': ({ row }: { row: Service }) => h('strong', `${row.users} users`) },
     attachTo: document.body,
@@ -167,6 +166,7 @@ describe('the data list', () => {
       })
       const rows = wrapper.findAll('[data-testid="service"]')
       expect(rows.map((it) => it.attributes('data-current'))).toEqual(['false', 'true'])
+      expect(rows.map((it) => it.classes().some((name) => name.endsWith('--current')))).toEqual([false, true])
       expect(rows.map((it) => it.attributes('data-status'))).toEqual(['BUSY', 'QUIET'])
       expect(rows[1]?.text()).toContain('Payroll')
       wrapper.unmount()
@@ -177,6 +177,7 @@ describe('the data list', () => {
     const wrapper = mountList()
     expect(wrapper.find('[data-testid]').exists()).toBe(false)
     expect(wrapper.find('[data-current]').exists()).toBe(false)
+    expect(wrapper.find('.data-list__row--current').exists()).toBe(false)
     expect(wrapper.find('[data-status]').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -203,7 +204,6 @@ describe('the data list', () => {
       expect(wrapper.find('table').exists()).toBe(false)
       expect(wrapper.find('ul').exists()).toBe(false)
       expect(wrapper.get('.empty-state__title').text()).toBe('No services yet')
-      expect(wrapper.get('.empty-state__description').text()).toBe('Connect the first one from its metadata.')
       wrapper.unmount()
     }
   })

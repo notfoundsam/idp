@@ -15,6 +15,7 @@ import {
 import { useId, useTemplateRef } from 'vue'
 import { injectI18n, isLocale, LANGUAGE_NAMES, LOCALES, setLocale, translator, UI_TEXTS } from '../i18n'
 import type { MenuItem } from './Menu.vue'
+import { useSelectAfterClose } from './selectAfterClose'
 
 /** The menu of the signed-in user: the language of the pages, then [items] such as signing out. */
 defineProps<{
@@ -22,8 +23,8 @@ defineProps<{
   label: string
   items: readonly MenuItem[]
 }>()
-const open = defineModel<boolean>('open', { default: false })
 const trigger = useTemplateRef<InstanceType<typeof DropdownMenuTrigger>>('trigger')
+const { choose, closed } = useSelectAfterClose(trigger)
 const i18n = injectI18n()
 const { t, locale } = translator(i18n, UI_TEXTS)
 const languageId = useId()
@@ -31,23 +32,10 @@ const languageId = useId()
 function picked(value: unknown) {
   if (isLocale(value)) setLocale(i18n, value)
 }
-
-/* An item runs once the menu has closed and the focus is back on its button, as in the menu of a row. */
-let chosen: MenuItem | null = null
-
-function closed(event: Event) {
-  const item = chosen
-  chosen = null
-  if (item === null) return
-  event.preventDefault()
-  const button: HTMLElement | undefined = trigger.value?.$el
-  button?.focus()
-  item.select()
-}
 </script>
 
 <template>
-  <DropdownMenuRoot v-model:open="open" :modal="false">
+  <DropdownMenuRoot :modal="false">
     <DropdownMenuTrigger ref="trigger" class="user-menu__trigger" :aria-label="label">
       <CircleUser :size="24" aria-hidden="true" />
     </DropdownMenuTrigger>
@@ -69,7 +57,7 @@ function closed(event: Event) {
           class="user-menu__item"
           :class="{ 'user-menu__item--danger': item.danger }"
           :disabled="item.disabled"
-          @select="chosen = item"
+          @select="choose(item)"
         >
           <span class="user-menu__check" />
           {{ item.label }}

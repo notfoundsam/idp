@@ -2,24 +2,23 @@
 import type { SigningKey } from '@idp/api-client'
 import { Badge, Banner, Button, ConfirmDialog, DataList, PageHeader, Section, useI18n, type DataColumn, type MenuItem } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
-import { useDates } from '../../format'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { useChange } from '../../queries'
 import { hasStatus, SIGNING_KEYS, useSigningKeys } from '../admin'
 import { noticeText, type AdminNotice } from '../store'
 
 const { admin, browser } = useConsole()
-const dateOf = useDates()
-const { t } = useI18n(CONSOLE_TEXTS)
+const { t, d } = useI18n(CONSOLE_TEXTS)
 const queries = useQueryClient()
 const keys = useSigningKeys()
 const notice = ref<AdminNotice | null>(null)
 const metadata = computed(() => `https://${browser.host}/saml/metadata`)
 const rotating = computed(() => keys.data.value?.some((it) => it.status === 'NEXT') ?? false)
 const completing = ref(false)
+const header = useTemplateRef<InstanceType<typeof PageHeader>>('header')
 
 const start = useChange(() => admin.startKeyRotation(), [SIGNING_KEYS], () => {
   notice.value = { key: 'notice.rotationStarted' }
@@ -41,7 +40,8 @@ function startRotation() {
 
 /**
  * A conflict closes the dialog: there is no rotation left to complete, and the page says so beside the keys as they are now. The keys
- * are read anew before the dialog could close itself, and without a next key it is gone, so it is closed here.
+ * are read anew before the dialog could close itself, and without a next key it is gone with its trigger, so it is closed here and
+ * the heading takes the focus.
  */
 async function completeRotation() {
   notice.value = null
@@ -53,13 +53,15 @@ async function completeRotation() {
     await refused(error)
   }
   completing.value = false
+  await nextTick()
+  header.value?.focus()
 }
 
 const columns = computed<DataColumn<SigningKey>[]>(() => [
   { key: 'status', label: t('keys.status') },
   { key: 'fingerprint', label: t('keys.fingerprint') },
-  { key: 'created', label: t('keys.created'), value: (it) => dateOf(it.createdAt) },
-  { key: 'validUntil', label: t('keys.validUntil'), value: (it) => dateOf(it.notAfter) },
+  { key: 'created', label: t('keys.created'), value: (it) => d(it.createdAt) },
+  { key: 'validUntil', label: t('keys.validUntil'), value: (it) => d(it.notAfter) },
 ])
 
 const actionsOf = (key: SigningKey): MenuItem[] =>
@@ -76,7 +78,7 @@ const actionsOf = (key: SigningKey): MenuItem[] =>
 </script>
 
 <template>
-  <PageHeader :title="t('nav.signingKeys')" :description="t('keys.description')">
+  <PageHeader ref="header" :title="t('nav.signingKeys')" :description="t('keys.description')">
     <template v-if="keys.data.value" #actions>
       <ConfirmDialog
         v-if="rotating"

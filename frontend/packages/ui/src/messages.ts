@@ -4,16 +4,7 @@ import type { UiTranslate } from './i18n'
 export type SharedProblem = 'rejected' | 'outdated' | 'unreachable' | 'unexpected'
 
 export function sharedMessage(t: UiTranslate, problem: SharedProblem): string {
-  switch (problem) {
-    case 'rejected':
-      return t('problem.rejected')
-    case 'outdated':
-      return t('problem.outdated')
-    case 'unreachable':
-      return t('problem.unreachable')
-    case 'unexpected':
-      return t('problem.unexpected')
-  }
+  return t(`problem.${problem}` as const)
 }
 
 export function throttled(t: UiTranslate, retryAfter: number | null): string {

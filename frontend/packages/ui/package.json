@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./parity": "./src/i18n/parity.ts",
     "./styles": "./src/styles/index.css"
   },
   "sideEffects": [

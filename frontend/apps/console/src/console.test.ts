@@ -1,14 +1,18 @@
 import { qrModules } from '@idp/ui'
 import type { VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { consoleEn } from './i18n'
 import { bodyButton, button, chooseFrom, click, consoleAt, EMAIL, factorsWith, hasButton, inBody, refused, sessionsOf, settle, signOut } from './testing'
 
 let mounted: VueWrapper | null = null
 
-afterEach(() => {
+afterEach(async () => {
   mounted?.unmount()
   mounted = null
+  await new Promise((resolve) => setTimeout(resolve))
+  document.body.replaceChildren()
+  document.documentElement.lang = ''
+  document.title = ''
 })
 
 async function start(page: Awaited<ReturnType<typeof consoleAt>>) {
@@ -317,6 +321,7 @@ describe('sessions', () => {
     expect(page.called('endSession')[0]?.args).toEqual(['other'])
     expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(1)
     expect(hasButton(wrapper, 'Sign out everywhere else')).toBe(false)
+    await vi.waitFor(() => expect(document.activeElement).toBe(wrapper.get('h1').element))
   })
 
   test('are cards on a phone, with the same marks and menus', async () => {
@@ -347,6 +352,8 @@ describe('sessions', () => {
     expect(endOthersDialog()).toBeNull()
     expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(1)
     expect(hasButton(wrapper, 'Sign out everywhere else')).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(document.activeElement).toBe(wrapper.get('h1').element)
   })
 
   test('cancelling the confirmation ends nothing', async () => {

@@ -11,34 +11,19 @@ export interface MenuItem {
 import { Ellipsis } from '@lucide/vue'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { useTemplateRef } from 'vue'
+import { useSelectAfterClose } from './selectAfterClose'
 
 defineProps<{
   /** The accessible name of the trigger, which names what the menu acts on, such as "Actions for sp.example.com". */
   label: string
   items: readonly MenuItem[]
 }>()
-const open = defineModel<boolean>('open', { default: false })
 const trigger = useTemplateRef<InstanceType<typeof DropdownMenuTrigger>>('trigger')
-
-/*
- * An item runs once the menu has closed and the focus is back on its button. A dialog that the item opens then gives the focus back
- * to the button, not to the item that is gone.
- */
-let chosen: MenuItem | null = null
-
-function closed(event: Event) {
-  const item = chosen
-  chosen = null
-  if (item === null) return
-  event.preventDefault()
-  const button: HTMLElement | undefined = trigger.value?.$el
-  button?.focus()
-  item.select()
-}
+const { choose, closed } = useSelectAfterClose(trigger)
 </script>
 
 <template>
-  <DropdownMenuRoot v-model:open="open" :modal="false">
+  <DropdownMenuRoot :modal="false">
     <DropdownMenuTrigger ref="trigger" class="menu__trigger" :aria-label="label">
       <Ellipsis :size="20" aria-hidden="true" />
     </DropdownMenuTrigger>
@@ -50,7 +35,7 @@ function closed(event: Event) {
           class="menu__item"
           :class="{ 'menu__item--danger': item.danger }"
           :disabled="item.disabled"
-          @select="chosen = item"
+          @select="choose(item)"
         >
           {{ item.label }}
         </DropdownMenuItem>

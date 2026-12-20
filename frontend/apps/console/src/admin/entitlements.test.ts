@@ -23,7 +23,7 @@ import {
   textsIn,
 } from '../testing'
 import { isFull } from './admin'
-import { ENTITLEMENTS, FEATURES, salesLinkOf, SHOWN_FEATURES, shownOf } from './entitlements'
+import { ENTITLEMENTS, salesLinkOf, SHOWN_FEATURES } from './entitlements'
 
 let mounted: VueWrapper | null = null
 
@@ -35,6 +35,7 @@ afterEach(async () => {
 })
 
 const explanation = () => document.querySelector('[data-testid="hub-explanation"]')
+const paragraphs = () => [...(explanation()?.querySelectorAll('p') ?? [])].map((it) => it.textContent)
 
 async function closeExplanation() {
   inBody<HTMLButtonElement>('button[aria-label="Close"]')[0]?.click()
@@ -196,6 +197,7 @@ describe('the admin pages', () => {
     await closeExplanation()
     expect(explanation()).toBeNull()
     expect(page.called('getEntitlements')).toHaveLength(2)
+    expect(wrapper.get('[role="alert"]').text()).toBe(consoleEn['problem.planLacksFeature'])
   })
 
   test('a refusal for the plan names it where the page still shows the action', async () => {
@@ -227,14 +229,32 @@ describe('the admin pages', () => {
     expect(bodyGet('[data-testid="invite-form"] [role="alert"]').text()).toBe(en('refused.invitation'))
     expect(explanation()).toBeNull()
     expect(page.called('getEntitlements')).toHaveLength(1)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  test('an invitation opened anew starts empty, without the refusal of the one before', async () => {
+    const page = await adminAt('/admin/users', HUB)
+    page.answer('inviteUser', refused(422))
+    const wrapper = await start(page)
+
+    await invite(wrapper)
+    await bodyGet('#invite-role').setValue('TENANT_ADMIN')
+    inBody<HTMLButtonElement>('button[aria-label="Close"]')[0]?.click()
+    await settle()
+    expect(document.querySelector('[data-testid="invite-form"]')).toBeNull()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    await click(wrapper, 'Invite a user')
+    expect((bodyGet('#invite-email').element as HTMLInputElement).value).toBe('')
+    expect((bodyGet('#invite-role').element as HTMLSelectElement).value).toBe('USER')
+    expect(document.querySelector('[data-testid="invite-form"] [role="alert"]')).toBeNull()
   })
 })
 
 describe('the features', () => {
-  test('of the console are those it has pages for, decided on for every feature of the API', () => {
-    expect(FEATURES.map(shownOf)).toEqual(['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', null, null, null])
+  test('of the console are those it has pages for, out of every feature of the API', () => {
     expect(SHOWN_FEATURES).toEqual(['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS'])
-    expect(new Set(FEATURES)).toEqual(new Set(HUB.features))
+    expect(HUB.features).toEqual(expect.arrayContaining([...SHOWN_FEATURES]))
   })
 
   test('link a sales contact only through https or mail', () => {
@@ -300,7 +320,7 @@ describe('users', () => {
     expect(count.text()).toContain(`${used} of 100`)
     expect(count.attributes('data-state')).toBe('danger')
     expect(count.get('meter').attributes('value')).toBe('100')
-    expect(wrapper.get('[data-testid="user-limit"]').text()).toBe(consoleEn['problem.usersFull'])
+    expect(wrapper.get('[data-testid="user-limit"]').text()).toBe(consoleEn['users.limit.FREE'])
     expect(invitation(wrapper)).toBe('limit')
 
     await click(wrapper, 'Invite a user')
@@ -311,16 +331,17 @@ describe('users', () => {
 
   test('at the limit on FREE without managing users the Hub action stays, since inviting is what the plan lacks', async () => {
     const wrapper = await start(await adminAt('/admin/users', { ...FREE, usage: { MAX_USERS: 100 } }))
-    expect(wrapper.get('[data-testid="user-limit"]').text()).toBe(consoleEn['problem.usersFull'])
+    expect(wrapper.get('[data-testid="user-limit"]').text()).toBe(consoleEn['users.limit.FREE'])
     expect(invitation(wrapper)).toBe('hub')
   })
 
-  test('at a limit on HUB, the explanation names the override and the sales contact', async () => {
+  test('at a limit on HUB, the banner and the explanation name the override, and the explanation the sales contact', async () => {
     const full: Entitlements = { ...HUB, limits: { MAX_USERS: 12 }, salesContact: 'mailto:sales@idp.test' }
     const wrapper = await start(await adminAt('/admin/users', full))
+    expect(wrapper.get('[data-testid="user-limit"]').text()).toBe(consoleEn['users.limit.HUB'])
     expect(invitation(wrapper)).toBe('limit')
     await click(wrapper, 'Invite a user')
-    expect(explanation()?.textContent?.trim()).toBe(en('hub.limit.HUB'))
+    expect(paragraphs()).toEqual([en('hub.limit.HUB'), en('hub.raiseLimit')])
     expect(document.querySelector('[data-testid="sales-contact"]')?.getAttribute('href')).toBe('mailto:sales@idp.test')
   })
 
@@ -347,7 +368,8 @@ describe('users', () => {
     expect(document.querySelector('[data-testid="invite-form"]')).toBeNull()
     expect(explanation()?.textContent?.trim()).toBe(en('hub.limit.FREE'))
     expect(invitation(wrapper)).toBe('limit')
-    expect(wrapper.get('[data-testid="user-limit"]').text()).toBe(consoleEn['problem.usersFull'])
+    expect(wrapper.get('[data-testid="user-limit"]').text()).toBe(consoleEn['users.limit.FREE'])
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
   test('an invitation refused for the limit on HUB explains the override, with the sales contact', async () => {
@@ -357,7 +379,7 @@ describe('users', () => {
     const wrapper = await start(page)
 
     await invite(wrapper)
-    expect(explanation()?.textContent?.trim()).toBe(en('hub.limit.HUB'))
+    expect(paragraphs()).toEqual([en('hub.limit.HUB'), en('hub.raiseLimit')])
     expect(document.querySelector('[data-testid="sales-contact"]')?.getAttribute('href')).toBe('mailto:sales@idp.test')
     expect(page.called('getEntitlements')).toHaveLength(2)
   })
@@ -617,7 +639,7 @@ describe('the policy', () => {
     expect(has(wrapper, '[data-testid="policy-reset"]')).toBe(false)
   })
 
-  test('while the plan is unread shows neither the form nor the saved policy', async () => {
+  test('while the plan is unread shows the saved policy as text with the reset, which every plan has, and no form or Hub', async () => {
     const page = await consoleAt('/admin/policy')
     page.answer('getSessions', { ...sessionsOf(), role: 'TENANT_ADMIN' })
     page.answer('getFactors', factorsWith())
@@ -626,8 +648,9 @@ describe('the policy', () => {
     const wrapper = await start(page)
 
     expect(has(wrapper, '[data-testid="policy-form"]')).toBe(false)
-    expect(has(wrapper, '[data-testid="read-only-settings"]')).toBe(false)
-    expect(hasText(wrapper, 'Reset to the defaults')).toBe(false)
+    expect(wrapper.get('[data-testid="read-only-settings"]').findAll('dd').map((it) => it.text())).toEqual(['No', 'No', '10', '60'])
+    expect(banners(wrapper)).toHaveLength(0)
+    expect(hasText(wrapper, 'Reset to the defaults')).toBe(true)
   })
 
   test('on FREE is in Russian, with the saved values and the reset of the language', async () => {

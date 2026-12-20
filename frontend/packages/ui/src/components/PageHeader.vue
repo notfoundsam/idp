@@ -1,11 +1,17 @@
 <script setup lang="ts">
+import { useTemplateRef } from 'vue'
+
 defineProps<{ title: string; description?: string }>()
+const heading = useTemplateRef<HTMLHeadingElement>('heading')
+
+/** Takes the focus for a page whose action removed the control that had it, so a keyboard or a screen reader stays on the page. */
+defineExpose({ focus: () => heading.value?.focus() })
 </script>
 
 <template>
   <header class="page-header">
     <div class="page-header__heading">
-      <h1 class="page-header__title">{{ title }}</h1>
+      <h1 ref="heading" class="page-header__title" tabindex="-1">{{ title }}</h1>
       <p v-if="description" class="page-header__description">{{ description }}</p>
       <slot name="meta" />
     </div>

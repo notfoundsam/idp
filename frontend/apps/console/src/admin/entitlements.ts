@@ -23,28 +23,29 @@ export function useFeature(feature: Feature) {
   return computed(() => entitlements.data.value?.features.includes(feature) ?? false)
 }
 
-/** The features the console has pages for; the others the API names are not built yet, so nothing shows them. */
-export type ShownFeature = 'CONSOLE_USERS' | 'CUSTOM_POLICY' | 'CUSTOM_APPS'
+/**
+ * Whether the console has pages for each feature of the API; those without are not built yet, so nothing shows them. A new feature
+ * fails vue-tsc here until someone decides how to show it.
+ */
+const SHOWN = {
+  CONSOLE_USERS: true,
+  CUSTOM_POLICY: true,
+  CUSTOM_APPS: true,
+  GROUPS: false,
+  OUTBOUND_SCIM: false,
+  DIRECTORY_IMPORT: false,
+} as const satisfies { readonly [F in Feature]: boolean }
 
-/** Every feature of the API. A new one fails vue-tsc in [shownOf] until someone decides how to show it, then goes here too. */
-export const FEATURES: readonly Feature[] = ['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', 'GROUPS', 'OUTBOUND_SCIM', 'DIRECTORY_IMPORT']
+export type ShownFeature = { [F in Feature]: (typeof SHOWN)[F] extends true ? F : never }[Feature]
 
-export function shownOf(feature: Feature): ShownFeature | null {
-  switch (feature) {
-    case 'CONSOLE_USERS':
-    case 'CUSTOM_POLICY':
-    case 'CUSTOM_APPS':
-      return feature
-    case 'GROUPS':
-    case 'OUTBOUND_SCIM':
-    case 'DIRECTORY_IMPORT':
-      return null
-  }
-}
+const isShown = (feature: Feature): feature is ShownFeature => SHOWN[feature]
 
-export const SHOWN_FEATURES: readonly ShownFeature[] = FEATURES.map(shownOf).filter((it) => it !== null)
+export const SHOWN_FEATURES: readonly ShownFeature[] = (Object.keys(SHOWN) as Feature[]).filter(isShown)
 
-/** What an admin is told instead of an action: a paid feature, the user limit, or a refusal for the plan that names no feature. */
+/**
+ * What an admin is told instead of an action: a paid feature, the user limit, or a refusal for the plan. The API names the feature it
+ * refused, but the client keeps only the code of an error, so a refusal reads the same for every feature.
+ */
 export type Explanation = ShownFeature | 'user-limit' | 'feature-required'
 
 /**

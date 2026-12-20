@@ -4,13 +4,11 @@ import { Banner, Button, DataList, EmptyState, Field, PageHeader, Section, useI1
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
-import { useDates } from '../../format'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { actorOf, hasStatus, journalOf, TARGET_TYPES, targetOf, targetTypeOf, useJournal } from '../admin'
 
 const route = useRoute()
-const dateOf = useDates()
-const { t } = useI18n(CONSOLE_TEXTS)
+const { t, d } = useI18n(CONSOLE_TEXTS)
 const router = useRouter()
 const target = computed(() => targetOf(route.query.targetType, route.query.targetId))
 const journal = useJournal(target)
@@ -36,7 +34,7 @@ async function filter() {
 const detailsOf = (entry: AuditEntry) => Object.entries(entry.details ?? {}).map(([key, value]) => `${key}: ${value}`)
 
 const columns = computed<DataColumn<AuditEntry>[]>(() => [
-  { key: 'time', label: t('journal.time'), value: (it) => dateOf(it.occurredAt) },
+  { key: 'time', label: t('journal.time'), value: (it) => d(it.occurredAt) },
   { key: 'action', label: t('journal.action') },
   { key: 'actor', label: t('journal.by') },
   { key: 'target', label: t('journal.target') },

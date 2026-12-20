@@ -1,4 +1,4 @@
-import { parityProblems, type Plural } from '@idp/ui'
+import { emptyTexts, parityProblems, untranslated } from '@idp/ui/parity'
 import { describe, expect, test } from 'vitest'
 import { LOGIN_TEXTS } from '.'
 
@@ -8,14 +8,7 @@ describe('the dictionaries of the login', () => {
   })
 
   test('have no text left empty, and no English left in another language', () => {
-    for (const dictionary of [LOGIN_TEXTS.en, LOGIN_TEXTS.ru, LOGIN_TEXTS.ja]) {
-      for (const text of Object.values<string | Plural>(dictionary)) {
-        for (const form of typeof text === 'string' ? [text] : Object.values(text)) expect(form.trim()).not.toBe('')
-      }
-    }
-    for (const other of [LOGIN_TEXTS.ru, LOGIN_TEXTS.ja]) {
-      const english = Object.entries(LOGIN_TEXTS.en).filter(([key, text]) => Object.entries(other).some(([k, t]) => k === key && t === text))
-      expect(english).toEqual([])
-    }
+    expect(emptyTexts(LOGIN_TEXTS)).toEqual([])
+    expect(untranslated(LOGIN_TEXTS)).toEqual([])
   })
 })

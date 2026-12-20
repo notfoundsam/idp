@@ -5,9 +5,11 @@ import { adminAt, consoleAt, en, factorsWith, FREE, HUB, SCRIPT_URL, sessionsOf,
 
 let mounted: VueWrapper | null = null
 
-afterEach(() => {
+afterEach(async () => {
   mounted?.unmount()
   mounted = null
+  await new Promise((resolve) => setTimeout(resolve))
+  document.body.replaceChildren()
 })
 
 async function planOf(entitlements: Entitlements, path = '/admin/plan') {
@@ -85,7 +87,15 @@ describe('the Plan page', () => {
     expect(link.attributes('href')).toBe(contact)
     expect(link.attributes('rel')).toBe('noopener noreferrer')
     expect(link.attributes('target')).toBe(target)
-    expect(wrapper.text()).toContain(en('plan.salesDescription'))
+    expect(wrapper.text()).toContain(en('plan.salesDescription.FREE'))
+  })
+
+  test('on HUB offers sales for a limit only, since the plan is Hub already', async () => {
+    const { wrapper } = await planOf({ ...HUB, salesContact: 'mailto:sales@idp.test' })
+    expect(wrapper.get('[data-testid="sales-contact"]').attributes('href')).toBe('mailto:sales@idp.test')
+    expect(wrapper.text()).toContain(en('plan.salesDescription.HUB'))
+    expect(wrapper.text()).not.toContain(en('plan.salesDescription.FREE'))
+    expect(en('plan.salesDescription.HUB')).not.toContain('Hub')
   })
 
   test.each([null, SCRIPT_URL])('without a usable sales contact (%s) offers none', async (contact) => {

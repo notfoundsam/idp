@@ -16,6 +16,7 @@ import {
   hasButton,
   HUB,
   inBody,
+  PHONE,
   refused,
   settle,
   submit,
@@ -43,6 +44,15 @@ async function adminIn(language: string, path: string, entitlements: Entitlement
   page.answer('getSessions', adminSessions())
   page.answer('getFactors', factorsWith())
   page.answer('getEntitlements', entitlements)
+  return page
+}
+
+/** The console of an admin on a phone, where a list shows a card for each row. */
+async function adminOnPhone(path: string) {
+  const page = await consoleAt(path, { width: PHONE })
+  page.answer('getSessions', adminSessions())
+  page.answer('getFactors', factorsWith())
+  page.answer('getEntitlements', HUB)
   return page
 }
 
@@ -89,6 +99,20 @@ describe('the list of services', () => {
     expect(item.text()).toContain('Wiki')
     expect(item.text()).toContain('https://wiki.example/saml')
     expect(item.get('a').attributes('href')).toBe(`/console/admin/service-providers/${SP}`)
+  })
+
+  test('is a card for each service on a phone, with its link and its menu', async () => {
+    const page = await adminOnPhone('/admin/service-providers')
+    page.answer('listServiceProviders', [WIKI])
+    const wrapper = await start(page)
+    expect(wrapper.find('table').exists()).toBe(false)
+    const card = wrapper.get('li[data-testid="service-provider-item"]')
+    expect(card.findAll('dt').map((it) => it.text())).toEqual([en('services.name'), en('services.entityId')])
+    expect(card.get('a').attributes('href')).toBe(`/console/admin/service-providers/${SP}`)
+    expect(card.text()).toContain('https://wiki.example/saml')
+    expect(card.get('button[aria-haspopup="menu"]').attributes('aria-label')).toBe('Actions for Wiki')
+    await chooseFrom('Actions for Wiki', 'Journal of this service')
+    expect(page.router.currentRoute.value.fullPath).toBe(`/admin/audit?targetType=SERVICE_PROVIDER&targetId=${SP}`)
   })
 
   test('says when no service is connected', async () => {
@@ -257,13 +281,31 @@ describe('connecting a service', () => {
     expect(page.router.currentRoute.value.name).toBe('service-providers')
   })
 
-  test('a refusal for the plan closes the dialog and opens its explanation', async () => {
-    const { page } = await importing(refused(403, 'feature_required'))
+  test('a refusal for the plan closes the dialog and opens its explanation, and the page keeps the reason', async () => {
+    const { page, wrapper } = await importing(refused(403, 'feature_required'))
     await pick(new File(['<md:EntityDescriptor/>'], 'wiki.xml'))
     await send()
     expect(document.querySelector('[data-testid="import-form"]')).toBeNull()
     expect(explanation()?.textContent).toContain(en('hub.refused'))
     expect(page.router.currentRoute.value.name).toBe('service-providers')
+    expect(wrapper.get('[role="alert"]').text()).toBe(en('problem.planLacksFeature'))
+  })
+
+  test('opened anew starts empty, without the refusal or the file of the one before', async () => {
+    const { page, wrapper } = await importing(refused(422), SP)
+    await pick(new File(['<md:EntityDescriptor/>'], 'wiki.xml'))
+    await send()
+    expect(refusal()).toBe(en('refused.metadata'))
+    inBody<HTMLButtonElement>('button[aria-label="Close"]')[0]?.click()
+    await settle()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    await click(wrapper, 'Connect a service')
+    expect(bodyGet<HTMLInputElement>('#sp-name').element.value).toBe('')
+    expect(document.querySelector('[data-testid="import-form"] [role="alert"]')).toBeNull()
+    await bodyGet('#sp-name').setValue('Wiki')
+    await send()
+    expect(page.called('registerServiceProvider')).toHaveLength(1)
   })
 })
 
@@ -608,12 +650,18 @@ describe('the card of a service', () => {
     expect(hasButton(wrapper, 'Remove service')).toBe(true)
   })
 
-  test('while the plan is unread claims nothing of Hub, and still revokes and removes', async () => {
+  test('while the plan is unread claims nothing of Hub, shows the saved settings as text, and still revokes and removes', async () => {
     const page = await card({ entitlements: [refused(500) as unknown as Entitlements], assigned: [[{ id: CAROL, role: 'USER', status: 'ACTIVE' }]] })
     const wrapper = await start(page)
     expect(banners(wrapper)).toHaveLength(0)
     expect(hubActions(wrapper)).toEqual([])
     expect(has(wrapper, '[data-testid="settings-form"]')).toBe(false)
+    expect(wrapper.get('[data-testid="read-only-settings"]').findAll('dt').map((it) => it.text())).toEqual([
+      en('service.nameId'),
+      en('service.signedPart'),
+      en('service.algorithm'),
+      en('service.attributes'),
+    ])
     expect(has(wrapper, '[data-testid="pick-form"]')).toBe(false)
     expect(hasButton(wrapper, 'Revoke selected')).toBe(true)
     expect(hasButton(wrapper, 'Remove service')).toBe(true)
@@ -686,6 +734,8 @@ describe('the signing keys', () => {
     expect(notice(wrapper)).toBe('The next key signs now, and the one before is deleted.')
     expect(fingerprints(wrapper)).toEqual([['ACTIVE', '22:22']])
     expect(dialog()).toBeNull()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(document.activeElement).toBe(wrapper.get('h1').element)
 
     await click(wrapper, 'Start rotation')
     expect(fingerprints(wrapper)).toEqual([
@@ -693,6 +743,20 @@ describe('the signing keys', () => {
       ['NEXT', '33:33'],
     ])
     expect(dialog()).toBeNull()
+  })
+
+  test('are a card for each key on a phone, with its status, its fingerprint and the menu of the next key', async () => {
+    const page = await adminOnPhone('/admin/signing-keys')
+    page.answer('listSigningKeys', [ACTIVE, NEXT])
+    const wrapper = await start(page)
+    expect(wrapper.find('table').exists()).toBe(false)
+    const cards = wrapper.findAll('li[data-testid="signing-key"]')
+    expect(fingerprints(wrapper)).toEqual([
+      ['ACTIVE', '11:11'],
+      ['NEXT', '22:22'],
+    ])
+    expect(cards.map((it) => it.get('.badge').text())).toEqual([en('keys.ACTIVE'), en('keys.NEXT')])
+    expect(cards.map((it) => it.findAll('button[aria-haspopup="menu"]').map((menu) => menu.attributes('aria-label')))).toEqual([[], [NEXT_MENU]])
   })
 
   test('the menu of the next key completes the rotation through the same confirmation', async () => {

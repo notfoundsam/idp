@@ -19,7 +19,9 @@ function next() {
   return props.login.submit((id) => props.login.client.submitLogin(id, entered))
 }
 
+/** A discoverable passkey picks the account itself, which may not be the one typed before. */
 function passkey(credentials: CredentialsContainer) {
+  props.login.remember(null)
   return props.login.answerChallenge(
     (id) => props.login.client.beginPasskeyLogin(id),
     async (id, options) => props.login.client.submitPasskey(id, await signInWithPasskey(credentials, options)),

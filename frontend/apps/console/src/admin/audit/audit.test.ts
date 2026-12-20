@@ -5,9 +5,11 @@ import { adminAt, adminSessions, click, consoleAt, factorsWith, hasButton, HUB, 
 
 let mounted: VueWrapper | null = null
 
-afterEach(() => {
+afterEach(async () => {
   mounted?.unmount()
   mounted = null
+  await new Promise((resolve) => setTimeout(resolve))
+  document.body.replaceChildren()
 })
 
 async function start(page: Awaited<ReturnType<typeof adminAt>>) {

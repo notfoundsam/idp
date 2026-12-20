@@ -7,7 +7,6 @@ import { computed, reactive, ref, toRef } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
-import { useDates } from '../../format'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { useChange } from '../../queries'
 import {
@@ -38,8 +37,7 @@ import ReadOnlySettings, { type ReadOnlySetting } from '../hub/ReadOnlySettings.
 import { noticeText, useAdminStore, type AdminNotice } from '../store'
 
 const props = defineProps<{ id: string }>()
-const dateOf = useDates()
-const { t } = useI18n(CONSOLE_TEXTS)
+const { t, d } = useI18n(CONSOLE_TEXTS)
 
 const { admin } = useConsole()
 const router = useRouter()
@@ -77,7 +75,10 @@ function submitSettings() {
   submit()
 }
 
-/** The settings as saved, for a plan without `CUSTOM_APPS`: they stay in effect, and there is no free way back to the defaults. */
+/**
+ * The settings as saved, for a plan without `CUSTOM_APPS` or one not read: they stay in effect, and there is no free way back to the
+ * defaults.
+ */
 const savedSettings = computed<ReadOnlySetting[]>(() => {
   const settings = current.value?.settings
   if (settings === undefined) return []
@@ -201,7 +202,7 @@ function confirmRemoval() {
               <ul v-if="current.signingCertificates.length > 0" class="service-values">
                 <li v-for="certificate in current.signingCertificates" :key="certificate.sha256Fingerprint" data-testid="sp-certificate">
                   <code>{{ certificate.sha256Fingerprint }}</code>
-                  <span class="console-muted">{{ t('service.validUntil', { date: dateOf(certificate.notAfter) }) }}</span>
+                  <span class="console-muted">{{ t('service.validUntil', { date: d(certificate.notAfter) }) }}</span>
                 </li>
               </ul>
               <span v-else>{{ t('service.noCertificates') }}</span>
@@ -211,7 +212,7 @@ function confirmRemoval() {
         <RouterLink :to="journalOf({ type: 'SERVICE_PROVIDER', id: current.id })" data-testid="sp-journal">{{ t('services.journal') }}</RouterLink>
       </Section>
 
-      <Section v-if="entitlements.data.value" :title="t('service.settings')" :description="t('service.settingsDescription')">
+      <Section :title="t('service.settings')" :description="t('service.settingsDescription')">
         <form v-if="configurable && version !== null" class="console-form service-settings" data-testid="settings-form" @submit.prevent="submitSettings">
           <Field id="sp-name-id" :label="t('service.nameId')">
             <template #default="{ control }">
@@ -253,7 +254,7 @@ function confirmRemoval() {
             <Button type="submit" variant="primary" :loading="save.isPending.value">{{ t('service.save') }}</Button>
           </div>
         </form>
-        <ReadOnlySettings v-else-if="!configurable" feature="CUSTOM_APPS" :settings="savedSettings">
+        <ReadOnlySettings v-else-if="!configurable" :feature="entitlements.data.value ? 'CUSTOM_APPS' : null" :settings="savedSettings">
           <p class="console-muted" data-testid="free-actions-note">{{ t('service.freeActions') }}</p>
         </ReadOnlySettings>
       </Section>

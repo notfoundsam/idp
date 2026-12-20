@@ -4,7 +4,7 @@ import { LoaderCircle } from '@lucide/vue'
 withDefaults(
   defineProps<{
     variant?: 'primary' | 'secondary' | 'danger' | 'ghost'
-    type?: 'button' | 'submit' | 'reset'
+    type?: 'button' | 'submit'
     loading?: boolean
     disabled?: boolean
     block?: boolean

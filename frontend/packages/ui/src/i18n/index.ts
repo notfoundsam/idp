@@ -118,8 +118,10 @@ export function injectI18n(): I18n {
   return i18n
 }
 
+/** A formatter per language for the options the pages use most, as a list or a journal formats many values in one render. */
 const pluralRules = new Map<Locale, Intl.PluralRules>()
 const numberFormats = new Map<Locale, Intl.NumberFormat>()
+const dateFormats = new Map<Locale, Intl.DateTimeFormat>()
 
 function cached<T>(cache: Map<Locale, T>, locale: Locale, create: () => T): T {
   const found = cache.get(locale)
@@ -151,8 +153,11 @@ export function translator<T extends Texts<T>>(i18n: I18n, dictionaries: Diction
       ? cached(numberFormats, i18n.locale.value, () => new Intl.NumberFormat(i18n.locale.value)).format(value)
       : new Intl.NumberFormat(i18n.locale.value, options).format(value)
 
-  const d = (value: Date | string, options: Intl.DateTimeFormatOptions = DATE_TIME) =>
-    new Intl.DateTimeFormat(i18n.locale.value, options).format(typeof value === 'string' ? new Date(value) : value)
+  const d = (value: Date | string, options?: Intl.DateTimeFormatOptions) =>
+    (options === undefined
+      ? cached(dateFormats, i18n.locale.value, () => new Intl.DateTimeFormat(i18n.locale.value, DATE_TIME))
+      : new Intl.DateTimeFormat(i18n.locale.value, options)
+    ).format(typeof value === 'string' ? new Date(value) : value)
 
   const t: Translate<T> = (key, ...params) => {
     const locale = i18n.locale.value

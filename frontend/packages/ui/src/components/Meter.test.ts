@@ -33,6 +33,22 @@ describe('the meter', () => {
     expect(wrapper.get('.meter__text').text()).toBe('200 of 100')
   })
 
+  test('at none of a limit is normal, with an empty bar', () => {
+    const wrapper = meter(0, 100)
+    expect(wrapper.get('.meter').attributes('data-state')).toBe('normal')
+    expect(wrapper.get('meter').attributes()).toMatchObject({ max: '100', value: '0' })
+    expect(wrapper.get('.meter__text').text()).toBe('0 of 100')
+  })
+
+  test('at a limit of 0 is danger, with the bar full even without a user', () => {
+    for (const used of [0, 2]) {
+      const wrapper = meter(used, 0)
+      expect(wrapper.get('.meter').attributes('data-state')).toBe('danger')
+      expect(wrapper.get('meter').attributes()).toMatchObject({ max: '1', value: '1' })
+      expect(wrapper.get('.meter__text').text()).toBe(`${used} of 0`)
+    }
+  })
+
   test('warns at 90% of a limit that is not a multiple of ten', () => {
     expect(meter(8, 9).get('.meter').attributes('data-state')).toBe('normal')
     expect(meter(9, 10).get('.meter').attributes('data-state')).toBe('warning')

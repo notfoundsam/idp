@@ -1,4 +1,4 @@
-import { parityProblems, type Plural } from '@idp/ui'
+import { emptyTexts, parityProblems, untranslated } from '@idp/ui/parity'
 import { describe, expect, test } from 'vitest'
 import { CONSOLE_TEXTS } from '.'
 
@@ -11,16 +11,7 @@ describe('the dictionaries of the console', () => {
   })
 
   test('have no text left empty, and no English left in another language', () => {
-    for (const dictionary of [CONSOLE_TEXTS.en, CONSOLE_TEXTS.ru, CONSOLE_TEXTS.ja]) {
-      for (const text of Object.values<string | Plural>(dictionary)) {
-        for (const form of typeof text === 'string' ? [text] : Object.values(text)) expect(form.trim()).not.toBe('')
-      }
-    }
-    for (const other of [CONSOLE_TEXTS.ru, CONSOLE_TEXTS.ja]) {
-      const english = Object.entries(CONSOLE_TEXTS.en).filter(
-        ([key, text]) => !NAMES.has(key) && Object.entries(other).some(([k, t]) => k === key && t === text),
-      )
-      expect(english).toEqual([])
-    }
+    expect(emptyTexts(CONSOLE_TEXTS)).toEqual([])
+    expect(untranslated(CONSOLE_TEXTS, NAMES)).toEqual([])
   })
 })

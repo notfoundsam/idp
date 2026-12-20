@@ -1,5 +1,5 @@
 export { default as Badge, type BadgeVariant } from './components/Badge.vue'
-export { default as Banner, type BannerVariant } from './components/Banner.vue'
+export { default as Banner } from './components/Banner.vue'
 export { default as Button } from './components/Button.vue'
 export { default as ConfirmDialog } from './components/ConfirmDialog.vue'
 export { default as DataList, type DataColumn } from './components/DataList.vue'
@@ -10,16 +10,12 @@ export { default as Field } from './components/Field.vue'
 export { default as LanguageSwitcher } from './components/LanguageSwitcher.vue'
 export { default as Logo } from './components/Logo.vue'
 export { default as Menu, type MenuItem } from './components/Menu.vue'
-export { default as Meter, type MeterState } from './components/Meter.vue'
+export { default as Meter } from './components/Meter.vue'
 export { default as PageHeader } from './components/PageHeader.vue'
 export { default as Section } from './components/Section.vue'
 export { default as UserMenu } from './components/UserMenu.vue'
 export {
   createI18n,
-  detectLocale,
-  isLocale,
-  LOCALE_KEY,
-  LOCALES,
   translator,
   UI_TEXTS,
   uiEn,
@@ -32,10 +28,8 @@ export {
   type Plural,
   type Texts,
   type Translate,
-  type UiTexts,
   type UiTranslate,
 } from './i18n'
-export { parityProblems } from './i18n/parity'
 export { default as NewPassword } from './NewPassword.vue'
 export { default as QrCode } from './QrCode.vue'
 export { default as RecoveryCodeList } from './RecoveryCodeList.vue'

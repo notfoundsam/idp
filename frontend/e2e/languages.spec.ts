@@ -98,3 +98,21 @@ test.describe.serial('a language picked on the sign-in page', () => {
     })
   }
 })
+
+test.describe('a browser that asks for Russian', () => {
+  test.use({ locale: 'ru-RU' })
+
+  test('gets the login and the console in Russian without a pick, and nothing is kept', async ({ page }) => {
+    await page.goto(`${ACME}/login/`)
+    await expect(page.getByRole('heading', { name: 'Вход', exact: true })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+    await expect(page.getByLabel('Язык')).toHaveValue('ru')
+    expectLocalStorage(await storage(page), null)
+
+    await page.goto(`${ACME}/console/signed-out`)
+    await expect(page.getByTestId('signed-out')).toHaveText('Вы вышли из аккаунта.')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+    await expect(page).toHaveTitle('Ваш аккаунт')
+    expectLocalStorage(await storage(page), null)
+  })
+})

@@ -1,9 +1,13 @@
 import { uiEn } from '@idp/ui'
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test } from 'vitest'
 import AuthCard from './AuthCard.vue'
 import { LOGIN_TEXTS, loginEn } from './i18n'
 import { testI18n } from './testing'
+
+afterEach(() => {
+  document.documentElement.lang = ''
+})
 
 function card(props: { identity?: string | null } = {}, i18n = testI18n()) {
   return mount(AuthCard, {

@@ -467,6 +467,32 @@ describe('the account on later steps', () => {
     expect(wrapper.get('[data-testid="flow-login"]').text()).toBe('alice@acme.test')
   })
 
+  test('is not the address typed before a passkey, which picks the account itself', async () => {
+    const buffer = (...values: number[]) => new Uint8Array(values).buffer
+    const credentials = {
+      get: async () => ({
+        type: 'public-key',
+        rawId: buffer(1),
+        response: { userHandle: buffer(2), authenticatorData: buffer(3), clientDataJSON: buffer(4), signature: buffer(5) },
+      }),
+    } as unknown as CredentialsContainer
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('IDENTIFY'))
+    setup.answer('submitLogin', refused(429, 12))
+    setup.answer('beginPasskeyLogin', { challenge: 'AAAA', rpId: 'acme.idp.test', userVerification: 'required' })
+    setup.answer('submitPasskey', flowAt('ENROLL_MFA', ['TOTP']))
+    const { wrapper } = await mounted(setup, credentials)
+    await wrapper.get('#login').setValue('alice@acme.test')
+    await submitted(wrapper)
+    expect(wrapper.find('[data-step="IDENTIFY"]').exists()).toBe(true)
+
+    const passkey = wrapper.findAll('button').find((it) => it.text() === loginEn['identify.passkey'])
+    await passkey?.trigger('click')
+    await settled()
+    expect(wrapper.find('[data-step="ENROLL_MFA"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="flow-login"]').exists()).toBe(false)
+  })
+
   test('is not shown after a reload, which forgets it, nor on the pages of mail links', async () => {
     const reloaded = loginWith({ search: `?flow=${FLOW_ID}` })
     reloaded.answer('getFlow', flowAt('PASSWORD'))

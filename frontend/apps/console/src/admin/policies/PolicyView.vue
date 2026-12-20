@@ -42,7 +42,10 @@ const { version, saved, save, submit, reload } = useVersionedForm(
 
 const yesOrNo = (value: boolean) => (value ? t('policy.yes') : t('policy.no'))
 
-/** The policy as saved, for a plan without `CUSTOM_POLICY`: it stays in effect, and only the reset to the defaults changes it. */
+/**
+ * The policy as saved, for a plan without `CUSTOM_POLICY` or one not read: it stays in effect, and only the reset to the defaults, free
+ * on every plan, changes it.
+ */
 const savedPolicy = computed<ReadOnlySetting[]>(() => {
   const read = policy.data.value?.policy
   if (read === undefined) return []
@@ -66,7 +69,7 @@ function resetStarted() {
     <ProblemMessage :error="policy.error.value" />
     <p v-if="policy.isPending.value && !policy.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
 
-    <template v-if="version !== null && entitlements.data.value">
+    <template v-if="version !== null">
       <form v-if="editable" class="console-stack" data-testid="policy-form" @submit.prevent="submit">
         <Section :title="t('policy.signIn')">
           <div class="policy-checks">
@@ -132,7 +135,7 @@ function resetStarted() {
         <PolicyReset :version="version" :fetching="policy.isFetching.value" :reload="reload" @started="resetStarted" />
       </Section>
       <Section v-else :title="t('policy.current')">
-        <ReadOnlySettings feature="CUSTOM_POLICY" :settings="savedPolicy">
+        <ReadOnlySettings :feature="entitlements.data.value ? 'CUSTOM_POLICY' : null" :settings="savedPolicy">
           <PolicyReset :version="version" :fetching="policy.isFetching.value" :reload="reload" @started="resetStarted" />
         </ReadOnlySettings>
       </Section>

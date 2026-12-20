@@ -7,7 +7,6 @@ import { computed, ref, toRef } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
-import { useDates } from '../../format'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { type QueryKeys, useChange } from '../../queries'
 import { actorOf, hasStatus, isFull, journalOf, roleOf, statusBadgeOf, statusOf, useUserCard, USERS } from '../admin'
@@ -16,8 +15,7 @@ import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore, type AdminNotice } from '../store'
 
 const props = defineProps<{ id: string }>()
-const dateOf = useDates()
-const { t } = useI18n(CONSOLE_TEXTS)
+const { t, d } = useI18n(CONSOLE_TEXTS)
 
 const { admin } = useConsole()
 const router = useRouter()
@@ -161,7 +159,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
       <Section :title="t('user.events')">
         <ol v-if="card.data.value.events.length > 0" class="user-list">
           <li v-for="event in card.data.value.events" :key="event.id" class="user-list__item" data-testid="user-event">
-            <span class="console-muted user-list__detail">{{ dateOf(event.occurredAt) }}</span>
+            <span class="console-muted user-list__detail">{{ d(event.occurredAt) }}</span>
             <span><code>{{ event.action }}</code> {{ t('user.eventBy', { actor: actorOf(t, event, card.data.value.id) }) }}</span>
           </li>
         </ol>

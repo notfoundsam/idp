@@ -30,7 +30,6 @@ const props = defineProps<{
   /** The state of every row, such as the status of a key, as `data-status`, so tests pick a row by it. */
   rowStatus?: (row: T) => string
   emptyTitle: string
-  emptyDescription?: string
 }>()
 defineSlots<{ [K in `cell-${string}`]?: (props: { row: T }) => unknown }>()
 
@@ -38,11 +37,12 @@ const { t } = useI18n(UI_TEXTS)
 const wide = useMediaQuery(WIDE)
 const actionsLabel = (row: T) => t('dataList.rowActions', { name: (props.rowName ?? props.rowKey)(row) })
 const actionsOf = (row: T) => props.actions?.(row) ?? []
-const currentOf = (row: T) => (props.currentRow ? String(props.currentRow(row)) : undefined)
+const isCurrent = (row: T) => props.currentRow?.(row) === true
+const currentOf = (row: T) => (props.currentRow ? String(isCurrent(row)) : undefined)
 </script>
 
 <template>
-  <EmptyState v-if="rows.length === 0" :title="emptyTitle" :description="emptyDescription" />
+  <EmptyState v-if="rows.length === 0" :title="emptyTitle" />
   <div v-else-if="wide" class="data-list__scroll">
     <table class="data-list">
       <caption class="visually-hidden">{{ label }}</caption>
@@ -59,7 +59,7 @@ const currentOf = (row: T) => (props.currentRow ? String(props.currentRow(row)) 
           :data-testid="rowTestId"
           :data-current="currentOf(row)"
           :data-status="rowStatus?.(row)"
-          :class="{ 'data-list__row--current': currentOf(row) === 'true' }"
+          :class="{ 'data-list__row--current': isCurrent(row) }"
         >
           <td v-for="column in columns" :key="column.key">
             <slot :name="`cell-${column.key}`" :row="row">{{ column.value?.(row) }}</slot>
@@ -76,7 +76,7 @@ const currentOf = (row: T) => (props.currentRow ? String(props.currentRow(row)) 
       v-for="row in rows"
       :key="rowKey(row)"
       class="data-list-cards__card"
-      :class="{ 'data-list-cards__card--current': currentOf(row) === 'true' }"
+      :class="{ 'data-list-cards__card--current': isCurrent(row) }"
       :data-testid="rowTestId"
       :data-current="currentOf(row)"
       :data-status="rowStatus?.(row)"

@@ -1,18 +1,17 @@
 import { describe, expect, test } from 'vitest'
-import { UI_TEXTS, type Dictionaries, type Plural } from '.'
-import { parityProblems } from './parity'
+import { UI_TEXTS, type Dictionaries } from '.'
+import { emptyTexts, parityProblems, untranslated } from './parity'
+
+const UI_NAMES = new Set<string>()
 
 describe('the dictionaries of @idp/ui', () => {
   test('have the keys, the plural texts and the placeholders of the English one in every language', () => {
     expect(parityProblems(UI_TEXTS)).toEqual([])
   })
 
-  test('have no text left empty', () => {
-    for (const dictionary of [UI_TEXTS.en, UI_TEXTS.ru, UI_TEXTS.ja]) {
-      for (const text of Object.values<string | Plural>(dictionary)) {
-        for (const form of typeof text === 'string' ? [text] : Object.values(text)) expect(form.trim()).not.toBe('')
-      }
-    }
+  test('have no text left empty, and no English left in another language', () => {
+    expect(emptyTexts(UI_TEXTS)).toEqual([])
+    expect(untranslated(UI_TEXTS, UI_NAMES)).toEqual([])
   })
 })
 
@@ -59,6 +58,22 @@ describe('the parity check', () => {
   test('finds a text that is plural in one language only', () => {
     const texts = { en: english, ru: english, ja: { name: 'Name {first}', count: '{count}' } } as unknown as Dictionaries<typeof english>
     expect(parityProblems(texts)).toEqual(['ja: count is text, in en plural'])
+  })
+
+  test('finds a text or a plural form left in English, or left empty', () => {
+    const texts: Dictionaries<typeof english> = {
+      en: english,
+      ru: { name: 'Имя {first}', count: { one: '{count} item', few: '{count} предмета', other: '{count} предметов' } },
+      ja: { name: 'Name {first}', count: { other: ' ' } },
+    }
+    expect(untranslated(texts)).toEqual(['ru: count', 'ja: name'])
+    expect(untranslated(texts, new Set(['name']))).toEqual(['ru: count'])
+    expect(emptyTexts(texts)).toEqual(['ja: count'])
+  })
+
+  test('finds a plural form that repeats the English other form where English has no such form', () => {
+    const texts: Dictionaries<typeof english> = { en: english, ru: { name: 'Имя {first}', count: { many: '{count} items', other: '{count} штук' } }, ja: { name: '名前 {first}', count: { other: '{count} 個' } } }
+    expect(untranslated(texts)).toEqual(['ru: count'])
   })
 
   test('finds a key that is missing or not in English, which the types alone would catch', () => {

@@ -51,7 +51,10 @@ function titleOf(): string {
 
 const title = computed(() => titleOf())
 
-/** The first step asks for the login, so only the steps after it name the account; a reload forgets it, as the flow does not tell. */
+/**
+ * The first step asks for the login, so only the steps after it name the account. The flow does not tell it, so after a reload, a
+ * passkey or an invitation no step names it.
+ */
 const identity = computed(() => {
   if (state.phase === 'recovery-codes') return state.login
   return state.phase === 'step' && state.flow?.step !== 'IDENTIFY' ? state.login : null

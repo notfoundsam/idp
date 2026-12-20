@@ -20,16 +20,25 @@ test.describe('axe', () => {
     await expect(expectAccessible(page)).rejects.toThrow(/button-name \(critical\)/)
   })
 
-  test('finds nothing serious or critical on the sign-in methods and the pages of an admin', async ({ page, request }) => {
+  test('finds nothing serious or critical on the sign-in methods, every page of an admin and a dialog', async ({ page, request }) => {
     await acceptInvitation(page, request, AXE_ADMIN)
     await enrollTotp(page)
     await atConsole(page, AXE_ADMIN)
     await expect(page.getByTestId('totp-status')).toBeVisible()
     await expectAccessible(page)
 
+    await page.getByRole('link', { name: 'Sessions' }).click()
+    await expect(page.getByTestId('session').first()).toBeVisible()
+    await expectAccessible(page)
+
     await page.getByRole('link', { name: 'Users' }).click()
     await expect(page.getByTestId('user-count')).toBeVisible()
     await expectAccessible(page)
+    await page.getByRole('button', { name: 'Invite a user' }).click()
+    await expect(page.getByRole('dialog', { name: 'Invite a user' })).toBeVisible()
+    await expectAccessible(page)
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.getByLabel('Email address').fill(ALICE.login)
     await page.getByRole('button', { name: 'Find' }).click()
     await expect(page.getByTestId('found-user')).toBeVisible()
@@ -38,6 +47,18 @@ test.describe('axe', () => {
     await page.getByTestId('found-user').getByRole('link').click()
     await expect(page.getByTestId('user-email')).toHaveText(ALICE.login)
     await expect(page.getByTestId('user-status')).toBeVisible()
+    await expectAccessible(page)
+
+    await page.getByRole('link', { name: 'Services' }).click()
+    await expect(page.getByTestId(/^(service-provider-item|no-service-providers)$/).first()).toBeVisible()
+    await expectAccessible(page)
+
+    await page.getByRole('link', { name: 'Signing keys' }).click()
+    await expect(page.getByTestId('signing-key').first()).toBeVisible()
+    await expectAccessible(page)
+
+    await page.getByRole('link', { name: 'Journal' }).click()
+    await expect(page.getByTestId(/^(audit-entry|no-audit-entries)$/).first()).toBeVisible()
     await expectAccessible(page)
 
     await page.getByRole('link', { name: 'Policy' }).click()
