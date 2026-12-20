@@ -36,14 +36,14 @@ function picked(value: unknown) {
 
 <template>
   <DropdownMenuRoot :modal="false">
-    <DropdownMenuTrigger ref="trigger" class="user-menu__trigger" :aria-label="label">
+    <DropdownMenuTrigger ref="trigger" class="menu__trigger user-menu__trigger" :aria-label="label">
       <CircleUser :size="24" aria-hidden="true" />
     </DropdownMenuTrigger>
     <DropdownMenuPortal>
-      <DropdownMenuContent class="user-menu" align="end" :side-offset="4" loop @close-auto-focus="closed">
+      <DropdownMenuContent class="menu user-menu" align="end" :side-offset="4" loop @close-auto-focus="closed">
         <DropdownMenuLabel :id="languageId" class="user-menu__label">{{ t('language.label') }}</DropdownMenuLabel>
         <DropdownMenuRadioGroup :model-value="locale" :aria-labelledby="languageId" @update:model-value="picked">
-          <DropdownMenuRadioItem v-for="it in LOCALES" :key="it" :value="it" :lang="it" class="user-menu__item">
+          <DropdownMenuRadioItem v-for="it in LOCALES" :key="it" :value="it" :lang="it" class="menu__item">
             <span class="user-menu__check">
               <DropdownMenuItemIndicator><Check :size="16" aria-hidden="true" /></DropdownMenuItemIndicator>
             </span>
@@ -54,8 +54,8 @@ function picked(value: unknown) {
         <DropdownMenuItem
           v-for="item in items"
           :key="item.label"
-          class="user-menu__item"
-          :class="{ 'user-menu__item--danger': item.danger }"
+          class="menu__item"
+          :class="{ 'menu__item--danger': item.danger }"
           :disabled="item.disabled"
           @select="choose(item)"
         >
@@ -67,34 +67,15 @@ function picked(value: unknown) {
   </DropdownMenuRoot>
 </template>
 
+<style scoped src="./menu.css"></style>
+
 <style scoped>
 .user-menu__trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: var(--target-min);
-  background: transparent;
-  border: 1px solid transparent;
   border-radius: var(--radius-full);
-  color: var(--color-text-muted);
-}
-
-.user-menu__trigger:hover,
-.user-menu__trigger[data-state='open'] {
-  background: var(--color-surface-muted);
-  color: var(--color-text);
 }
 
 .user-menu {
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
   min-width: 13rem;
-  padding: var(--space-1);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-lg);
 }
 
 .user-menu__label {
@@ -102,38 +83,6 @@ function picked(value: unknown) {
   color: var(--color-text-muted);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
-}
-
-.user-menu__item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--target-min);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  color: var(--color-text);
-  cursor: pointer;
-  outline: none;
-  user-select: none;
-}
-
-.user-menu__item[data-highlighted] {
-  background: var(--color-accent-soft);
-  color: var(--color-accent-text);
-}
-
-.user-menu__item--danger {
-  color: var(--color-danger);
-}
-
-.user-menu__item--danger[data-highlighted] {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-}
-
-.user-menu__item[data-disabled] {
-  color: var(--color-text-subtle);
-  cursor: default;
 }
 
 .user-menu__check {

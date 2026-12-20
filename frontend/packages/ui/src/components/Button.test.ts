@@ -22,6 +22,16 @@ describe('the button', () => {
     expect(mount(Button, { props: { block: true } }).get('button').classes()).toContain('button--block')
   })
 
+  test('with a link is an anchor that looks like the button, which a click follows', () => {
+    const wrapper = mount(Button, { props: { variant: 'primary', href: 'mailto:sales@idp.test' }, attrs: { target: '_blank' }, slots: { default: 'Contact sales' } })
+    expect(wrapper.find('button').exists()).toBe(false)
+    const link = wrapper.get('a')
+    expect(link.text()).toBe('Contact sales')
+    expect(link.classes()).toEqual(['button', 'button--primary'])
+    expect(link.attributes()).toMatchObject({ href: 'mailto:sales@idp.test', target: '_blank' })
+    expect(link.attributes('type')).toBeUndefined()
+  })
+
   test('submits its form', () => {
     let submits = 0
     const wrapper = mount(() => h('form', { onSubmit: (event: Event) => (event.preventDefault(), submits++) }, [h(Button, { type: 'submit' }, () => 'Go')]), {

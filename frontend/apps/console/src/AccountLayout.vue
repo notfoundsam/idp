@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Badge, useI18n } from '@idp/ui'
+import { useI18n } from '@idp/ui'
 import { computed } from 'vue'
 import { useEntitlements } from './admin/entitlements'
+import PlanBadge from './admin/hub/PlanBadge.vue'
 import AppShell from './AppShell.vue'
 import { useConsole } from './context'
 import { CONSOLE_TEXTS } from './i18n'
@@ -21,7 +22,7 @@ const { logout, busy } = useLogout()
   <AppShell :host="browser.host" :email="sessions.data.value?.email ?? null" :admin="isAdmin" :signing-out="busy" @sign-out="logout">
     <template v-if="plan" #plan>
       <RouterLink :to="{ name: 'plan' }" class="plan-badge" data-testid="plan-badge" :aria-label="t('shell.plan', { plan: t(`plan.${plan}` as const) })">
-        <Badge :variant="plan === 'HUB' ? 'hub' : 'neutral'">{{ t(`plan.${plan}` as const) }}</Badge>
+        <PlanBadge :plan="plan" />
       </RouterLink>
     </template>
     <RouterView />

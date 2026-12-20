@@ -470,6 +470,8 @@ describe('the card of a user', () => {
 
     await click(wrapper, 'Erase user')
     expect(dialog()?.textContent).toContain('Erase carol@acme.test for good?')
+    expect(dialog()?.textContent).toContain(en('user.eraseConsequence'))
+    expect(dialog()?.textContent).not.toContain(en('user.eraseDescription'))
     await clickInBody('Cancel')
     expect(dialog()).toBeNull()
     expect(page.called('eraseUser')).toHaveLength(0)

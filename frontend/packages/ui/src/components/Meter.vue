@@ -62,14 +62,14 @@ const text = computed(() =>
   height: 8px;
   border: 0;
   border-radius: var(--radius-full);
-  background: var(--color-surface-muted);
+  background: var(--color-track);
   appearance: none;
 }
 
 .meter__bar::-webkit-meter-bar {
   border: 0;
   border-radius: var(--radius-full);
-  background: var(--color-gray-200);
+  background: var(--color-track);
 }
 
 .meter__bar::-webkit-meter-optimum-value,

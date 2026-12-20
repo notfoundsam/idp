@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { lacksFeature, reachedUserLimit, type FoundUser, type Role } from '@idp/api-client'
-import { Badge, Banner, Button, ConfirmDialog, Dialog, Field, Meter, PageHeader, Section, useI18n } from '@idp/ui'
+import { Banner, Button, ConfirmDialog, Dialog, Field, Meter, PageHeader, Section, useI18n } from '@idp/ui'
 import { ChevronRight } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
-import { useLogout } from '../../logout'
 import { CONSOLE_TEXTS } from '../../i18n'
-import { isFull, ROLES, roleOf, statusBadgeOf, statusOf } from '../admin'
+import { useLogout } from '../../logout'
+import { isFull, ROLES, roleOf } from '../admin'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
 import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore } from '../store'
+import UserMarks from './UserMarks.vue'
 
 const { admin } = useConsole()
 const { t } = useI18n(CONSOLE_TEXTS)
@@ -144,10 +145,7 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
             <RouterLink class="found-user" :to="{ name: 'user', params: { id: user.id } }">
               <span class="found-user__text">
                 <span class="found-user__email">{{ found.email }}</span>
-                <span class="found-user__marks">
-                  <Badge>{{ roleOf(t, user.role) }}</Badge>
-                  <Badge :variant="statusBadgeOf(user.status)">{{ statusOf(t, user.status) }}</Badge>
-                </span>
+                <UserMarks :role="user.role" :status="user.status" />
               </span>
               <ChevronRight class="found-user__go" :size="20" aria-hidden="true" />
             </RouterLink>
@@ -157,7 +155,7 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
       </template>
     </Section>
 
-    <Section :title="t('page.dangerZone')" class="danger-zone">
+    <Section :title="t('page.dangerZone')" danger>
       <p class="console-muted">{{ t('users.endAllDescription') }}</p>
       <div class="console-actions">
         <ConfirmDialog
@@ -233,18 +231,8 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
   overflow-wrap: anywhere;
 }
 
-.found-user__marks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 .found-user__go {
   flex: none;
   color: var(--color-text-muted);
-}
-
-.danger-zone {
-  border-color: var(--color-danger-border);
 }
 </style>

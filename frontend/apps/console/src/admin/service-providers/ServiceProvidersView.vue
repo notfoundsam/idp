@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { lacksFeature, type ServiceProviderSummary } from '@idp/api-client'
-import { Banner, Button, ConfirmDialog, DataList, Dialog, EmptyState, Field, PageHeader, Section, useI18n, type DataColumn, type MenuItem } from '@idp/ui'
+import { Banner, Button, ConfirmDialog, DataList, Dialog, Field, PageHeader, Section, useI18n, type DataColumn, type MenuItem } from '@idp/ui'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
@@ -155,9 +155,7 @@ const actionsOf = (provider: ServiceProviderSummary): MenuItem[] => [
       <ProblemMessage :error="providers.error.value" />
       <p v-if="providers.isPending.value && !providers.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
       <template v-if="providers.data.value">
-        <EmptyState v-if="providers.data.value.length === 0" :title="t('services.none')" data-testid="no-service-providers" />
         <DataList
-          v-else
           :label="t('services.list')"
           :columns="columns"
           :rows="providers.data.value"
@@ -166,6 +164,7 @@ const actionsOf = (provider: ServiceProviderSummary): MenuItem[] => [
           :actions="actionsOf"
           row-test-id="service-provider-item"
           :empty-title="t('services.none')"
+          empty-test-id="no-service-providers"
         >
           <template #cell-name="{ row }">
             <RouterLink :to="{ name: 'service-provider', params: { id: row.id } }">{{ row.name }}</RouterLink>

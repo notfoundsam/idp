@@ -48,7 +48,7 @@ const texts = computed(() => {
       <p v-for="text in texts" :key="text">{{ text }}</p>
     </div>
     <template v-if="sales" #actions>
-      <SalesLink class="hub-explanation__sales" :href="sales" />
+      <SalesLink :href="sales" button />
     </template>
   </Dialog>
 </template>
@@ -59,22 +59,5 @@ const texts = computed(() => {
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-3);
-}
-
-.hub-explanation__sales {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--target-min);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font-weight: var(--weight-medium);
-  text-decoration: none;
-}
-
-.hub-explanation__sales:hover {
-  background: var(--color-accent-hover);
 }
 </style>

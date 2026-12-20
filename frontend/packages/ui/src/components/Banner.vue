@@ -33,7 +33,7 @@ const icon = computed(() => ICONS[props.variant])
 
 .banner__icon {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--space-0-5);
 }
 
 .banner__body {

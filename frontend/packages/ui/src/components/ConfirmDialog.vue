@@ -61,8 +61,8 @@ async function confirm() {
   <AlertDialogRoot :open="open" @update:open="changed">
     <AlertDialogTrigger v-if="$slots.trigger" as-child><slot name="trigger" /></AlertDialogTrigger>
     <AlertDialogPortal>
-      <AlertDialogOverlay class="confirm-overlay" />
-      <AlertDialogContent class="confirm" :class="{ 'confirm--danger': danger }" :aria-busy="busy ? 'true' : undefined">
+      <AlertDialogOverlay class="overlay" />
+      <AlertDialogContent class="sheet confirm" :class="{ 'confirm--danger': danger }" :aria-busy="busy ? 'true' : undefined">
         <div class="confirm__header">
           <TriangleAlert v-if="danger" class="confirm__icon" :size="24" aria-hidden="true" />
           <AlertDialogTitle class="confirm__title">{{ title }}</AlertDialogTitle>
@@ -73,7 +73,7 @@ async function confirm() {
             <p role="alert">{{ t('problem.unexpected') }}</p>
           </slot>
         </div>
-        <footer class="confirm__actions">
+        <footer class="sheet__actions">
           <AlertDialogCancel as-child>
             <Button :disabled="busy">{{ t('dialog.cancel') }}</Button>
           </AlertDialogCancel>
@@ -84,27 +84,11 @@ async function confirm() {
   </AlertDialogRoot>
 </template>
 
-<style scoped>
-.confirm-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgb(15 23 42 / 0.5);
-}
+<style scoped src="./overlay.css"></style>
 
+<style scoped>
 .confirm {
-  position: fixed;
-  inset: auto 0 0;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  max-height: 90dvh;
-  padding: var(--space-4);
-  overflow-y: auto;
-  background: var(--color-surface);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  box-shadow: var(--shadow-lg);
+  --sheet-width: 28rem;
 }
 
 .confirm__header {
@@ -135,26 +119,5 @@ async function confirm() {
   border: 1px solid var(--color-danger-border);
   border-radius: var(--radius-sm);
   color: var(--color-danger);
-}
-
-.confirm__actions {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: var(--space-2);
-}
-
-@media (min-width: 640px) {
-  .confirm {
-    inset: 50% auto auto 50%;
-    width: min(28rem, calc(100vw - 2 * var(--space-6)));
-    padding: var(--space-6);
-    border-radius: var(--radius-lg);
-    transform: translate(-50%, -50%);
-  }
-
-  .confirm__actions {
-    flex-direction: row;
-    justify-content: flex-end;
-  }
 }
 </style>

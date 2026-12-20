@@ -24,8 +24,8 @@ import {
 } from './support/login'
 import { linkFromMail, mailIds } from './support/mail'
 import { virtualAuthenticator } from './support/passkey'
-import { totp } from './support/totp'
 import { expect, test } from './support/test'
+import { totp } from './support/totp'
 
 const FLOW_URL = /\/login\/\?flow=([0-9a-f-]{36})$/
 
@@ -132,7 +132,7 @@ test.describe('a phone of 360px', () => {
     await fitsWidth(page)
 
     await page.goto(`${ACME}/reset-password#token=${randomUUID()}`)
-    await expect(page.locator('#password-rules')).toBeVisible()
+    await expect(page.locator('#new-password-hint')).toBeVisible()
     await fitsWidth(page)
 
     await page.goto(`${ACME}/confirm-email#token=${randomUUID()}`)
@@ -174,7 +174,7 @@ test.describe.serial('an invited user', () => {
     await page.goto(link)
     await expect(page.getByRole('heading', { name: 'Accept your invitation' })).toBeVisible()
     expect(page.url()).toBe(`${ACME}/invite`)
-    await expect(page.locator('#password-rules')).toContainText('15 or more is recommended')
+    await expect(page.locator('#new-password-hint')).toContainText('15 or more is recommended')
     await fitsWidth(page)
     await expect(page.getByLabel('New password')).toHaveAttribute('type', 'password')
 
@@ -224,7 +224,7 @@ test.describe.serial('an invited user', () => {
     const link = await linkFromMail(request, { to: INVITEE, subject: 'Reset your', path: '/reset-password', skip: earlier })
     await page.goto(link)
     expect(page.url()).toBe(`${ACME}/reset-password`)
-    await expect(page.locator('#password-rules')).toContainText('15 or more is recommended')
+    await expect(page.locator('#new-password-hint')).toContainText('15 or more is recommended')
     const changed = newPassword()
     await page.getByLabel('New password').fill(changed)
     await page.getByRole('button', { name: 'Set password' }).click()

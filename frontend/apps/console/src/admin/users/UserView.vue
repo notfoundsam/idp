@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { Role } from '@idp/api-client'
-import { Badge, Banner, Button, ConfirmDialog, PageHeader, Section, useI18n } from '@idp/ui'
-import { ArrowLeft } from '@lucide/vue'
+import { Badge, Banner, Button, ConfirmDialog, DescriptionList, PageHeader, Section, useI18n } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, toRef } from 'vue'
 import { useRouter } from 'vue-router'
+import BackLink from '../../components/BackLink.vue'
+import DangerRow from '../../components/DangerRow.vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
@@ -62,35 +63,32 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
 </script>
 
 <template>
-  <RouterLink class="user-back" :to="{ name: 'users' }">
-    <ArrowLeft :size="16" aria-hidden="true" />
-    {{ t('user.back') }}
-  </RouterLink>
+  <BackLink :to="{ name: 'users' }">{{ t('user.back') }}</BackLink>
   <p v-if="card.isPending.value && !card.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
   <Banner v-if="hasStatus(card.error.value, 404)" variant="danger" data-testid="no-such-user">{{ t('user.missing') }}</Banner>
   <ProblemMessage v-else :error="card.error.value" />
   <template v-if="card.data.value">
-    <PageHeader :title="card.data.value.email" class="user-header" data-testid="user-email" />
+    <PageHeader :title="card.data.value.email" data-testid="user-email" />
     <div class="console-stack">
       <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
 
       <Section :title="t('user.profile')">
-        <dl class="user-profile">
-          <div class="user-profile__item">
+        <DescriptionList>
+          <div>
             <dt>{{ t('user.name') }}</dt>
             <dd>{{ card.data.value.name ?? t('user.noName') }}</dd>
           </div>
-          <div class="user-profile__item">
+          <div>
             <dt>{{ t('user.role') }}</dt>
             <dd data-testid="user-role">{{ roleOf(t, card.data.value.role) }}</dd>
           </div>
-          <div class="user-profile__item">
+          <div>
             <dt>{{ t('user.status') }}</dt>
             <dd data-testid="user-status">
               <Badge :variant="statusBadgeOf(card.data.value.status)">{{ statusOf(t, card.data.value.status) }}</Badge>
             </dd>
           </div>
-        </dl>
+        </DescriptionList>
       </Section>
 
       <Section :title="t('user.role')" :description="t('user.roleDescription')">
@@ -167,9 +165,8 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         <RouterLink :to="journalOf({ type: 'USER', id: card.data.value.id })" data-testid="user-journal">{{ t('user.journal') }}</RouterLink>
       </Section>
 
-      <Section :title="t('page.dangerZone')" class="danger-zone">
-        <div v-if="card.data.value.status === 'ACTIVE'" class="danger-row">
-          <p class="console-muted">{{ t('user.blockDescription') }}</p>
+      <Section :title="t('page.dangerZone')" danger>
+        <DangerRow v-if="card.data.value.status === 'ACTIVE'" :description="t('user.blockDescription')">
           <ConfirmDialog
             :title="t('user.blockTitle', { email: card.data.value.email })"
             :confirm-label="t('user.blockConfirm')"
@@ -184,15 +181,13 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
               <ProblemMessage :error="error" :rejected="t('refused.block')" />
             </template>
           </ConfirmDialog>
-        </div>
-        <div v-if="card.data.value.status === 'BLOCKED'" class="danger-row">
-          <p class="console-muted">{{ t('user.unblockDescription') }}</p>
+        </DangerRow>
+        <DangerRow v-if="card.data.value.status === 'BLOCKED'" :description="t('user.unblockDescription')">
           <HubAction v-if="full" :label="t('user.unblock')" reason="user-limit" />
           <Button v-else :loading="unblock.isPending.value" @click="act(unblock)">{{ t('user.unblock') }}</Button>
-        </div>
+        </DangerRow>
         <ProblemMessage :error="unblock.error.value" :rejected="t('refused.unblock')" />
-        <div class="danger-row">
-          <p class="console-muted">{{ t('user.eraseDescription') }}</p>
+        <DangerRow :description="t('user.eraseDescription')">
           <ConfirmDialog
             :title="t('user.eraseTitle', { email: card.data.value.email })"
             :confirm-label="t('user.eraseConfirm')"
@@ -202,52 +197,18 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
             <template #trigger>
               <Button variant="danger">{{ t('user.erase') }}</Button>
             </template>
-            <p>{{ t('user.eraseDescription') }}</p>
+            <p>{{ t('user.eraseConsequence') }}</p>
             <template #error="{ error }">
               <ProblemMessage :error="error" :rejected="t('refused.lastAdmin')" />
             </template>
           </ConfirmDialog>
-        </div>
+        </DangerRow>
       </Section>
     </div>
   </template>
 </template>
 
 <style scoped>
-.user-back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--target-min);
-  margin-bottom: var(--space-2);
-}
-
-.user-header :deep(h1) {
-  overflow-wrap: anywhere;
-}
-
-.user-profile {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.user-profile__item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.user-profile__item dt {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.user-profile__item dd {
-  font-weight: var(--weight-medium);
-  overflow-wrap: anywhere;
-}
-
 .user-list {
   display: flex;
   flex-direction: column;
@@ -268,45 +229,12 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
   font-size: var(--text-sm);
 }
 
-.danger-zone {
-  border-color: var(--color-danger-border);
-}
-
-.danger-row {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.danger-row + .danger-row {
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
-}
-
 @media (min-width: 640px) {
-  .user-profile__item {
-    display: grid;
-    grid-template-columns: minmax(8rem, 1fr) 3fr;
-    gap: var(--space-4);
-  }
-
   .user-list__item {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-1) var(--space-3);
-  }
-
-  .danger-row {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-  }
-
-  .danger-row > :deep(button) {
-    flex: none;
   }
 }
 </style>

@@ -21,4 +21,9 @@ describe('the section', () => {
     expect(wrapper.find('header').exists()).toBe(false)
     expect(wrapper.get('section').attributes('aria-labelledby')).toBeUndefined()
   })
+
+  test('is marked as a danger zone only when asked', () => {
+    expect(mount(Section, { props: { title: 'Danger zone', danger: true } }).get('section').classes()).toContain('section--danger')
+    expect(mount(Section, { props: { title: 'Passkeys' } }).get('section').classes()).not.toContain('section--danger')
+  })
 })

@@ -15,8 +15,20 @@ function picked(event: Event) {
 <template>
   <div class="language-switcher">
     <label :for="id">{{ t('language.label') }}</label>
-    <select :id="id" name="language" autocomplete="off" :value="locale" data-testid="language-switcher" @change="picked">
+    <select :id="id" class="language-switcher__select" name="language" autocomplete="off" :value="locale" data-testid="language-switcher" @change="picked">
       <option v-for="it in LOCALES" :key="it" :value="it" :lang="it">{{ LANGUAGE_NAMES[it] }}</option>
     </select>
   </div>
 </template>
+
+<style scoped>
+.language-switcher {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.language-switcher__select {
+  width: auto;
+}
+</style>

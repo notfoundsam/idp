@@ -20,9 +20,13 @@ const endOthers = useChange(() => client.endOtherSessions(), [SESSIONS])
 /** An ended session takes away the control that had the focus, its row or the whole danger zone, so the heading takes the focus. */
 const focusPage = () => nextTick(() => header.value?.focus())
 
+/**
+ * The sessions are read anew before this resolves. Without other sessions the danger zone is gone with the dialog and its trigger;
+ * a session that signed in meanwhile keeps them, and the closing dialog gives the focus back to its trigger.
+ */
 async function endOtherSessions() {
   await endOthers.mutateAsync(undefined)
-  await focusPage()
+  if (others.value === 0) await focusPage()
 }
 
 const browserOf = (session: Session) => session.userAgent ?? t('sessions.unknownBrowser')
@@ -66,7 +70,7 @@ const actionsOf = (session: Session): MenuItem[] =>
         </DataList>
         <ProblemMessage :error="endOne.error.value" />
       </Section>
-      <Section v-if="others > 0" :title="t('page.dangerZone')" class="danger-zone">
+      <Section v-if="others > 0" :title="t('page.dangerZone')" danger>
         <p class="console-muted">{{ t('sessions.endOthersDescription') }}</p>
         <div class="console-actions">
           <ConfirmDialog
@@ -95,9 +99,5 @@ const actionsOf = (session: Session): MenuItem[] =>
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-}
-
-.danger-zone {
-  border-color: var(--color-danger-border);
 }
 </style>

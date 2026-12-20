@@ -18,8 +18,8 @@ import {
   signIn,
 } from './support/login'
 import { virtualAuthenticator } from './support/passkey'
-import { totp } from './support/totp'
 import { expect, test } from './support/test'
+import { totp } from './support/totp'
 
 const SECOND_BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) e2e-second-browser'
 
@@ -61,7 +61,7 @@ test.describe.serial('the account of a user', () => {
     await expect(page.getByTestId('account-email')).toHaveText(ACCOUNT_USER)
     await expect(page.getByTestId('totp-status')).toHaveText('An authenticator app is set up.')
 
-    await expect(page.locator('#password-rules')).toContainText('15 or more is recommended')
+    await expect(page.locator('#new-password-hint')).toContainText('15 or more is recommended')
     await expect(page.getByLabel('Current password')).toHaveAttribute('type', 'password')
     await expect(page.getByLabel('New password')).toHaveAttribute('type', 'password')
     await page.getByLabel('Current password').fill(newPassword())

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Field, grouped, otpauthUri, QrCode, registerPasskey, useI18n } from '@idp/ui'
+import { Button, Field, registerPasskey, TotpSetup, useI18n } from '@idp/ui'
 import { computed, ref } from 'vue'
 import { LOGIN_TEXTS } from '../i18n'
 import type { Login } from '../login'
@@ -41,13 +41,7 @@ async function passkey(credentials: CredentialsContainer) {
   <section data-step="ENROLL_MFA" class="auth-stack">
     <p>{{ t('enroll.intro') }}</p>
     <form v-if="secret" class="auth-stack" @submit.prevent="confirmTotp">
-      <p>{{ t('enroll.scan') }}</p>
-      <QrCode class="enroll__qr" :value="otpauthUri(secret, host, login.state.login)" />
-      <p class="enroll__key">
-        <span class="enroll__key-label">{{ t('enroll.key') }}</span>
-        <code data-testid="totp-secret">{{ grouped(secret) }}</code>
-      </p>
-      <p><a :href="otpauthUri(secret, host, login.state.login)">{{ t('enroll.openApp') }}</a></p>
+      <TotpSetup :secret="secret" :host="host" :account="login.state.login" />
       <Field
         id="totp"
         v-model="code"
@@ -87,34 +81,3 @@ async function passkey(credentials: CredentialsContainer) {
   </section>
 </template>
 
-<style scoped>
-.enroll__qr {
-  align-self: center;
-  max-width: 100%;
-  height: auto;
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-}
-
-.enroll__key {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-muted);
-}
-
-.enroll__key-label {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.enroll__key code {
-  font-size: var(--text-base);
-  letter-spacing: 0.05em;
-  overflow-wrap: anywhere;
-}
-</style>

@@ -17,5 +17,8 @@ export function useMediaQuery(query: string): Readonly<Ref<boolean>> {
   return readonly(matches)
 }
 
-/** The breakpoint from which a list shows as a table, the one of `tokens.css`. */
+/** The breakpoint from which a list shows as a table and a dialog in the middle of the screen, the 640px of the stylesheets. */
 export const WIDE = '(min-width: 640px)'
+
+/** The breakpoint from which the navigation of the console stays beside the page, the 1024px of the stylesheets. */
+export const SIDEBAR = '(min-width: 1024px)'

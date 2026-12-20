@@ -2,19 +2,19 @@
 import { X } from '@lucide/vue'
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
 import { UI_TEXTS, useI18n } from '../i18n'
+import { NO_DESCRIPTION } from './overlay'
 
 /** A panel that slides in from the start side, for the navigation of a narrow screen. */
 defineProps<{ title: string }>()
 const open = defineModel<boolean>('open', { default: false })
 const { t } = useI18n(UI_TEXTS)
-const NO_DESCRIPTION = { 'aria-describedby': undefined }
 </script>
 
 <template>
   <DialogRoot v-model:open="open">
     <DialogTrigger v-if="$slots.trigger" as-child><slot name="trigger" /></DialogTrigger>
     <DialogPortal>
-      <DialogOverlay class="drawer-overlay" />
+      <DialogOverlay class="overlay" />
       <DialogContent class="drawer" v-bind="NO_DESCRIPTION">
         <header class="drawer__header">
           <DialogTitle class="drawer__title">{{ title }}</DialogTitle>
@@ -28,19 +28,14 @@ const NO_DESCRIPTION = { 'aria-describedby': undefined }
   </DialogRoot>
 </template>
 
-<style scoped>
-.drawer-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgb(15 23 42 / 0.5);
-}
+<style scoped src="./overlay.css"></style>
 
+<style scoped>
 .drawer {
   position: fixed;
   inset-block: 0;
   inset-inline-start: 0;
-  z-index: 50;
+  z-index: var(--z-dialog);
   display: flex;
   flex-direction: column;
   width: min(20rem, calc(100vw - var(--space-12)));

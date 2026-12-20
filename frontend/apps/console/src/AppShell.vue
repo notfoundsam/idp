@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Drawer, Logo, useI18n, useMediaQuery, UserMenu, type MenuItem } from '@idp/ui'
+import { Drawer, Logo, SIDEBAR, useI18n, useMediaQuery, UserMenu, type MenuItem } from '@idp/ui'
 import { Menu } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -20,11 +20,9 @@ defineSlots<{
   plan?: () => unknown
 }>()
 
-/** From this width the navigation stays beside the page; below it, a drawer holds it. The breakpoint of `tokens.css`. */
-const SIDEBAR = '(min-width: 1024px)'
-
 const { t } = useI18n(CONSOLE_TEXTS)
 const route = useRoute()
+/** Below this width a drawer holds the navigation. */
 const wide = useMediaQuery(SIDEBAR)
 const drawer = ref(false)
 
@@ -68,6 +66,8 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
 
 <style scoped>
 .app-shell {
+  --app-bar-height: 56px;
+
   display: grid;
   grid-template-rows: auto 1fr;
   grid-template-columns: minmax(0, 1fr);
@@ -88,12 +88,12 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
 .app-bar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--z-bar);
   grid-area: bar;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 56px;
+  min-height: var(--app-bar-height);
   padding: var(--space-1) var(--space-2) var(--space-1) var(--space-2);
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
@@ -153,10 +153,10 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
 
 .app-sidebar {
   position: sticky;
-  top: 57px;
+  top: var(--app-bar-height);
   grid-area: sidebar;
   align-self: start;
-  height: calc(100dvh - 57px);
+  height: calc(100dvh - var(--app-bar-height));
   padding: var(--space-6) var(--space-3);
   overflow-y: auto;
   background: var(--color-surface);
@@ -188,31 +188,5 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
   .app-main {
     padding: var(--space-8) var(--space-10) var(--space-12);
   }
-}
-</style>
-
-<style>
-/* Not scoped: the pages inside the shell lay out their sections and forms with these. */
-.console-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
-
-.console-form {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-4);
-}
-
-.console-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.console-muted {
-  color: var(--color-text-muted);
 }
 </style>

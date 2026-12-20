@@ -16,7 +16,7 @@ const root = fileURLToPath(new URL('.', import.meta.url))
 const CONSOLE_ONLY = [
   { component: 'ConfirmDialog', css: '.confirm' },
   { component: 'DataList', css: '.data-list' },
-  { component: 'Dialog', css: '.dialog' },
+  { component: 'Dialog', css: '.dialog__body' },
   { component: 'Drawer', css: '.drawer' },
   { component: 'Menu', css: '.menu' },
   { component: 'UserMenu', css: '.user-menu' },

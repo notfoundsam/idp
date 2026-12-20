@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AuditEntry, AuditTargetType } from '@idp/api-client'
-import { Banner, Button, DataList, EmptyState, Field, PageHeader, Section, useI18n, type DataColumn } from '@idp/ui'
+import { Banner, Button, DataList, Field, PageHeader, Section, useI18n, type DataColumn } from '@idp/ui'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
@@ -48,14 +48,18 @@ const columns = computed<DataColumn<AuditEntry>[]>(() => [
   <div class="console-stack">
     <Section :title="t('journal.filter')">
       <form class="journal-filter" data-testid="target-form" @submit.prevent="filter">
-        <Field id="target-type" :label="t('journal.target')">
-          <template #default="{ control }">
-            <select v-bind="control" v-model="wantedType" name="target-type">
-              <option v-for="option in TARGET_TYPES" :key="option" :value="option">{{ targetTypeOf(t, option) }}</option>
-            </select>
-          </template>
-        </Field>
-        <Field id="target-id" v-model="wantedId" :label="t('journal.targetId')" name="target-id" type="text" autocomplete="off" required />
+        <div class="journal-filter__field">
+          <Field id="target-type" :label="t('journal.target')">
+            <template #default="{ control }">
+              <select v-bind="control" v-model="wantedType" name="target-type">
+                <option v-for="option in TARGET_TYPES" :key="option" :value="option">{{ targetTypeOf(t, option) }}</option>
+              </select>
+            </template>
+          </Field>
+        </div>
+        <div class="journal-filter__field">
+          <Field id="target-id" v-model="wantedId" :label="t('journal.targetId')" name="target-id" type="text" autocomplete="off" required />
+        </div>
         <div class="console-actions">
           <Button type="submit">{{ t('journal.show') }}</Button>
         </div>
@@ -76,15 +80,14 @@ const columns = computed<DataColumn<AuditEntry>[]>(() => [
         <p v-if="journal.isPending.value && !journal.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
 
         <template v-if="journal.data.value">
-          <EmptyState v-if="entries.length === 0" :title="t('journal.empty')" data-testid="no-audit-entries" />
           <DataList
-            v-else
             :label="t('journal.records')"
             :columns="columns"
             :rows="entries"
             :row-key="(it) => it.id"
             row-test-id="audit-entry"
             :empty-title="t('journal.empty')"
+            empty-test-id="no-audit-entries"
           >
             <template #cell-action="{ row }">
               <code data-testid="audit-action">{{ row.action }}</code>
@@ -152,7 +155,7 @@ const columns = computed<DataColumn<AuditEntry>[]>(() => [
     align-items: flex-end;
   }
 
-  .journal-filter > :deep(.field) {
+  .journal-filter__field {
     flex: 1 1 12rem;
   }
 }

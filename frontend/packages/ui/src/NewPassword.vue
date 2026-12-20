@@ -8,36 +8,21 @@ const { t } = useI18n(UI_TEXTS)
 </script>
 
 <template>
-  <div class="new-password">
-    <Field id="new-password" :label="t('newPassword.label')">
-      <template #default="{ control }">
-        <input
-          v-bind="control"
-          v-model="password"
-          name="new-password"
-          type="password"
-          autocomplete="new-password"
-          :minlength="PASSWORD_MIN_LENGTH"
-          aria-describedby="password-rules"
-          required
-        />
-      </template>
-    </Field>
-    <p id="password-rules" class="new-password__rules">
-      {{ t('newPassword.rules', { min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH, recommended: PASSWORD_RECOMMENDED_LENGTH }) }}
-    </p>
-  </div>
+  <Field
+    id="new-password"
+    :label="t('newPassword.label')"
+    :hint="t('newPassword.rules', { min: PASSWORD_MIN_LENGTH, max: PASSWORD_MAX_LENGTH, recommended: PASSWORD_RECOMMENDED_LENGTH })"
+  >
+    <template #default="{ control }">
+      <input
+        v-bind="control"
+        v-model="password"
+        name="new-password"
+        type="password"
+        autocomplete="new-password"
+        :minlength="PASSWORD_MIN_LENGTH"
+        required
+      />
+    </template>
+  </Field>
 </template>
-
-<style scoped>
-.new-password {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.new-password__rules {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-</style>

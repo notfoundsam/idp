@@ -103,7 +103,7 @@ const current = (item: Item) => route.name === item.name || item.within?.some((i
 .app-nav__list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   padding: 0;
   list-style: none;
 }

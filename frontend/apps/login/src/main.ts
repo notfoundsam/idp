@@ -1,4 +1,5 @@
 import '@idp/ui/styles'
+import './layout.css'
 import { browserPage, createClient, createReloader, Release, reloadOnChunkError } from '@idp/api-client'
 import { createI18n, passkeysSupported } from '@idp/ui'
 import { createApp, reactive } from 'vue'

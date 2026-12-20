@@ -135,7 +135,7 @@ describe('pages of mail links', () => {
     expect(field.attributes('type')).toBe('password')
     expect(field.attributes('autocomplete')).toBe('new-password')
     expect(field.attributes('minlength')).toBe('8')
-    expect(wrapper.get('#password-rules').text()).toContain('15 or more is recommended')
+    expect(wrapper.get('#new-password-hint').text()).toContain('15 or more is recommended')
   })
 
   test('an accepted invitation goes on to the step the policy asks for', async () => {
@@ -171,7 +171,7 @@ describe('pages of mail links', () => {
     const setup = loginWith()
     setup.answer('confirmPasswordReset', null)
     const { wrapper } = await onPage(setup, 'reset-password', 'mail-token')
-    expect(wrapper.get('#password-rules').text()).toContain('15 or more')
+    expect(wrapper.get('#new-password-hint').text()).toContain('15 or more')
     await wrapper.get('#new-password').setValue('a new password of mine')
     await submitted(wrapper)
     expect(setup.calls).toEqual([{ operation: 'confirmPasswordReset', args: ['mail-token', 'a new password of mine'] }])

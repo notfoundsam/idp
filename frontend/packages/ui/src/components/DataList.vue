@@ -29,7 +29,10 @@ const props = defineProps<{
   currentRow?: (row: T) => boolean
   /** The state of every row, such as the status of a key, as `data-status`, so tests pick a row by it. */
   rowStatus?: (row: T) => string
+  /** Shown in place of the list while there are no rows. */
   emptyTitle: string
+  /** The `data-testid` of what shows in place of the list. */
+  emptyTestId?: string
 }>()
 defineSlots<{ [K in `cell-${string}`]?: (props: { row: T }) => unknown }>()
 
@@ -42,7 +45,7 @@ const currentOf = (row: T) => (props.currentRow ? String(isCurrent(row)) : undef
 </script>
 
 <template>
-  <EmptyState v-if="rows.length === 0" :title="emptyTitle" />
+  <EmptyState v-if="rows.length === 0" :title="emptyTitle" :data-testid="emptyTestId" />
   <div v-else-if="wide" class="data-list__scroll">
     <table class="data-list">
       <caption class="visually-hidden">{{ label }}</caption>
@@ -124,7 +127,7 @@ const currentOf = (row: T) => (props.currentRow ? String(isCurrent(row)) : undef
 }
 
 .data-list__row--current td:first-child {
-  box-shadow: inset 3px 0 0 var(--color-accent);
+  box-shadow: inset var(--marker-width) 0 0 var(--color-accent);
 }
 
 .data-list tbody tr:last-child td {

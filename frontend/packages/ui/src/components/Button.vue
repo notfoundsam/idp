@@ -8,13 +8,17 @@ withDefaults(
     loading?: boolean
     disabled?: boolean
     block?: boolean
+    /** Makes it a link that looks like a button, such as one to a web page. */
+    href?: string
   }>(),
   { variant: 'secondary', type: 'button', loading: false, disabled: false, block: false },
 )
 </script>
 
 <template>
+  <a v-if="href" :href="href" class="button" :class="[`button--${variant}`, { 'button--block': block }]"><slot /></a>
   <button
+    v-else
     :type="type"
     class="button"
     :class="[`button--${variant}`, { 'button--block': block, 'button--loading': loading }]"

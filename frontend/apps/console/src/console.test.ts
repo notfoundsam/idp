@@ -70,7 +70,7 @@ describe('the password', () => {
     const page = await signedIn()
     page.answer('changePassword', undefined)
     const wrapper = await start(page)
-    expect(wrapper.get('#password-rules').text()).toContain('15 or more is recommended')
+    expect(wrapper.get('#new-password-hint').text()).toContain('15 or more is recommended')
     expect(wrapper.get('#current-password').attributes('type')).toBe('password')
     expect(wrapper.get('#new-password').attributes('type')).toBe('password')
 
@@ -354,6 +354,22 @@ describe('sessions', () => {
     expect(hasButton(wrapper, 'Sign out everywhere else')).toBe(false)
     await new Promise((resolve) => setTimeout(resolve))
     expect(document.activeElement).toBe(wrapper.get('h1').element)
+  })
+
+  test('a session that signs in meanwhile keeps the danger zone, and the focus goes back to its button', async () => {
+    const page = await consoleAt('/sessions')
+    page.answer('getSessions', sessionsOf('one', 'two'), sessionsOf('three'))
+    page.answer('endOtherSessions', undefined)
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Sign out everywhere else')
+    bodyButton('End the other sessions')?.click()
+    await settle()
+    expect(page.called('endOtherSessions')).toHaveLength(1)
+    expect(endOthersDialog()).toBeNull()
+    expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(2)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(document.activeElement).toBe(button(wrapper, 'Sign out everywhere else').element)
   })
 
   test('cancelling the confirmation ends nothing', async () => {

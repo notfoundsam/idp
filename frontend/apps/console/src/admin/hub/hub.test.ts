@@ -137,6 +137,7 @@ describe('the explanation', () => {
     expect(sales()?.getAttribute('rel')).toBe('noopener noreferrer')
     expect(sales()?.getAttribute('target') ?? undefined).toBe(target)
     expect(sales()?.textContent?.trim()).toBe(en('hub.contactSales'))
+    expect(sales()?.classList).toContain('button--primary')
   })
 
   test.each([null, SCRIPT_URL, 'http://idp.example/sales'])('links no sales contact for %s', async (contact) => {

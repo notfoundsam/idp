@@ -2,13 +2,16 @@ import { Release } from '@idp/api-client'
 import { mount } from '@vue/test-utils'
 import { describe, expect, test } from 'vitest'
 import { nextTick, reactive } from 'vue'
+import CardPage from './components/CardPage.vue'
 import LanguageSwitcher from './components/LanguageSwitcher.vue'
 import { createI18n, LOCALE_KEY, type I18n } from './i18n'
 import { en } from './i18n/en'
 import NewPassword from './NewPassword.vue'
+import { otpauthUri } from './otpauth'
 import { qrModules } from './qr'
 import QrCode from './QrCode.vue'
 import RecoveryCodeList from './RecoveryCodeList.vue'
+import TotpSetup from './TotpSetup.vue'
 import UpdateBanner from './UpdateBanner.vue'
 
 const global = () => ({
@@ -32,6 +35,42 @@ describe('the QR code', () => {
     expect(wrapper.get('rect').attributes()).toMatchObject({ width: `${size}`, height: `${size}`, fill: '#fff' })
     expect(wrapper.get('path').attributes()).toMatchObject({ d: path, fill: '#000' })
     expect(wrapper.find('[style]').exists()).toBe(false)
+  })
+})
+
+describe('the setup of an authenticator app', () => {
+  test('offers the key as a QR code, as grouped text and as a link for this device', () => {
+    const wrapper = mount(TotpSetup, { props: { secret: 'JBSWY3DPEHPK3PXP', host: 'acme.idp.test', account: 'alice@acme.test' }, global: global() })
+    const uri = otpauthUri('JBSWY3DPEHPK3PXP', 'acme.idp.test', 'alice@acme.test')
+    expect(wrapper.text()).toContain(en['totpSetup.scan'])
+    expect(wrapper.get('[data-testid="qr-code"] path').attributes('d')).toBe(qrModules(uri).path)
+    expect(wrapper.get('[data-testid="totp-secret"]').text()).toBe('JBSW Y3DP EHPK 3PXP')
+    expect(wrapper.text()).toContain(en['totpSetup.key'])
+    expect(wrapper.get('a').attributes('href')).toBe(uri)
+    expect(wrapper.get('a').text()).toBe(en['totpSetup.openApp'])
+    expect(wrapper.find('[style]').exists()).toBe(false)
+  })
+})
+
+describe('the card page', () => {
+  test('shows the logo, the host and the title in a main landmark, then the content and the footer', () => {
+    const wrapper = mount(CardPage, {
+      props: { host: 'acme.idp.test', title: 'Signed out' },
+      slots: { header: '<p data-testid="more">more</p>', default: '<p data-testid="content">content</p>', footer: '<a href="/">Back</a>' },
+      global: global(),
+    })
+    const main = wrapper.get('main')
+    expect(main.get('[role="img"]').attributes('aria-label')).toBe(en['logo.label'])
+    expect(main.get('[data-testid="auth-host"]').text()).toBe('acme.idp.test')
+    expect(main.get('h1').text()).toBe('Signed out')
+    expect(main.get('header [data-testid="more"]').text()).toBe('more')
+    expect(main.get('[data-testid="content"]').text()).toBe('content')
+    expect(main.get('footer a').attributes('href')).toBe('/')
+  })
+
+  test('has no footer when the page gives none', () => {
+    const wrapper = mount(CardPage, { props: { host: 'acme.idp.test', title: 'Signed out' }, global: global() })
+    expect(wrapper.find('footer').exists()).toBe(false)
   })
 })
 
@@ -64,11 +103,11 @@ describe('the update banner', () => {
 })
 
 describe('the new password', () => {
-  test('is a password field that recommends 15 characters', async () => {
+  test('is a password field that recommends 15 characters in the hint that describes it', async () => {
     const wrapper = mount(NewPassword, { props: { modelValue: '' }, global: global() })
     expect(wrapper.get('label').text()).toBe(en['newPassword.label'])
     expect(wrapper.get('input').attributes()).toMatchObject({ type: 'password', autocomplete: 'new-password', minlength: '8' })
-    expect(wrapper.get('#password-rules').text()).toBe(
+    expect(wrapper.get(`#${wrapper.get('input').attributes('aria-describedby')}`).text()).toBe(
       'Use 8 to 128 characters, 15 or more is recommended: a few random words are long and easy to remember. ' +
         'A common password, or one that contains your name, your email address or the name of this service, is refused.',
     )

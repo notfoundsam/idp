@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import { useId } from 'vue'
 
-defineProps<{ title?: string; description?: string }>()
+withDefaults(
+  defineProps<{
+    title?: string
+    description?: string
+    /** Holds actions that cannot be undone, such as the danger zone of a page. */
+    danger?: boolean
+  }>(),
+  { danger: false },
+)
 const titleId = useId()
 </script>
 
 <template>
-  <section class="section" :aria-labelledby="title ? titleId : undefined">
+  <section class="section" :class="{ 'section--danger': danger }" :aria-labelledby="title ? titleId : undefined">
     <header v-if="title || $slots.actions" class="section__header">
       <div class="section__heading">
         <h2 v-if="title" :id="titleId" class="section__title">{{ title }}</h2>
@@ -28,6 +36,10 @@ const titleId = useId()
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
+}
+
+.section--danger {
+  border-color: var(--color-danger-border);
 }
 
 .section__header {

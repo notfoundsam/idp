@@ -1,9 +1,9 @@
 import { LOCALES, type Dictionaries, type Plural, type Texts } from '.'
 
+const formsOf = (text: string | Plural): string[] => (typeof text === 'string' ? [text] : Object.values(text))
+
 const placeholdersOf = (text: string | Plural) =>
-  [...new Set((typeof text === 'string' ? [text] : Object.values(text)).flatMap((it) => [...it.matchAll(/\{(\w+)\}/g)].map((match) => match[1])))]
-    .sort()
-    .join(', ')
+  [...new Set(formsOf(text).flatMap((it) => [...it.matchAll(/\{(\w+)\}/g)].map((match) => match[1])))].sort().join(', ')
 
 const kindOf = (text: string | Plural) => (typeof text === 'string' ? 'text' : 'plural')
 
@@ -26,8 +26,6 @@ export function parityProblems<T extends Texts<T>>(dictionaries: Dictionaries<T>
     })
   })
 }
-
-const formsOf = (text: string | Plural): string[] => (typeof text === 'string' ? [text] : Object.values(text))
 
 /** Whether [text] repeats [english], form by form for a plural text, where English stands in with `other` for a form it lacks. */
 function repeats(text: string | Plural, english: string | Plural): boolean {

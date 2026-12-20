@@ -1,5 +1,11 @@
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { cspViolations } from './login'
+
+/** Collects what the CSP blocks in the pages of [context] into [violations]. */
+function collectViolations(context: BrowserContext, violations: string[]) {
+  context.on('console', (message) => {
+    if (message.text().includes('Content Security Policy')) violations.push(`${message.page()?.url() ?? 'a page'}: ${message.text()}`)
+  })
+}
 
 /** Watches every browser context of a worker, also those a spec opens itself and keeps across its tests. */
 class CspWatch {
@@ -13,7 +19,7 @@ class CspWatch {
   watch(context: BrowserContext) {
     if (this.watched.has(context)) return
     this.watched.add(context)
-    cspViolations(context, this.violations)
+    collectViolations(context, this.violations)
   }
 
   /**

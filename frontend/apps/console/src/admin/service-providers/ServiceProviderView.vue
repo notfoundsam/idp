@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { PRECONDITION_FAILED, type Role, type SpSettings, type UserStatus, type VersionedServiceProvider } from '@idp/api-client'
-import { Badge, Banner, Button, ConfirmDialog, Field, PageHeader, Section, useI18n } from '@idp/ui'
-import { ArrowLeft } from '@lucide/vue'
+import { Banner, Button, ConfirmDialog, DescriptionList, Field, PageHeader, Section, useI18n } from '@idp/ui'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, reactive, ref, toRef } from 'vue'
 import { useRouter } from 'vue-router'
+import BackLink from '../../components/BackLink.vue'
+import DangerRow from '../../components/DangerRow.vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
@@ -18,14 +19,11 @@ import {
   MAX_USERS_PER_CALL,
   NAME_ID_FORMATS,
   nameIdFormatOf,
-  roleOf,
   SERVICE_PROVIDERS,
   SIGNATURE_ALGORITHMS,
   signatureAlgorithmOf,
   SIGNED_PARTS,
   signedPartOf,
-  statusBadgeOf,
-  statusOf,
   useAssignedUsers,
   USERS,
   useServiceProvider,
@@ -35,6 +33,7 @@ import { useEntitlements, useFeature } from '../entitlements'
 import HubAction from '../hub/HubAction.vue'
 import ReadOnlySettings, { type ReadOnlySetting } from '../hub/ReadOnlySettings.vue'
 import { noticeText, useAdminStore, type AdminNotice } from '../store'
+import UserMarks from '../users/UserMarks.vue'
 
 const props = defineProps<{ id: string }>()
 const { t, d } = useI18n(CONSOLE_TEXTS)
@@ -164,29 +163,26 @@ function confirmRemoval() {
 </script>
 
 <template>
-  <RouterLink class="service-back" :to="{ name: 'service-providers' }">
-    <ArrowLeft :size="16" aria-hidden="true" />
-    {{ t('service.back') }}
-  </RouterLink>
+  <BackLink :to="{ name: 'service-providers' }">{{ t('service.back') }}</BackLink>
   <p v-if="provider.isPending.value && !provider.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
   <Banner v-if="hasStatus(provider.error.value, 404)" variant="danger" data-testid="no-such-service-provider">{{ t('service.missing') }}</Banner>
   <ProblemMessage v-else :error="provider.error.value" />
   <template v-if="current">
-    <PageHeader :title="current.name" class="service-header" data-testid="sp-name" />
+    <PageHeader :title="current.name" data-testid="sp-name" />
     <div class="console-stack">
       <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
 
       <Section :title="t('service.details')">
-        <dl class="service-details">
-          <div class="service-details__item">
+        <DescriptionList>
+          <div>
             <dt>{{ t('services.entityId') }}</dt>
             <dd data-testid="sp-entity-id">{{ current.entityId }}</dd>
           </div>
-          <div class="service-details__item">
+          <div>
             <dt>{{ t('service.requestsSigned') }}</dt>
             <dd data-testid="sp-requests-signed">{{ current.authnRequestsSigned ? t('service.requestsSignedYes') : t('service.requestsSignedNo') }}</dd>
           </div>
-          <div class="service-details__item">
+          <div>
             <dt>{{ t('service.acs') }}</dt>
             <dd>
               <ul class="service-values">
@@ -196,7 +192,7 @@ function confirmRemoval() {
               </ul>
             </dd>
           </div>
-          <div class="service-details__item">
+          <div>
             <dt>{{ t('service.certificates') }}</dt>
             <dd>
               <ul v-if="current.signingCertificates.length > 0" class="service-values">
@@ -208,7 +204,7 @@ function confirmRemoval() {
               <span v-else>{{ t('service.noCertificates') }}</span>
             </dd>
           </div>
-        </dl>
+        </DescriptionList>
         <RouterLink :to="journalOf({ type: 'SERVICE_PROVIDER', id: current.id })" data-testid="sp-journal">{{ t('services.journal') }}</RouterLink>
       </Section>
 
@@ -268,11 +264,9 @@ function confirmRemoval() {
                 <input :id="`revoke-${user.id}`" v-model="revoking" type="checkbox" name="revoke" :value="user.id" />
                 <span class="service-user__text">
                   <label :for="`revoke-${user.id}`" class="service-user__id">{{ t('service.user', { id: user.id }) }}</label>
-                  <span class="service-user__marks">
-                    <Badge>{{ roleOf(t, user.role) }}</Badge>
-                    <Badge :variant="statusBadgeOf(user.status)">{{ statusOf(t, user.status) }}</Badge>
+                  <UserMarks :role="user.role" :status="user.status">
                     <RouterLink :to="{ name: 'user', params: { id: user.id } }">{{ t('service.card') }}</RouterLink>
-                  </span>
+                  </UserMarks>
                 </span>
               </li>
             </ul>
@@ -300,10 +294,7 @@ function confirmRemoval() {
               <li v-for="user in picked" :key="user.id" class="service-user" data-testid="picked-user">
                 <span class="service-user__text">
                   <span class="service-user__id">{{ user.email }}</span>
-                  <span class="service-user__marks">
-                    <Badge>{{ roleOf(t, user.role) }}</Badge>
-                    <Badge :variant="statusBadgeOf(user.status)">{{ statusOf(t, user.status) }}</Badge>
-                  </span>
+                  <UserMarks :role="user.role" :status="user.status" />
                 </span>
                 <Button @click="leaveOut(user.id)">{{ t('service.leaveOut') }}</Button>
               </li>
@@ -322,9 +313,8 @@ function confirmRemoval() {
         </div>
       </Section>
 
-      <Section :title="t('page.dangerZone')" class="danger-zone">
-        <div class="danger-row">
-          <p class="console-muted">{{ t('service.removeDescription') }}</p>
+      <Section :title="t('page.dangerZone')" danger>
+        <DangerRow :description="t('service.removeDescription')">
           <ConfirmDialog
             :title="t('services.removeTitle', { name: current.name })"
             :confirm-label="t('services.removeConfirm')"
@@ -339,47 +329,13 @@ function confirmRemoval() {
               <ProblemMessage :error="error" />
             </template>
           </ConfirmDialog>
-        </div>
+        </DangerRow>
       </Section>
     </div>
   </template>
 </template>
 
 <style scoped>
-.service-back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--target-min);
-  margin-bottom: var(--space-2);
-}
-
-.service-header :deep(h1) {
-  overflow-wrap: anywhere;
-}
-
-.service-details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.service-details__item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.service-details__item dt {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.service-details__item dd {
-  overflow-wrap: anywhere;
-}
-
 .service-values {
   display: flex;
   flex-direction: column;
@@ -447,42 +403,5 @@ function confirmRemoval() {
 .service-user__id {
   font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
-}
-
-.service-user__marks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.danger-zone {
-  border-color: var(--color-danger-border);
-}
-
-.danger-row {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-@media (min-width: 640px) {
-  .service-details__item {
-    display: grid;
-    grid-template-columns: minmax(10rem, 1fr) 3fr;
-    gap: var(--space-4);
-  }
-
-  .danger-row {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-  }
-
-  .danger-row > :deep(button) {
-    flex: none;
-  }
 }
 </style>

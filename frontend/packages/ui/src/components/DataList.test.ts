@@ -204,7 +204,16 @@ describe('the data list', () => {
       expect(wrapper.find('table').exists()).toBe(false)
       expect(wrapper.find('ul').exists()).toBe(false)
       expect(wrapper.get('.empty-state__title').text()).toBe('No services yet')
+      expect(wrapper.find('[data-testid]').exists()).toBe(false)
       wrapper.unmount()
     }
+  })
+
+  test('gives the empty state the test id it is asked for', () => {
+    const wrapper = mount(DataList<Service>, {
+      props: { label: 'Services', columns, rows: [], rowKey: (it: Service) => it.id, emptyTitle: 'No services yet', emptyTestId: 'no-services' },
+      global: { plugins: [i18n()] },
+    })
+    expect(wrapper.get('[data-testid="no-services"]').text()).toBe('No services yet')
   })
 })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Factors } from '@idp/api-client'
-import { Button, Field, grouped, otpauthUri, QrCode, Section, useI18n } from '@idp/ui'
+import { Button, Field, Section, TotpSetup, useI18n } from '@idp/ui'
 import { CircleCheck } from '@lucide/vue'
 import { ref } from 'vue'
 import { useConsole } from '../context'
@@ -49,13 +49,7 @@ function cancel() {
       </div>
     </template>
     <form v-else-if="secret" class="console-form totp-form" data-testid="totp-form" @submit.prevent="confirm.mutate(code.trim())">
-      <p>{{ t('totp.scan') }}</p>
-      <QrCode class="totp-form__qr" :value="otpauthUri(secret, browser.host, email)" />
-      <p class="totp-form__key">
-        <span class="totp-form__key-label">{{ t('totp.key') }}</span>
-        <code data-testid="totp-secret">{{ grouped(secret) }}</code>
-      </p>
-      <p><a :href="otpauthUri(secret, browser.host, email)">{{ t('totp.openApp') }}</a></p>
+      <TotpSetup :secret="secret" :host="browser.host" :account="email" />
       <Field
         id="totp"
         v-model="code"
@@ -97,35 +91,5 @@ function cancel() {
 
 .totp-form {
   max-width: 28rem;
-}
-
-.totp-form__qr {
-  align-self: flex-start;
-  max-width: 100%;
-  height: auto;
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-}
-
-.totp-form__key {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-muted);
-}
-
-.totp-form__key-label {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.totp-form__key code {
-  font-size: var(--text-base);
-  letter-spacing: 0.05em;
-  overflow-wrap: anywhere;
 }
 </style>

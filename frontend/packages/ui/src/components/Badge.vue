@@ -13,7 +13,7 @@ withDefaults(defineProps<{ variant?: BadgeVariant }>(), { variant: 'neutral' })
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 2px var(--space-2);
+  padding: var(--space-0-5) var(--space-2);
   border-radius: var(--radius-full);
   font-size: var(--text-xs);
   font-weight: var(--weight-bold);
@@ -23,7 +23,7 @@ withDefaults(defineProps<{ variant?: BadgeVariant }>(), { variant: 'neutral' })
 
 .badge--neutral {
   background: var(--color-surface-muted);
-  color: var(--color-gray-700);
+  color: var(--color-text-muted);
 }
 
 .badge--accent {

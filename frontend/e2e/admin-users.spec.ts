@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
+import { invite } from './support/admin'
 import {
   acceptInvitation,
   ACME,
@@ -15,7 +16,6 @@ import {
   sentToLogin,
   sessionCookie,
 } from './support/login'
-import { invite } from './support/admin'
 import { linkFromMail, mailIds } from './support/mail'
 import { expect, test } from './support/test'
 

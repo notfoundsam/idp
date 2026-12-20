@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { salesLinkOf, SHOWN_FEATURES, useEntitlements } from '../entitlements'
 import HubBadge from '../hub/HubBadge.vue'
+import PlanBadge from '../hub/PlanBadge.vue'
 import SalesLink from '../hub/SalesLink.vue'
 
 const { t } = useI18n(CONSOLE_TEXTS)
@@ -21,7 +22,7 @@ const sales = computed(() => salesLinkOf(entitlements.data.value?.salesContact))
   <template v-if="entitlements.data.value">
     <Section :title="t('plan.current')">
       <p data-testid="plan-name">
-        <Badge :variant="entitlements.data.value.plan === 'HUB' ? 'hub' : 'neutral'">{{ t(`plan.${entitlements.data.value.plan}` as const) }}</Badge>
+        <PlanBadge :plan="entitlements.data.value.plan" />
       </p>
     </Section>
 

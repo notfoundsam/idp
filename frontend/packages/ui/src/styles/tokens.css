@@ -1,7 +1,7 @@
 /*
  * Contrast ratios (WCAG 2.2: text 4.5:1, borders and controls 3:1):
  *   text #0f172a on #ffffff 17.85, on #f1f5f9 16.30
- *   text-muted #475569 on #ffffff 7.58, on #f8fafc 7.24
+ *   text-muted #475569 on #ffffff 7.58, on #f8fafc 7.24, on #f1f5f9 6.92
  *   text-subtle #64748b on #ffffff 4.76, on #f8fafc 4.55; also the border of inputs
  *   #ffffff on accent #4f46e5 6.29, on accent-hover #4338ca 7.90; accent as link text on #ffffff 6.29
  *   #ffffff on danger #dc2626 4.83, on danger-hover #b91c1c 6.47
@@ -17,7 +17,6 @@
   --color-gray-300: #cbd5e1;
   --color-gray-500: #64748b;
   --color-gray-600: #475569;
-  --color-gray-700: #334155;
   --color-gray-900: #0f172a;
 
   --color-bg: var(--color-gray-50);
@@ -28,6 +27,8 @@
   --color-text-subtle: var(--color-gray-500);
   --color-border: var(--color-gray-200);
   --color-border-strong: var(--color-gray-500);
+  --color-track: var(--color-gray-200);
+  --color-overlay: rgb(15 23 42 / 0.5);
 
   --color-accent: #4f46e5;
   --color-accent-hover: #4338ca;
@@ -56,6 +57,7 @@
   --color-hub-badge: #f3e8ff;
   --color-hub-border: #e9d5ff;
 
+  --space-0-5: 2px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -69,6 +71,7 @@
   --radius-sm: 6px;
   --radius-lg: 12px;
   --radius-full: 999px;
+  --marker-width: 3px;
 
   --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.08);
   --shadow-lg: 0 4px 6px rgb(15 23 42 / 0.05), 0 12px 32px rgb(15 23 42 / 0.12);
@@ -90,6 +93,11 @@
   --focus-ring: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-accent);
   --target-min: 44px;
   --duration: 150ms;
+
+  --z-bar: 20;
+  --z-menu: 30;
+  --z-overlay: 40;
+  --z-dialog: 50;
 }
 
 /* Japanese needs its own fonts, more room between lines and the strict rules of where a line may break; it has no italics. */
