@@ -21,6 +21,10 @@ import java.util.zip.Inflater
 
 const val CONTACT = "admin@acme.example"
 const val MASK = "a***@acme.example"
+const val REQUEST_MASK = "***@acme.example"
+
+/** The second operator of the tests, who approves what [OPERATOR_EMAIL] requests. */
+const val APPROVER_EMAIL = "approver@platform.example"
 const val OPS_HOST = "ops.idp.test"
 const val SESSION_COOKIE = "__Host-ops-session"
 const val CSRF_COOKIE = "XSRF-TOKEN"
@@ -126,11 +130,6 @@ class OpsClient(
         body: String? = null,
     ) = withBody("POST", path, body)
 
-    fun put(
-        path: String,
-        body: String? = null,
-    ) = withBody("PUT", path, body)
-
     private fun withBody(
         method: String,
         path: String,
@@ -185,16 +184,34 @@ class OpsClient(
         return finishLogin(idp.response(login(request)), request.relayState)
     }
 
+    fun loginAs(
+        idp: FakeIdp,
+        operator: String,
+    ): OpsResponse = login(idp) { Login(inResponseTo = it.id, nameId = operator) }
+
+    /** A request for a FREE tenant, with a generated subdomain unless [subdomain] is chosen, which needs `CUSTOM_SUBDOMAIN`. */
     fun submit(
-        subdomain: String = "acme",
+        subdomain: String? = null,
         contact: String = CONTACT,
     ): UUID {
-        val response = post("/api/applications", """{"companyName":"Acme","subdomain":"$subdomain","contact":"$contact"}""")
+        val chosen = subdomain?.let { ""","subdomain":"$it","grants":["CUSTOM_SUBDOMAIN"]""" }.orEmpty()
+        val response = post("/api/requests/tenants", """{"companyName":"Acme","contact":"$contact","plan":"FREE"$chosen}""")
         check(response.status == 201) { "Submitting answered ${response.status}" }
         return UUID.fromString(response.json().get("id").asString())
     }
 
-    fun tenantOf(application: UUID): UUID = UUID.fromString(get("/api/applications/$application").json().get("tenantId").asString())
+    fun approve(request: UUID) {
+        val response = post("/api/requests/$request/approve")
+        check(response.status == 204) { "Approving answered ${response.status}" }
+    }
+
+    fun tenantOf(request: UUID): UUID = UUID.fromString(get("/api/requests/$request").json().get("tenantId").asString())
+
+    /** A tenant in `APPROVED`: this operator requests it and [approver] approves. */
+    fun createTenant(
+        approver: OpsClient,
+        subdomain: String? = null,
+    ): UUID = submit(subdomain).also(approver::approve).let(::tenantOf)
 
     private fun request(path: String): HttpRequest.Builder {
         val builder = HttpRequest.newBuilder(URI("http://localhost:$port$path")).header("Host", host)

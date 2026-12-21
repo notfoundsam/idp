@@ -31,79 +31,147 @@ class OpsContractTest :
             return this
         }
 
-        fun body(
-            subdomain: String,
-            without: String? = null,
-        ): String =
-            mapOf("companyName" to "Acme", "subdomain" to subdomain, "contact" to CONTACT)
+        val approver =
+            OpsClient(application.environment.getProperty("local.server.port")).also {
+                it.loginAs(environment.idp, APPROVER_EMAIL)
+            }
+        val requestTenant = "/api/requests/tenants"
+        val request = "/api/requests/{id}"
+
+        fun body(without: String? = null): String =
+            mapOf("companyName" to "Acme", "contact" to CONTACT, "plan" to "FREE")
                 .filterKeys { it != without }
                 .entries
                 .joinToString(",", "{", "}") { (name, value) -> "\"$name\":\"$value\"" }
+
+        fun created(): String =
+            api
+                .post(requestTenant, body())
+                .conforms("POST", requestTenant)
+                .also { it.status shouldBe 201 }
+                .json()
+                .get("id")
+                .asString()
+
+        fun activate(tenant: UUID) {
+            environment.sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
+        }
 
         test("the controllers and the contract list the same operations") {
             mappedOperations(application) shouldBe contract.operations
         }
 
-        test("the request body of an application names what the controller reads") {
-            val schema = contract.requestSchema("POST", "/api/applications")
-
-            schema["properties"].asMap().keys shouldBe setOf("companyName", "subdomain", "contact")
-            (schema["required"] as List<*>).toSet() shouldBe schema["properties"].asMap().keys
+        test("the request bodies name what the controllers read") {
+            contract.requestSchema("POST", requestTenant)["properties"].asMap().keys shouldBe
+                setOf("companyName", "customerRef", "subdomain", "contact", "plan", "grants", "overrides")
+            contract.requestSchema("POST", "/api/tenants/{id}/requests/entitlements")["properties"].asMap().keys shouldBe
+                setOf("plan", "grants", "overrides")
+            contract.requestSchema("POST", "/api/tenants/{id}/requests/admin-reinvite")["properties"].asMap().keys shouldBe
+                setOf("contact")
+            contract.requestSchema("POST", "$request/reject")["properties"].asMap().keys shouldBe setOf("reason")
+            contract.queryParameters("GET", "/api/requests") shouldBe setOf("status")
         }
 
         test("a required field cannot be left out") {
-            (contract.requestSchema("POST", "/api/applications")["required"] as List<*>).forEach { field ->
-                api
-                    .post("/api/applications", body("missing", without = field as String))
-                    .conforms("POST", "/api/applications")
-                    .status shouldBe 400
+            (contract.requestSchema("POST", requestTenant)["required"] as List<*>).forEach { field ->
+                api.post(requestTenant, body(without = field as String)).conforms("POST", requestTenant).status shouldBe 400
             }
         }
 
-        test("the whole path of an application conforms") {
-            val id =
-                api
-                    .post("/api/applications", body("path"))
-                    .conforms("POST", "/api/applications")
-                    .also { it.status shouldBe 201 }
-                    .json()
-                    .get("id")
-                    .asString()
-            val applicationPath = "/api/applications/{id}"
+        test("the request statuses of the contract are those of the code") {
+            contract.schema("RequestStatus")["enum"] shouldBe listOf("PENDING", "APPROVED", "REJECTED", "CANCELLED")
+            api.get("/api/requests?status=WAITING").conforms("GET", "/api/requests").status shouldBe 422
+            contract.schema("RequestStatus")["enum"].let { it as List<*> }.forEach {
+                api.get("/api/requests?status=$it").conforms("GET", "/api/requests").status shouldBe 200
+            }
+        }
 
-            api.get("/api/applications/$id").conforms("GET", applicationPath).status shouldBe 200
-            api.post("/api/applications/$id/approve").conforms("POST", "$applicationPath/approve").status shouldBe 204
-            api.post("/api/applications/$id/approve").conforms("POST", "$applicationPath/approve").status shouldBe 422
+        test("the whole path of a tenant request conforms") {
+            val id = created()
+
+            api.get("/api/requests/$id").conforms("GET", request).status shouldBe 200
+            api.get("/api/requests").conforms("GET", "/api/requests").status shouldBe 200
+            api.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 422
+            api.post("/api/requests/$id/reject", """{"reason":"own"}""").conforms("POST", "$request/reject").status shouldBe 422
+            approver.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 204
+            approver.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 422
+            api.get("/api/requests/$id").conforms("GET", request).status shouldBe 200
             val tenant = api.tenantOf(UUID.fromString(id))
 
             api.get("/api/tenants/$tenant").conforms("GET", "/api/tenants/{id}").status shouldBe 200
             api.post("/api/tenants/$tenant/suspend").conforms("POST", "/api/tenants/{id}/suspend").status shouldBe 422
             api.post("/api/tenants/$tenant/resume").conforms("POST", "/api/tenants/{id}/resume").status shouldBe 422
-            environment.sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
+            activate(tenant)
             api.post("/api/tenants/$tenant/suspend").conforms("POST", "/api/tenants/{id}/suspend").status shouldBe 204
             api.post("/api/tenants/$tenant/resume").conforms("POST", "/api/tenants/{id}/resume").status shouldBe 204
         }
 
-        test("a new invitation for an admin conforms") {
-            val reinvite = "/api/tenants/{id}/admin-reinvite"
-            val tenant = api.tenantOf(api.submit("reinvited"))
+        test("a rejection and a cancellation conform") {
+            val rejected = created()
+            val cancelled = created()
+
+            approver.post("/api/requests/$rejected/reject", "{}").conforms("POST", "$request/reject").status shouldBe 400
+            approver.post("/api/requests/$rejected/reject", """{"reason":" "}""").conforms("POST", "$request/reject").status shouldBe 422
+            approver.post("/api/requests/$rejected/reject", """{"reason":"no"}""").conforms("POST", "$request/reject").status shouldBe 204
+            approver.post("/api/requests/$cancelled/cancel").conforms("POST", "$request/cancel").status shouldBe 422
+            api.post("/api/requests/$cancelled/cancel").conforms("POST", "$request/cancel").status shouldBe 204
+            api.post("/api/requests/$cancelled/cancel").conforms("POST", "$request/cancel").status shouldBe 422
+            api.get("/api/requests/$rejected").conforms("GET", request).status shouldBe 200
+        }
+
+        test("an entitlement request conforms") {
+            val path = "/api/tenants/{id}/requests/entitlements"
+            val tenant = api.createTenant(approver)
+
+            api.post("/api/tenants/$tenant/requests/entitlements", """{"plan":"HUB"}""").conforms("POST", path).status shouldBe 422
+            activate(tenant)
+            val id =
+                api
+                    .post("/api/tenants/$tenant/requests/entitlements", """{"plan":"HUB","grants":[],"overrides":{"MAX_USERS":5}}""")
+                    .conforms("POST", path)
+                    .also { it.status shouldBe 201 }
+                    .json()
+                    .get("id")
+                    .asString()
+            api.post("/api/tenants/$tenant/requests/entitlements", """{"plan":"HUB"}""").conforms("POST", path).status shouldBe 409
+            api.get("/api/requests/$id").conforms("GET", request).status shouldBe 200
+            environment.sql.update("UPDATE platform.tenants SET plan = 'HUB', version = version + 1 WHERE id = ?", tenant)
+            approver.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 409
+            api.post("/api/tenants/$tenant/requests/entitlements", """{"plan":"GOLD"}""").conforms("POST", path).status shouldBe 400
+            api
+                .post("/api/tenants/${UUID.randomUUID()}/requests/entitlements", """{"plan":"HUB"}""")
+                .conforms("POST", path)
+                .status shouldBe 404
+        }
+
+        test("a re-invite request conforms") {
+            val path = "/api/tenants/{id}/requests/admin-reinvite"
+            val tenant = api.createTenant(approver)
             val body = """{"contact":"$CONTACT"}"""
 
-            contract.requestSchema("POST", reinvite)["properties"].asMap().keys shouldBe setOf("contact")
-            api.post("/api/tenants/$tenant/admin-reinvite", body).conforms("POST", reinvite).status shouldBe 422
-            environment.sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
-            api.post("/api/tenants/$tenant/admin-reinvite", body).conforms("POST", reinvite).status shouldBe 202
-            api.post("/api/tenants/$tenant/admin-reinvite", "{}").conforms("POST", reinvite).status shouldBe 400
+            api.post("/api/tenants/$tenant/requests/admin-reinvite", body).conforms("POST", path).status shouldBe 422
+            activate(tenant)
+            val id =
+                api
+                    .post("/api/tenants/$tenant/requests/admin-reinvite", body)
+                    .conforms("POST", path)
+                    .also { it.status shouldBe 201 }
+                    .json()
+                    .get("id")
+                    .asString()
+            api.get("/api/requests/$id").conforms("GET", request).status shouldBe 200
+            approver.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 204
+            api.post("/api/tenants/$tenant/requests/admin-reinvite", "{}").conforms("POST", path).status shouldBe 400
             api
-                .post("/api/tenants/$tenant/admin-reinvite", """{"contact":"nonsense"}""")
-                .conforms("POST", reinvite)
+                .post("/api/tenants/$tenant/requests/admin-reinvite", """{"contact":"nonsense"}""")
+                .conforms("POST", path)
                 .status shouldBe 422
-            api.post("/api/tenants/${UUID.randomUUID()}/admin-reinvite", body).conforms("POST", reinvite).status shouldBe 404
+            api.post("/api/tenants/${UUID.randomUUID()}/requests/admin-reinvite", body).conforms("POST", path).status shouldBe 404
         }
 
         test("offboarding and its cancellation conform") {
             val offboarding = "/api/tenants/{id}/offboarding"
-            val tenant = api.tenantOf(api.submit("offboarded"))
+            val tenant = api.createTenant(approver)
 
             api.post("/api/tenants/$tenant/offboarding").conforms("POST", offboarding).status shouldBe 422
             environment.sql.update("UPDATE platform.tenants SET status = 'SUSPENDED', version = version + 1 WHERE id = ?", tenant)
@@ -121,55 +189,34 @@ class OpsContractTest :
             contract.schema("Limits")["properties"].asMap().keys shouldBe Limit.entries.map { it.name }.toSet()
         }
 
-        test("the request bodies of the entitlements name what the controller reads") {
-            contract.requestSchema("PUT", "/api/tenants/{id}/plan")["properties"].asMap().keys shouldBe setOf("plan")
-            contract.requestSchema("PUT", "/api/tenants/{id}/limits/{limit}")["properties"].asMap().keys shouldBe setOf("value")
-        }
-
-        test("the changes of the entitlements conform") {
-            val plan = "/api/tenants/{id}/plan"
-            val feature = "/api/tenants/{id}/features/{feature}"
-            val limit = "/api/tenants/{id}/limits/{limit}"
-            val tenant = api.tenantOf(api.submit("entitled"))
-            val unknown = UUID.randomUUID()
-
-            api.put("/api/tenants/$tenant/plan", """{"plan":"HUB"}""").conforms("PUT", plan).status shouldBe 422
-            api.put("/api/tenants/$tenant/features/GROUPS").conforms("PUT", feature).status shouldBe 422
-            api.delete("/api/tenants/$tenant/limits/MAX_USERS").conforms("DELETE", limit).status shouldBe 422
-            environment.sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
-
-            api.put("/api/tenants/$tenant/plan", """{"plan":"HUB"}""").conforms("PUT", plan).status shouldBe 204
-            api.put("/api/tenants/$tenant/features/GROUPS").conforms("PUT", feature).status shouldBe 204
-            api.delete("/api/tenants/$tenant/features/GROUPS").conforms("DELETE", feature).status shouldBe 204
-            api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":5}""").conforms("PUT", limit).status shouldBe 204
-            api.get("/api/tenants/$tenant").conforms("GET", "/api/tenants/{id}").status shouldBe 200
-            api.delete("/api/tenants/$tenant/limits/MAX_USERS").conforms("DELETE", limit).status shouldBe 204
-            api.get("/api/tenants/$tenant").conforms("GET", "/api/tenants/{id}").status shouldBe 200
-
-            api.put("/api/tenants/$tenant/plan", """{"plan":"GOLD"}""").conforms("PUT", plan).status shouldBe 400
-            api.put("/api/tenants/$tenant/features/TELEPATHY").conforms("PUT", feature).status shouldBe 400
-            api.delete("/api/tenants/$tenant/features/TELEPATHY").conforms("DELETE", feature).status shouldBe 400
-            api.put("/api/tenants/$tenant/limits/MAX_SEATS", """{"value":5}""").conforms("PUT", limit).status shouldBe 400
-            api.delete("/api/tenants/$tenant/limits/MAX_SEATS").conforms("DELETE", limit).status shouldBe 400
-            api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":-1}""").conforms("PUT", limit).status shouldBe 422
-            api.put("/api/tenants/$unknown/plan", """{"plan":"HUB"}""").conforms("PUT", plan).status shouldBe 404
-            api.put("/api/tenants/$unknown/features/GROUPS").conforms("PUT", feature).status shouldBe 404
-            api.delete("/api/tenants/$unknown/features/GROUPS").conforms("DELETE", feature).status shouldBe 404
-            api.put("/api/tenants/$unknown/limits/MAX_USERS", """{"value":5}""").conforms("PUT", limit).status shouldBe 404
-            api.delete("/api/tenants/$unknown/limits/MAX_USERS").conforms("DELETE", limit).status shouldBe 404
-        }
-
         test("every failure a client can cause is in the contract") {
             val unknown = UUID.randomUUID()
 
-            api.get("/api/applications/$unknown").conforms("GET", "/api/applications/{id}").status shouldBe 404
-            api.get("/api/applications/nonsense").conforms("GET", "/api/applications/{id}").status shouldBe 400
-            api.post("/api/applications/$unknown/approve").conforms("POST", "/api/applications/{id}/approve").status shouldBe 404
+            api.get("/api/requests/$unknown").conforms("GET", request).status shouldBe 404
+            api.get("/api/requests/nonsense").conforms("GET", request).status shouldBe 400
+            approver.post("/api/requests/$unknown/approve").conforms("POST", "$request/approve").status shouldBe 404
+            approver.post("/api/requests/nonsense/approve").conforms("POST", "$request/approve").status shouldBe 400
+            approver.post("/api/requests/$unknown/reject", """{"reason":"no"}""").conforms("POST", "$request/reject").status shouldBe 404
+            api.post("/api/requests/$unknown/cancel").conforms("POST", "$request/cancel").status shouldBe 404
             api.get("/api/tenants/$unknown").conforms("GET", "/api/tenants/{id}").status shouldBe 404
             api.get("/api/tenants/nonsense").conforms("GET", "/api/tenants/{id}").status shouldBe 400
             api.post("/api/tenants/$unknown/suspend").conforms("POST", "/api/tenants/{id}/suspend").status shouldBe 404
             api.post("/api/tenants/$unknown/resume").conforms("POST", "/api/tenants/{id}/resume").status shouldBe 404
-            api.post("/api/applications", body("INVALID!")).conforms("POST", "/api/applications").status shouldBe 422
+            api
+                .post(requestTenant, """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","subdomain":"chosen"}""")
+                .conforms("POST", requestTenant)
+                .status shouldBe 422
+            api
+                .post(requestTenant, """{"companyName":"Acme","contact":"$CONTACT","plan":"HUB","subdomain":"INVALID!"}""")
+                .conforms("POST", requestTenant)
+                .status shouldBe 422
+            api
+                .post(
+                    requestTenant,
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"GOLD"}""",
+                ).conforms("POST", requestTenant)
+                .status shouldBe
+                400
         }
 
         test("a change without the CSRF token answers as the contract says") {
@@ -180,14 +227,13 @@ class OpsContractTest :
 
             forged.post("/api/tenants/${UUID.randomUUID()}/suspend").conforms("POST", "/api/tenants/{id}/suspend").status shouldBe 403
             forged.cookies.remove(CSRF_COOKIE)
-            forged
-                .put("/api/tenants/${UUID.randomUUID()}/plan", """{"plan":"HUB"}""")
-                .conforms("PUT", "/api/tenants/{id}/plan")
-                .status shouldBe 403
+            forged.post(requestTenant, body()).conforms("POST", requestTenant).status shouldBe 403
+            forged.cookies.remove(CSRF_COOKIE)
+            forged.post("/api/requests/${UUID.randomUUID()}/approve").conforms("POST", "$request/approve").status shouldBe 403
             forged.cookies.remove(CSRF_COOKIE)
             forged
-                .delete("/api/tenants/${UUID.randomUUID()}/features/GROUPS")
-                .conforms("DELETE", "/api/tenants/{id}/features/{feature}")
+                .delete("/api/tenants/${UUID.randomUUID()}/offboarding")
+                .conforms("DELETE", "/api/tenants/{id}/offboarding")
                 .status shouldBe 403
         }
 

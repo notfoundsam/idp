@@ -1,0 +1,35 @@
+package idp.audience.operator.application.command
+
+import idp.sharedkernel.bus.Command
+import idp.sharedkernel.bus.MessageHandler
+import idp.sharedkernel.bus.TransactionScope
+import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Limit
+import idp.sharedkernel.tenant.Plan
+import idp.tenancy.application.TenancyService
+import java.util.UUID
+
+/** The whole target state: a grant or an override left out goes. */
+data class RequestEntitlements(
+    val tenantId: UUID,
+    val plan: Plan,
+    val grants: Set<Feature>,
+    val overrides: Map<Limit, Long>,
+) : Command<UUID> {
+    override val transaction = TransactionScope.PLATFORM
+}
+
+class RequestEntitlementsHandler(
+    private val tenancy: TenancyService,
+) : MessageHandler<RequestEntitlements, UUID> {
+    override val messageType = RequestEntitlements::class
+
+    override fun handle(message: RequestEntitlements): UUID =
+        tenancy.requestEntitlements(
+            message.tenantId,
+            Entitlements(message.plan, message.grants, message.overrides),
+            operator(),
+            operatorIp(),
+        )
+}
