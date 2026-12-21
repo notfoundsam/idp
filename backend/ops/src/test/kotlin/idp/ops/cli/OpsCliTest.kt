@@ -316,9 +316,9 @@ class OpsCliTest :
                 err.toString().lines().map { it.trim() }.run {
                     this shouldContain "cli plan <tenant-id> <FREE|HUB>"
                     this shouldContain
-                        "cli grant <tenant-id> <CONSOLE_USERS|CUSTOM_POLICY|CUSTOM_APPS|GROUPS|OUTBOUND_SCIM|DIRECTORY_IMPORT>"
+                        "cli grant <tenant-id> <CONSOLE_USERS|CUSTOM_POLICY|CUSTOM_APPS|GROUPS|OUTBOUND_SCIM|DIRECTORY_IMPORT|CUSTOM_SUBDOMAIN>"
                     this shouldContain
-                        "cli revoke <tenant-id> <CONSOLE_USERS|CUSTOM_POLICY|CUSTOM_APPS|GROUPS|OUTBOUND_SCIM|DIRECTORY_IMPORT>"
+                        "cli revoke <tenant-id> <CONSOLE_USERS|CUSTOM_POLICY|CUSTOM_APPS|GROUPS|OUTBOUND_SCIM|DIRECTORY_IMPORT|CUSTOM_SUBDOMAIN>"
                     this shouldContain "cli limit <tenant-id> <MAX_USERS> <value|clear>"
                 }
             }

@@ -511,7 +511,7 @@ components:
       enum: [FREE, HUB]
     Feature:
       type: string
-      enum: [CONSOLE_USERS, CUSTOM_POLICY, CUSTOM_APPS, GROUPS, OUTBOUND_SCIM, DIRECTORY_IMPORT]
+      enum: [CONSOLE_USERS, CUSTOM_POLICY, CUSTOM_APPS, GROUPS, OUTBOUND_SCIM, DIRECTORY_IMPORT, CUSTOM_SUBDOMAIN]
     Limit:
       type: string
       enum: [MAX_USERS]

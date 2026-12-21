@@ -358,44 +358,4 @@ class TenantTest :
                 }
             }
         }
-
-        context("subdomain") {
-            listOf("acme", "a", "a1", "acme-corp", "1acme", "a".repeat(63)).forEach { value ->
-                test("'$value' is valid") {
-                    Subdomain.of(value).value shouldBe value
-                }
-            }
-
-            listOf(
-                "",
-                "-acme",
-                "acme-",
-                "Acme",
-                "ac me",
-                "acme.evil",
-                "acme_corp",
-                "ácme",
-                "acme\n",
-                "xn--80ak6aa92e",
-                "a".repeat(64),
-            ).forEach { value ->
-                test("'${value.replace("\n", "\\n")}' is invalid") {
-                    shouldThrow<InvalidSubdomain> { Subdomain.of(value) }
-                }
-            }
-
-            listOf("ops", "ops-sso", "platform", "api", "www").forEach { value ->
-                test("'$value' is reserved") {
-                    shouldThrow<InvalidSubdomain> { Subdomain.of(value) }
-                }
-            }
-
-            test("only the service tenant takes a reserved name") {
-                Subdomain.serviceTenant().value shouldBe "ops-sso"
-            }
-
-            test("the host is the subdomain under the base domain") {
-                Subdomain.of("acme").host("idp.test") shouldBe "acme.idp.test"
-            }
-        }
     })

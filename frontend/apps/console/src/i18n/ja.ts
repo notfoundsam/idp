@@ -107,9 +107,11 @@ export const ja: Messages<typeof en> = {
   'hub.name.CONSOLE_USERS': 'ユーザーの管理',
   'hub.name.CUSTOM_POLICY': '独自のポリシー',
   'hub.name.CUSTOM_APPS': '独自のサービス',
+  'hub.name.CUSTOM_SUBDOMAIN': '独自のアドレス',
   'hub.feature.CONSOLE_USERS': 'ここでユーザーを招待し、管理者にし、サービスに割り当てます。',
   'hub.feature.CUSTOM_POLICY': 'サインインとセッションのポリシーを選びます。',
   'hub.feature.CUSTOM_APPS': '独自のサービスを接続し、その設定を変更します。',
+  'hub.feature.CUSTOM_SUBDOMAIN': '利用開始時に、自動生成されたアドレスの代わりに組織のアドレスを選びます。',
   'hub.limitTitle': 'ユーザー数の上限に達しました',
   'hub.limit.FREE':
     '組織の招待中と有効なユーザーが無料プランの上限に達しています。Hub ではより多くのユーザーを利用できます。または、ユーザーをブロックか削除して空きを作ってください。',

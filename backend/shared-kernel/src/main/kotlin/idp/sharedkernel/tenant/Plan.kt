@@ -13,6 +13,7 @@ enum class Feature {
     GROUPS,
     OUTBOUND_SCIM,
     DIRECTORY_IMPORT,
+    CUSTOM_SUBDOMAIN,
 }
 
 enum class Limit {

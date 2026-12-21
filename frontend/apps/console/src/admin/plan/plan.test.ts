@@ -35,8 +35,10 @@ describe('the Plan page', () => {
       ['CONSOLE_USERS', 'In Hub'],
       ['CUSTOM_POLICY', 'In Hub'],
       ['CUSTOM_APPS', 'In Hub'],
+      ['CUSTOM_SUBDOMAIN', 'In Hub'],
     ])
     expect(wrapper.text()).toContain(en('hub.feature.CUSTOM_POLICY'))
+    expect(wrapper.text()).toContain(en('hub.name.CUSTOM_SUBDOMAIN'))
     expect(users(wrapper).text()).toContain('12 of 100')
     expect(users(wrapper).attributes('data-state')).toBe('normal')
     expect(wrapper.findAll('input, select, textarea, form')).toHaveLength(0)
@@ -50,16 +52,18 @@ describe('the Plan page', () => {
       ['CONSOLE_USERS', 'included'],
       ['CUSTOM_POLICY', 'included'],
       ['CUSTOM_APPS', 'included'],
+      ['CUSTOM_SUBDOMAIN', 'included'],
     ])
     for (const hidden of ['GROUPS', 'OUTBOUND_SCIM', 'DIRECTORY_IMPORT']) expect(wrapper.html()).not.toContain(hidden)
   })
 
   test('shows a feature granted on top of FREE as included, and not one the console does not know', async () => {
-    const { wrapper } = await planOf({ ...FREE, features: ['CUSTOM_APPS', 'TELEPATHY' as Feature] })
+    const { wrapper } = await planOf({ ...FREE, features: ['CUSTOM_APPS', 'CUSTOM_SUBDOMAIN', 'TELEPATHY' as Feature] })
     expect(features(wrapper)).toEqual([
       ['CONSOLE_USERS', 'In Hub'],
       ['CUSTOM_POLICY', 'In Hub'],
       ['CUSTOM_APPS', 'included'],
+      ['CUSTOM_SUBDOMAIN', 'included'],
     ])
     expect(wrapper.html()).not.toContain('TELEPATHY')
   })
