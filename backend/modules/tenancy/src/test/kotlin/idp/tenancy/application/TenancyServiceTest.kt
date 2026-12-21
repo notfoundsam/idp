@@ -27,6 +27,8 @@ import idp.tenancy.domain.ForbiddenTenantChange
 import idp.tenancy.domain.InvalidApplication
 import idp.tenancy.domain.InvalidRequest
 import idp.tenancy.domain.InvalidSubdomain
+import idp.tenancy.domain.PendingRequestExists
+import idp.tenancy.domain.StaleEntitlements
 import idp.tenancy.domain.SubdomainTaken
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -166,8 +168,8 @@ private class Platform {
         return tenantOf(application)
     }
 
-    fun active(): UUID {
-        val tenant = approved()
+    fun active(subdomain: String = "acme"): UUID {
+        val tenant = approved(subdomain)
         worker.startProvisioning(tenant)
         worker.recordProvisioningStep(tenant, "keys", KEK)
         worker.activate(tenant)
@@ -727,6 +729,352 @@ class TenancyServiceTest :
                     ops.requests("CANCELLED", 2).single().requiredApprovals shouldBe 2
                     ops.requests("APPROVED", 2).shouldBeEmpty()
                     shouldThrow<InvalidRequest> { ops.requests("pending", 2) }
+                }
+            }
+        }
+
+        context("entitlement request") {
+            val hub = Entitlements(Plan.HUB, overrides = mapOf(Limit.MAX_USERS to 1_000L))
+
+            fun Platform.requestEntitlements(
+                tenant: UUID,
+                target: Entitlements = hub,
+            ): UUID = ops.requestEntitlements(tenant, target, OPERATOR, IP)
+
+            test("keeps the entitlements of now as its origin and changes nothing yet") {
+                Platform().run {
+                    val tenant = active()
+                    val version = ops.tenant(tenant).shouldNotBeNull().version
+
+                    val id = requestEntitlements(tenant)
+
+                    val view = requestOf(id)
+                    view.kind shouldBe "ENTITLEMENTS"
+                    view.status shouldBe "PENDING"
+                    view.tenantId shouldBe tenant
+                    view.from shouldBe Entitlements(Plan.FREE)
+                    view.to shouldBe hub
+                    view.contactDomain.shouldBeNull()
+                    view.subdomain.shouldBeNull()
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
+                    ops.tenant(tenant).shouldNotBeNull().version shouldBe version
+                    audit.changes.last() shouldBe
+                        AuditRecord(
+                            OPERATOR,
+                            "tenant.request_submitted",
+                            AuditTarget.tenantRequest(id, tenant),
+                            IP,
+                            mapOf("kind" to "ENTITLEMENTS"),
+                        )
+                }
+            }
+
+            test("one approval applies it with one version bump, one event and a record per changed item") {
+                Platform().run {
+                    val tenant = active()
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR)
+                    val version = ops.tenant(tenant).shouldNotBeNull().version
+                    val published = events(tenant)
+                    val target = Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN, Feature.OUTBOUND_SCIM))
+                    val id = requestEntitlements(tenant, target)
+                    audit.changes.clear()
+
+                    ops.approveRequest(id, BOB, 1, IP)
+
+                    worker.entitlements(tenant) shouldBe target
+                    ops.tenant(tenant).shouldNotBeNull().version shouldBe version + 1
+                    events(tenant) shouldBe published + TenancyEvents.ENTITLEMENTS_CHANGED
+                    requestOf(id).status shouldBe "APPROVED"
+                    val origin = mapOf("request_id" to "$id", "author" to "alice")
+                    audit.changes.shouldContainExactly(
+                        AuditRecord(
+                            BOB,
+                            "tenant.request_approved",
+                            AuditTarget.tenantRequest(id, tenant),
+                            IP,
+                            mapOf("kind" to "ENTITLEMENTS", "approvals" to "1", "required" to "1"),
+                        ),
+                        AuditRecord(
+                            BOB,
+                            "tenant.feature_granted",
+                            AuditTarget.tenant(tenant),
+                            IP,
+                            mapOf("feature" to "OUTBOUND_SCIM") + origin,
+                        ),
+                        AuditRecord(
+                            BOB,
+                            "tenant.feature_granted",
+                            AuditTarget.tenant(tenant),
+                            IP,
+                            mapOf("feature" to "CUSTOM_SUBDOMAIN") + origin,
+                        ),
+                        AuditRecord(
+                            BOB,
+                            "tenant.feature_grant_revoked",
+                            AuditTarget.tenant(tenant),
+                            IP,
+                            mapOf("feature" to "GROUPS") + origin,
+                        ),
+                        AuditRecord(
+                            BOB,
+                            "tenant.limit_override_cleared",
+                            AuditTarget.tenant(tenant),
+                            IP,
+                            mapOf("limit" to "MAX_USERS") + origin,
+                        ),
+                    )
+                }
+            }
+
+            test("a plan change and an override are recorded with where they came from") {
+                Platform().run {
+                    val tenant = active()
+                    val id = requestEntitlements(tenant)
+                    audit.changes.clear()
+
+                    ops.approveRequest(id, BOB, 1)
+
+                    planOf(tenant) shouldBe "HUB"
+                    worker.entitlements(tenant) shouldBe hub
+                    audit.changes.drop(1).map { it.action to it.details - "request_id" - "author" }.shouldContainExactly(
+                        "tenant.plan_changed" to mapOf("from" to "FREE", "to" to "HUB"),
+                        "tenant.limit_overridden" to mapOf("limit" to "MAX_USERS", "from" to "100", "to" to "1000"),
+                    )
+                }
+            }
+
+            test("with N = 2 the first approval changes nothing and the second applies it") {
+                Platform().run {
+                    val tenant = active()
+                    val id = requestEntitlements(tenant)
+                    val published = events(tenant)
+
+                    ops.approveRequest(id, BOB, 2)
+
+                    requestOf(id, 2).status shouldBe "PENDING"
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
+                    events(tenant) shouldBe published
+
+                    ops.approveRequest(id, CAROL, 2)
+
+                    requestOf(id, 2).status shouldBe "APPROVED"
+                    worker.entitlements(tenant) shouldBe hub
+                    events(tenant) shouldBe published + TenancyEvents.ENTITLEMENTS_CHANGED
+                    audit.changes
+                        .filter { it.action == "tenant.plan_changed" }
+                        .single()
+                        .actor shouldBe CAROL
+                }
+            }
+
+            test("entitlements changed since the submit refuse the approval as a conflict and keep it pending") {
+                Platform().run {
+                    val tenant = active()
+                    val id = requestEntitlements(tenant)
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    val version = ops.tenant(tenant).shouldNotBeNull().version
+                    audit.changes.clear()
+
+                    shouldThrow<StaleEntitlements> { ops.approveRequest(id, BOB, 1) }
+
+                    val view = requestOf(id)
+                    view.status shouldBe "PENDING"
+                    view.approvals.shouldBeEmpty()
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
+                    ops.tenant(tenant).shouldNotBeNull().version shouldBe version
+                    actions() shouldNotContain "tenant.plan_changed"
+                }
+            }
+
+            test("a target equal to the current state is refused") {
+                Platform().run {
+                    val tenant = active()
+                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+
+                    shouldThrow<InvalidRequest> { requestEntitlements(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS))) }
+
+                    count("tenant_requests") shouldBe 0
+                }
+            }
+
+            test("a grant its target plan already has is refused") {
+                Platform().run {
+                    val tenant = active()
+
+                    shouldThrow<InvalidRequest> { requestEntitlements(tenant, Entitlements(Plan.HUB, setOf(Feature.GROUPS))) }
+
+                    count("tenant_requests") shouldBe 0
+                }
+            }
+
+            test("a second pending request of the same tenant is refused, until the first is decided") {
+                Platform().run {
+                    val tenant = active()
+                    val first = requestEntitlements(tenant)
+
+                    shouldThrow<PendingRequestExists> { requestEntitlements(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS))) }
+
+                    ops.rejectRequest(first, "Wrong plan", BOB)
+                    requestOf(requestEntitlements(tenant)).status shouldBe "PENDING"
+                    requestOf(requestEntitlements(active("globex"))).status shouldBe "PENDING"
+                }
+            }
+
+            test("a suspended tenant may ask for a change") {
+                Platform().run {
+                    val tenant = active().also { ops.suspend(it, OPERATOR) }
+
+                    ops.approveRequest(requestEntitlements(tenant), BOB, 1)
+
+                    worker.entitlements(tenant) shouldBe hub
+                }
+            }
+
+            test("the service tenant, a tenant not yet active and an offboarding tenant are refused at submit") {
+                Platform().run {
+                    val offboarding = active().also { ops.suspend(it, OPERATOR) }
+                    ops.startOffboarding(offboarding, OPERATOR)
+
+                    shouldThrow<ForbiddenTenantChange> { requestEntitlements(serviceTenant(), Entitlements(Plan.FREE)) }
+                    shouldThrow<ForbiddenTenantChange> { requestEntitlements(approved("globex")) }
+                    shouldThrow<ForbiddenTenantChange> { requestEntitlements(offboarding) }
+                    shouldThrow<TenancyNotFound> { requestEntitlements(UUID.randomUUID()) }
+
+                    count("tenant_requests") shouldBe 0
+                }
+            }
+
+            test("a tenant that started offboarding after the submit refuses the approval") {
+                Platform().run {
+                    val tenant = active()
+                    val id = requestEntitlements(tenant)
+                    ops.suspend(tenant, OPERATOR)
+                    ops.startOffboarding(tenant, OPERATOR)
+
+                    shouldThrow<ForbiddenTenantChange> { ops.approveRequest(id, BOB, 1) }
+
+                    requestOf(id).status shouldBe "PENDING"
+                }
+            }
+        }
+
+        context("re-invite request") {
+            fun Platform.requestReinvite(
+                tenant: UUID,
+                contact: String = CONTACT,
+            ): UUID = ops.requestReinvite(tenant, contact, OPERATOR, IP)
+
+            fun Platform.reinviteEvents(): List<Map<String, Any?>> =
+                sql.queryForList(
+                    "SELECT aggregate_type, aggregate_id, tenant_id, payload::text AS payload FROM platform.outbox WHERE event_type = ?",
+                    TenancyEvents.ADMIN_REINVITE_REQUESTED,
+                )
+
+            test("seals the contact, keeps its domain and publishes nothing yet") {
+                Platform().run {
+                    val tenant = active()
+
+                    val id = requestReinvite(tenant)
+
+                    val view = requestOf(id)
+                    view.kind shouldBe "REINVITE"
+                    view.tenantId shouldBe tenant
+                    view.contactDomain shouldBe "acme.example"
+                    view.from.shouldBeNull()
+                    view.to.shouldBeNull()
+                    requestCiphertext(id).shouldNotBeNull().decodeToString() shouldNotContain CONTACT
+                    reinviteEvents().shouldBeEmpty()
+                    audit.changes.last() shouldBe
+                        AuditRecord(
+                            OPERATOR,
+                            "tenant.request_submitted",
+                            AuditTarget.tenantRequest(id, tenant),
+                            IP,
+                            mapOf(
+                                "kind" to "REINVITE",
+                            ),
+                        )
+                }
+            }
+
+            test("one approval publishes the event under the request and audits it as a direct re-invite, with the request") {
+                Platform().run {
+                    val tenant = active()
+                    val id = requestReinvite(tenant)
+                    audit.changes.clear()
+
+                    ops.approveRequest(id, BOB, 1, IP)
+
+                    val event = reinviteEvents().single()
+                    event["aggregate_type"] shouldBe TenancyEvents.REINVITE_AGGREGATE
+                    event["aggregate_id"] shouldBe id
+                    event["tenant_id"] shouldBe tenant
+                    event["payload"].toString() shouldNotContain CONTACT
+                    requestOf(id).status shouldBe "APPROVED"
+                    audit.changes.last() shouldBe
+                        AuditRecord(
+                            BOB,
+                            "tenant.admin_reinvite_requested",
+                            AuditTarget.tenant(tenant),
+                            IP,
+                            mapOf("request_id" to "$id", "author" to "alice"),
+                        )
+                    audit.changes.toString() shouldNotContain CONTACT
+                }
+            }
+
+            test("with N = 2 only the second approval publishes the event") {
+                Platform().run {
+                    val id = requestReinvite(active())
+
+                    ops.approveRequest(id, BOB, 2)
+                    reinviteEvents().shouldBeEmpty()
+
+                    ops.approveRequest(id, CAROL, 2)
+                    reinviteEvents().single()["aggregate_id"] shouldBe id
+                }
+            }
+
+            test("two may wait for one tenant at once, and each publishes its own event") {
+                Platform().run {
+                    val tenant = active()
+                    val first = requestReinvite(tenant)
+                    val second = requestReinvite(tenant, "other@acme.example")
+
+                    ops.approveRequest(first, BOB, 1)
+                    ops.approveRequest(second, BOB, 1)
+
+                    reinviteEvents().map { it["aggregate_id"] }.shouldContainExactlyInAnyOrder(first, second)
+                }
+            }
+
+            test("a tenant that is not active, a missing tenant and a contact that is no address are refused at submit") {
+                Platform().run {
+                    val suspended = active().also { ops.suspend(it, OPERATOR) }
+
+                    shouldThrow<ForbiddenTenantChange> { requestReinvite(suspended) }
+                    shouldThrow<ForbiddenTenantChange> { requestReinvite(approved("globex")) }
+                    shouldThrow<TenancyNotFound> { requestReinvite(UUID.randomUUID()) }
+                    shouldThrow<InvalidApplication> { requestReinvite(active("initech"), "not an address") }
+
+                    count("tenant_requests") shouldBe 0
+                }
+            }
+
+            test("a tenant suspended after the submit refuses the approval and publishes nothing") {
+                Platform().run {
+                    val tenant = active()
+                    val id = requestReinvite(tenant)
+                    ops.suspend(tenant, OPERATOR)
+                    audit.changes.clear()
+
+                    shouldThrow<ForbiddenTenantChange> { ops.approveRequest(id, BOB, 1) }
+
+                    requestOf(id).status shouldBe "PENDING"
+                    requestOf(id).approvals.shouldBeEmpty()
+                    reinviteEvents().shouldBeEmpty()
+                    actions() shouldNotContain "tenant.admin_reinvite_requested"
                 }
             }
         }

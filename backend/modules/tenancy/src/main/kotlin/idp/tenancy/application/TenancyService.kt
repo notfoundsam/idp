@@ -25,6 +25,7 @@ import idp.tenancy.domain.EntitlementChange
 import idp.tenancy.domain.InvalidRequest
 import idp.tenancy.domain.Reinvite
 import idp.tenancy.domain.RequestStatus
+import idp.tenancy.domain.StaleEntitlements
 import idp.tenancy.domain.Subdomain
 import idp.tenancy.domain.SubdomainTaken
 import idp.tenancy.domain.Tenant
@@ -173,9 +174,41 @@ class TenancyService(
                     contacts,
                     clock.instant(),
                 )
-            requests.add(dsl, request)
-            audit.recordChange(AuditRecord(actor, REQUEST_SUBMITTED, request.auditTarget(), ip, mapOf("kind" to request.kind.name)))
-            request.id
+            submitRequest(dsl, request, actor, ip)
+        }
+
+    /** The request keeps the entitlements of now, so its approval fails if anything changes them in between. */
+    fun requestEntitlements(
+        tenantId: UUID,
+        target: Entitlements,
+        actor: Actor.Operator,
+        ip: String? = null,
+    ): UUID =
+        transaction.execute { dsl ->
+            val tenant = load(dsl, tenantId).apply { ensureEntitlementsChangeable() }
+            val request =
+                TenantRequest.entitlementChange(
+                    UUID.randomUUID(),
+                    actor.name,
+                    tenant.id,
+                    tenant.entitlements,
+                    target,
+                    clock.instant(),
+                )
+            submitRequest(dsl, request, actor, ip)
+        }
+
+    /** Several may wait for one tenant at once. The tenant must still be active when the last approval applies it. */
+    fun requestReinvite(
+        tenantId: UUID,
+        contact: String,
+        actor: Actor.Operator,
+        ip: String? = null,
+    ): UUID =
+        transaction.execute { dsl ->
+            val tenant = load(dsl, tenantId).apply { ensureActive() }
+            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, clock.instant())
+            submitRequest(dsl, request, actor, ip)
         }
 
     /**
@@ -549,6 +582,17 @@ class TenancyService(
         subdomain: Subdomain,
     ) = !tenants.domainExists(dsl, subdomain.host(baseDomain)) && !requests.pendingCreationExists(dsl, subdomain)
 
+    private fun submitRequest(
+        dsl: DSLContext,
+        request: TenantRequest,
+        actor: Actor.Operator,
+        ip: String?,
+    ): UUID {
+        requests.add(dsl, request)
+        audit.recordChange(AuditRecord(actor, REQUEST_SUBMITTED, request.auditTarget(), ip, mapOf("kind" to request.kind.name)))
+        return request.id
+    }
+
     private fun decide(
         id: UUID,
         actor: Actor.Operator,
@@ -582,8 +626,44 @@ class TenancyService(
                 publish(dsl, tenant, tenant.version, TenancyEvents.APPROVED)
                 audit.recordChange(AuditRecord(actor, APPROVED, AuditTarget.tenant(tenant.id), ip, origin))
             }
-            is EntitlementChange, is Reinvite -> error("Request ${request.id} of kind ${request.kind} cannot be applied yet")
+            is EntitlementChange -> {
+                val tenant = load(dsl, checkNotNull(request.tenantId))
+                if (tenant.entitlements != payload.from) throw StaleEntitlements(tenant.id)
+                tenant.replaceEntitlements(payload.to)
+                publish(dsl, tenant, tenants.saveEntitlements(dsl, tenant, payload.from), TenancyEvents.ENTITLEMENTS_CHANGED)
+                entitlementRecords(payload.from, payload.to).forEach { (action, details) ->
+                    audit.recordChange(AuditRecord(actor, action, AuditTarget.tenant(tenant.id), ip, details + origin))
+                }
+            }
+            is Reinvite -> {
+                val tenant = load(dsl, checkNotNull(request.tenantId)).apply { ensureActive() }
+                TenantContext.with(TenantContext(tenant.id, tenant.kekUri)) {
+                    val event = NewEvent(TenancyEvents.REINVITE_AGGREGATE, request.id, 0, TenancyEvents.ADMIN_REINVITE_REQUESTED)
+                    outbox.publish(dsl, event)
+                }
+                audit.recordChange(AuditRecord(actor, TenancyEvents.ADMIN_REINVITE_REQUESTED, AuditTarget.tenant(tenant.id), ip, origin))
+            }
         }
+    }
+
+    /** One record per changed item, with the detail keys of the direct changes, so the journal reads the same either way. */
+    private fun entitlementRecords(
+        from: Entitlements,
+        to: Entitlements,
+    ): List<Pair<String, Map<String, String>>> {
+        val records = mutableListOf<Pair<String, Map<String, String>>>()
+        if (from.plan != to.plan) records += PLAN_CHANGED to mapOf("from" to from.plan.name, "to" to to.plan.name)
+        (to.grants - from.grants).sorted().forEach { records += FEATURE_GRANTED to mapOf("feature" to it.name) }
+        (from.grants - to.grants).sorted().forEach { records += FEATURE_GRANT_REVOKED to mapOf("feature" to it.name) }
+        to.overrides
+            .filter { (limit, value) -> from.overrides[limit] != value }
+            .toSortedMap()
+            .forEach { (limit, value) ->
+                val before = from.limit(limit)?.toString() ?: UNLIMITED
+                records += LIMIT_OVERRIDDEN to mapOf("limit" to limit.name, "from" to before, "to" to value.toString())
+            }
+        (from.overrides.keys - to.overrides.keys).sorted().forEach { records += LIMIT_OVERRIDE_CLEARED to mapOf("limit" to it.name) }
+        return records
     }
 
     private fun TenantRequest.auditTarget() = AuditTarget.tenantRequest(id, tenantId)

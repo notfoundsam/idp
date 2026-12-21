@@ -143,10 +143,17 @@ internal class Tenant(
 
     fun clearLimitOverride(limit: Limit) = changeEntitlements { copy(overrides = overrides - limit) }
 
+    /** Plan, grants and overrides at once, as an approved request decided them. */
+    fun replaceEntitlements(target: Entitlements) = changeEntitlements { target }
+
     /** Operators sign in through the service tenant, so it keeps every feature for good. */
-    private fun changeEntitlements(change: Entitlements.() -> Entitlements) {
+    fun ensureEntitlementsChangeable() {
         if (service) throw ForbiddenTenantChange("The service tenant keeps its plan")
         if (status != ACTIVE && status != SUSPENDED) throw ForbiddenTenantChange("A tenant in $status keeps its plan")
+    }
+
+    private fun changeEntitlements(change: Entitlements.() -> Entitlements) {
+        ensureEntitlementsChangeable()
         entitlements = entitlements.change()
     }
 

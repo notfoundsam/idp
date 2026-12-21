@@ -25,6 +25,11 @@ class PendingRequestExists(
     tenantId: UUID,
 ) : Conflict("Tenant $tenantId already has a pending entitlement request")
 
+/** The tenant's entitlements moved since the request was submitted, so its target no longer says what the approvers saw. */
+class StaleEntitlements(
+    tenantId: UUID,
+) : Conflict("The entitlements of tenant $tenantId changed since the request was submitted")
+
 internal enum class RequestKind {
     CREATE,
     ENTITLEMENTS,
