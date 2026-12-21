@@ -1,10 +1,15 @@
 package idp.ops
 
+import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.KeyManagementService
 import idp.sharedkernel.crypto.KeyManagementUnavailableException
 import idp.sharedkernel.migration.TenantSchema
+import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.testing.Plaintext
 import idp.sharedkernel.testing.scan
+import idp.tenancy.application.TenancyService
+import idp.tenancy.application.TenantCreation
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -17,6 +22,7 @@ import org.springframework.boot.runApplication
 import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.JdbcTemplate
 import java.sql.SQLException
+import java.util.UUID
 
 /** A typo in a table name fails as bad SQL too, so only this state proves that a right is missing. */
 private const val INSUFFICIENT_PRIVILEGE = "42501"
@@ -33,6 +39,12 @@ class OpsAccessBoundaryTest :
         fun denied(block: () -> Unit) {
             (shouldThrow<DataAccessException>(block).cause as SQLException).sqlState shouldBe INSUFFICIENT_PRIVILEGE
         }
+
+        /** Through the service of `ops`, which seals the contact with the platform KEK, until the API takes requests. */
+        fun requestCreation(): UUID =
+            application
+                .getBean(TenancyService::class.java)
+                .submitCreation(TenantCreation("Acme", null, null, CONTACT, Entitlements(Plan.FREE)), Actor.Operator("alice"))
 
         context("tenant schemas") {
             val tenant = environment.database.tenantSchema()
@@ -94,6 +106,29 @@ class OpsAccessBoundaryTest :
                 denied { runtime.update("UPDATE platform.tenant_applications SET contact_mask = NULL") }
             }
 
+            test("ops_runtime reads the domain of the contact of a request") {
+                val id = requestCreation()
+
+                runtime.queryForObject(
+                    "SELECT contact_domain FROM platform.tenant_requests WHERE id = ?",
+                    String::class.java,
+                    id,
+                ) shouldBe "acme.example"
+            }
+
+            test("ops_runtime cannot read the ciphertext of a request") {
+                requestCreation()
+
+                denied { runtime.queryForList("SELECT contact_ciphertext FROM platform.tenant_requests") }
+                denied { runtime.queryForList("SELECT * FROM platform.tenant_requests") }
+            }
+
+            test("ops_runtime cannot overwrite or erase the contact of a request") {
+                denied { runtime.update("UPDATE platform.tenant_requests SET contact_ciphertext = NULL") }
+                denied { runtime.update("UPDATE platform.tenant_requests SET contact_domain = NULL") }
+                denied { runtime.update("DELETE FROM platform.tenant_requests") }
+            }
+
             test("ops_runtime can leave the address of a new admin and cannot read one back") {
                 denied { runtime.queryForList("SELECT * FROM platform.admin_reinvites") }
                 denied { runtime.queryForList("SELECT contact_ciphertext FROM platform.admin_reinvites") }
@@ -141,7 +176,8 @@ class OpsAccessBoundaryTest :
                 response.body.lowercase() shouldNotContain "kek"
             }
 
-            test("no table keeps a contact in clear, of an application or of a new admin") {
+            test("no table keeps a contact in clear, of an application, a request or a new admin") {
+                requestCreation()
                 val tenant = api.tenantOf(api.submit("stored"))
                 environment.sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
                 api.post("/api/tenants/$tenant/admin-reinvite", """{"contact":"$CONTACT"}""").status shouldBe 202
@@ -150,6 +186,7 @@ class OpsAccessBoundaryTest :
 
                 stored.findings.shouldBeEmpty()
                 stored.rows.getValue("platform.tenant_applications") shouldBeGreaterThan 0
+                stored.rows.getValue("platform.tenant_requests") shouldBeGreaterThan 0
                 stored.rows.getValue("platform.admin_reinvites") shouldBeGreaterThan 0
                 stored.rows.getValue("platform.operator_audit") shouldBeGreaterThan 0
             }

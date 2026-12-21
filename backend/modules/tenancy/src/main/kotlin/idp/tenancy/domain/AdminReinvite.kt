@@ -12,8 +12,6 @@ internal class AdminReinvite(
     val tenantId: UUID,
     val contactCiphertext: ByteArray,
 ) {
-    fun contact(cipher: FieldCipher): String = cipher.decrypt(contactCiphertext, FieldContext(REINVITE_CONTACT_FIELD, id)).decodeToString()
-
     companion object {
         fun requested(
             id: UUID,

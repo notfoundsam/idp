@@ -309,6 +309,52 @@ class TenantRequestTest :
             }
         }
 
+        context("the bootstrap of the service tenant") {
+            fun bootstrap() =
+                TenantRequest.creation(
+                    UUID.randomUUID(),
+                    "cli",
+                    "Platform",
+                    null,
+                    Subdomain.serviceTenant(),
+                    CONTACT,
+                    Entitlements(Plan.HUB),
+                    cipher,
+                    NOW,
+                )
+
+            test("approves the request of the service tenant without approvals") {
+                val request = bootstrap()
+
+                request.approveAsBootstrap("cli", LATER)
+
+                request.status shouldBe RequestStatus.APPROVED
+                request.decidedBy shouldBe "cli"
+                request.decidedAt shouldBe LATER
+                request.approvals.shouldBeEmpty()
+                request.linkTenant(UUID.randomUUID())
+            }
+
+            test("refuses any other request") {
+                val customer = creation()
+                val change = pending()
+
+                shouldThrow<ForbiddenRequestChange> { customer.approveAsBootstrap("cli", LATER) }
+                shouldThrow<ForbiddenRequestChange> { change.approveAsBootstrap("cli", LATER) }
+
+                customer.status shouldBe RequestStatus.PENDING
+                change.status shouldBe RequestStatus.PENDING
+            }
+
+            test("refuses a decided request") {
+                val request = bootstrap().apply { cancel("cli", NOW) }
+
+                shouldThrow<ForbiddenRequestChange> { request.approveAsBootstrap("cli", LATER) }
+
+                request.status shouldBe RequestStatus.CANCELLED
+            }
+        }
+
         context("link the tenant") {
             test("an approved creation links its new tenant once") {
                 val request = creation().apply { approve("bob", required = 1, NOW) }

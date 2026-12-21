@@ -27,31 +27,17 @@ internal class TenantApplication(
     val tenantId: UUID,
     val companyName: String,
     val subdomain: Subdomain,
-    contactCiphertext: ByteArray?,
-    contactMask: String?,
+    val contactCiphertext: ByteArray?,
+    val contactMask: String?,
     status: ApplicationStatus,
     val version: Long,
 ) {
-    var contactCiphertext = contactCiphertext
-        private set
-    var contactMask = contactMask
-        private set
     var status = status
         private set
 
     fun approve() {
         if (status != ApplicationStatus.SUBMITTED) throw ForbiddenTenantChange("Application $id is already $status")
         status = ApplicationStatus.APPROVED
-    }
-
-    /** Null once the tenant is active. */
-    fun contact(cipher: FieldCipher): String? =
-        contactCiphertext?.let { cipher.decrypt(it, FieldContext(APPLICATION_CONTACT_FIELD, id)).decodeToString() }
-
-    /** The mask goes too: it still names the person and the mailbox of the company. */
-    fun eraseContact() {
-        contactCiphertext = null
-        contactMask = null
     }
 
     companion object {

@@ -72,8 +72,7 @@ class OpsServiceProviderHandlerTest :
             mailpit.close()
         }
 
-        val application = environment.operatorService().bootstrapServiceTenant("Platform", OPERATOR_EMAIL, Actor.Operator("alice"))
-        val tenantId = checkNotNull(environment.operatorService().application(application)).tenantId
+        val tenantId = environment.operatorService().bootstrapServiceTenant("Platform", OPERATOR_EMAIL, Actor.Operator("alice")).tenantId
 
         suspend fun serviceTenant(): TenantContext {
             lateinit var tenant: TenantContext

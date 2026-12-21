@@ -293,7 +293,7 @@ class OpsApiTest :
             test("the service tenant keeps its plan") {
                 val bus = application.getBean(CommandBus::class.java)
                 val cli = Principal(Actor.Operator("bootstrap"), OperatorSecurityConfig.OPERATOR_CLI)
-                val tenant = api.tenantOf(SecurityContext.with(cli) { bus.dispatch(BootstrapServiceTenant("Platform", CONTACT)) })
+                val tenant = SecurityContext.with(cli) { bus.dispatch(BootstrapServiceTenant("Platform", CONTACT)) }.tenantId
                 activate(tenant)
 
                 changes.values.map { it(tenant).status } shouldBe List(changes.size) { 422 }

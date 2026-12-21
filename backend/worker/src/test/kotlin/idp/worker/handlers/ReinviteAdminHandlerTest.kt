@@ -32,6 +32,7 @@ import kotlin.time.Duration.Companion.seconds
 
 private const val ADMIN = "new.admin@acme.test"
 private val OPERATOR = Actor.Operator("alice")
+private val APPROVER = Actor.Operator("bob")
 private val TOKEN = Regex("""#token=([\w-]+)""")
 
 private fun WorkerEnvironment.tenant(context: ConfigurableApplicationContext): TenantContext {
@@ -89,9 +90,14 @@ class ReinviteAdminHandlerTest :
             return user
         }
 
-        fun reinvites(tenant: TenantContext): Int =
+        /** Submitted by one operator and approved by another, which publishes the event under the request. */
+        fun reinvite(tenant: TenantContext): UUID =
+            operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR).also { operator.approveRequest(it, APPROVER, 1) }
+
+        /** Re-invite requests of [tenant] that still hold a contact. */
+        fun contacts(tenant: TenantContext): Int =
             environment.jdbc.queryForObject(
-                "SELECT count(*) FROM platform.admin_reinvites WHERE tenant_id = ?",
+                "SELECT count(*) FROM platform.tenant_requests WHERE tenant_id = ? AND (contact_ciphertext IS NOT NULL OR contact_domain IS NOT NULL)",
                 Int::class.java,
                 tenant.tenantId,
             )!!
@@ -99,7 +105,7 @@ class ReinviteAdminHandlerTest :
         test("a new address becomes an invited admin who gets the usual mail, and the contact is erased") {
             val tenant = environment.tenant(context)
 
-            operator.requestAdminReinvite(tenant.tenantId, ADMIN, OPERATOR)
+            reinvite(tenant)
 
             val mail = mails(1).single()
             mail.to.shouldContainExactly(ADMIN)
@@ -107,7 +113,35 @@ class ReinviteAdminHandlerTest :
             val user = TenantContext.with(tenant) { identity.findByEmail(ADMIN) }.shouldNotBeNull()
             user.role shouldBe UserRole.TENANT_ADMIN
             user.status shouldBe UserStatus.INVITED
-            eventually(30.seconds) { reinvites(tenant) shouldBe 0 }
+            eventually(30.seconds) { contacts(tenant) shouldBe 0 }
+        }
+
+        test("the request stays as history once its contact is erased") {
+            val tenant = environment.tenant(context)
+
+            val request = reinvite(tenant)
+
+            mails(1)
+            eventually(30.seconds) { contacts(tenant) shouldBe 0 }
+            environment.jdbc.queryForObject(
+                "SELECT status FROM platform.tenant_requests WHERE id = ?",
+                String::class.java,
+                request,
+            ) shouldBe "APPROVED"
+        }
+
+        test("a pending request publishes nothing and keeps its contact") {
+            val tenant = environment.tenant(context)
+
+            operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR)
+
+            environment.jdbc.queryForObject(
+                "SELECT count(*) FROM platform.outbox WHERE tenant_id = ? AND event_type = ?",
+                Int::class.java,
+                tenant.tenantId,
+                TenancyEvents.ADMIN_REINVITE_REQUESTED,
+            ) shouldBe 0
+            contacts(tenant) shouldBe 1
         }
 
         test("a first admin whose link expired gets a new one on the same account") {
@@ -116,7 +150,7 @@ class ReinviteAdminHandlerTest :
             val expired = tokenOf(mails(1).single())
             mailpit.clear()
 
-            operator.requestAdminReinvite(tenant.tenantId, ADMIN, OPERATOR)
+            reinvite(tenant)
 
             val fresh = tokenOf(mails(1).single())
             TenantContext.with(tenant) { identity.invitationOwner(expired) }.shouldBeNull()
@@ -138,7 +172,7 @@ class ReinviteAdminHandlerTest :
             )
             TenantContext.with(tenant) { authentication.resolveSession(session) }.shouldNotBeNull()
 
-            operator.requestAdminReinvite(tenant.tenantId, ADMIN, OPERATOR)
+            reinvite(tenant)
 
             val invitation = tokenOf(mails(1).single())
             TenantContext.with(tenant) { identity.user(admin) }.shouldNotBeNull().status shouldBe UserStatus.INVITED
@@ -150,7 +184,7 @@ class ReinviteAdminHandlerTest :
             val tenant = environment.tenant(context)
             tenant.active(ADMIN)
 
-            operator.requestAdminReinvite(tenant.tenantId, ADMIN, OPERATOR)
+            reinvite(tenant)
 
             mails(1)
             val actors =
@@ -164,7 +198,7 @@ class ReinviteAdminHandlerTest :
         test("the address stays out of the outbox and the audit of the operator") {
             val tenant = environment.tenant(context)
 
-            operator.requestAdminReinvite(tenant.tenantId, ADMIN, OPERATOR)
+            reinvite(tenant)
 
             environment.jdbc
                 .queryForList("SELECT payload::text FROM platform.outbox WHERE tenant_id = ?", String::class.java, tenant.tenantId)
@@ -177,9 +211,9 @@ class ReinviteAdminHandlerTest :
 
         test("a repeated event finds no contact and sends nothing") {
             val tenant = environment.tenant(context)
-            operator.requestAdminReinvite(tenant.tenantId, ADMIN, OPERATOR)
+            val request = reinvite(tenant)
             mails(1)
-            eventually(30.seconds) { reinvites(tenant) shouldBe 0 }
+            eventually(30.seconds) { contacts(tenant) shouldBe 0 }
             mailpit.clear()
             val handler = context.getBean(ReinviteAdminHandler::class.java)
             val event =
@@ -187,7 +221,7 @@ class ReinviteAdminHandlerTest :
                     UUID.randomUUID(),
                     tenant.tenantId,
                     TenancyEvents.REINVITE_AGGREGATE,
-                    UUID.randomUUID(),
+                    request,
                     0,
                     TenancyEvents.ADMIN_REINVITE_REQUESTED,
                     UUID.randomUUID(),

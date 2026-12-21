@@ -145,6 +145,13 @@ private class Platform {
 
     fun count(table: String): Int? = sql.queryForObject("SELECT count(*) FROM platform.$table", Int::class.java)
 
+    fun requestsOf(kind: String): Int? =
+        sql.queryForObject("SELECT count(*) FROM platform.tenant_requests WHERE kind = ?", Int::class.java, kind)
+
+    /** The creation request of [tenant], which links it once approved. */
+    fun creationOf(tenant: UUID): UUID =
+        sql.queryForObject("SELECT id FROM platform.tenant_requests WHERE tenant_id = ? AND kind = 'CREATE'", UUID::class.java, tenant)!!
+
     fun requestCiphertext(id: UUID): ByteArray? =
         sql.queryForObject("SELECT contact_ciphertext FROM platform.tenant_requests WHERE id = ?", ByteArray::class.java, id)
 
@@ -168,21 +175,23 @@ private class Platform {
         return tenantOf(application)
     }
 
-    fun active(subdomain: String = "acme"): UUID {
-        val tenant = approved(subdomain)
+    /** A tenant from a creation request, approved by another operator, on FREE with a generated subdomain. */
+    fun created(): UUID {
+        val request = requestCreation()
+        ops.approveRequest(request, BOB, 1)
+        return requestOf(request).tenantId.shouldNotBeNull()
+    }
+
+    fun provisioned(tenant: UUID): UUID {
         worker.startProvisioning(tenant)
         worker.recordProvisioningStep(tenant, "keys", KEK)
         worker.activate(tenant)
         return tenant
     }
 
-    fun serviceTenant(): UUID {
-        val tenant = tenantOf(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR))
-        worker.startProvisioning(tenant)
-        worker.recordProvisioningStep(tenant, "keys", KEK)
-        worker.activate(tenant)
-        return tenant
-    }
+    fun active(): UUID = provisioned(created())
+
+    fun serviceTenant(): UUID = provisioned(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId)
 
     fun planOf(tenant: UUID): String? = sql.queryForObject("SELECT plan FROM platform.tenants WHERE id = ?", String::class.java, tenant)
 
@@ -292,13 +301,12 @@ class TenancyServiceTest :
                 }
             }
 
-            test("the service tenant takes its reserved subdomain, is approved and asks worker to make it the IdP of ops") {
+            test("the service tenant takes its reserved subdomain on HUB, is approved and asks worker to make it the IdP of ops") {
                 Platform().run {
-                    val application = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR)
+                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId
 
-                    ops.application(application).shouldNotBeNull().subdomain shouldBe "ops-sso"
-                    val tenant = tenantOf(application)
                     statusOf(tenant) shouldBe TenantStatus.APPROVED
+                    ops.tenant(tenant).shouldNotBeNull().entitlements shouldBe Entitlements(Plan.HUB)
                     domainsOf(tenant).shouldContainExactly("ops-sso.idp.test")
                     events(tenant).shouldContainExactlyInAnyOrder(TenancyEvents.APPROVED, TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED)
                     sql.queryForObject(
@@ -306,7 +314,50 @@ class TenancyServiceTest :
                         UUID::class.java,
                         TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED,
                     ) shouldBe tenant
-                    actions().shouldContainExactly("tenant.application.submitted", "tenant.approved")
+                }
+            }
+
+            test("the bootstrap leaves a creation request approved by the CLI actor alone, without approvals") {
+                Platform().run {
+                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR)
+
+                    requestOf(bootstrapped.requestId).run {
+                        kind shouldBe "CREATE"
+                        status shouldBe "APPROVED"
+                        author shouldBe "alice"
+                        decidedBy shouldBe "alice"
+                        approvals.shouldBeEmpty()
+                        tenantId shouldBe bootstrapped.tenantId
+                        subdomain shouldBe "ops-sso"
+                        contactDomain shouldBe "acme.example"
+                        to shouldBe Entitlements(Plan.HUB)
+                    }
+                    count("tenant_request_approvals") shouldBe 0
+                    worker.contact(bootstrapped.tenantId) shouldBe CONTACT
+                }
+            }
+
+            test("the bootstrap is audited as a submitted request and an approved tenant, without the contact") {
+                Platform().run {
+                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, IP)
+
+                    audit.changes.shouldContainExactly(
+                        AuditRecord(
+                            OPERATOR,
+                            "tenant.request_submitted",
+                            AuditTarget.tenantRequest(bootstrapped.requestId, null),
+                            IP,
+                            mapOf("kind" to "CREATE"),
+                        ),
+                        AuditRecord(
+                            OPERATOR,
+                            "tenant.approved",
+                            AuditTarget.tenant(bootstrapped.tenantId),
+                            IP,
+                            mapOf("request_id" to "${bootstrapped.requestId}", "author" to "alice"),
+                        ),
+                    )
+                    audit.changes.toString() shouldNotContain CONTACT
                 }
             }
 
@@ -316,7 +367,8 @@ class TenancyServiceTest :
 
                     shouldThrow<SubdomainTaken> { ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR) }
 
-                    sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 1
+                    count("tenants") shouldBe 1
+                    count("tenant_requests") shouldBe 1
                     sql.queryForObject(
                         "SELECT count(*) FROM platform.outbox WHERE event_type = ?",
                         Int::class.java,
@@ -330,8 +382,10 @@ class TenancyServiceTest :
                     audit.failing = true
                     shouldThrow<IllegalStateException> { ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR) }
                     audit.failing = false
+                    count("tenant_requests") shouldBe 0
+                    count("tenants") shouldBe 0
 
-                    val tenant = tenantOf(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR))
+                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId
 
                     statusOf(tenant) shouldBe TenantStatus.APPROVED
                 }
@@ -894,7 +948,7 @@ class TenancyServiceTest :
 
                     shouldThrow<InvalidRequest> { requestEntitlements(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS))) }
 
-                    count("tenant_requests") shouldBe 0
+                    requestsOf("ENTITLEMENTS") shouldBe 0
                 }
             }
 
@@ -904,7 +958,7 @@ class TenancyServiceTest :
 
                     shouldThrow<InvalidRequest> { requestEntitlements(tenant, Entitlements(Plan.HUB, setOf(Feature.GROUPS))) }
 
-                    count("tenant_requests") shouldBe 0
+                    requestsOf("ENTITLEMENTS") shouldBe 0
                 }
             }
 
@@ -917,7 +971,7 @@ class TenancyServiceTest :
 
                     ops.rejectRequest(first, "Wrong plan", BOB)
                     requestOf(requestEntitlements(tenant)).status shouldBe "PENDING"
-                    requestOf(requestEntitlements(active("globex"))).status shouldBe "PENDING"
+                    requestOf(requestEntitlements(active())).status shouldBe "PENDING"
                 }
             }
 
@@ -941,7 +995,7 @@ class TenancyServiceTest :
                     shouldThrow<ForbiddenTenantChange> { requestEntitlements(offboarding) }
                     shouldThrow<TenancyNotFound> { requestEntitlements(UUID.randomUUID()) }
 
-                    count("tenant_requests") shouldBe 0
+                    requestsOf("ENTITLEMENTS") shouldBe 0
                 }
             }
 
@@ -1056,9 +1110,52 @@ class TenancyServiceTest :
                     shouldThrow<ForbiddenTenantChange> { requestReinvite(suspended) }
                     shouldThrow<ForbiddenTenantChange> { requestReinvite(approved("globex")) }
                     shouldThrow<TenancyNotFound> { requestReinvite(UUID.randomUUID()) }
-                    shouldThrow<InvalidApplication> { requestReinvite(active("initech"), "not an address") }
+                    shouldThrow<InvalidApplication> { requestReinvite(active(), "not an address") }
 
-                    count("tenant_requests") shouldBe 0
+                    requestsOf("REINVITE") shouldBe 0
+                }
+            }
+
+            test("worker reads the contact of an approved request with the platform key, and ops cannot") {
+                Platform().run {
+                    val id = requestReinvite(active())
+
+                    ops.approveRequest(id, BOB, 1)
+
+                    worker.reinviteContact(id) shouldBe CONTACT
+                    shouldThrow<DataAccessException> { ops.reinviteContact(id) }.message shouldContain "permission denied"
+                }
+            }
+
+            test("a pending or rejected request, a creation request and an unknown id give worker no contact") {
+                Platform().run {
+                    val tenant = active()
+                    val pending = requestReinvite(tenant)
+                    val rejected = requestReinvite(tenant).also { ops.rejectRequest(it, "Not the customer", BOB) }
+
+                    worker.reinviteContact(pending).shouldBeNull()
+                    worker.reinviteContact(rejected).shouldBeNull()
+                    worker.reinviteContact(creationOf(created())).shouldBeNull()
+                    worker.reinviteContact(UUID.randomUUID()).shouldBeNull()
+                }
+            }
+
+            test("once worker erases the contact, a repeated read finds none and the request stays as history") {
+                Platform().run {
+                    val tenant = active()
+                    val id = requestReinvite(tenant)
+                    ops.approveRequest(id, BOB, 1)
+
+                    worker.eraseReinvite(id)
+                    worker.eraseReinvite(id)
+
+                    worker.reinviteContact(id).shouldBeNull()
+                    requestCiphertext(id).shouldBeNull()
+                    requestOf(id).run {
+                        status shouldBe "APPROVED"
+                        tenantId shouldBe tenant
+                        contactDomain.shouldBeNull()
+                    }
                 }
             }
 
@@ -1080,33 +1177,48 @@ class TenancyServiceTest :
         }
 
         context("contact") {
-            test("is stored encrypted, and worker reads it with the platform key") {
+            test("of an application is stored encrypted") {
                 Platform().run {
                     val application = submit()
 
                     ciphertext(application).shouldNotBeNull().decodeToString() shouldNotContain CONTACT
-                    worker.contact(tenantOf(application)) shouldBe CONTACT
                 }
             }
 
-            test("is masked at input, because ops cannot read it back") {
+            test("is read by worker from the creation request of the tenant, with the platform key") {
+                Platform().run {
+                    val tenant = created()
+
+                    requestCiphertext(creationOf(tenant)).shouldNotBeNull().decodeToString() shouldNotContain CONTACT
+                    worker.contact(tenant) shouldBe CONTACT
+                }
+            }
+
+            test("of an application is masked at input, and ops cannot read the contact of a request back") {
                 Platform().run {
                     val application = submit()
 
                     ops.application(application).shouldNotBeNull().contactMask shouldBe MASK
-                    shouldThrow<DataAccessException> { ops.contact(tenantOf(application)) }.message shouldContain "permission denied"
+                    shouldThrow<DataAccessException> { ops.contact(created()) }.message shouldContain "permission denied"
                 }
             }
 
-            test("survives an approval by ops, which cannot read the ciphertext it writes back") {
+            test("survives the approval by ops, which cannot read the ciphertext") {
                 Platform().run {
-                    val application = submit()
-                    val stored = ciphertext(application)
+                    val request = requestCreation()
+                    val stored = requestCiphertext(request)
 
-                    ops.approve(application, OPERATOR)
+                    ops.approveRequest(request, BOB, 1)
 
-                    ciphertext(application) shouldBe stored
-                    worker.contact(tenantOf(application)) shouldBe CONTACT
+                    val tenant = requestOf(request).tenantId.shouldNotBeNull()
+                    requestCiphertext(request) shouldBe stored
+                    worker.contact(tenant) shouldBe CONTACT
+                }
+            }
+
+            test("is none for a tenant without an approved creation request") {
+                Platform().run {
+                    worker.contact(approved()).shouldBeNull()
                 }
             }
 
@@ -1159,48 +1271,55 @@ class TenancyServiceTest :
                 }
             }
 
-            test("a ciphertext moved to another application does not decrypt") {
+            test("a ciphertext moved to another request does not decrypt") {
                 Platform().run {
-                    val first = submit("first")
-                    val second = submit("second")
+                    val first = created()
+                    val second = created()
                     sql.update(
-                        "UPDATE platform.tenant_applications SET contact_ciphertext = ? WHERE id = ?",
-                        ciphertext(first),
-                        second,
+                        "UPDATE platform.tenant_requests SET contact_ciphertext = ? WHERE id = ?",
+                        requestCiphertext(creationOf(first)),
+                        creationOf(second),
                     )
 
-                    shouldThrow<FieldDecryptionException> { worker.contact(tenantOf(second)) }
+                    shouldThrow<FieldDecryptionException> { worker.contact(second) }
                 }
             }
 
-            test("is erased after activation, together with the mask") {
+            test("is erased after activation together with its domain, and the request stays as history") {
                 Platform().run {
-                    val application = submit()
-                    val tenant = tenantOf(application)
-                    ops.approve(application, OPERATOR)
-                    worker.startProvisioning(tenant)
-                    worker.recordProvisioningStep(tenant, "keys", KEK)
-
-                    worker.activate(tenant)
+                    val tenant = active()
+                    val request = creationOf(tenant)
 
                     sql
                         .queryForObject(
-                            "SELECT contact_ciphertext IS NULL AND contact_mask IS NULL FROM platform.tenant_applications WHERE id = ?",
+                            "SELECT contact_ciphertext IS NULL AND contact_domain IS NULL FROM platform.tenant_requests WHERE id = ?",
                             Boolean::class.java,
-                            application,
+                            request,
                         ) shouldBe true
                     worker.contact(tenant).shouldBeNull()
-                    ops
-                        .application(application)
-                        .shouldNotBeNull()
-                        .contactMask
-                        .shouldBeNull()
+                    requestOf(request).run {
+                        status shouldBe "APPROVED"
+                        contactDomain.shouldBeNull()
+                        tenantId shouldBe tenant
+                    }
+                }
+            }
+
+            test("of the service tenant is read and erased the same way") {
+                Platform().run {
+                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR)
+                    worker.contact(bootstrapped.tenantId) shouldBe CONTACT
+
+                    provisioned(bootstrapped.tenantId)
+
+                    worker.contact(bootstrapped.tenantId).shouldBeNull()
+                    requestCiphertext(bootstrapped.requestId).shouldBeNull()
                 }
             }
 
             test("stays until activation") {
                 Platform().run {
-                    val tenant = approved()
+                    val tenant = created()
                     worker.startProvisioning(tenant)
                     worker.recordProvisioningStep(tenant, "keys", KEK)
 
@@ -1210,12 +1329,24 @@ class TenancyServiceTest :
 
             test("stays when activation is refused") {
                 Platform().run {
-                    val tenant = approved()
+                    val tenant = created()
                     worker.startProvisioning(tenant)
 
                     shouldThrow<ForbiddenTenantChange> { worker.activate(tenant) }
 
                     worker.contact(tenant) shouldBe CONTACT
+                }
+            }
+
+            test("a tenant without a creation request is not activated") {
+                Platform().run {
+                    val tenant = approved()
+                    worker.startProvisioning(tenant)
+                    worker.recordProvisioningStep(tenant, "keys", KEK)
+
+                    shouldThrow<TenancyNotFound> { worker.activate(tenant) }
+
+                    statusOf(tenant) shouldBe TenantStatus.PROVISIONING
                 }
             }
         }
@@ -1308,7 +1439,7 @@ class TenancyServiceTest :
         context("provisioning") {
             test("runs under worker_runtime from approved to active") {
                 Platform().run {
-                    val tenant = approved()
+                    val tenant = created()
 
                     worker.startProvisioning(tenant)
                     statusOf(tenant) shouldBe TenantStatus.PROVISIONING
@@ -1411,7 +1542,7 @@ class TenancyServiceTest :
                 return sql.queryForObject("SELECT id FROM platform.admin_reinvites WHERE tenant_id = ?", UUID::class.java, tenant)!!
             }
 
-            test("seals the address with the KEK of the platform, and only worker opens it") {
+            test("seals the address with the KEK of the platform") {
                 Platform().run {
                     val tenant = active()
 
@@ -1424,8 +1555,6 @@ class TenancyServiceTest :
                             reinvite,
                         )!!
                     String(stored, Charsets.ISO_8859_1) shouldNotContain CONTACT
-                    worker.reinviteContact(reinvite) shouldBe CONTACT
-                    shouldThrow<RuntimeException> { ops.reinviteContact(reinvite) }
                 }
             }
 
@@ -1479,33 +1608,19 @@ class TenancyServiceTest :
                     shouldThrow<InvalidApplication> { ops.requestAdminReinvite(tenant, "not an address", OPERATOR) }
                 }
             }
-
-            test("is gone once worker erases it") {
-                Platform().run {
-                    val reinvite = request(active())
-
-                    worker.eraseReinvite(reinvite)
-
-                    worker.reinviteContact(reinvite).shouldBeNull()
-                }
-            }
         }
 
         context("operator address") {
             test("reaches the record of every action") {
                 Platform().run {
-                    val service = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, IP)
-                    val application = ops.submit(NewApplication("Acme", "acme", CONTACT), OPERATOR, IP)
-                    ops.approve(application, OPERATOR, IP)
-                    val tenant = tenantOf(application)
-                    worker.startProvisioning(tenant)
-                    worker.recordProvisioningStep(tenant, "keys", KEK)
-                    worker.activate(tenant)
+                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, IP)
+                    val request = requestCreation()
+                    ops.approveRequest(request, BOB, 1, IP)
+                    val tenant = provisioned(requestOf(request).tenantId.shouldNotBeNull())
                     ops.suspend(tenant, OPERATOR, IP)
                     ops.resume(tenant, OPERATOR, IP)
 
-                    tenantOf(service).shouldNotBeNull()
-                    audit.changes.map { it.ip }.shouldContainExactly(List(6) { IP })
+                    audit.changes.map { it.ip }.shouldContainExactly(List(7) { IP })
                 }
             }
 
@@ -1636,9 +1751,12 @@ class TenancyServiceTest :
                     clock.offset = GRACE
                     worker.delete(tenant)
 
-                    shouldThrow<SubdomainTaken> { submit("acme") }
+                    val taken = domainsOf(tenant).single().shouldNotBeNull()
 
-                    domainsOf(tenant).shouldContainExactly("acme.idp.test")
+                    val next = requestCreation(service = opsGenerating(taken.substringBefore('.'), "t-freename"))
+
+                    requestOf(next).subdomain shouldBe "t-freename"
+                    domainsOf(tenant).shouldContainExactly(taken)
                 }
             }
 
@@ -1698,7 +1816,7 @@ class TenancyServiceTest :
             test("lists active and suspended tenants with a KEK, and nobody else") {
                 Platform().run {
                     val active = active()
-                    val suspended = approved("globex")
+                    val suspended = created()
                     worker.startProvisioning(suspended)
                     worker.recordProvisioningStep(suspended, "keys", next)
                     worker.activate(suspended)
@@ -1743,7 +1861,7 @@ class TenancyServiceTest :
 
             test("the service tenant starts on HUB") {
                 Platform().run {
-                    val tenant = tenantOf(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR))
+                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId
 
                     planOf(tenant) shouldBe "HUB"
                     worker.entitlements(tenant) shouldBe Entitlements(Plan.HUB)
@@ -1913,7 +2031,7 @@ class TenancyServiceTest :
 
             test("a change that changes nothing is still refused for the service tenant") {
                 Platform().run {
-                    val tenant = tenantOf(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR))
+                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId
 
                     shouldThrow<ForbiddenTenantChange> { ops.changePlan(tenant, Plan.HUB, OPERATOR) }
                 }
@@ -2002,6 +2120,52 @@ class TenancyServiceTest :
             test("of an unknown tenant are not found") {
                 Platform().run {
                     shouldThrow<TenancyNotFound> { worker.entitlements(UUID.randomUUID()) }
+                }
+            }
+        }
+
+        context("the service marker") {
+            fun Platform.isService(tenant: UUID): Boolean =
+                opsTransaction.execute { dsl -> Tenants().find(dsl, tenant) }.shouldNotBeNull().service
+
+            /** As the bootstrap before requests left it: an application of the reserved name and its domain, no request. */
+            fun Platform.legacyTenant(subdomain: String): UUID {
+                val id = UUID.randomUUID()
+                sql.update("INSERT INTO platform.tenants (id, name, status, plan) VALUES (?, 'Platform', 'ACTIVE', 'HUB')", id)
+                sql.update(
+                    """
+                    INSERT INTO platform.tenant_applications (id, company_name, requested_subdomain, status, tenant_id)
+                    VALUES (?, 'Platform', ?, 'APPROVED', ?)
+                    """,
+                    UUID.randomUUID(),
+                    subdomain,
+                    id,
+                )
+                sql.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES (?, ?)", "$subdomain.$BASE_DOMAIN", id)
+                return id
+            }
+
+            test("marks the service tenant bootstrapped through a request") {
+                Platform().run {
+                    isService(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId) shouldBe true
+                }
+            }
+
+            test("marks the service tenant bootstrapped before requests, which keeps its plan") {
+                Platform().run {
+                    val tenant = legacyTenant("ops-sso")
+
+                    isService(tenant) shouldBe true
+                    shouldThrow<ForbiddenTenantChange> { ops.requestEntitlements(tenant, Entitlements(Plan.FREE), OPERATOR) }
+                    shouldThrow<ForbiddenTenantChange> { ops.changePlan(tenant, Plan.FREE, OPERATOR) }
+                }
+            }
+
+            test("does not mark a customer tenant, whatever its name starts with") {
+                Platform().run {
+                    isService(created()) shouldBe false
+                    isService(approved()) shouldBe false
+                    isService(legacyTenant("ops-ssoa")) shouldBe false
                 }
             }
         }

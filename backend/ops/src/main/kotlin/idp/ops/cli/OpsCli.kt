@@ -143,7 +143,8 @@ class OpsCli(
                 },
             "bootstrap" to
                 Operation("<company> <contact>") { (company, contact) ->
-                    "application ${commands.dispatch(BootstrapServiceTenant(company, contact))}"
+                    val bootstrapped = commands.dispatch(BootstrapServiceTenant(company, contact))
+                    "request ${bootstrapped.requestId} tenant ${bootstrapped.tenantId}"
                 },
         )
 

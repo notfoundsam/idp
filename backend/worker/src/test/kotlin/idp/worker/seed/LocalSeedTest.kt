@@ -76,11 +76,14 @@ class LocalSeedTest :
                 }
             }
 
-            test("the tenants come from approved applications, as in ops") {
-                jdbc.queryForObject(
-                    "SELECT count(*) FROM platform.tenant_applications WHERE status = 'APPROVED'",
-                    Int::class.java,
-                ) shouldBe 3
+            test("the tenants come from creation requests, approved by a second operator as in ops, and the bootstrap") {
+                jdbc
+                    .queryForList("SELECT kind, status, author FROM platform.tenant_requests")
+                    .shouldContainExactlyInAnyOrder(
+                        List(3) { mapOf("kind" to "CREATE", "status" to "APPROVED", "author" to "local-seed") },
+                    )
+                jdbc.queryForList("SELECT operator FROM platform.tenant_request_approvals", String::class.java) shouldBe
+                    listOf("local-seed-approver", "local-seed-approver")
                 jdbc.queryForList(
                     "SELECT status FROM platform.outbox WHERE event_type = ?",
                     String::class.java,
@@ -98,15 +101,18 @@ class LocalSeedTest :
                         "SELECT d.domain, t.plan FROM platform.tenant_domains d JOIN platform.tenants t ON t.id = d.tenant_id",
                     ).associate { it["domain"] to it["plan"] }
 
-            fun seedPlanChanges(): Int =
-                jdbc.queryForObject(
-                    "SELECT count(*) FROM platform.operator_audit WHERE action = 'tenant.plan_changed' AND actor LIKE '%local-seed%'",
-                    Int::class.java,
-                )!!
+            fun grants() =
+                jdbc
+                    .queryForList(
+                        """
+                        SELECT d.domain, g.feature FROM platform.tenant_feature_grants g
+                        JOIN platform.tenant_domains d ON d.tenant_id = g.tenant_id
+                        """,
+                    ).map { it["domain"] to it["feature"] }
 
-            test("acme and the service tenant are on HUB, globex on FREE, and the operator journal says who moved acme") {
+            test("acme and the service tenant are on HUB, globex on FREE with its own address granted") {
                 plans() shouldBe mapOf("acme.idp.test" to "HUB", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
-                seedPlanChanges() shouldBe 1
+                grants() shouldBe listOf("globex.idp.test" to "CUSTOM_SUBDOMAIN")
             }
 
             test("the service tenant becomes the IdP of ops, with its first operator assigned") {
@@ -141,28 +147,29 @@ class LocalSeedTest :
 
             test("a restart changes nothing") {
                 val keys = tenantIds().associateWith(::wrappedKey)
-                val planChanges = seedPlanChanges()
 
                 runApplication<WorkerApplication>(*arguments).close()
 
                 tenants() shouldContainExactlyInAnyOrder LOCAL_TENANTS
                 jdbc.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 3
+                jdbc.queryForObject("SELECT count(*) FROM platform.tenant_requests", Int::class.java) shouldBe 3
                 plans()["acme.idp.test"] shouldBe "HUB"
-                seedPlanChanges() shouldBe planChanges
                 tenantIds().forEach { id -> wrappedKey(id) shouldBe keys[id] }
             }
 
-            test("a restart puts acme back on HUB when a start before never got there, and leaves globex on FREE") {
-                jdbc.update(
-                    "UPDATE platform.tenants SET plan = 'FREE' WHERE id = " +
-                        "(SELECT tenant_id FROM platform.tenant_domains WHERE domain = 'acme.idp.test')",
-                )
-                val planChanges = seedPlanChanges()
+            test("a restart leaves an existing tenant as it is, whatever changed on it since") {
+                val acme = "(SELECT tenant_id FROM platform.tenant_domains WHERE domain = 'acme.idp.test')"
+                jdbc.update("UPDATE platform.tenants SET plan = 'FREE' WHERE id = $acme")
 
                 runApplication<WorkerApplication>(*arguments).close()
 
-                plans() shouldBe mapOf("acme.idp.test" to "HUB", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
-                seedPlanChanges() shouldBe planChanges + 1
+                plans() shouldBe mapOf("acme.idp.test" to "FREE", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
+                jdbc.queryForObject(
+                    "SELECT count(*) FROM platform.operator_audit WHERE action = 'tenant.plan_changed'",
+                    Int::class.java,
+                ) shouldBe
+                    0
+                jdbc.update("UPDATE platform.tenants SET plan = 'HUB' WHERE id = $acme")
             }
 
             test("acme gets the users, the SimpleSAMLphp SP and one assignment, also after the restart") {

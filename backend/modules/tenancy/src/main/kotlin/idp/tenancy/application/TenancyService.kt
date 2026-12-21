@@ -24,6 +24,7 @@ import idp.tenancy.domain.Creation
 import idp.tenancy.domain.EntitlementChange
 import idp.tenancy.domain.InvalidRequest
 import idp.tenancy.domain.Reinvite
+import idp.tenancy.domain.RequestKind
 import idp.tenancy.domain.RequestStatus
 import idp.tenancy.domain.StaleEntitlements
 import idp.tenancy.domain.Subdomain
@@ -134,6 +135,11 @@ data class TenantApplicationView(
 data class TenantSite(
     val name: String,
     val host: String,
+)
+
+data class BootstrappedServiceTenant(
+    val requestId: UUID,
+    val tenantId: UUID,
 )
 
 /**
@@ -272,22 +278,39 @@ class TenancyService(
     ): UUID = add(application.companyName, Subdomain.of(application.subdomain), application.contact, Plan.FREE, actor, ip)
 
     /**
-     * The only way to the reserved name, so only the bootstrap of `ops` may call it. `ops` cannot reach a tenant schema, so the event
-     * asks `worker` to make the tenant the IdP of `ops` once it is provisioned. One transaction holds every step, so a failed run leaves
-     * the name free for the next one.
+     * The only way to the reserved name, so only the bootstrap of `ops` may call it. No operator can log in to approve before the
+     * service tenant exists, so its request is approved by the bootstrap alone and `worker` provisions it like any other.
+     * `ops` cannot reach a tenant schema, so the event asks `worker` to make the tenant the IdP of `ops` once it is provisioned.
+     * One transaction holds every step, so a failed run leaves the name free for the next one.
      */
     fun bootstrapServiceTenant(
         companyName: String,
         contact: String,
         actor: Actor.Operator,
         ip: String? = null,
-    ): UUID =
+    ): BootstrappedServiceTenant =
         transaction.execute { dsl ->
-            val application = add(companyName, Subdomain.serviceTenant(), contact, Plan.HUB, actor, ip)
-            approve(application, actor, ip)
-            val tenant = load(dsl, checkNotNull(applications.find(dsl, application)).tenantId)
+            val subdomain = Subdomain.serviceTenant()
+            if (tenants.domainExists(dsl, subdomain.host(baseDomain))) throw SubdomainTaken(subdomain.value)
+            val now = clock.instant()
+            val target = Entitlements(Plan.HUB)
+            val request =
+                TenantRequest.creation(
+                    UUID.randomUUID(),
+                    actor.name,
+                    companyName,
+                    null,
+                    subdomain,
+                    contact,
+                    target,
+                    contacts,
+                    now,
+                )
+            submitRequest(dsl, request, actor, ip)
+            request.approveAsBootstrap(actor.name, now)
+            val tenant = create(dsl, request, request.version, actor, ip)
             publish(dsl, tenant, tenant.version, TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED)
-            application
+            BootstrappedServiceTenant(request.id, tenant.id)
         }
 
     fun approve(
@@ -459,11 +482,16 @@ class TenancyService(
         }
     }
 
-    /** Null once [eraseReinvite] ran, so a redelivered event ends here. */
-    fun reinviteContact(id: UUID): String? = transaction.execute { dsl -> reinvites.find(dsl, id) }?.contact(contacts)
+    /** The contact of an applied re-invite request. Null once [eraseReinvite] ran, so a redelivered event ends here. */
+    fun reinviteContact(requestId: UUID): String? =
+        transaction
+            .execute { dsl -> requests.findContact(dsl, requestId) }
+            ?.takeIf { it.kind == RequestKind.REINVITE && it.status == RequestStatus.APPROVED }
+            ?.contact(contacts)
 
-    fun eraseReinvite(id: UUID) {
-        transaction.execute { dsl -> reinvites.delete(dsl, id) }
+    /** The request stays as history, without the address. */
+    fun eraseReinvite(requestId: UUID) {
+        transaction.execute { dsl -> requests.eraseContact(dsl, requestId) }
     }
 
     fun startProvisioning(tenantId: UUID) {
@@ -478,12 +506,12 @@ class TenancyService(
         transaction.execute { dsl -> tenants.save(dsl, load(dsl, tenantId).apply { recordStep(step, kekUri) }) }
     }
 
+    /** The first admin is invited before this, so the contact of the creation request goes now and the request stays as history. */
     fun activate(tenantId: UUID) {
         transaction.execute { dsl ->
             tenants.save(dsl, load(dsl, tenantId).apply { activate() })
-            val application = applications.findWithContact(dsl, tenantId) ?: throw TenancyNotFound(tenantId)
-            application.eraseContact()
-            applications.saveContact(dsl, application)
+            val creation = requests.findCreationContact(dsl, tenantId) ?: throw TenancyNotFound(tenantId)
+            requests.eraseContact(dsl, creation.requestId)
         }
     }
 
@@ -517,7 +545,8 @@ class TenancyService(
 
     fun application(id: UUID): TenantApplicationView? = transaction.execute { dsl -> applications.find(dsl, id)?.view() }
 
-    fun contact(tenantId: UUID): String? = transaction.execute { dsl -> applications.findWithContact(dsl, tenantId) }?.contact(contacts)
+    /** The first admin named in the tenant's creation request. Null once the tenant is active. */
+    fun contact(tenantId: UUID): String? = transaction.execute { dsl -> requests.findCreationContact(dsl, tenantId) }?.contact(contacts)
 
     /** On a connection of its own, because a tenant handler calls it and a tenant role cannot read `platform`. */
     fun site(tenantId: UUID): TenantSite? =
@@ -615,17 +644,9 @@ class TenancyService(
         actor: Actor.Operator,
         ip: String?,
     ) {
-        val origin = mapOf("request_id" to request.id.toString(), "author" to request.author)
+        val origin = request.origin()
         when (val payload = request.payload) {
-            is Creation -> {
-                val tenant = Tenant.approved(UUID.randomUUID(), payload.companyName, payload.target)
-                tenants.add(dsl, tenant)
-                if (!tenants.addDomain(dsl, payload.subdomain.host(baseDomain), tenant.id)) throw SubdomainTaken(payload.subdomain.value)
-                request.linkTenant(tenant.id)
-                requests.saveDecision(dsl, request, version)
-                publish(dsl, tenant, tenant.version, TenancyEvents.APPROVED)
-                audit.recordChange(AuditRecord(actor, APPROVED, AuditTarget.tenant(tenant.id), ip, origin))
-            }
+            is Creation -> create(dsl, request, version, actor, ip)
             is EntitlementChange -> {
                 val tenant = load(dsl, checkNotNull(request.tenantId))
                 if (tenant.entitlements != payload.from) throw StaleEntitlements(tenant.id)
@@ -645,6 +666,27 @@ class TenancyService(
             }
         }
     }
+
+    /** The tenant of an approved creation, straight in `APPROVED` with its domain, grants and overrides. */
+    private fun create(
+        dsl: DSLContext,
+        request: TenantRequest,
+        version: Long,
+        actor: Actor.Operator,
+        ip: String?,
+    ): Tenant {
+        val payload = request.payload as Creation
+        val tenant = Tenant.approved(UUID.randomUUID(), payload.companyName, payload.target)
+        tenants.add(dsl, tenant)
+        if (!tenants.addDomain(dsl, payload.subdomain.host(baseDomain), tenant.id)) throw SubdomainTaken(payload.subdomain.value)
+        request.linkTenant(tenant.id)
+        requests.saveDecision(dsl, request, version)
+        publish(dsl, tenant, tenant.version, TenancyEvents.APPROVED)
+        audit.recordChange(AuditRecord(actor, APPROVED, AuditTarget.tenant(tenant.id), ip, request.origin()))
+        return tenant
+    }
+
+    private fun TenantRequest.origin() = mapOf("request_id" to id.toString(), "author" to author)
 
     /** One record per changed item, with the detail keys of the direct changes, so the journal reads the same either way. */
     private fun entitlementRecords(

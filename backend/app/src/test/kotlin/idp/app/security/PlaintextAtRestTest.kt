@@ -63,9 +63,9 @@ private val SAML_RESPONSE = Regex("""name="SAMLResponse" value="([^"]+)"""")
 /** Tables the journey below never fills, with the test that scans them for the values that reach them. */
 private val SCANNED_ELSEWHERE =
     mapOf(
-        "tenant_applications" to "OpsAccessBoundaryTest, TenantProvisioningProcessTest",
+        "tenant_applications" to "OpsAccessBoundaryTest",
         "admin_reinvites" to "OpsAccessBoundaryTest",
-        "tenant_requests" to "OpsAccessBoundaryTest",
+        "tenant_requests" to "OpsAccessBoundaryTest, TenantProvisioningProcessTest",
         "operator_audit" to "OpsAccessBoundaryTest",
     )
 

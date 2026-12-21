@@ -7,6 +7,8 @@ import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.erasure.ErasureJournal
 import idp.sharedkernel.erasure.adapter.FileErasureJournal
 import idp.sharedkernel.scheduling.TenantCleanup
+import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.testing.OTLP_EXPORT
 import idp.sharedkernel.testing.OTLP_SSL_BUNDLES
@@ -14,9 +16,9 @@ import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestMailpit
 import idp.sharedkernel.testing.shutdownBudget
 import idp.sharedkernel.throttle.RateLimiter
-import idp.tenancy.application.NewApplication
 import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
+import idp.tenancy.application.TenantCreation
 import idp.worker.handlers.ErasureJournalHandler
 import idp.worker.offboarding.TenantOffboardingProcess
 import io.kotest.assertions.nondeterministic.eventually
@@ -46,6 +48,8 @@ import java.net.http.HttpResponse
 import java.security.cert.X509Certificate
 import java.time.Duration
 import kotlin.time.Duration.Companion.seconds
+
+private fun creation() = TenantCreation("Acme", null, null, "admin@acme.example", Entitlements(Plan.FREE))
 
 class WorkerApplicationTest :
     StringSpec({
@@ -177,11 +181,16 @@ class WorkerApplicationTest :
 
         "an approved tenant becomes active through the outbox" {
             val operator = environment.operatorService()
-            val application = operator.submit(NewApplication("Acme", "acme", "admin@acme.example"), Actor.Operator("alice"))
+            val request = operator.submitCreation(creation(), Actor.Operator("alice"))
 
             runApplication<WorkerApplication>(*arguments).use { context ->
-                operator.approve(application, Actor.Operator("alice"))
-                val tenant = operator.application(application).shouldNotBeNull().tenantId
+                operator.approveRequest(request, Actor.Operator("bob"), 1)
+                val tenant =
+                    operator
+                        .request(request, 1)
+                        .shouldNotBeNull()
+                        .tenantId
+                        .shouldNotBeNull()
 
                 eventually(30.seconds) { context.getBean(TenancyService::class.java).tenant(tenant)?.status shouldBe TenantStatus.ACTIVE }
             }
@@ -190,7 +199,7 @@ class WorkerApplicationTest :
         "the first admin of an approved tenant gets the invitation through the beans of worker" {
             val isolated = WorkerEnvironment()
             val operator = isolated.operatorService()
-            val application = operator.submit(NewApplication("Acme", "acme", "admin@acme.example"), Actor.Operator("alice"))
+            val request = operator.submitCreation(creation(), Actor.Operator("alice"))
             val mailpit = TestMailpit.start()
 
             mailpit.use {
@@ -202,7 +211,7 @@ class WorkerApplicationTest :
                     "--spring.mail.properties.mail.smtp.starttls.enable=false",
                     "--spring.mail.properties.mail.smtp.starttls.required=false",
                 ).use {
-                    operator.approve(application, Actor.Operator("alice"))
+                    operator.approveRequest(request, Actor.Operator("bob"), 1)
 
                     eventually(30.seconds) {
                         mailpit

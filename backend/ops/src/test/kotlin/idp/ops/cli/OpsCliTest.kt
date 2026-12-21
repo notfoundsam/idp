@@ -366,19 +366,25 @@ class OpsCliTest :
                 fresh.sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 0
             }
 
-            test("applies and approves the service tenant the usual way, asks worker to set it up for ops, and a second run is refused") {
+            test("requests and approves the service tenant alone, asks worker to set it up for ops, and a second run is refused") {
                 fresh.sql.update("DELETE FROM platform.operator_audit")
 
                 bootstrap.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 0
 
                 val tenant = fresh.sql.queryForObject("SELECT tenant_id FROM platform.tenant_domains", UUID::class.java)!!
+                val request =
+                    fresh.sql.queryForMap("SELECT id, status, author, decided_by FROM platform.tenant_requests WHERE tenant_id = ?", tenant)
+                printed() shouldBe "request ${request["id"]} tenant $tenant"
+                request["status"] shouldBe "APPROVED"
+                request["author"] shouldBe IAM_ACTOR
+                request["decided_by"] shouldBe IAM_ACTOR
                 fresh.sql.queryForObject(
                     "SELECT domain FROM platform.tenant_domains WHERE tenant_id = ?",
                     String::class.java,
                     tenant,
                 ) shouldBe "ops-sso.idp.test"
                 fresh.events(tenant).shouldContainExactlyInAnyOrder(TenancyEvents.APPROVED, TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED)
-                fresh.audit().map { it["action"] }.shouldContainExactlyInAnyOrder("tenant.application.submitted", "tenant.approved")
+                fresh.audit().map { it["action"] }.shouldContainExactlyInAnyOrder("tenant.request_submitted", "tenant.approved")
                 fresh.audit().forEach { it["actor"] shouldBe IAM_ACTOR }
 
                 bootstrap.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 1

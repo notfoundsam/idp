@@ -153,6 +153,18 @@ internal class TenantRequest(
         return status == RequestStatus.APPROVED
     }
 
+    /** The bootstrap of `ops` creates the service tenant while no operator can log in to approve anything yet. */
+    fun approveAsBootstrap(
+        operator: String,
+        now: Instant,
+    ) {
+        ensurePending()
+        if ((payload as? Creation)?.subdomain?.value != Subdomain.serviceTenant().value) {
+            throw ForbiddenRequestChange("Only the request of the service tenant goes without approvals")
+        }
+        decide(RequestStatus.APPROVED, operator, now)
+    }
+
     fun reject(
         operator: String,
         reason: String,

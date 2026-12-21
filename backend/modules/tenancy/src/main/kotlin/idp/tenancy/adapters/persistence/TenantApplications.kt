@@ -41,11 +41,6 @@ internal class TenantApplications {
             .where(TENANT_APPLICATIONS.ID.eq(id))
             .fetchOne { toApplication(it.into(TENANT_APPLICATIONS)) }
 
-    fun findWithContact(
-        dsl: DSLContext,
-        tenantId: UUID,
-    ): TenantApplication? = dsl.selectFrom(TENANT_APPLICATIONS).where(TENANT_APPLICATIONS.TENANT_ID.eq(tenantId)).fetchOne(::toApplication)
-
     fun saveStatus(
         dsl: DSLContext,
         application: TenantApplication,
@@ -55,20 +50,6 @@ internal class TenantApplications {
             application.id,
             application.version,
             mapOf(TENANT_APPLICATIONS.STATUS to application.status.name),
-        )
-
-    fun saveContact(
-        dsl: DSLContext,
-        application: TenantApplication,
-    ): Long =
-        versioned.execute(
-            dsl,
-            application.id,
-            application.version,
-            mapOf(
-                TENANT_APPLICATIONS.CONTACT_CIPHERTEXT to application.contactCiphertext,
-                TENANT_APPLICATIONS.CONTACT_MASK to application.contactMask,
-            ),
         )
 
     fun openFor(
