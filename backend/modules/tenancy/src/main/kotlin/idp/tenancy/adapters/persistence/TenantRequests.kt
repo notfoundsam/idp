@@ -82,6 +82,21 @@ internal class TenantRequests {
         id: UUID,
     ): TenantRequest? = select(dsl, TENANT_REQUESTS.ID.eq(id)).singleOrNull()
 
+    fun pendingCreationExists(
+        dsl: DSLContext,
+        subdomain: Subdomain,
+    ): Boolean =
+        dsl.fetchExists(
+            DSL
+                .selectOne()
+                .from(TENANT_REQUESTS)
+                .where(
+                    TENANT_REQUESTS.KIND.eq(RequestKind.CREATE.name),
+                    TENANT_REQUESTS.STATUS.eq(RequestStatus.PENDING.name),
+                    TENANT_REQUESTS.SUBDOMAIN.eq(subdomain.value),
+                ),
+        )
+
     /** Newest first. */
     fun list(
         dsl: DSLContext,

@@ -17,13 +17,21 @@ import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantStatus
 import idp.tenancy.adapters.persistence.AdminReinvites
 import idp.tenancy.adapters.persistence.TenantApplications
+import idp.tenancy.adapters.persistence.TenantRequests
 import idp.tenancy.adapters.persistence.Tenants
 import idp.tenancy.domain.AdminReinvite
+import idp.tenancy.domain.Creation
+import idp.tenancy.domain.EntitlementChange
+import idp.tenancy.domain.InvalidRequest
+import idp.tenancy.domain.Reinvite
+import idp.tenancy.domain.RequestStatus
 import idp.tenancy.domain.Subdomain
 import idp.tenancy.domain.SubdomainTaken
 import idp.tenancy.domain.Tenant
 import idp.tenancy.domain.TenantApplication
+import idp.tenancy.domain.TenantRequest
 import org.jooq.DSLContext
+import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -41,10 +49,54 @@ private const val FEATURE_GRANT_REVOKED = "tenant.feature_grant_revoked"
 private const val LIMIT_OVERRIDDEN = "tenant.limit_overridden"
 private const val LIMIT_OVERRIDE_CLEARED = "tenant.limit_override_cleared"
 private const val UNLIMITED = "unlimited"
+private const val REQUEST_SUBMITTED = "tenant.request_submitted"
+private const val REQUEST_APPROVED = "tenant.request_approved"
+private const val REQUEST_REJECTED = "tenant.request_rejected"
+private const val REQUEST_CANCELLED = "tenant.request_cancelled"
+private const val SUBDOMAIN_TRIES = 5
 
 class TenancyNotFound(
     id: UUID,
 ) : NotFound("No tenant or application $id")
+
+class TenantRequestNotFound(
+    id: UUID,
+) : NotFound("No tenant request $id")
+
+/** Not a data class: `toString` must not print the contact. */
+class TenantCreation(
+    val companyName: String,
+    val customerRef: String?,
+    val subdomain: String?,
+    val contact: String,
+    val target: Entitlements,
+)
+
+data class RequestApprovalView(
+    val operator: String,
+    val approvedAt: Instant,
+)
+
+/** Operators see the domain of a contact, never the address. [requiredApprovals] is the setting of now, not of the decision. */
+data class TenantRequestView(
+    val id: UUID,
+    val kind: String,
+    val status: String,
+    val author: String,
+    val tenantId: UUID?,
+    val companyName: String?,
+    val customerRef: String?,
+    val subdomain: String?,
+    val contactDomain: String?,
+    val from: Entitlements?,
+    val to: Entitlements?,
+    val approvals: List<RequestApprovalView>,
+    val requiredApprovals: Int,
+    val decidedBy: String?,
+    val decidedAt: Instant?,
+    val reason: String?,
+    val createdAt: Instant,
+)
 
 /** Not a data class: `toString` must not print the contact. */
 class NewApplication(
@@ -95,10 +147,90 @@ class TenancyService(
     private val baseDomain: String,
     private val clock: Clock = Clock.systemUTC(),
     private val offboardingGrace: Duration = Duration.ofDays(30),
+    private val random: SecureRandom = SecureRandom(),
 ) {
     private val tenants = Tenants()
     private val applications = TenantApplications()
     private val reinvites = AdminReinvites()
+    private val requests = TenantRequests()
+
+    /** Nothing exists of the tenant until the request is approved, so a rejected or cancelled one leaves nothing behind. */
+    fun submitCreation(
+        creation: TenantCreation,
+        actor: Actor.Operator,
+        ip: String? = null,
+    ): UUID =
+        transaction.execute { dsl ->
+            val request =
+                TenantRequest.creation(
+                    UUID.randomUUID(),
+                    actor.name,
+                    creation.companyName,
+                    creation.customerRef,
+                    subdomainFor(dsl, creation.target, creation.subdomain),
+                    creation.contact,
+                    creation.target,
+                    contacts,
+                    clock.instant(),
+                )
+            requests.add(dsl, request)
+            audit.recordChange(AuditRecord(actor, REQUEST_SUBMITTED, request.auditTarget(), ip, mapOf("kind" to request.kind.name)))
+            request.id
+        }
+
+    /**
+     * The [requiredApprovals]-th approval applies the request in the same transaction, so a request never holds enough approvals
+     * without its effect. Each approval moves the version, so of two operators approving at once one fails and tries again.
+     */
+    fun approveRequest(
+        id: UUID,
+        actor: Actor.Operator,
+        requiredApprovals: Int,
+        ip: String? = null,
+    ) {
+        transaction.execute { dsl ->
+            val request = findRequest(dsl, id)
+            val applies = request.approve(actor.name, requiredApprovals, clock.instant())
+            val version = requests.addApproval(dsl, request, request.approvals.last())
+            val details =
+                mapOf(
+                    "kind" to request.kind.name,
+                    "approvals" to request.approvals.size.toString(),
+                    "required" to requiredApprovals.toString(),
+                )
+            audit.recordChange(AuditRecord(actor, REQUEST_APPROVED, request.auditTarget(), ip, details))
+            if (applies) applyRequest(dsl, request, version, actor, ip)
+        }
+    }
+
+    /** The reason stays in the request: the journal outlives it and must not carry what an operator wrote about a customer. */
+    fun rejectRequest(
+        id: UUID,
+        reason: String,
+        actor: Actor.Operator,
+        ip: String? = null,
+    ) = decide(id, actor, ip, REQUEST_REJECTED) { reject(actor.name, reason, clock.instant()) }
+
+    fun cancelRequest(
+        id: UUID,
+        actor: Actor.Operator,
+        ip: String? = null,
+    ) = decide(id, actor, ip, REQUEST_CANCELLED) { cancel(actor.name, clock.instant()) }
+
+    fun request(
+        id: UUID,
+        requiredApprovals: Int,
+    ): TenantRequestView? = transaction.execute { dsl -> requests.find(dsl, id) }?.view(requiredApprovals)
+
+    /** At most the newest 100. */
+    fun requests(
+        status: String?,
+        requiredApprovals: Int,
+    ): List<TenantRequestView> {
+        val wanted =
+            status?.let { name -> RequestStatus.entries.find { it.name == name } ?: throw InvalidRequest("No request status '$name'") }
+        return transaction.execute { dsl -> requests.list(dsl, wanted) }.map { it.view(requiredApprovals) }
+    }
 
     fun submit(
         application: NewApplication,
@@ -387,6 +519,104 @@ class TenancyService(
         dsl: DSLContext,
         id: UUID,
     ): Tenant = tenants.find(dsl, id) ?: throw TenancyNotFound(id)
+
+    private fun findRequest(
+        dsl: DSLContext,
+        id: UUID,
+    ): TenantRequest = requests.find(dsl, id) ?: throw TenantRequestNotFound(id)
+
+    /** Only `CUSTOM_SUBDOMAIN` buys a chosen address. A free name may still be taken before the last approval, which then fails. */
+    private fun subdomainFor(
+        dsl: DSLContext,
+        target: Entitlements,
+        chosen: String?,
+    ): Subdomain {
+        if (target.has(Feature.CUSTOM_SUBDOMAIN)) {
+            val subdomain = Subdomain.chosen(chosen ?: throw InvalidRequest("A tenant with ${Feature.CUSTOM_SUBDOMAIN} needs a subdomain"))
+            if (!isFree(dsl, subdomain)) throw SubdomainTaken(subdomain.value)
+            return subdomain
+        }
+        if (chosen != null) throw InvalidRequest("Only a tenant with ${Feature.CUSTOM_SUBDOMAIN} chooses its subdomain")
+        repeat(SUBDOMAIN_TRIES) {
+            val subdomain = Subdomain.generated(random)
+            if (isFree(dsl, subdomain)) return subdomain
+        }
+        error("No free subdomain after $SUBDOMAIN_TRIES tries")
+    }
+
+    private fun isFree(
+        dsl: DSLContext,
+        subdomain: Subdomain,
+    ) = !tenants.domainExists(dsl, subdomain.host(baseDomain)) && !requests.pendingCreationExists(dsl, subdomain)
+
+    private fun decide(
+        id: UUID,
+        actor: Actor.Operator,
+        ip: String?,
+        action: String,
+        decision: TenantRequest.() -> Unit,
+    ) {
+        transaction.execute { dsl ->
+            val request = findRequest(dsl, id).apply(decision)
+            requests.saveDecision(dsl, request)
+            audit.recordChange(AuditRecord(actor, action, request.auditTarget(), ip, mapOf("kind" to request.kind.name)))
+        }
+    }
+
+    /** The records of the effect name the last approver as actor, and the request and its author in the details. */
+    private fun applyRequest(
+        dsl: DSLContext,
+        request: TenantRequest,
+        version: Long,
+        actor: Actor.Operator,
+        ip: String?,
+    ) {
+        val origin = mapOf("request_id" to request.id.toString(), "author" to request.author)
+        when (val payload = request.payload) {
+            is Creation -> {
+                val tenant = Tenant.approved(UUID.randomUUID(), payload.companyName, payload.target)
+                tenants.add(dsl, tenant)
+                if (!tenants.addDomain(dsl, payload.subdomain.host(baseDomain), tenant.id)) throw SubdomainTaken(payload.subdomain.value)
+                request.linkTenant(tenant.id)
+                requests.saveDecision(dsl, request, version)
+                publish(dsl, tenant, tenant.version, TenancyEvents.APPROVED)
+                audit.recordChange(AuditRecord(actor, APPROVED, AuditTarget.tenant(tenant.id), ip, origin))
+            }
+            is EntitlementChange, is Reinvite -> error("Request ${request.id} of kind ${request.kind} cannot be applied yet")
+        }
+    }
+
+    private fun TenantRequest.auditTarget() = AuditTarget.tenantRequest(id, tenantId)
+
+    private fun TenantRequest.view(requiredApprovals: Int): TenantRequestView {
+        val creation = payload as? Creation
+        val change = payload as? EntitlementChange
+        val contact =
+            when (val payload = payload) {
+                is Creation -> payload.contact
+                is Reinvite -> payload.contact
+                is EntitlementChange -> null
+            }
+        return TenantRequestView(
+            id,
+            kind.name,
+            status.name,
+            author,
+            tenantId,
+            creation?.companyName,
+            creation?.customerRef,
+            creation?.subdomain?.value,
+            contact?.domain,
+            change?.from,
+            creation?.target ?: change?.to,
+            approvals.map { RequestApprovalView(it.operator, it.approvedAt) },
+            requiredApprovals,
+            decidedBy,
+            decidedAt,
+            reason,
+            createdAt,
+        )
+    }
 
     /**
      * Nothing evicts the tenant cache of `app`, so it serves the change once the cached entry expires. A change that changes nothing

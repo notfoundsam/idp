@@ -182,5 +182,24 @@ internal class Tenant(
                 entitlements = Entitlements(plan),
             )
         }
+
+        /** The tenant of an approved creation request, which already decided its entitlements. */
+        fun approved(
+            id: UUID,
+            name: String,
+            entitlements: Entitlements,
+        ): Tenant {
+            if (name.isBlank()) throw InvalidApplication("A tenant needs a name")
+            return Tenant(
+                id,
+                name,
+                APPROVED,
+                version = 0,
+                provisioningStep = null,
+                kekUri = null,
+                offboardingAfter = null,
+                entitlements = entitlements,
+            )
+        }
     }
 }

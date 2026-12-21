@@ -38,13 +38,15 @@ internal class Tenants {
         dsl: DSLContext,
         tenant: Tenant,
     ) {
+        val plan = tenant.entitlements.plan
         dsl
             .insertInto(TENANTS)
             .set(TENANTS.ID, tenant.id)
             .set(TENANTS.NAME, tenant.name)
             .set(TENANTS.STATUS, tenant.status.name)
-            .set(TENANTS.PLAN, tenant.entitlements.plan.name)
+            .set(TENANTS.PLAN, plan.name)
             .execute()
+        entitlements.save(dsl, tenant.id, Entitlements(plan), tenant.entitlements)
     }
 
     fun find(

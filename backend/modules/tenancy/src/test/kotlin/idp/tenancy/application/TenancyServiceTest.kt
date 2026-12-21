@@ -22,8 +22,10 @@ import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
 import idp.tenancy.adapters.persistence.Tenants
+import idp.tenancy.domain.ForbiddenRequestChange
 import idp.tenancy.domain.ForbiddenTenantChange
 import idp.tenancy.domain.InvalidApplication
+import idp.tenancy.domain.InvalidRequest
 import idp.tenancy.domain.InvalidSubdomain
 import idp.tenancy.domain.SubdomainTaken
 import io.kotest.assertions.throwables.shouldThrow
@@ -38,12 +40,18 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import org.jooq.exception.DataAccessException
 import org.springframework.jdbc.core.JdbcTemplate
+import java.security.SecureRandom
 import java.sql.Timestamp
 import java.time.Duration
+import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 private const val BASE_DOMAIN = "idp.test"
 private const val CONTACT = "admin@acme.example"
@@ -51,18 +59,37 @@ private const val MASK = "a***@acme.example"
 private const val KEK = "hcvault://tenant-key"
 private const val IP = "198.51.100.7"
 private val OPERATOR = Actor.Operator("alice")
+private val BOB = Actor.Operator("bob")
+private val CAROL = Actor.Operator("carol")
+private val GENERATED = Regex("t-[a-km-np-z2-9]{8}")
+private const val GENERATED_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
+private const val WAIT_SECONDS = 30L
+private const val POLL_MILLIS = 20L
 private val GRACE: Duration = Duration.ofDays(30)
 
 private class RecordingAudit : AuditLog {
-    val changes = mutableListOf<AuditRecord>()
+    val changes: MutableList<AuditRecord> = Collections.synchronizedList(mutableListOf())
     var failing = false
+
+    @Volatile
+    var onChange: () -> Unit = {}
 
     override fun recordChange(record: AuditRecord) {
         check(!failing) { "audit is down" }
+        onChange()
         changes += record
     }
 
     override fun recordDenial(record: AuditRecord) = throw UnsupportedOperationException()
+}
+
+/** Draws the letters of [names] one after the other, so a test knows which subdomains the service generates. */
+private class ScriptedRandom(
+    vararg names: String,
+) : SecureRandom() {
+    private val draws = ArrayDeque(names.flatMap { name -> name.removePrefix("t-").map(GENERATED_ALPHABET::indexOf) })
+
+    override fun nextInt(bound: Int): Int = draws.removeFirst()
 }
 
 private class Platform {
@@ -94,10 +121,37 @@ private class Platform {
     private fun service(
         transaction: PlatformTransaction,
         token: String,
+        random: SecureRandom = SecureRandom(),
     ): TenancyService {
         val contacts = FieldCipher.platform(OpenBaoKeyManagementService(TestOpenBao.address, token), kekUri)
-        return TenancyService(transaction, audit, OutboxPublisher(), contacts, BASE_DOMAIN, clock, GRACE)
+        return TenancyService(transaction, audit, OutboxPublisher(), contacts, BASE_DOMAIN, clock, GRACE, random)
     }
+
+    /** An `ops` whose generated subdomains are [names], in this order. */
+    fun opsGenerating(vararg names: String) = service(opsTransaction, encryptOnly, ScriptedRandom(*names))
+
+    fun requestCreation(
+        subdomain: String? = null,
+        target: Entitlements = Entitlements(Plan.FREE),
+        service: TenancyService = ops,
+    ): UUID = service.submitCreation(TenantCreation("Acme", "CRM-1", subdomain, CONTACT, target), OPERATOR, IP)
+
+    fun requestOf(
+        id: UUID,
+        required: Int = 1,
+    ) = ops.request(id, required).shouldNotBeNull()
+
+    fun count(table: String): Int? = sql.queryForObject("SELECT count(*) FROM platform.$table", Int::class.java)
+
+    fun requestCiphertext(id: UUID): ByteArray? =
+        sql.queryForObject("SELECT contact_ciphertext FROM platform.tenant_requests WHERE id = ?", ByteArray::class.java, id)
+
+    fun waitingForLock(): Boolean =
+        sql.queryForObject(
+            "SELECT exists (SELECT FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid " +
+                "WHERE NOT l.granted AND a.datname = current_database())",
+            Boolean::class.java,
+        ) == true
 
     fun submit(
         subdomain: String = "acme",
@@ -294,6 +348,385 @@ class TenancyServiceTest :
                     approved("acme")
 
                     shouldThrow<SubdomainTaken> { submit("acme") }
+                }
+            }
+        }
+
+        context("creation request") {
+            val custom = Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN, Feature.GROUPS), mapOf(Limit.MAX_USERS to 500L))
+
+            test("without CUSTOM_SUBDOMAIN gets a generated address and creates nothing yet") {
+                Platform().run {
+                    val id = requestCreation()
+
+                    val view = requestOf(id)
+                    view.kind shouldBe "CREATE"
+                    view.status shouldBe "PENDING"
+                    view.author shouldBe "alice"
+                    view.tenantId.shouldBeNull()
+                    view.companyName shouldBe "Acme"
+                    view.customerRef shouldBe "CRM-1"
+                    view.subdomain.shouldNotBeNull() shouldMatch GENERATED
+                    view.contactDomain shouldBe "acme.example"
+                    view.from.shouldBeNull()
+                    view.to shouldBe Entitlements(Plan.FREE)
+                    view.approvals.shouldBeEmpty()
+                    view.requiredApprovals shouldBe 1
+                    count("tenants") shouldBe 0
+                    count("tenant_domains") shouldBe 0
+                }
+            }
+
+            test("without CUSTOM_SUBDOMAIN refuses a given subdomain and stores nothing") {
+                Platform().run {
+                    shouldThrow<InvalidRequest> { requestCreation("acme") }
+
+                    count("tenant_requests") shouldBe 0
+                    audit.changes.shouldBeEmpty()
+                }
+            }
+
+            test("with CUSTOM_SUBDOMAIN in the plan or as a grant keeps the chosen subdomain") {
+                Platform().run {
+                    requestOf(requestCreation("acme", Entitlements(Plan.HUB))).subdomain shouldBe "acme"
+                    requestOf(requestCreation("globex", custom)).subdomain shouldBe "globex"
+                }
+            }
+
+            test("with CUSTOM_SUBDOMAIN refuses a missing subdomain and one outside the rules") {
+                Platform().run {
+                    shouldThrow<InvalidRequest> { requestCreation(null, custom) }
+                    shouldThrow<InvalidSubdomain> { requestCreation("t-acme", custom) }
+                    shouldThrow<InvalidSubdomain> { requestCreation("admin", custom) }
+
+                    count("tenant_requests") shouldBe 0
+                }
+            }
+
+            test("refuses a target with a grant its plan already has") {
+                Platform().run {
+                    shouldThrow<InvalidRequest> {
+                        requestCreation("acme", Entitlements(Plan.HUB, setOf(Feature.CUSTOM_SUBDOMAIN)))
+                    }
+
+                    count("tenant_requests") shouldBe 0
+                }
+            }
+
+            test("refuses the subdomain of an existing tenant") {
+                Platform().run {
+                    approved("acme")
+
+                    shouldThrow<SubdomainTaken> { requestCreation("acme", custom) }
+                }
+            }
+
+            test("refuses the subdomain of a pending creation, until that one is decided") {
+                Platform().run {
+                    val first = requestCreation("acme", custom)
+
+                    shouldThrow<SubdomainTaken> { requestCreation("acme", custom) }
+
+                    ops.cancelRequest(first, OPERATOR)
+                    requestOf(requestCreation("acme", custom)).status shouldBe "PENDING"
+                }
+            }
+
+            test("a generated address skips names that are pending or belong to a tenant") {
+                Platform().run {
+                    requestCreation(service = opsGenerating("t-aaaaaaaa"))
+                    sql.update(
+                        "INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES (?, ?)",
+                        "t-bbbbbbbb.$BASE_DOMAIN",
+                        approved(),
+                    )
+
+                    val id = requestCreation(service = opsGenerating("t-aaaaaaaa", "t-bbbbbbbb", "t-cccccccc"))
+
+                    requestOf(id).subdomain shouldBe "t-cccccccc"
+                }
+            }
+
+            test("a generated address gives up after five taken names") {
+                Platform().run {
+                    requestCreation(service = opsGenerating("t-aaaaaaaa"))
+
+                    shouldThrow<IllegalStateException> {
+                        requestCreation(service = opsGenerating(*Array(5) { "t-aaaaaaaa" }, "t-bbbbbbbb"))
+                    }
+
+                    count("tenant_requests") shouldBe 1
+                }
+            }
+
+            test("submitting is audited under the request, without the contact") {
+                Platform().run {
+                    val id = requestCreation()
+
+                    val record = audit.changes.single()
+                    record shouldBe
+                        AuditRecord(
+                            OPERATOR,
+                            "tenant.request_submitted",
+                            AuditTarget.tenantRequest(id, null),
+                            IP,
+                            mapOf("kind" to "CREATE"),
+                        )
+                    record.toString() shouldNotContain "admin@"
+                }
+            }
+
+            test("seals the contact and keeps only its domain in the clear") {
+                Platform().run {
+                    val id = requestCreation()
+
+                    requestCiphertext(id).shouldNotBeNull().decodeToString() shouldNotContain CONTACT
+                    sql
+                        .queryForMap("SELECT company_name, subdomain, contact_domain FROM platform.tenant_requests WHERE id = ?", id)
+                        .toString() shouldNotContain CONTACT
+                }
+            }
+
+            test("the author cannot approve it, whatever the case of the name") {
+                Platform().run {
+                    val id = requestCreation()
+
+                    shouldThrow<ForbiddenRequestChange> { ops.approveRequest(id, OPERATOR, 1) }
+                    shouldThrow<ForbiddenRequestChange> { ops.approveRequest(id, Actor.Operator("ALICE"), 1) }
+
+                    requestOf(id).approvals.shouldBeEmpty()
+                    count("tenants") shouldBe 0
+                    actions().shouldContainExactly("tenant.request_submitted")
+                }
+            }
+
+            test("an unknown request is not found") {
+                Platform().run {
+                    val unknown = UUID.randomUUID()
+
+                    shouldThrow<TenantRequestNotFound> { ops.approveRequest(unknown, BOB, 1) }
+                    shouldThrow<TenantRequestNotFound> { ops.rejectRequest(unknown, "no", BOB) }
+                    shouldThrow<TenantRequestNotFound> { ops.cancelRequest(unknown, OPERATOR) }
+                    ops.request(unknown, 1).shouldBeNull()
+                }
+            }
+
+            test("one approval by another operator creates the approved tenant with its domain and entitlements") {
+                Platform().run {
+                    val id = requestCreation("globex", custom)
+
+                    ops.approveRequest(id, BOB, 1, IP)
+
+                    val view = requestOf(id)
+                    view.status shouldBe "APPROVED"
+                    view.decidedBy shouldBe "bob"
+                    view.decidedAt.shouldNotBeNull()
+                    view.approvals.map { it.operator }.shouldContainExactly("bob")
+                    val tenant = view.tenantId.shouldNotBeNull()
+                    val created = ops.tenant(tenant).shouldNotBeNull()
+                    created.name shouldBe "Acme"
+                    created.status shouldBe TenantStatus.APPROVED
+                    created.entitlements shouldBe custom
+                    planOf(tenant) shouldBe "FREE"
+                    domainsOf(tenant).shouldContainExactly("globex.$BASE_DOMAIN")
+                    events(tenant).shouldContainExactly(TenancyEvents.APPROVED)
+                    sql.queryForObject(
+                        "SELECT tenant_id FROM platform.outbox WHERE event_type = ?",
+                        UUID::class.java,
+                        TenancyEvents.APPROVED,
+                    ) shouldBe tenant
+                }
+            }
+
+            test("the approval and the creation are audited, the creation under the last approver with the request and its author") {
+                Platform().run {
+                    val id = requestCreation()
+                    audit.changes.clear()
+
+                    ops.approveRequest(id, BOB, 1, IP)
+
+                    val tenant = requestOf(id).tenantId.shouldNotBeNull()
+                    audit.changes.shouldContainExactly(
+                        AuditRecord(
+                            BOB,
+                            "tenant.request_approved",
+                            AuditTarget.tenantRequest(id, null),
+                            IP,
+                            mapOf("kind" to "CREATE", "approvals" to "1", "required" to "1"),
+                        ),
+                        AuditRecord(
+                            BOB,
+                            "tenant.approved",
+                            AuditTarget.tenant(tenant),
+                            IP,
+                            mapOf("request_id" to "$id", "author" to "alice"),
+                        ),
+                    )
+                }
+            }
+
+            test("with N = 2 the first approval creates nothing, the same operator cannot approve twice, and a second one applies it") {
+                Platform().run {
+                    val id = requestCreation("globex", custom)
+
+                    ops.approveRequest(id, BOB, 2)
+
+                    requestOf(id, 2).status shouldBe "PENDING"
+                    requestOf(id, 2).requiredApprovals shouldBe 2
+                    count("tenants") shouldBe 0
+                    count("tenant_domains") shouldBe 0
+                    count("tenant_feature_grants") shouldBe 0
+                    count("tenant_limit_overrides") shouldBe 0
+                    count("outbox") shouldBe 0
+                    shouldThrow<ForbiddenRequestChange> { ops.approveRequest(id, Actor.Operator("Bob"), 2) }
+
+                    ops.approveRequest(id, CAROL, 2)
+
+                    val view = requestOf(id, 2)
+                    view.status shouldBe "APPROVED"
+                    view.decidedBy shouldBe "carol"
+                    view.approvals.map { it.operator }.shouldContainExactly("bob", "carol")
+                    ops.tenant(view.tenantId.shouldNotBeNull()).shouldNotBeNull().entitlements shouldBe custom
+                    audit.changes.filter { it.action == "tenant.request_approved" }.map { it.details["approvals"] } shouldBe
+                        listOf("1", "2")
+                    audit.changes.last().actor shouldBe CAROL
+                }
+            }
+
+            test("an approved request takes no further approval") {
+                Platform().run {
+                    val id = requestCreation()
+                    ops.approveRequest(id, BOB, 1)
+
+                    shouldThrow<ForbiddenRequestChange> { ops.approveRequest(id, CAROL, 1) }
+
+                    count("tenants") shouldBe 1
+                }
+            }
+
+            test("a rejection keeps its reason in the request, out of the journal, and leaves no tenant") {
+                Platform().run {
+                    val id = requestCreation("acme", custom)
+                    ops.approveRequest(id, BOB, 2)
+
+                    ops.rejectRequest(id, " No signed contract ", CAROL, IP)
+
+                    val view = requestOf(id)
+                    view.status shouldBe "REJECTED"
+                    view.reason shouldBe "No signed contract"
+                    view.decidedBy shouldBe "carol"
+                    count("tenants") shouldBe 0
+                    audit.changes.last() shouldBe
+                        AuditRecord(CAROL, "tenant.request_rejected", AuditTarget.tenantRequest(id, null), IP, mapOf("kind" to "CREATE"))
+                    shouldThrow<ForbiddenRequestChange> { ops.approveRequest(id, Actor.Operator("dave"), 2) }
+                    requestOf(requestCreation("acme", custom)).status shouldBe "PENDING"
+                }
+            }
+
+            test("a rejection needs a reason and another operator than the author") {
+                Platform().run {
+                    val id = requestCreation()
+
+                    shouldThrow<InvalidRequest> { ops.rejectRequest(id, "  ", BOB) }
+                    shouldThrow<ForbiddenRequestChange> { ops.rejectRequest(id, "Changed my mind", OPERATOR) }
+
+                    requestOf(id).status shouldBe "PENDING"
+                    actions().shouldContainExactly("tenant.request_submitted")
+                }
+            }
+
+            test("only the author cancels, and a cancelled request leaves no tenant") {
+                Platform().run {
+                    val id = requestCreation()
+
+                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(id, BOB) }
+                    ops.cancelRequest(id, OPERATOR, IP)
+
+                    requestOf(id).status shouldBe "CANCELLED"
+                    count("tenants") shouldBe 0
+                    audit.changes.last() shouldBe
+                        AuditRecord(
+                            OPERATOR,
+                            "tenant.request_cancelled",
+                            AuditTarget.tenantRequest(id, null),
+                            IP,
+                            mapOf("kind" to "CREATE"),
+                        )
+                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(id, OPERATOR) }
+                }
+            }
+
+            test("a subdomain claimed between submit and the last approval rolls the whole approval back") {
+                Platform().run {
+                    val id = requestCreation("acme", custom)
+                    val claimed = approved("acme")
+                    audit.changes.clear()
+
+                    shouldThrow<SubdomainTaken> { ops.approveRequest(id, BOB, 1) }
+
+                    val view = requestOf(id)
+                    view.status shouldBe "PENDING"
+                    view.approvals.shouldBeEmpty()
+                    view.tenantId.shouldBeNull()
+                    sql.queryForObject("SELECT version FROM platform.tenant_requests WHERE id = ?", Long::class.java, id) shouldBe 0
+                    sql.queryForList("SELECT id FROM platform.tenants", UUID::class.java).shouldContainExactly(claimed)
+                    count("tenant_feature_grants") shouldBe 0
+                    actions() shouldNotContain "tenant.approved"
+                }
+            }
+
+            test("a failing audit stores neither the approval nor the tenant") {
+                Platform().run {
+                    val id = requestCreation()
+                    audit.failing = true
+
+                    shouldThrow<IllegalStateException> { ops.approveRequest(id, BOB, 1) }
+
+                    audit.failing = false
+                    requestOf(id).approvals.shouldBeEmpty()
+                    count("tenants") shouldBe 0
+                }
+            }
+
+            test("of two concurrent approvals with N = 2 one fails with a conflict, and its retry applies the request") {
+                Platform().run {
+                    val id = requestCreation()
+                    // The first approval waits before its commit until the other waits for the row lock, so both read the same version.
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
+                    audit.onChange = { while (!waitingForLock() && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS) }
+
+                    val outcomes =
+                        listOf(BOB, CAROL)
+                            .map { operator -> CompletableFuture.supplyAsync { runCatching { ops.approveRequest(id, operator, 2) } } }
+                            .map { it.get(WAIT_SECONDS, TimeUnit.SECONDS) }
+                    audit.onChange = {}
+
+                    outcomes.count { it.isSuccess } shouldBe 1
+                    outcomes.mapNotNull { it.exceptionOrNull() }.single().shouldBeInstanceOf<VersionConflictException>()
+                    requestOf(id, 2).status shouldBe "PENDING"
+                    count("tenants") shouldBe 0
+
+                    val loser = if (outcomes[0].isSuccess) CAROL else BOB
+                    ops.approveRequest(id, loser, 2)
+
+                    requestOf(id, 2).status shouldBe "APPROVED"
+                    requestOf(id, 2).approvals.map { it.operator }.shouldContainExactlyInAnyOrder("bob", "carol")
+                    count("tenants") shouldBe 1
+                }
+            }
+
+            test("lists requests newest first, filtered by status") {
+                Platform().run {
+                    val first = requestCreation()
+                    clock.offset = Duration.ofSeconds(1)
+                    val second = requestCreation()
+                    ops.cancelRequest(first, OPERATOR)
+
+                    ops.requests(null, 2).map { it.id }.shouldContainExactly(second, first)
+                    ops.requests("PENDING", 2).map { it.id }.shouldContainExactly(second)
+                    ops.requests("CANCELLED", 2).single().requiredApprovals shouldBe 2
+                    ops.requests("APPROVED", 2).shouldBeEmpty()
+                    shouldThrow<InvalidRequest> { ops.requests("pending", 2) }
                 }
             }
         }
