@@ -65,6 +65,7 @@ private val SCANNED_ELSEWHERE =
     mapOf(
         "tenant_applications" to "OpsAccessBoundaryTest, TenantProvisioningProcessTest",
         "admin_reinvites" to "OpsAccessBoundaryTest",
+        "tenant_requests" to "OpsAccessBoundaryTest",
         "operator_audit" to "OpsAccessBoundaryTest",
     )
 
@@ -77,6 +78,7 @@ private val NOTHING_TO_FIND =
         "tenant_policies" to "switches and durations",
         "tenant_feature_grants" to "names of features granted to a tenant",
         "tenant_limit_overrides" to "names of limits and their numbers",
+        "tenant_request_approvals" to "names of the operators who approved a request",
         "passkey_challenges" to "random challenges, which go to the browser in clear and are spent on use",
     )
 
