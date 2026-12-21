@@ -567,6 +567,30 @@ class AuditTest :
                 }
             }
 
+            test("a request of a tenant is filed under that tenant") {
+                Operators().run {
+                    val request = UUID.randomUUID()
+
+                    val target = AuditTarget.tenantRequest(request, tenantId)
+                    platform.execute { audit.recordChange(AuditRecord(Actor.Operator("alice"), "tenant.request_submitted", target)) }
+
+                    value("tenant_id") shouldBe tenantId.toString()
+                    value("details ->> 'target'") shouldBe "tenant_request:$request"
+                }
+            }
+
+            test("a request to create a tenant is filed under no tenant") {
+                Operators().run {
+                    val request = UUID.randomUUID()
+
+                    val target = AuditTarget.tenantRequest(request, tenantId = null)
+                    platform.execute { audit.recordChange(AuditRecord(Actor.Operator("alice"), "tenant.request_submitted", target)) }
+
+                    sql.queryForObject("SELECT count(*) FROM platform.operator_audit WHERE tenant_id IS NULL", Int::class.java) shouldBe 1
+                    value("details ->> 'target'") shouldBe "tenant_request:$request"
+                }
+            }
+
             test("an operator change rolls back with its transaction") {
                 Operators().run {
                     shouldThrow<IllegalArgumentException> {

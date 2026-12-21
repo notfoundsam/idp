@@ -23,7 +23,7 @@ internal class OperatorAuditEntries {
             .insertInto(OPERATOR_AUDIT)
             .set(OPERATOR_AUDIT.ACTOR, nameOf(record.actor))
             .set(OPERATOR_AUDIT.ACTION, record.action)
-            .set(OPERATOR_AUDIT.TENANT_ID, record.target?.takeIf { it.type == AuditTarget.TENANT }?.id)
+            .set(OPERATOR_AUDIT.TENANT_ID, record.target?.let { if (it.type == AuditTarget.TENANT) it.id else it.tenantId })
             .set(OPERATOR_AUDIT.DETAILS, JSONB.valueOf(json.writeValueAsString(details(record))))
             .execute()
     }

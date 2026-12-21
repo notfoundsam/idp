@@ -1,0 +1,270 @@
+package idp.tenancy.domain
+
+import idp.sharedkernel.crypto.FieldCipher
+import idp.sharedkernel.crypto.FieldContext
+import idp.sharedkernel.domain.Conflict
+import idp.sharedkernel.domain.DomainRuleViolation
+import idp.sharedkernel.tenant.Entitlements
+import java.time.Instant
+import java.util.UUID
+
+internal const val REQUEST_CONTACT_FIELD = "tenant_requests.contact_ciphertext"
+private const val MAX_COMPANY_NAME_LENGTH = 200
+private const val MAX_CUSTOMER_REF_LENGTH = 100
+private const val MAX_REASON_LENGTH = 500
+
+class InvalidRequest(
+    message: String,
+) : DomainRuleViolation(message)
+
+class ForbiddenRequestChange(
+    message: String,
+) : DomainRuleViolation(message)
+
+class PendingRequestExists(
+    tenantId: UUID,
+) : Conflict("Tenant $tenantId already has a pending entitlement request")
+
+internal enum class RequestKind {
+    CREATE,
+    ENTITLEMENTS,
+    REINVITE,
+}
+
+internal enum class RequestStatus {
+    PENDING,
+    APPROVED,
+    REJECTED,
+    CANCELLED,
+}
+
+/** Only `worker` can open the ciphertext. `ops` writes it and reads back the domain alone, which is all operators see. */
+internal class SealedContact(
+    val ciphertext: ByteArray?,
+    val domain: String?,
+) {
+    override fun toString() = domain?.let { "***@$it" } ?: "erased"
+
+    companion object {
+        fun of(
+            contact: String,
+            requestId: UUID,
+            cipher: FieldCipher,
+        ): SealedContact {
+            requireContact(contact)
+            val ciphertext = cipher.encrypt(contact.toByteArray(), FieldContext(REQUEST_CONTACT_FIELD, requestId))
+            return SealedContact(ciphertext, contact.substringAfter('@'))
+        }
+    }
+}
+
+/** The part of a request `worker` may read: the contact, and enough to tell which request it belongs to. */
+internal class RequestContact(
+    val requestId: UUID,
+    val kind: RequestKind,
+    val tenantId: UUID?,
+    val status: RequestStatus,
+    private val ciphertext: ByteArray?,
+) {
+    /** Null once erased. */
+    fun contact(cipher: FieldCipher): String? =
+        ciphertext?.let { cipher.decrypt(it, FieldContext(REQUEST_CONTACT_FIELD, requestId)).decodeToString() }
+}
+
+internal sealed interface RequestPayload {
+    val kind: RequestKind
+}
+
+internal class Creation(
+    val companyName: String,
+    val customerRef: String?,
+    val subdomain: Subdomain,
+    val contact: SealedContact,
+    val target: Entitlements,
+) : RequestPayload {
+    override val kind get() = RequestKind.CREATE
+}
+
+internal data class EntitlementChange(
+    val from: Entitlements,
+    val to: Entitlements,
+) : RequestPayload {
+    override val kind get() = RequestKind.ENTITLEMENTS
+}
+
+internal class Reinvite(
+    val contact: SealedContact,
+) : RequestPayload {
+    override val kind get() = RequestKind.REINVITE
+}
+
+/** Stored lowercased, so `Alice` and `alice` count once. */
+internal data class Approval(
+    val operator: String,
+    val approvedAt: Instant,
+)
+
+/** Changes a tenant only after approvals by operators other than its author. Nobody edits a request, so the payload never changes. */
+internal class TenantRequest(
+    val id: UUID,
+    val author: String,
+    tenantId: UUID?,
+    val payload: RequestPayload,
+    status: RequestStatus,
+    decidedBy: String?,
+    decidedAt: Instant?,
+    reason: String?,
+    approvals: List<Approval>,
+    val createdAt: Instant,
+    val version: Long,
+) {
+    var tenantId = tenantId
+        private set
+    var status = status
+        private set
+    var decidedBy = decidedBy
+        private set
+    var decidedAt = decidedAt
+        private set
+    var reason = reason
+        private set
+    private val approved = approvals.toMutableList()
+    val approvals: List<Approval> get() = approved.toList()
+
+    val kind get() = payload.kind
+
+    /** True when this approval is the [required]-th, so the caller applies the request in the same transaction. */
+    fun approve(
+        operator: String,
+        required: Int,
+        now: Instant,
+    ): Boolean {
+        require(required >= 1) { "A request needs at least one approval" }
+        ensureDecidable(operator, "approve")
+        val name = operator.lowercase()
+        if (approved.any { it.operator == name }) throw ForbiddenRequestChange("$operator already approved request $id")
+        approved += Approval(name, now)
+        if (approved.size >= required) decide(RequestStatus.APPROVED, operator, now)
+        return status == RequestStatus.APPROVED
+    }
+
+    fun reject(
+        operator: String,
+        reason: String,
+        now: Instant,
+    ) {
+        ensureDecidable(operator, "reject")
+        val trimmed = reason.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_REASON_LENGTH) {
+            throw InvalidRequest("A reason needs 1 to $MAX_REASON_LENGTH characters")
+        }
+        decide(RequestStatus.REJECTED, operator, now)
+        this.reason = trimmed
+    }
+
+    fun cancel(
+        operator: String,
+        now: Instant,
+    ) {
+        ensurePending()
+        if (!isAuthor(operator)) throw ForbiddenRequestChange("Only the author cancels request $id")
+        decide(RequestStatus.CANCELLED, operator, now)
+    }
+
+    /** The tenant of a creation exists only once the request is approved. */
+    fun linkTenant(tenantId: UUID) {
+        if (kind != RequestKind.CREATE || status != RequestStatus.APPROVED || this.tenantId != null) {
+            throw ForbiddenRequestChange("Request $id links no tenant")
+        }
+        this.tenantId = tenantId
+    }
+
+    private fun ensureDecidable(
+        operator: String,
+        action: String,
+    ) {
+        ensurePending()
+        if (isAuthor(operator)) throw ForbiddenRequestChange("The author of request $id cannot $action it")
+    }
+
+    private fun ensurePending() {
+        if (status != RequestStatus.PENDING) throw ForbiddenRequestChange("Request $id is already $status")
+    }
+
+    private fun isAuthor(operator: String) = operator.lowercase() == author.lowercase()
+
+    private fun decide(
+        status: RequestStatus,
+        operator: String,
+        now: Instant,
+    ) {
+        this.status = status
+        decidedBy = operator
+        decidedAt = now
+    }
+
+    companion object {
+        fun creation(
+            id: UUID,
+            author: String,
+            companyName: String,
+            customerRef: String?,
+            subdomain: Subdomain,
+            contact: String,
+            target: Entitlements,
+            cipher: FieldCipher,
+            now: Instant,
+        ): TenantRequest {
+            val name = companyName.trim()
+            if (name.isEmpty() || name.length > MAX_COMPANY_NAME_LENGTH) {
+                throw InvalidRequest("A company name needs 1 to $MAX_COMPANY_NAME_LENGTH characters")
+            }
+            val reference = customerRef?.trim()?.ifEmpty { null }
+            if (reference != null && reference.length > MAX_CUSTOMER_REF_LENGTH) {
+                throw InvalidRequest("A customer reference has at most $MAX_CUSTOMER_REF_LENGTH characters")
+            }
+            requireTarget(target)
+            val payload = Creation(name, reference, subdomain, SealedContact.of(contact, id, cipher), target)
+            return pending(id, author, tenantId = null, payload, now)
+        }
+
+        fun entitlementChange(
+            id: UUID,
+            author: String,
+            tenantId: UUID,
+            from: Entitlements,
+            to: Entitlements,
+            now: Instant,
+        ): TenantRequest {
+            requireTarget(to)
+            if (from == to) throw InvalidRequest("Tenant $tenantId already has these entitlements")
+            return pending(id, author, tenantId, EntitlementChange(from, to), now)
+        }
+
+        fun reinvite(
+            id: UUID,
+            author: String,
+            tenantId: UUID,
+            contact: String,
+            cipher: FieldCipher,
+            now: Instant,
+        ): TenantRequest = pending(id, author, tenantId, Reinvite(SealedContact.of(contact, id, cipher)), now)
+
+        private fun requireTarget(target: Entitlements) {
+            val redundant = target.grants intersect target.plan.features
+            if (redundant.isNotEmpty()) throw InvalidRequest("Plan ${target.plan} already has ${redundant.sorted().joinToString()}")
+            if (target.overrides.values.any { it < 0 }) throw InvalidRequest("A limit cannot be negative")
+        }
+
+        private fun pending(
+            id: UUID,
+            author: String,
+            tenantId: UUID?,
+            payload: RequestPayload,
+            now: Instant,
+        ): TenantRequest {
+            if (author.isBlank()) throw InvalidRequest("A request needs an author")
+            return TenantRequest(id, author, tenantId, payload, RequestStatus.PENDING, null, null, null, emptyList(), now, version = 0)
+        }
+    }
+}
