@@ -6,30 +6,12 @@ import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.StoredEntitlements
 import idp.sharedkernel.tenant.TenantStatus
-import idp.tenancy.domain.Subdomain
 import idp.tenancy.domain.Tenant
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Record
-import org.jooq.impl.DSL
 import java.time.ZoneOffset
 import java.util.UUID
-
-/**
- * Only the bootstrap of `ops` can take the reserved name, so its domain marks the service tenant, however it was bootstrapped.
- * `db/tenant/V18` recognises it the same way.
- */
-private val SERVICE =
-    DSL
-        .exists(
-            DSL
-                .selectOne()
-                .from(TENANT_DOMAINS)
-                .where(
-                    TENANT_DOMAINS.TENANT_ID.eq(TENANTS.ID),
-                    TENANT_DOMAINS.DOMAIN.like("${Subdomain.serviceTenant().value}.%"),
-                ),
-        ).`as`("service")
 
 internal class Tenants {
     private val versioned = VersionedUpdate(TENANTS, TENANTS.ID, TENANTS.VERSION)
@@ -66,7 +48,7 @@ internal class Tenants {
         vararg conditions: Condition,
     ): List<Tenant> =
         dsl
-            .select(listOf(TENANTS.asterisk(), SERVICE) + storedEntitlements.fields)
+            .select(listOf(TENANTS.asterisk()) + storedEntitlements.fields)
             .from(TENANTS)
             .where(*conditions)
             .orderBy(TENANTS.ID)
@@ -85,7 +67,6 @@ internal class Tenants {
             row.previousKekUri,
             row.previousKekDestroyAfter?.toInstant(),
             storedEntitlements.of(record, row.id!!, row.plan!!),
-            record.get(SERVICE),
         )
     }
 
@@ -124,16 +105,6 @@ internal class Tenants {
         dsl: DSLContext,
         domain: String,
     ): Boolean = dsl.fetchExists(TENANT_DOMAINS, TENANT_DOMAINS.DOMAIN.eq(domain))
-
-    fun tenantOf(
-        dsl: DSLContext,
-        domain: String,
-    ): UUID? =
-        dsl
-            .select(TENANT_DOMAINS.TENANT_ID)
-            .from(TENANT_DOMAINS)
-            .where(TENANT_DOMAINS.DOMAIN.eq(domain))
-            .fetchOne(TENANT_DOMAINS.TENANT_ID)
 
     fun domainOf(
         dsl: DSLContext,

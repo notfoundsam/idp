@@ -27,13 +27,11 @@ private val TENANTS =
         "acme" to Entitlements(Plan.HUB),
         "globex" to Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN)),
     )
-private const val LOCAL_OPERATOR_CONTACT = "operator@ops-sso.test"
 private val TIMEOUT: Duration = Duration.ofMinutes(2)
 private val POLL_INTERVAL: Duration = Duration.ofMillis(100)
 
 /**
- * Requests and approves as two operators of `ops` do, so a local tenant is provisioned from the same event as a real one. The same goes
- * for the service tenant, whose first operator is `operator@ops-sso.test`.
+ * Requests and approves as two operators of `ops` do, so a local tenant is provisioned from the same event as a real one.
  * The wait holds readiness back, which keeps `make up` from returning before the tenants exist.
  */
 @Component
@@ -44,7 +42,7 @@ class LocalSeed(
     @Value("\${idp.provisioner.username}") username: String,
     @Value("\${idp.provisioner.password}") password: String,
     @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
-    @Value("\${idp.tenants.base-domain}") private val baseDomain: String,
+    @Value("\${idp.tenants.base-domain}") baseDomain: String,
     kms: KeyManagementService,
     private val tenancy: TenancyService,
 ) : ApplicationRunner {
@@ -54,16 +52,8 @@ class LocalSeed(
     /** A tenant that exists already is left as it is, whatever was changed on it since. */
     override fun run(args: ApplicationArguments) {
         val created = TENANTS.mapNotNull { (subdomain, entitlements) -> create(subdomain, entitlements) }
-        awaitActive(created + listOfNotNull(bootstrap()))
+        awaitActive(created)
     }
-
-    /** The service tenant, as the bootstrap of the CLI makes it, so `ops` has an IdP once `make up` returns. */
-    private fun bootstrap(): UUID? =
-        try {
-            operator.bootstrapServiceTenant("Platform", LOCAL_OPERATOR_CONTACT, LOCAL_AUTHOR, RequestChannel.CLI).tenantId
-        } catch (_: DomainRuleViolation) {
-            null
-        }
 
     /** Null when the subdomain is taken, which means an earlier start got here first. One transaction, so no request stays pending. */
     private fun create(

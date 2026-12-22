@@ -161,8 +161,6 @@ private class Provisioning {
             .shouldNotBeNull()
     }
 
-    fun bootstrapped(): UUID = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId
-
     /** The ciphertext and the domain of the contact in the creation request of [tenant]. */
     fun storedContact(tenant: UUID): Map<String, Any?> =
         sql.queryForMap(
@@ -827,20 +825,6 @@ class TenantProvisioningProcessTest :
         }
 
         context("the contact of the creation request") {
-            test("the service tenant from the bootstrap is provisioned the same way, with its first operator invited") {
-                Provisioning().run {
-                    val tenant = bootstrapped()
-
-                    deliver(tenant)
-
-                    view(tenant).status shouldBe TenantStatus.ACTIVE
-                    entityId(tenant) shouldBe "https://ops-sso.$BASE_DOMAIN/saml/metadata"
-                    inTenant(tenant) { findByEmail(CONTACT) }.shouldNotBeNull().role shouldBe UserRole.TENANT_ADMIN
-                    tenancy.contact(tenant).shouldBeNull()
-                    storedContact(tenant) shouldBe mapOf("contact_ciphertext" to null, "contact_domain" to null)
-                }
-            }
-
             test("a contact erased before the invitation stops the run before it, and the tenant waits") {
                 Provisioning().run {
                     val tenant = approved()

@@ -9,7 +9,6 @@ import idp.worker.mail.Mail
 import idp.worker.mail.MailDispatcher
 import idp.worker.mail.MailTemplate
 import idp.worker.mail.MailTemplates
-import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
@@ -23,9 +22,8 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.UUID
-import kotlin.time.Duration.Companion.seconds
 
-private val LOCAL_TENANTS = listOf("acme.idp.test", "globex.idp.test", "ops-sso.idp.test")
+private val LOCAL_TENANTS = listOf("acme.idp.test", "globex.idp.test")
 
 class LocalSeedTest :
     FunSpec({
@@ -56,7 +54,7 @@ class LocalSeedTest :
             fun wrappedKey(id: UUID): ByteArray =
                 jdbc.queryForObject("SELECT wrapped_key FROM \"${TenantSchema(id).name}\".tenant_keys", ByteArray::class.java)!!
 
-            test("two active tenants and the service tenant appear with migrated schemas") {
+            test("two active tenants appear with migrated schemas") {
                 runApplication<WorkerApplication>(*arguments).use { context ->
                     tenants() shouldContainExactlyInAnyOrder LOCAL_TENANTS
 
@@ -76,11 +74,11 @@ class LocalSeedTest :
                 }
             }
 
-            test("the tenants come from creation requests, approved by a second operator as in ops, and the bootstrap") {
+            test("the tenants come from creation requests, approved by a second operator as in ops") {
                 jdbc
                     .queryForList("SELECT kind, status, author FROM platform.tenant_requests")
                     .shouldContainExactlyInAnyOrder(
-                        List(3) { mapOf("kind" to "CREATE", "status" to "APPROVED", "author" to "local-seed") },
+                        List(2) { mapOf("kind" to "CREATE", "status" to "APPROVED", "author" to "local-seed") },
                     )
                 jdbc.queryForList("SELECT operator FROM platform.tenant_request_approvals", String::class.java) shouldBe
                     listOf("local-seed-approver", "local-seed-approver")
@@ -88,11 +86,11 @@ class LocalSeedTest :
                     "SELECT status FROM platform.outbox WHERE event_type = ?",
                     String::class.java,
                     TenancyEvents.APPROVED,
-                ) shouldContainExactlyInAnyOrder listOf("DONE", "DONE", "DONE")
+                ) shouldContainExactlyInAnyOrder listOf("DONE", "DONE")
                 jdbc.queryForObject(
                     "SELECT count(*) FROM platform.operator_audit WHERE action = 'tenant.approved' AND actor LIKE '%local-seed%'",
                     Int::class.java,
-                ) shouldBe 3
+                ) shouldBe 2
             }
 
             fun plans() =
@@ -110,28 +108,9 @@ class LocalSeedTest :
                         """,
                     ).map { it["domain"] to it["feature"] }
 
-            test("acme and the service tenant are on HUB, globex on FREE with its own address granted") {
-                plans() shouldBe mapOf("acme.idp.test" to "HUB", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
+            test("acme is on HUB, globex on FREE with its own address granted, and nothing answers at ops-sso") {
+                plans() shouldBe mapOf("acme.idp.test" to "HUB", "globex.idp.test" to "FREE")
                 grants() shouldBe listOf("globex.idp.test" to "CUSTOM_SUBDOMAIN")
-            }
-
-            test("the service tenant becomes the IdP of ops, with its first operator assigned") {
-                val serviceTenant =
-                    jdbc.queryForObject(
-                        "SELECT tenant_id FROM platform.tenant_domains WHERE domain = 'ops-sso.idp.test'",
-                        UUID::class.java,
-                    )!!
-                val schema = "\"${TenantSchema(serviceTenant).name}\""
-
-                // The event may have come before provisioning ended, so a running worker retries it.
-                runApplication<WorkerApplication>(*arguments).use {
-                    eventually(90.seconds) {
-                        jdbc.queryForList("SELECT entity_id FROM $schema.service_providers", String::class.java) shouldBe
-                            listOf("https://ops.idp.test/saml2/metadata")
-                    }
-                }
-                jdbc.queryForObject("SELECT count(*) FROM $schema.sp_assignments", Int::class.java) shouldBe 1
-                jdbc.queryForObject("SELECT passkey_required FROM $schema.tenant_policies", Boolean::class.java) shouldBe true
             }
 
             test("each tenant gets a KEK and a tenant key under it") {
@@ -151,8 +130,8 @@ class LocalSeedTest :
                 runApplication<WorkerApplication>(*arguments).close()
 
                 tenants() shouldContainExactlyInAnyOrder LOCAL_TENANTS
-                jdbc.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 3
-                jdbc.queryForObject("SELECT count(*) FROM platform.tenant_requests", Int::class.java) shouldBe 3
+                jdbc.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 2
+                jdbc.queryForObject("SELECT count(*) FROM platform.tenant_requests", Int::class.java) shouldBe 2
                 plans()["acme.idp.test"] shouldBe "HUB"
                 tenantIds().forEach { id -> wrappedKey(id) shouldBe keys[id] }
             }
@@ -164,7 +143,7 @@ class LocalSeedTest :
                 try {
                     runApplication<WorkerApplication>(*arguments).close()
 
-                    plans() shouldBe mapOf("acme.idp.test" to "FREE", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
+                    plans() shouldBe mapOf("acme.idp.test" to "FREE", "globex.idp.test" to "FREE")
                     jdbc.queryForObject(
                         "SELECT count(*) FROM platform.operator_audit WHERE action = 'tenant.plan_changed'",
                         Int::class.java,

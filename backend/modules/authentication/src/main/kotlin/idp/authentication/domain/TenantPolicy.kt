@@ -39,8 +39,6 @@ internal class TenantPolicy(
         }
     }
 
-    fun withPasskeysRequired() = TenantPolicy(mfaForUsers, true, sessionIdleTimeout, sessionAbsoluteTimeout, version)
-
     fun assuranceFor(role: UserRole): Assurance =
         when {
             passkeyRequired -> Assurance.PASSKEY

@@ -369,66 +369,18 @@ class SessionsTest :
                 }
             }
 
-            context("requiring passkeys") {
-                test("keeps the rest of the policy, records the change and puts a passkey before a password-only admin") {
-                    val tenant = tenant(TenantPolicy(mfaForUsers = false, sessionIdleTimeout = Duration.ofMinutes(5)))
-                    tenant.user(role = UserRole.TENANT_ADMIN)
-                    audit.changes.clear()
-
-                    tenant.acting { requirePasskeys(Actor.System) }
-
-                    val policy = TenantContext.with(tenant) { transaction.execute { policies.load(it) } }
-                    policy.passkeyRequired shouldBe true
-                    policy.mfaForUsers shouldBe false
-                    policy.sessionIdleTimeout shouldBe Duration.ofMinutes(5)
-                    audit.changes.single().run {
-                        actor shouldBe Actor.System
-                        action shouldBe "policy.changed"
-                        details shouldBe mapOf("passkey_required" to "true")
-                    }
-                    tenant.acting { onFlow(tenant.passwordFlow()) { current, now -> current.step(now) } } shouldBe
-                        FlowStep.EnrollMfa(setOf(AuthFactor.PASSKEY))
-                }
-
-                test("a repeat changes nothing and records nothing") {
-                    val tenant = tenant()
-                    tenant.acting { requirePasskeys(Actor.System) }
-                    val version = TenantContext.with(tenant) { transaction.execute { policies.load(it) } }.version
-                    audit.changes.clear()
-
-                    tenant.acting { requirePasskeys(Actor.System) }
-
-                    TenantContext.with(tenant) { transaction.execute { policies.load(it) } }.version shouldBe version
-                    audit.changes.shouldBeEmpty()
-                }
-
-                test("locks them in: a saved policy may change the rest but not drop the passkey") {
-                    val tenant = tenant()
-                    tenant.acting { requirePasskeys(Actor.System) }
-                    val read = tenant.acting { policy() }
-                    audit.changes.clear()
-                    val change = PolicyChange(true, false, Duration.ofMinutes(15), Duration.ofHours(8))
-
-                    shouldThrow<PasskeysLocked> { tenant.acting { savePolicy(change, read.version, ADMIN) } }
-                    tenant.acting { policy() } shouldBe read
-                    audit.changes.shouldBeEmpty()
-
-                    tenant.acting { savePolicy(change.copy(passkeyRequired = true), read.version, ADMIN) }
-                    tenant.acting { policy() }.run {
-                        passkeyRequired shouldBe true
-                        sessionIdleTimeout shouldBe Duration.ofMinutes(15)
-                    }
-                    audit.changes.clear()
-                }
-
-                test("another tenant may still drop a passkey it chose itself") {
+            context("a tenant left with passkeys_locked") {
+                test("may drop the passkeys and reset the policy like any other, since nothing reads the flag") {
                     val tenant = tenant()
                     val read = tenant.acting { policy() }
                     val passkeys = PolicyChange(true, true, read.sessionIdleTimeout, read.sessionAbsoluteTimeout)
                     val required = tenant.acting { savePolicy(passkeys, read.version, ADMIN) }
+                    sql.update("UPDATE ${tenant.table("tenant_policies")} SET passkeys_locked = true")
 
-                    tenant.acting { savePolicy(passkeys.copy(passkeyRequired = false), required, ADMIN) }
-
+                    val dropped = tenant.acting { savePolicy(passkeys.copy(passkeyRequired = false), required, ADMIN) }
+                    tenant.acting { policy() }.passkeyRequired shouldBe false
+                    val again = tenant.acting { savePolicy(passkeys, dropped, ADMIN) }
+                    tenant.acting { resetPolicy(again, ADMIN) }
                     tenant.acting { policy() }.passkeyRequired shouldBe false
                     audit.changes.clear()
                 }
@@ -472,24 +424,6 @@ class SessionsTest :
 
                     tenant.acting { policy() } shouldBe read
                     audit.changes.shouldBeEmpty()
-                }
-
-                test("keeps the passkeys of a tenant whose passkeys the platform locked, as of the service tenant") {
-                    val tenant = tenant(TenantPolicy(mfaForUsers = false, sessionIdleTimeout = Duration.ofMinutes(5)))
-                    tenant.acting { requirePasskeys(Actor.System) }
-                    val read = tenant.acting { policy() }
-                    audit.changes.clear()
-
-                    tenant.acting { resetPolicy(read.version, ADMIN) }
-
-                    tenant.acting { policy() }.run {
-                        passkeyRequired shouldBe true
-                        mfaForUsers shouldBe true
-                        sessionIdleTimeout shouldBe defaults.sessionIdleTimeout
-                    }
-                    audit.changes.single().details shouldBe
-                        mapOf("mfa_for_users" to "true", "session_idle_seconds" to "${defaults.sessionIdleTimeout.seconds}")
-                    audit.changes.clear()
                 }
 
                 test("a stale version loses, and nothing is stored or recorded") {

@@ -10,7 +10,6 @@ import idp.sharedkernel.outbox.NewEvent
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
-import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantStatus
@@ -49,7 +48,6 @@ private const val REQUEST_SUBMITTED = "tenant.request_submitted"
 private const val REQUEST_APPROVED = "tenant.request_approved"
 private const val REQUEST_REJECTED = "tenant.request_rejected"
 private const val REQUEST_CANCELLED = "tenant.request_cancelled"
-private const val SERVICE_ADMIN_REINVITED = "tenant.service_admin_reinvited"
 private const val SUBDOMAIN_TRIES = 5
 
 private val RequestChannel.viaCli get() = this == RequestChannel.CLI
@@ -57,8 +55,6 @@ private val RequestChannel.viaCli get() = this == RequestChannel.CLI
 class TenancyNotFound(
     id: UUID,
 ) : NotFound("No tenant $id")
-
-class ServiceTenantNotFound : NotFound("No service tenant")
 
 class TenantRequestNotFound(
     id: UUID,
@@ -126,11 +122,6 @@ data class TenantView(
 data class TenantSite(
     val name: String,
     val host: String,
-)
-
-data class BootstrappedServiceTenant(
-    val requestId: UUID,
-    val tenantId: UUID,
 )
 
 /**
@@ -213,30 +204,6 @@ class TenancyService(
         }
 
     /**
-     * Break-glass: how operators get back into `ops` when none of them can log in to approve. It reaches the service tenant alone,
-     * so it opens no way past the approvals to a customer. The request stays as history, approved by its author.
-     */
-    fun reinviteServiceTenantAdmin(
-        contact: String,
-        actor: Actor.Operator,
-        channel: RequestChannel,
-        ip: String? = null,
-    ): UUID =
-        transaction.execute { dsl ->
-            val tenantId = tenants.tenantOf(dsl, Subdomain.serviceTenant().host(baseDomain)) ?: throw ServiceTenantNotFound()
-            val tenant = load(dsl, tenantId).apply { ensureActive() }
-            val now = clock.instant()
-            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, now, channel.viaCli)
-            requests.add(dsl, request)
-            request.approveAsBreakGlass(actor.name, tenant, now)
-            requests.saveDecision(dsl, request)
-            publishReinvite(dsl, tenant, request)
-            val details = mapOf("request_id" to request.id.toString())
-            audit.recordChange(AuditRecord(actor, SERVICE_ADMIN_REINVITED, AuditTarget.tenant(tenant.id), ip, details))
-            request.id
-        }
-
-    /**
      * The [requiredApprovals]-th approval applies the request in the same transaction, so a request never holds enough approvals
      * without its effect. Each approval moves the version, so of two operators approving at once one fails and tries again.
      */
@@ -288,44 +255,6 @@ class TenancyService(
             status?.let { name -> RequestStatus.entries.find { it.name == name } ?: throw InvalidRequest("No request status '$name'") }
         return transaction.execute { dsl -> requests.list(dsl, wanted) }.map { it.view() }
     }
-
-    /**
-     * The only way to the reserved name, so only the bootstrap of `ops` may call it. No operator can log in to approve before the
-     * service tenant exists, so its request is approved by the bootstrap alone and `worker` provisions it like any other.
-     * `ops` cannot reach a tenant schema, so the event asks `worker` to make the tenant the IdP of `ops` once it is provisioned.
-     * One transaction holds every step, so a failed run leaves the name free for the next one.
-     */
-    fun bootstrapServiceTenant(
-        companyName: String,
-        contact: String,
-        actor: Actor.Operator,
-        channel: RequestChannel,
-        ip: String? = null,
-    ): BootstrappedServiceTenant =
-        transaction.execute { dsl ->
-            val subdomain = Subdomain.serviceTenant()
-            if (tenants.domainExists(dsl, subdomain.host(baseDomain))) throw SubdomainTaken(subdomain.value)
-            val now = clock.instant()
-            val target = Entitlements(Plan.HUB)
-            val request =
-                TenantRequest.creation(
-                    UUID.randomUUID(),
-                    actor.name,
-                    companyName,
-                    null,
-                    subdomain,
-                    contact,
-                    target,
-                    contacts,
-                    now,
-                    channel.viaCli,
-                )
-            submitRequest(dsl, request, actor, ip)
-            request.approveAsBootstrap(actor.name, now)
-            val tenant = create(dsl, request, request.version, actor, ip)
-            publish(dsl, tenant, tenant.version, TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED)
-            BootstrappedServiceTenant(request.id, tenant.id)
-        }
 
     fun suspend(
         tenantId: UUID,

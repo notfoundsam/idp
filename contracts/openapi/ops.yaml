@@ -433,7 +433,7 @@ paths:
       description: >-
         The body is the whole target: a grant or an override it leaves out goes. The request keeps the entitlements of now, and its
         approval answers 409 if they changed in between. One such request waits per tenant. Each `app` instance serves the change
-        once its cached tenant expires, within 30 seconds. The service tenant keeps its plan.
+        once its cached tenant expires, within 30 seconds.
       requestBody:
         required: true
         content:
@@ -771,7 +771,7 @@ components:
       description: >-
         The action breaks a domain rule, for example the author approves or rejects their own request, an operator approves twice,
         the request is decided already, the subdomain is missing, not allowed or taken, the entitlements of a tenant that is neither
-        active nor suspended or of the service tenant change, a limit is negative, or a field is invalid
+        active nor suspended change, a limit is negative, or a field is invalid
   schemas:
     LoginOptions:
       type: object

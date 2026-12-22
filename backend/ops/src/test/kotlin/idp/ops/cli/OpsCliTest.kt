@@ -3,11 +3,9 @@ package idp.ops.cli
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveOperatorChange
 import idp.audience.operator.application.command.ApproveRequest
-import idp.audience.operator.application.command.BootstrapServiceTenant
 import idp.audience.operator.application.command.BreakGlassAddOperator
 import idp.audience.operator.application.command.CancelOperatorChange
 import idp.audience.operator.application.command.OperatorChangeRequest
-import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
 import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestAdminReinvite
@@ -26,16 +24,12 @@ import idp.sharedkernel.security.CallerIdentity
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.SecurityContext
 import idp.sharedkernel.tenant.TenantStatus
-import idp.tenancy.application.TenancyEvents
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
-import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
-import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotContain
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
@@ -374,20 +368,6 @@ class OpsCliTest :
                 err.toString() shouldNotContain "secret-person"
             }
 
-            test("the break-glass is refused without a service tenant, so it reaches no customer tenant") {
-                val customer = activeTenant()
-
-                cli.run(listOf("reinvite-service-admin", CONTACT)) shouldBe 1
-
-                err.toString().trim() shouldBe "refused: ServiceTenantNotFound"
-                sql.queryForObject(
-                    "SELECT count(*) FROM platform.tenant_requests WHERE tenant_id = ? AND kind = 'REINVITE'",
-                    Int::class.java,
-                    customer,
-                ) shouldBe 0
-                environment.audit().shouldBeEmpty()
-            }
-
             val id = UUID.randomUUID().toString()
             listOf(
                 emptyList(),
@@ -419,8 +399,6 @@ class OpsCliTest :
                 listOf("request", "not-an-id"),
                 listOf("cancel", "not-an-id"),
                 listOf("cancel", id, "extra"),
-                listOf("reinvite-service-admin"),
-                listOf("reinvite-service-admin", "Platform", CONTACT),
                 listOf("offboard"),
                 listOf("cancel-offboarding", "not-an-id"),
                 listOf("kms-check", "extra"),
@@ -451,6 +429,8 @@ class OpsCliTest :
                 listOf("reinvite", id, CONTACT),
                 listOf("operator-change", "ADD", "Olga Operator", "olga@platform.example"),
                 listOf("approve-operator-change", id),
+                listOf("bootstrap", "Platform", CONTACT),
+                listOf("reinvite-service-admin", CONTACT),
             ).forEach { arguments ->
                 test("the operation '${arguments.first()}' is gone: it exits with 2 and prints the usage") {
                     cli.run(arguments) shouldBe 2
@@ -477,7 +457,6 @@ class OpsCliTest :
                     this shouldContain "cli requests [status]"
                     this shouldContain "cli request <request-id>"
                     this shouldContain "cli cancel <request-id>"
-                    this shouldContain "cli reinvite-service-admin <contact>"
                     this shouldContain "cli operators"
                     this shouldContain "cli break-glass-add <display-name> <email>"
                     this shouldContain "cli break-glass-reenrol <operator-id>"
@@ -494,156 +473,6 @@ class OpsCliTest :
 
                 sql.queryForObject(
                     "SELECT count(*) FROM platform.tenant_requests WHERE company_name = 'Unproven'",
-                    Int::class.java,
-                ) shouldBe 0
-            }
-        }
-
-        context("bootstrap and break-glass") {
-            val fresh = OpsEnvironment()
-            val other =
-                SpringApplicationBuilder(OpsApplication::class.java)
-                    .web(WebApplicationType.NONE)
-                    .run(*fresh.settings, "--spring.profiles.active=local")
-            val otherCommands = other.getBean(CommandBus::class.java)
-            val bootstrap =
-                OpsCli(
-                    otherCommands,
-                    other.getBean(QueryBus::class.java),
-                    CallerIdentity { IAM_ACTOR },
-                    {},
-                    PrintStream(out),
-                    PrintStream(err),
-                )
-
-            afterSpec { other.close() }
-
-            fun serviceTenant() =
-                fresh.sql
-                    .queryForList(
-                        "SELECT tenant_id FROM platform.tenant_domains WHERE domain = 'ops-sso.idp.test'",
-                        UUID::class.java,
-                    ).singleOrNull()
-
-            /** The service tenant, bootstrapped once for the tests below and active as `worker` would leave it. */
-            fun activeServiceTenant(): UUID {
-                if (serviceTenant() == null) bootstrap.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 0
-                val tenant = serviceTenant().shouldNotBeNull()
-                fresh.sql.update(
-                    "UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ? AND status <> 'ACTIVE'",
-                    tenant,
-                )
-                fresh.sql.update("DELETE FROM platform.operator_audit")
-                out.reset()
-                err.reset()
-                return tenant
-            }
-
-            test("bootstrap is refused for the role of the API") {
-                fresh.sql.update("DELETE FROM platform.operator_audit")
-
-                shouldThrow<AccessDeniedException> {
-                    SecurityContext.with(Principal(Actor.Operator("oncall"), OperatorSecurityConfig.OPERATOR)) {
-                        otherCommands.dispatch(BootstrapServiceTenant("Platform", CONTACT))
-                    }
-                }
-
-                fresh.audit().map { it["action"] } shouldBe listOf("access.denied")
-                fresh.sql.queryForObject("SELECT count(*) FROM platform.tenant_requests WHERE author = 'oncall'", Int::class.java) shouldBe
-                    0
-            }
-
-            // On a database of its own: the tests around it bootstrap theirs, in whatever order they run.
-            test("requests and approves the service tenant alone, asks worker to set it up for ops, and a second run is refused") {
-                val own = OpsEnvironment()
-                SpringApplicationBuilder(OpsApplication::class.java)
-                    .web(WebApplicationType.NONE)
-                    .run(*own.settings, "--spring.profiles.active=local")
-                    .use { context ->
-                        val first =
-                            OpsCli(
-                                context.getBean(CommandBus::class.java),
-                                context.getBean(QueryBus::class.java),
-                                CallerIdentity { IAM_ACTOR },
-                                {},
-                                PrintStream(out),
-                                PrintStream(err),
-                            )
-
-                        first.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 0
-
-                        val tenant = own.sql.queryForObject("SELECT tenant_id FROM platform.tenant_domains", UUID::class.java)!!
-                        val request =
-                            own.sql.queryForMap(
-                                "SELECT id, status, author, decided_by FROM platform.tenant_requests WHERE tenant_id = ?",
-                                tenant,
-                            )
-                        printed() shouldBe "request ${request["id"]} tenant $tenant"
-                        request["status"] shouldBe "APPROVED"
-                        request["author"] shouldBe IAM_ACTOR
-                        request["decided_by"] shouldBe IAM_ACTOR
-                        own.sql.queryForObject(
-                            "SELECT domain FROM platform.tenant_domains WHERE tenant_id = ?",
-                            String::class.java,
-                            tenant,
-                        ) shouldBe "ops-sso.idp.test"
-                        own.events(tenant).shouldContainExactlyInAnyOrder(TenancyEvents.APPROVED, TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED)
-                        own.audit().map { it["action"] }.shouldContainExactlyInAnyOrder("tenant.request_submitted", "tenant.approved")
-                        own.audit().forEach { it["actor"] shouldBe IAM_ACTOR }
-
-                        first.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 1
-
-                        err.toString().trim() shouldBe "refused: SubdomainTaken"
-                        own.events(tenant).shouldHaveSize(2)
-                        own.sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 1
-                    }
-            }
-
-            test("the service tenant keeps its plan") {
-                val tenant = activeServiceTenant()
-
-                bootstrap.run(listOf("request-entitlements", tenant.toString(), "FREE")) shouldBe 1
-
-                err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
-                fresh.sql.queryForObject("SELECT plan FROM platform.tenants WHERE id = ?", String::class.java, tenant) shouldBe "HUB"
-            }
-
-            test("reinvite-service-admin re-invites an admin of the service tenant at once, audited under its own action") {
-                val tenant = activeServiceTenant()
-                val address = "new.operator@platform.example"
-
-                bootstrap.run(listOf("reinvite-service-admin", address)) shouldBe 0
-
-                val id = printedRequest()
-                fresh.sql.queryForMap("SELECT * FROM platform.tenant_requests WHERE id = ?", id).run {
-                    get("kind") shouldBe "REINVITE"
-                    get("status") shouldBe "APPROVED"
-                    get("tenant_id") shouldBe tenant
-                    get("author") shouldBe IAM_ACTOR
-                    get("decided_by") shouldBe IAM_ACTOR
-                    String(get("contact_ciphertext") as ByteArray, Charsets.ISO_8859_1) shouldNotContain address
-                }
-                fresh.events(id) shouldBe listOf(TenancyEvents.ADMIN_REINVITE_REQUESTED)
-                val record = fresh.audit().single()
-                record["action"] shouldBe "tenant.service_admin_reinvited"
-                record["actor"] shouldBe IAM_ACTOR
-                record["tenant_id"] shouldBe tenant
-                record.toString() shouldNotContain address
-                err.toString() shouldNotContain address
-            }
-
-            test("reinvite-service-admin is refused for the role of the API, which goes through requests") {
-                activeServiceTenant()
-
-                shouldThrow<AccessDeniedException> {
-                    SecurityContext.with(Principal(Actor.Operator("oncall"), OperatorSecurityConfig.OPERATOR)) {
-                        otherCommands.dispatch(ReinviteServiceTenantAdmin(CONTACT))
-                    }
-                }
-
-                fresh.audit().map { it["action"] } shouldBe listOf("access.denied")
-                fresh.sql.queryForObject(
-                    "SELECT count(*) FROM platform.tenant_requests WHERE kind = 'REINVITE' AND author = 'oncall'",
                     Int::class.java,
                 ) shouldBe 0
             }

@@ -316,16 +316,6 @@ class TenantTest :
                         tenant.entitlements shouldBe Entitlements(Plan.FREE)
                     }
                 }
-
-                test("$name is forbidden for the service tenant") {
-                    val entitlements = Entitlements(Plan.HUB, setOf(Feature.GROUPS), mapOf(Limit.MAX_USERS to 5))
-                    val tenant =
-                        Tenant(UUID.randomUUID(), "Platform", ACTIVE, 0, STEP, KEK, null, entitlements = entitlements, service = true)
-
-                    shouldThrow<ForbiddenTenantChange> { tenant.change() }
-
-                    tenant.entitlements shouldBe entitlements
-                }
             }
         }
     })

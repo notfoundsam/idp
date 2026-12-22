@@ -7,7 +7,6 @@ import idp.audience.operator.application.command.ApproveRequestHandler
 import idp.audience.operator.application.command.BeginOperatorEnrolmentHandler
 import idp.audience.operator.application.command.BeginOperatorLoginHandler
 import idp.audience.operator.application.command.BeginPasskeyAdditionHandler
-import idp.audience.operator.application.command.BootstrapServiceTenantHandler
 import idp.audience.operator.application.command.BreakGlassAddOperatorHandler
 import idp.audience.operator.application.command.BreakGlassReenrolOperatorHandler
 import idp.audience.operator.application.command.CancelOffboardingHandler
@@ -16,7 +15,6 @@ import idp.audience.operator.application.command.CancelRequestHandler
 import idp.audience.operator.application.command.FinishOperatorEnrolmentHandler
 import idp.audience.operator.application.command.FinishOperatorLoginHandler
 import idp.audience.operator.application.command.OffboardTenantHandler
-import idp.audience.operator.application.command.ReinviteServiceTenantAdminHandler
 import idp.audience.operator.application.command.RejectOperatorChangeHandler
 import idp.audience.operator.application.command.RejectRequestHandler
 import idp.audience.operator.application.command.RemovePasskeyHandler
@@ -133,12 +131,6 @@ class OperatorConfiguration(
 
     @Bean
     fun cancelOffboardingHandler(tenancy: TenancyService) = CancelOffboardingHandler(tenancy)
-
-    @Bean
-    fun bootstrapServiceTenantHandler(tenancy: TenancyService) = BootstrapServiceTenantHandler(tenancy)
-
-    @Bean
-    fun reinviteServiceTenantAdminHandler(tenancy: TenancyService) = ReinviteServiceTenantAdminHandler(tenancy)
 
     @Bean
     fun getTenantHandler(tenancy: TenancyService) = GetTenantHandler(tenancy)

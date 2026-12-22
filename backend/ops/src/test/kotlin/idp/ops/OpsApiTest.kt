@@ -2,7 +2,6 @@ package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveRequest
-import idp.audience.operator.application.command.BootstrapServiceTenant
 import idp.audience.operator.application.command.CancelRequest
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestEntitlements
@@ -349,15 +348,9 @@ class OpsApiTest :
                 ).map { requestEntitlements(tenant, it).status } shouldBe List(3) { 422 }
             }
 
-            test("a tenant that is neither active nor suspended, the service tenant and an unknown one are refused") {
-                val bus = application.getBean(CommandBus::class.java)
-                val service = SecurityContext.with(cli) { bus.dispatch(BootstrapServiceTenant("Platform", CONTACT)) }.tenantId
-                activate(service)
-
+            test("a tenant that is neither active nor suspended and an unknown one are refused") {
                 requestEntitlements(created(), """{"plan":"HUB"}""").status shouldBe 422
-                requestEntitlements(service, """{"plan":"FREE"}""").status shouldBe 422
                 requestEntitlements(UUID.randomUUID(), """{"plan":"HUB"}""").status shouldBe 404
-                tenantJson(service).get("plan").asString() shouldBe "HUB"
             }
 
             test("an unknown plan, feature or limit and a malformed body answer 400") {

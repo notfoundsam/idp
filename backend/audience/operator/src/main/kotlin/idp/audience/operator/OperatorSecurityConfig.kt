@@ -6,7 +6,6 @@ import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BeginOperatorEnrolment
 import idp.audience.operator.application.command.BeginOperatorLogin
 import idp.audience.operator.application.command.BeginPasskeyAddition
-import idp.audience.operator.application.command.BootstrapServiceTenant
 import idp.audience.operator.application.command.BreakGlassAddOperator
 import idp.audience.operator.application.command.BreakGlassReenrolOperator
 import idp.audience.operator.application.command.CancelOffboarding
@@ -15,7 +14,6 @@ import idp.audience.operator.application.command.CancelRequest
 import idp.audience.operator.application.command.FinishOperatorEnrolment
 import idp.audience.operator.application.command.FinishOperatorLogin
 import idp.audience.operator.application.command.OffboardTenant
-import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
 import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RemovePasskey
@@ -40,20 +38,20 @@ import kotlin.reflect.KClass
 
 private val MANAGE = Permission("tenants.manage")
 private val READ = Permission("tenants.read")
-private val BOOTSTRAP = Permission("tenants.bootstrap")
 private val ENTITLEMENTS = Permission("tenants.entitlements")
 private val APPROVE = Permission("tenants.approve")
 private val OPERATORS_READ = Permission("operators.read")
 private val OPERATORS_REQUEST = Permission("operators.request")
 private val OPERATORS_APPROVE = Permission("operators.approve")
+private val BREAK_GLASS = Permission("operators.break_glass")
 private val OWN_PASSKEYS = Permission("operators.own_passkeys")
 
 object OperatorSecurityConfig : SecurityConfig {
     val OPERATOR = Role("Operator")
 
     /**
-     * Whoever IAM lets start the one-off container. Only this role bootstraps, re-invites an admin of the service tenant and adds or
-     * re-enrols an operator by the break-glass, and the API never holds it. It never submits an operator change and never approves.
+     * Whoever IAM lets start the one-off container. Only this role adds or re-enrols an operator by the break-glass, and the API never
+     * holds it. It never submits an operator change and never approves.
      */
     val OPERATOR_CLI = Role("OperatorCli")
 
@@ -64,8 +62,6 @@ object OperatorSecurityConfig : SecurityConfig {
             OffboardTenant::class to MANAGE,
             CancelOffboarding::class to MANAGE,
             GetTenant::class to READ,
-            BootstrapServiceTenant::class to BOOTSTRAP,
-            ReinviteServiceTenantAdmin::class to BOOTSTRAP,
             SubmitTenantRequest::class to MANAGE,
             RequestAdminReinvite::class to MANAGE,
             CancelRequest::class to MANAGE,
@@ -85,8 +81,8 @@ object OperatorSecurityConfig : SecurityConfig {
             CancelOperatorChange::class to OPERATORS_REQUEST,
             ApproveOperatorChange::class to OPERATORS_APPROVE,
             RejectOperatorChange::class to OPERATORS_APPROVE,
-            BreakGlassAddOperator::class to BOOTSTRAP,
-            BreakGlassReenrolOperator::class to BOOTSTRAP,
+            BreakGlassAddOperator::class to BREAK_GLASS,
+            BreakGlassReenrolOperator::class to BREAK_GLASS,
             ListPasskeys::class to OWN_PASSKEYS,
             BeginPasskeyAddition::class to OWN_PASSKEYS,
             AddPasskey::class to OWN_PASSKEYS,
@@ -96,6 +92,6 @@ object OperatorSecurityConfig : SecurityConfig {
     override val roles: Map<Role, Set<Permission>> =
         mapOf(
             OPERATOR to setOf(MANAGE, READ, ENTITLEMENTS, APPROVE, OPERATORS_READ, OPERATORS_REQUEST, OPERATORS_APPROVE, OWN_PASSKEYS),
-            OPERATOR_CLI to setOf(MANAGE, READ, ENTITLEMENTS, BOOTSTRAP, OPERATORS_READ),
+            OPERATOR_CLI to setOf(MANAGE, READ, ENTITLEMENTS, BREAK_GLASS, OPERATORS_READ),
         )
 }

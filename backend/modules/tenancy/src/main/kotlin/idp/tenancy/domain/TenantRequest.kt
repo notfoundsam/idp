@@ -179,31 +179,6 @@ internal class TenantRequest(
         return if (repeated) ApprovalOutcome.REPEAT_APPLIES else ApprovalOutcome.ADDED_AND_APPLIES
     }
 
-    /** The bootstrap of `ops` creates the service tenant while no operator can log in to approve anything yet. */
-    fun approveAsBootstrap(
-        operator: String,
-        now: Instant,
-    ) {
-        ensurePending()
-        if ((payload as? Creation)?.subdomain?.value != Subdomain.serviceTenant().value) {
-            throw ForbiddenRequestChange("Only the request of the service tenant goes without approvals")
-        }
-        decide(RequestStatus.APPROVED, operator, now)
-    }
-
-    /** The break-glass of the CLI: operators who cannot log in to `ops` cannot approve the re-invite that lets them back in. */
-    fun approveAsBreakGlass(
-        operator: String,
-        tenant: Tenant,
-        now: Instant,
-    ) {
-        ensurePending()
-        if (kind != RequestKind.REINVITE || tenant.id != tenantId || !tenant.service) {
-            throw ForbiddenRequestChange("Only a re-invite to the service tenant goes without approvals")
-        }
-        decide(RequestStatus.APPROVED, operator, now)
-    }
-
     fun reject(
         operator: String,
         reason: String,

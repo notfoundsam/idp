@@ -1,13 +1,11 @@
 package idp.ops.cli
 
 import idp.audience.operator.OperatorSecurityConfig
-import idp.audience.operator.application.command.BootstrapServiceTenant
 import idp.audience.operator.application.command.BreakGlassAddOperator
 import idp.audience.operator.application.command.BreakGlassReenrolOperator
 import idp.audience.operator.application.command.CancelOffboarding
 import idp.audience.operator.application.command.CancelRequest
 import idp.audience.operator.application.command.OffboardTenant
-import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
 import idp.audience.operator.application.command.RequestAdminReinvite
 import idp.audience.operator.application.command.RequestEntitlements
 import idp.audience.operator.application.command.ResumeTenant
@@ -96,8 +94,7 @@ private val ENTITLEMENT_OPTIONS = "[$OPTION$GRANT ${choices(Feature.entries)}]..
  * IAM admits whoever starts this container, so it works while the IdP is down.
  * It takes the same way through the bus as the API: Security decides, and handlers audit under the actor proved by IAM.
  * It submits tenant requests and never approves them. It never submits an operator change: it adds or re-enrols an operator only by
- * the break-glass, while too few operators can log in to approve one. The other change it makes alone besides the lifecycle is the
- * break-glass re-invite of an admin of the service tenant.
+ * the break-glass, while too few operators can log in to approve one.
  */
 class OpsCli(
     private val commands: CommandBus,
@@ -201,16 +198,6 @@ class OpsCli(
                     val id = arguments.positional.single()
                     commands.dispatch(BreakGlassReenrolOperator(idOf(id)))
                     "operator $id invited again"
-                },
-            "bootstrap" to
-                Operation("<company> <contact>") { arguments ->
-                    val (company, contact) = arguments.positional
-                    val bootstrapped = commands.dispatch(BootstrapServiceTenant(company, contact))
-                    "request ${bootstrapped.requestId} tenant ${bootstrapped.tenantId}"
-                },
-            "reinvite-service-admin" to
-                Operation("<contact>") { arguments ->
-                    "request ${commands.dispatch(ReinviteServiceTenantAdmin(arguments.positional.single()))}"
                 },
         )
 

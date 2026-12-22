@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Gives the e2e tests fresh invitations, since each one works once. Every contact below is re-invited as an admin of its tenant, which
-# first creates the user and later turns it back into an invited admin without factors. So `operator@ops-sso.test` loses the passkeys
-# it had. The operator CLI requests the re-invites of `acme` and `globex`, and the local approver of `worker` approves them as a second
-# operator would. The operators of `ops-sso` come back through the break-glass of the CLI, which needs no approval. Older mails to an
-# address go first, so a test finds the new one. Mailpit keeps mail only until it is recreated, which this also covers. `globex` stays
+# first creates the user and later turns it back into an invited admin without factors. The operator CLI requests the re-invites of
+# `acme` and `globex`, and the local approver of `worker` approves them as a second operator would. Older mails to an address go
+# first, so a test finds the new one. Mailpit keeps mail only until it is recreated, which this also covers. `globex` stays
 # on FREE with a user limit of 1, below the three admins it gets here, so a test finds it over the limit as after a downgrade, and
 # with the grant of its own address. That test erases `deputy@globex.test`, so it needs this run before each run. A request an earlier
 # run left pending is settled first, so it stops no request below. The operators of `ops` come from the `local-operators` command of
@@ -57,11 +56,6 @@ local_operators() {
     worker java -jar /app/service.jar local-operators "$@"
 }
 
-reinvite_operator() {
-  forget_mail "$1"
-  cli reinvite-service-admin "$1"
-}
-
 # A refusal here belongs to an earlier run, and the approver rejects what it refuses, so the run goes on.
 approve_local || true
 
@@ -90,10 +84,5 @@ if [ "$limit" != 1 ] || [ "$own_address" != 1 ]; then
   cli request-entitlements "$globex" FREE "${grants[@]}" --limit MAX_USERS=1
 fi
 approve_local
-
-reinvite_operator operator@ops-sso.test
-reinvite_operator outsider@ops-sso.test
-reinvite_operator onboarding@ops-sso.test
-reinvite_operator approver@ops-sso.test
 
 local_operators operator@ops.test onboarding@ops.test approver@ops.test

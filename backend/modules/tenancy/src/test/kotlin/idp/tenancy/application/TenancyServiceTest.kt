@@ -197,8 +197,6 @@ private class Platform {
 
     fun active(): UUID = provisioned(created())
 
-    fun serviceTenant(): UUID = provisioned(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId)
-
     fun planOf(tenant: UUID): String? = sql.queryForObject("SELECT plan FROM platform.tenants WHERE id = ?", String::class.java, tenant)
 
     fun statusOf(tenant: UUID) = ops.tenant(tenant).shouldNotBeNull().status
@@ -242,98 +240,6 @@ class TenancyServiceTest :
                     TenantContext.with(TenantContext(tenant, KEK)) {
                         transaction.execute { worker.site(tenant) }
                     } shouldBe TenantSite("Acme", "acme.$BASE_DOMAIN")
-                }
-            }
-        }
-
-        context("bootstrap of the service tenant") {
-            test("the service tenant takes its reserved subdomain on HUB, is approved and asks worker to make it the IdP of ops") {
-                Platform().run {
-                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId
-
-                    statusOf(tenant) shouldBe TenantStatus.APPROVED
-                    ops.tenant(tenant).shouldNotBeNull().entitlements shouldBe Entitlements(Plan.HUB)
-                    domainsOf(tenant).shouldContainExactly("ops-sso.idp.test")
-                    events(tenant).shouldContainExactlyInAnyOrder(TenancyEvents.APPROVED, TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED)
-                    sql.queryForObject(
-                        "SELECT tenant_id FROM platform.outbox WHERE event_type = ?",
-                        UUID::class.java,
-                        TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED,
-                    ) shouldBe tenant
-                }
-            }
-
-            test("the bootstrap leaves a creation request approved by the CLI actor alone, without approvals") {
-                Platform().run {
-                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API)
-
-                    requestOf(bootstrapped.requestId).run {
-                        kind shouldBe "CREATE"
-                        status shouldBe "APPROVED"
-                        author shouldBe "alice"
-                        decidedBy shouldBe "alice"
-                        approvals.shouldBeEmpty()
-                        tenantId shouldBe bootstrapped.tenantId
-                        subdomain shouldBe "ops-sso"
-                        contactMask shouldBe "***@acme.example"
-                        to shouldBe Entitlements(Plan.HUB)
-                    }
-                    count("tenant_request_approvals") shouldBe 0
-                    worker.contact(bootstrapped.tenantId) shouldBe CONTACT
-                }
-            }
-
-            test("the bootstrap is audited as a submitted request and an approved tenant, without the contact") {
-                Platform().run {
-                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API, IP)
-
-                    audit.changes.shouldContainExactly(
-                        AuditRecord(
-                            OPERATOR,
-                            "tenant.request_submitted",
-                            AuditTarget.tenantRequest(bootstrapped.requestId, null),
-                            IP,
-                            mapOf("kind" to "CREATE"),
-                        ),
-                        AuditRecord(
-                            OPERATOR,
-                            "tenant.approved",
-                            AuditTarget.tenant(bootstrapped.tenantId),
-                            IP,
-                            mapOf("request_id" to "${bootstrapped.requestId}", "author" to "alice"),
-                        ),
-                    )
-                    audit.changes.toString() shouldNotContain CONTACT
-                }
-            }
-
-            test("the service tenant cannot be bootstrapped twice, and the second run leaves nothing behind") {
-                Platform().run {
-                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API)
-
-                    shouldThrow<SubdomainTaken> { ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API) }
-
-                    count("tenants") shouldBe 1
-                    count("tenant_requests") shouldBe 1
-                    sql.queryForObject(
-                        "SELECT count(*) FROM platform.outbox WHERE event_type = ?",
-                        Int::class.java,
-                        TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED,
-                    ) shouldBe 1
-                }
-            }
-
-            test("a failed bootstrap leaves the reserved name free") {
-                Platform().run {
-                    audit.failing = true
-                    shouldThrow<IllegalStateException> { ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API) }
-                    audit.failing = false
-                    count("tenant_requests") shouldBe 0
-                    count("tenants") shouldBe 0
-
-                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId
-
-                    statusOf(tenant) shouldBe TenantStatus.APPROVED
                 }
             }
         }
@@ -986,12 +892,11 @@ class TenancyServiceTest :
                 }
             }
 
-            test("the service tenant, a tenant not yet active and an offboarding tenant are refused at submit") {
+            test("a tenant not yet active and an offboarding tenant are refused at submit") {
                 Platform().run {
                     val offboarding = active().also { ops.suspend(it, OPERATOR) }
                     ops.startOffboarding(offboarding, OPERATOR)
 
-                    shouldThrow<ForbiddenTenantChange> { requestEntitlements(serviceTenant(), Entitlements(Plan.FREE)) }
                     shouldThrow<ForbiddenTenantChange> { requestEntitlements(approved("globex")) }
                     shouldThrow<ForbiddenTenantChange> { requestEntitlements(offboarding) }
                     shouldThrow<TenancyNotFound> { requestEntitlements(UUID.randomUUID()) }
@@ -1192,78 +1097,6 @@ class TenancyServiceTest :
             }
         }
 
-        context("break-glass re-invite of a service tenant admin") {
-            fun Platform.reinviteEvents(): List<Map<String, Any?>> =
-                sql.queryForList(
-                    "SELECT aggregate_type, aggregate_id, tenant_id, payload::text AS payload FROM platform.outbox WHERE event_type = ?",
-                    TenancyEvents.ADMIN_REINVITE_REQUESTED,
-                )
-
-            test("leaves a re-invite approved by its author alone, publishes its event and audits it under its own action") {
-                Platform().run {
-                    val service = serviceTenant()
-                    audit.changes.clear()
-
-                    val id = ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR, RequestChannel.API, IP)
-
-                    requestOf(id).run {
-                        kind shouldBe "REINVITE"
-                        status shouldBe "APPROVED"
-                        author shouldBe "alice"
-                        decidedBy shouldBe "alice"
-                        tenantId shouldBe service
-                        approvals.shouldBeEmpty()
-                        contactMask shouldBe "***@acme.example"
-                    }
-                    val event = reinviteEvents().single()
-                    event["aggregate_type"] shouldBe TenancyEvents.REINVITE_AGGREGATE
-                    event["aggregate_id"] shouldBe id
-                    event["tenant_id"] shouldBe service
-                    event["payload"].toString() shouldNotContain CONTACT
-                    audit.changes.single() shouldBe
-                        AuditRecord(
-                            OPERATOR,
-                            "tenant.service_admin_reinvited",
-                            AuditTarget.tenant(service),
-                            IP,
-                            mapOf("request_id" to "$id"),
-                        )
-                    audit.changes.toString() shouldNotContain CONTACT
-                    requestCiphertext(id).shouldNotBeNull().decodeToString() shouldNotContain CONTACT
-                    worker.reinviteContact(id, service) shouldBe CONTACT
-                }
-            }
-
-            test("reaches no customer tenant: without the service tenant it is refused and leaves nothing behind") {
-                Platform().run {
-                    active()
-                    val requests = count("tenant_requests")
-                    audit.changes.clear()
-
-                    shouldThrow<ServiceTenantNotFound> { ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR, RequestChannel.API) }
-
-                    count("tenant_requests") shouldBe requests
-                    reinviteEvents().shouldBeEmpty()
-                    audit.changes.shouldBeEmpty()
-                }
-            }
-
-            test("a service tenant that is not active yet and a contact that is no address are refused") {
-                Platform().run {
-                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API)
-                    audit.changes.clear()
-
-                    shouldThrow<ForbiddenTenantChange> { ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR, RequestChannel.API) }
-                    provisioned(sql.queryForObject("SELECT id FROM platform.tenants", UUID::class.java)!!)
-                    shouldThrow<InvalidRequest> { ops.reinviteServiceTenantAdmin("not an address", OPERATOR, RequestChannel.API) }
-
-                    requestsOf("REINVITE") shouldBe 0
-                    reinviteEvents().shouldBeEmpty()
-                    audit.changes.shouldBeEmpty()
-                }
-            }
-        }
-
         context("contact") {
             test("is read by worker from the creation request of the tenant, with the platform key") {
                 Platform().run {
@@ -1361,18 +1194,6 @@ class TenancyServiceTest :
                         contactMask.shouldBeNull()
                         tenantId shouldBe tenant
                     }
-                }
-            }
-
-            test("of the service tenant is read and erased the same way") {
-                Platform().run {
-                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API)
-                    worker.contact(bootstrapped.tenantId) shouldBe CONTACT
-
-                    provisioned(bootstrapped.tenantId)
-
-                    worker.contact(bootstrapped.tenantId).shouldBeNull()
-                    requestCiphertext(bootstrapped.requestId).shouldBeNull()
                 }
             }
 
@@ -1513,14 +1334,13 @@ class TenancyServiceTest :
         context("operator address") {
             test("reaches the record of every action") {
                 Platform().run {
-                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API, IP)
                     val request = requestCreation()
                     ops.approveRequest(request, BOB, 1, IP)
                     val tenant = provisioned(requestOf(request).tenantId.shouldNotBeNull())
                     ops.suspend(tenant, OPERATOR, IP)
                     ops.resume(tenant, OPERATOR, IP)
 
-                    audit.changes.map { it.ip }.shouldContainExactly(List(7) { IP })
+                    audit.changes.map { it.ip }.shouldContainExactly(List(5) { IP })
                 }
             }
 
@@ -1750,15 +1570,6 @@ class TenancyServiceTest :
                 }
             }
 
-            test("the service tenant starts on HUB") {
-                Platform().run {
-                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId
-
-                    planOf(tenant) shouldBe "HUB"
-                    worker.entitlements(tenant) shouldBe Entitlements(Plan.HUB)
-                }
-            }
-
             test("the view of a tenant carries its entitlements") {
                 Platform().run {
                     val tenant = active()
@@ -1860,54 +1671,17 @@ class TenancyServiceTest :
             }
         }
 
-        context("the service marker") {
-            fun Platform.isService(tenant: UUID): Boolean =
-                opsTransaction.execute { dsl -> Tenants().find(dsl, tenant) }.shouldNotBeNull().service
-
-            /** As the bootstrap before requests left it: an application of the reserved name and its domain, no request. */
-            fun Platform.legacyTenant(subdomain: String): UUID {
-                val id = UUID.randomUUID()
-                sql.update("INSERT INTO platform.tenants (id, name, status, plan) VALUES (?, 'Platform', 'ACTIVE', 'HUB')", id)
-                sql.update(
-                    """
-                    INSERT INTO platform.tenant_applications (id, company_name, requested_subdomain, status, tenant_id)
-                    VALUES (?, 'Platform', ?, 'APPROVED', ?)
-                    """,
-                    UUID.randomUUID(),
-                    subdomain,
-                    id,
-                )
-                sql.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES (?, ?)", "$subdomain.$BASE_DOMAIN", id)
-                return id
-            }
-
-            test("marks the service tenant bootstrapped through a request") {
+        context("a tenant left at ops-sso") {
+            test("is an ordinary tenant whose plan changes through a request") {
                 Platform().run {
-                    isService(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId) shouldBe true
-                }
-            }
+                    val tenant = UUID.randomUUID()
+                    sql.update("INSERT INTO platform.tenants (id, name, status, plan) VALUES (?, 'Platform', 'ACTIVE', 'HUB')", tenant)
+                    sql.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES (?, ?)", "ops-sso.$BASE_DOMAIN", tenant)
 
-            test("marks the service tenant bootstrapped before requests, which keeps its plan") {
-                Platform().run {
-                    val tenant = legacyTenant("ops-sso")
+                    entitle(tenant, Entitlements(Plan.FREE))
 
-                    isService(tenant) shouldBe true
-                    shouldThrow<ForbiddenTenantChange> {
-                        ops.requestEntitlements(
-                            tenant,
-                            Entitlements(Plan.FREE),
-                            OPERATOR,
-                            RequestChannel.API,
-                        )
-                    }
-                }
-            }
-
-            test("does not mark a customer tenant, whatever its name starts with") {
-                Platform().run {
-                    isService(created()) shouldBe false
-                    isService(approved()) shouldBe false
-                    isService(legacyTenant("ops-ssoa")) shouldBe false
+                    planOf(tenant) shouldBe "FREE"
+                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
                 }
             }
         }
