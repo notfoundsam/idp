@@ -23,7 +23,7 @@ cli request-reinvite <tenant-id> <address>
 
 It prints `request <id>`. The API offers the same as `POST /api/tenants/{id}/requests/admin-reinvite`. The tenant must be active: resume a suspended tenant first, or leave this for after the suspension ends.
 
-Nothing happens until operators other than the author approve the request in the API of `ops`, `POST /api/requests/{id}/approve`, as many as `ops_required_approvals` of the environment says. Each of them checks the evidence of step 1 in the ticket first, and rejects the request with a reason, `POST /api/requests/{id}/reject`, when it falls short. "Approving a request" in [dev-tools/README.md](../../dev-tools/README.md#approving-a-request) shows the calls. The CLI never approves. The author cancels a pending request, and every run of the CLI counts as one author, the role of the CLI, so `cli cancel <id>` cancels any pending request that the CLI submitted.
+Nothing happens until operators other than the author approve the request in the API of `ops`, `POST /api/requests/{id}/approve`, as many as `ops_required_approvals` of the environment says. Each of them checks the evidence of step 1 in the ticket first, and rejects the request with a reason, `POST /api/requests/{id}/reject`, when it falls short. "Approving a request" in [dev-tools/README.md](../../dev-tools/README.md#approving-a-request) shows the calls. The CLI never approves. The author can cancel a pending request, and `cli cancel <id>` cancels any pending request that a run of the CLI submitted.
 
 The answers are the same whether the tenant knows the address or not, because an operator sees no data of a tenant. The address is sealed with the platform KEK, which `ops` can encrypt with and cannot decrypt, operators see only its domain, and `worker` erases it once the invitation is sent, or `ops` with a rejection or cancellation. The operator journal records who requested and who approved, and for which tenant, without the address.
 
@@ -35,7 +35,7 @@ When no operator can log in to `ops`, nobody can approve, so the service tenant 
 cli reinvite-service-admin <address>
 ```
 
-It reaches the service tenant alone, and only the role of the CLI holds it. The journal records it as `tenant.service_admin_reinvited` under the role of the CLI, and CloudTrail's `RunTask` of the task at that time names who started it. Prove the operator behind the address as step 1 proves a customer, with a second operator reviewing the evidence, since nothing else checks this path. An admin of `ops-sso` gets no session in `ops` before being assigned to the SP `ops`, and `worker` assigns only the first operator, so someone re-invited at a new address first assigns themselves to that SP in the console of `ops-sso`.
+It reaches the service tenant alone, and only the role of the CLI holds it. The journal records it as `tenant.service_admin_reinvited` under the IAM identity that ran it. Prove the operator behind the address as step 1 proves a customer, with a second operator reviewing the evidence, since nothing else checks this path. An admin of `ops-sso` gets no session in `ops` before being assigned to the SP `ops`, and `worker` assigns only the first operator, so someone re-invited at a new address first assigns themselves to that SP in the console of `ops-sso`.
 
 ## 3. What happens in the tenant
 

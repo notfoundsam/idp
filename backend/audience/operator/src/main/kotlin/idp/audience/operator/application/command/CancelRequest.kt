@@ -17,5 +17,5 @@ class CancelRequestHandler(
 ) : MessageHandler<CancelRequest, Unit> {
     override val messageType = CancelRequest::class
 
-    override fun handle(message: CancelRequest) = tenancy.cancelRequest(message.id, operator(), operatorIp())
+    override fun handle(message: CancelRequest) = tenancy.cancelRequest(message.id, operator(), operatorIp(), viaCli())
 }

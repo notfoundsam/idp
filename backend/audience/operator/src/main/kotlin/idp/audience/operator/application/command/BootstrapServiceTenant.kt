@@ -20,5 +20,5 @@ class BootstrapServiceTenantHandler(
     override val messageType = BootstrapServiceTenant::class
 
     override fun handle(message: BootstrapServiceTenant): BootstrappedServiceTenant =
-        tenancy.bootstrapServiceTenant(message.companyName, message.contact, operator(), operatorIp())
+        tenancy.bootstrapServiceTenant(message.companyName, message.contact, operator(), operatorIp(), viaCli())
 }

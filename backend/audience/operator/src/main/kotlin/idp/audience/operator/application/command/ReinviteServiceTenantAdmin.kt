@@ -20,5 +20,5 @@ class ReinviteServiceTenantAdminHandler(
     override val messageType = ReinviteServiceTenantAdmin::class
 
     override fun handle(message: ReinviteServiceTenantAdmin): UUID =
-        tenancy.reinviteServiceTenantAdmin(message.contact, operator(), operatorIp())
+        tenancy.reinviteServiceTenantAdmin(message.contact, operator(), operatorIp(), viaCli())
 }

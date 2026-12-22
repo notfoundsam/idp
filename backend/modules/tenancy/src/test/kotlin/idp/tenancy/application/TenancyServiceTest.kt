@@ -692,6 +692,27 @@ class TenancyServiceTest :
                 }
             }
 
+            test("any run of the CLI cancels what another run submitted, and the journal names each run") {
+                Platform().run {
+                    val first = Actor.Operator("arn:aws:sts::123456789012:assumed-role/idp-cli/0123456789abcdef")
+                    val later = Actor.Operator("arn:aws:sts::123456789012:assumed-role/idp-cli/fedcba9876543210")
+                    val tenant = active()
+                    val ofCli = ops.requestReinvite(tenant, CONTACT, first, viaCli = true)
+                    val ofApi = ops.requestReinvite(tenant, CONTACT, OPERATOR)
+
+                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(ofCli, BOB) }
+                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(ofApi, later, viaCli = true) }
+                    ops.cancelRequest(ofCli, later, viaCli = true)
+
+                    requestOf(ofCli).status shouldBe "CANCELLED"
+                    requestOf(ofCli).author shouldBe first.name
+                    requestOf(ofCli).decidedBy shouldBe later.name
+                    requestOf(ofApi).status shouldBe "PENDING"
+                    audit.changes.filter { it.target == AuditTarget.tenantRequest(ofCli, tenant) }.map { it.action to it.actor } shouldBe
+                        listOf("tenant.request_submitted" to first, "tenant.request_cancelled" to later)
+                }
+            }
+
             test("a subdomain claimed between submit and the last approval rolls the whole approval back") {
                 Platform().run {
                     val id = requestCreation("acme", custom)

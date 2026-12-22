@@ -64,6 +64,7 @@ internal class TenantRequests {
                 .set(TENANT_REQUESTS.KIND, request.kind.name)
                 .set(TENANT_REQUESTS.STATUS, request.status.name)
                 .set(TENANT_REQUESTS.AUTHOR, request.author)
+                .set(TENANT_REQUESTS.VIA_CLI, request.viaCli)
                 .set(TENANT_REQUESTS.TENANT_ID, request.tenantId)
                 .set(TENANT_REQUESTS.CREATED_AT, request.createdAt.atOffset(ZoneOffset.UTC))
                 .set(payloadColumns(request.payload))
@@ -246,6 +247,7 @@ internal class TenantRequests {
         return TenantRequest(
             id,
             row.author!!,
+            row.viaCli!!,
             row.tenantId,
             payloadOf(id, row),
             RequestStatus.valueOf(row.status!!),

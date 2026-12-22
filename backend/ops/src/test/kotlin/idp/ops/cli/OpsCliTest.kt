@@ -42,7 +42,8 @@ import java.io.PrintStream
 import java.sql.Timestamp
 import java.util.UUID
 
-private const val IAM_ACTOR = "arn:aws:sts::123456789012:assumed-role/ops-cli"
+private const val IAM_ACTOR = "arn:aws:sts::123456789012:assumed-role/ops-cli/0123456789abcdef"
+private const val LATER_RUN = "arn:aws:sts::123456789012:assumed-role/ops-cli/fedcba9876543210"
 private const val APPROVER = APPROVER_EMAIL
 
 class OpsCliTest :
@@ -233,6 +234,20 @@ class OpsCliTest :
                 printed() shouldBe "cancelled $id"
                 requestRow(id)["status"] shouldBe "CANCELLED"
                 environment.audit().map { it["action"] } shouldBe listOf("tenant.request_submitted", "tenant.request_cancelled")
+            }
+
+            test("a later run of the CLI cancels a request an earlier run submitted, and the journal names each run") {
+                val id = requestTenant()
+                val later = OpsCli(commands, queries, CallerIdentity { LATER_RUN }, usePlatformKek, PrintStream(out), PrintStream(err))
+
+                later.run(listOf("cancel", id.toString())) shouldBe 0
+
+                requestRow(id)["status"] shouldBe "CANCELLED"
+                requestRow(id)["author"] shouldBe IAM_ACTOR
+                requestRow(id)["via_cli"] shouldBe true
+                requestRow(id)["decided_by"] shouldBe LATER_RUN
+                environment.audit().map { it["action"] to it["actor"] } shouldBe
+                    listOf("tenant.request_submitted" to IAM_ACTOR, "tenant.request_cancelled" to LATER_RUN)
             }
 
             test("cancel of a request by another operator is refused") {

@@ -71,7 +71,8 @@ private class Requests {
     fun reinvite(
         tenantId: UUID,
         createdAt: Instant = NOW,
-    ) = TenantRequest.reinvite(UUID.randomUUID(), "alice", tenantId, CONTACT, cipher, createdAt)
+        viaCli: Boolean = false,
+    ) = TenantRequest.reinvite(UUID.randomUUID(), "alice", tenantId, CONTACT, cipher, createdAt, viaCli)
 
     fun change(tenantId: UUID) =
         TenantRequest.entitlementChange(
@@ -101,6 +102,7 @@ class TenantRequestsTest :
                     val found = find(request.id)
 
                     found.author shouldBe "alice"
+                    found.viaCli shouldBe false
                     found.status shouldBe RequestStatus.PENDING
                     found.tenantId.shouldBeNull()
                     found.createdAt shouldBe NOW
@@ -113,6 +115,15 @@ class TenantRequestsTest :
                     payload.target shouldBe TARGET
                     payload.contact.domain shouldBe "acme.example"
                     payload.contact.ciphertext.shouldBeNull()
+                }
+            }
+
+            test("a request of the CLI comes back marked so") {
+                Requests().run {
+                    val request = reinvite(tenant(), viaCli = true)
+                    add(request)
+
+                    find(request.id).viaCli shouldBe true
                 }
             }
 

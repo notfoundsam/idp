@@ -49,8 +49,13 @@ private fun creation(
 )
 
 /** Every state test starts from one, so it needs no key. */
-private fun pending(author: String = "Alice") =
-    TenantRequest.entitlementChange(UUID.randomUUID(), author, UUID.randomUUID(), FREE, Entitlements(Plan.HUB), NOW)
+private fun pending(
+    author: String = "Alice",
+    viaCli: Boolean = false,
+) = TenantRequest.entitlementChange(UUID.randomUUID(), author, UUID.randomUUID(), FREE, Entitlements(Plan.HUB), NOW, viaCli)
+
+private const val FIRST_RUN = "arn:aws:sts::123456789012:assumed-role/idp-cli/0123456789abcdef"
+private const val LATER_RUN = "arn:aws:sts::123456789012:assumed-role/idp-cli/fedcba9876543210"
 
 private fun decided(status: RequestStatus): TenantRequest =
     pending().apply {
@@ -334,6 +339,28 @@ class TenantRequestTest :
                 shouldThrow<ForbiddenRequestChange> { request.cancel("bob", NOW) }
 
                 request.status shouldBe RequestStatus.PENDING
+            }
+
+            test("any run of the CLI cancels what another run of the CLI submitted, and the request names each run") {
+                val request = pending(author = FIRST_RUN, viaCli = true)
+
+                request.cancel(LATER_RUN, NOW, viaCli = true)
+
+                request.status shouldBe RequestStatus.CANCELLED
+                request.author shouldBe FIRST_RUN
+                request.decidedBy shouldBe LATER_RUN
+            }
+
+            test("the CLI cancels no request submitted outside it, and nobody outside it cancels one of the CLI") {
+                val ofApi = pending(author = "Alice")
+                val ofCli = pending(author = FIRST_RUN, viaCli = true)
+
+                shouldThrow<ForbiddenRequestChange> { ofApi.cancel(LATER_RUN, NOW, viaCli = true) }
+                shouldThrow<ForbiddenRequestChange> { ofCli.cancel(LATER_RUN, NOW) }
+                shouldThrow<ForbiddenRequestChange> { ofCli.cancel("bob", NOW) }
+
+                ofApi.status shouldBe RequestStatus.PENDING
+                ofCli.status shouldBe RequestStatus.PENDING
             }
         }
 

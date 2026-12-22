@@ -144,6 +144,7 @@ class TenancyService(
         creation: TenantCreation,
         actor: Actor.Operator,
         ip: String? = null,
+        viaCli: Boolean = false,
     ): UUID =
         transaction.execute { dsl ->
             val request =
@@ -157,6 +158,7 @@ class TenancyService(
                     creation.target,
                     contacts,
                     clock.instant(),
+                    viaCli,
                 )
             submitRequest(dsl, request, actor, ip)
         }
@@ -167,6 +169,7 @@ class TenancyService(
         target: Entitlements,
         actor: Actor.Operator,
         ip: String? = null,
+        viaCli: Boolean = false,
     ): UUID =
         transaction.execute { dsl ->
             val tenant = load(dsl, tenantId).apply { ensureEntitlementsChangeable() }
@@ -178,6 +181,7 @@ class TenancyService(
                     tenant.entitlements,
                     target,
                     clock.instant(),
+                    viaCli,
                 )
             submitRequest(dsl, request, actor, ip)
         }
@@ -188,10 +192,11 @@ class TenancyService(
         contact: String,
         actor: Actor.Operator,
         ip: String? = null,
+        viaCli: Boolean = false,
     ): UUID =
         transaction.execute { dsl ->
             val tenant = load(dsl, tenantId).apply { ensureActive() }
-            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, clock.instant())
+            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, clock.instant(), viaCli)
             submitRequest(dsl, request, actor, ip)
         }
 
@@ -203,12 +208,13 @@ class TenancyService(
         contact: String,
         actor: Actor.Operator,
         ip: String? = null,
+        viaCli: Boolean = false,
     ): UUID =
         transaction.execute { dsl ->
             val tenantId = tenants.tenantOf(dsl, Subdomain.serviceTenant().host(baseDomain)) ?: throw ServiceTenantNotFound()
             val tenant = load(dsl, tenantId).apply { ensureActive() }
             val now = clock.instant()
-            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, now)
+            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, now, viaCli)
             requests.add(dsl, request)
             request.approveAsBreakGlass(actor.name, tenant, now)
             requests.saveDecision(dsl, request)
@@ -255,11 +261,13 @@ class TenancyService(
         ip: String? = null,
     ) = decide(id, actor, ip, REQUEST_REJECTED) { reject(actor.name, reason, clock.instant()) }
 
+    /** Any run of the CLI cancels what the CLI submitted, so [viaCli] says whether the CLI cancels. */
     fun cancelRequest(
         id: UUID,
         actor: Actor.Operator,
         ip: String? = null,
-    ) = decide(id, actor, ip, REQUEST_CANCELLED) { cancel(actor.name, clock.instant()) }
+        viaCli: Boolean = false,
+    ) = decide(id, actor, ip, REQUEST_CANCELLED) { cancel(actor.name, clock.instant(), viaCli) }
 
     fun request(id: UUID): TenantRequestView? = transaction.execute { dsl -> requests.find(dsl, id) }?.view()
 
@@ -281,6 +289,7 @@ class TenancyService(
         contact: String,
         actor: Actor.Operator,
         ip: String? = null,
+        viaCli: Boolean = false,
     ): BootstrappedServiceTenant =
         transaction.execute { dsl ->
             val subdomain = Subdomain.serviceTenant()
@@ -298,6 +307,7 @@ class TenancyService(
                     target,
                     contacts,
                     now,
+                    viaCli,
                 )
             submitRequest(dsl, request, actor, ip)
             request.approveAsBootstrap(actor.name, now)

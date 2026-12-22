@@ -260,6 +260,7 @@ class DatabaseRolesTest :
                     ops.update("INSERT INTO platform.tenant_request_approvals (request_id, operator) VALUES ('$id', 'bob@ops.test')")
 
                     ops.query("SELECT contact_domain FROM platform.tenant_requests WHERE id = '$id'") shouldBe "acme.com"
+                    ops.query("SELECT via_cli FROM platform.tenant_requests WHERE id = '$id'") shouldBe "f"
                     ops.query("SELECT operator FROM platform.tenant_request_approvals") shouldBe "bob@ops.test"
                     denied { ops.query("SELECT contact_ciphertext FROM platform.tenant_requests") }
                     denied { ops.query("SELECT * FROM platform.tenant_requests") }
@@ -284,6 +285,7 @@ class DatabaseRolesTest :
                     listOf(
                         "kind = 'REINVITE'",
                         "author = 'mallory'",
+                        "via_cli = true",
                         "company_name = 'x'",
                         "customer_ref = 'x'",
                         "subdomain = 'x'",

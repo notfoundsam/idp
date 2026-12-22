@@ -40,5 +40,6 @@ class SubmitTenantRequestHandler(
             ),
             operator(),
             operatorIp(),
+            viaCli(),
         )
 }

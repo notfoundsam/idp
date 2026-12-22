@@ -69,7 +69,7 @@ Only `bootstrap` and the break-glass `reinvite-service-admin` of the CLI skip th
 
 ## Actors
 
-A `Principal` pairs an `Actor` with a role. Service methods that write audit records take the `Actor` explicitly: `User`, `Operator`, `System` for `worker` and `migrator`, or `Anonymous` for a failed login. In `ops` the API takes the operator from a SAML login at the service tenant `ops-sso`, named by the email in the NameID, and the operator CLI builds the principal from its caller's identity, the ARN of its role without the session, the same for every run.
+A `Principal` pairs an `Actor` with a role. Service methods that write audit records take the `Actor` explicitly: `User`, `Operator`, `System` for `worker` and `migrator`, or `Anonymous` for a failed login. In `ops` the API takes the operator from a SAML login at the service tenant `ops-sso`, named by the email in the NameID, and the operator CLI builds the principal from its caller's identity.
 
 ## Where things go
 

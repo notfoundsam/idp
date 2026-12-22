@@ -111,10 +111,14 @@ internal data class Approval(
     val approvedAt: Instant,
 )
 
-/** Changes a tenant only after approvals by operators other than its author. Nobody edits a request, so the payload never changes. */
+/**
+ * Changes a tenant only after approvals by operators other than its author. Nobody edits a request, so the payload never changes.
+ * [viaCli] marks a request the CLI submitted: each run of the CLI has a name of its own, and any run may cancel it.
+ */
 internal class TenantRequest(
     val id: UUID,
     val author: String,
+    val viaCli: Boolean,
     tenantId: UUID?,
     val payload: RequestPayload,
     status: RequestStatus,
@@ -198,12 +202,14 @@ internal class TenantRequest(
         this.reason = trimmed
     }
 
+    /** [viaCli] tells that the CLI cancels, which may cancel what any of its runs submitted. */
     fun cancel(
         operator: String,
         now: Instant,
+        viaCli: Boolean = false,
     ) {
         ensurePending()
-        if (!isAuthor(operator)) throw ForbiddenRequestChange("Only the author cancels request $id")
+        if (!isAuthor(operator) && !(viaCli && this.viaCli)) throw ForbiddenRequestChange("Only the author cancels request $id")
         decide(RequestStatus.CANCELLED, operator, now)
     }
 
@@ -250,6 +256,7 @@ internal class TenantRequest(
             target: Entitlements,
             cipher: FieldCipher,
             now: Instant,
+            viaCli: Boolean = false,
         ): TenantRequest {
             val name = companyName.trim()
             if (name.isEmpty() || name.length > MAX_COMPANY_NAME_LENGTH) {
@@ -261,7 +268,7 @@ internal class TenantRequest(
             }
             requireTarget(target)
             val payload = Creation(name, reference, subdomain, SealedContact.of(contact, id, cipher), target)
-            return pending(id, author, tenantId = null, payload, now)
+            return pending(id, author, viaCli, tenantId = null, payload, now)
         }
 
         fun entitlementChange(
@@ -271,10 +278,11 @@ internal class TenantRequest(
             from: Entitlements,
             to: Entitlements,
             now: Instant,
+            viaCli: Boolean = false,
         ): TenantRequest {
             requireTarget(to)
             if (from == to) throw InvalidRequest("Tenant $tenantId already has these entitlements")
-            return pending(id, author, tenantId, EntitlementChange(from, to), now)
+            return pending(id, author, viaCli, tenantId, EntitlementChange(from, to), now)
         }
 
         fun reinvite(
@@ -284,7 +292,8 @@ internal class TenantRequest(
             contact: String,
             cipher: FieldCipher,
             now: Instant,
-        ): TenantRequest = pending(id, author, tenantId, Reinvite(SealedContact.of(contact, id, cipher)), now)
+            viaCli: Boolean = false,
+        ): TenantRequest = pending(id, author, viaCli, tenantId, Reinvite(SealedContact.of(contact, id, cipher)), now)
 
         private fun requireTarget(target: Entitlements) {
             val redundant = target.grants intersect target.plan.features
@@ -295,12 +304,26 @@ internal class TenantRequest(
         private fun pending(
             id: UUID,
             author: String,
+            viaCli: Boolean,
             tenantId: UUID?,
             payload: RequestPayload,
             now: Instant,
         ): TenantRequest {
             if (author.isBlank()) throw InvalidRequest("A request needs an author")
-            return TenantRequest(id, author, tenantId, payload, RequestStatus.PENDING, null, null, null, emptyList(), now, version = 0)
+            return TenantRequest(
+                id,
+                author,
+                viaCli,
+                tenantId,
+                payload,
+                RequestStatus.PENDING,
+                null,
+                null,
+                null,
+                emptyList(),
+                now,
+                version = 0,
+            )
         }
     }
 }

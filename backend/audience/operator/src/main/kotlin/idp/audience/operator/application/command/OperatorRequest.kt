@@ -1,5 +1,6 @@
 package idp.audience.operator.application.command
 
+import idp.audience.operator.OperatorSecurityConfig
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.SecurityContext
 import idp.sharedkernel.web.ClientIp
@@ -9,3 +10,6 @@ internal fun operator(): Actor.Operator = checkNotNull(SecurityContext.currentOr
 
 /** Empty in the CLI, which has no request. */
 internal fun operatorIp(): String? = ClientIp.currentOrNull()?.address
+
+/** Each run of the CLI has a name of its own, so the CLI is told apart by its role. */
+internal fun viaCli(): Boolean = checkNotNull(SecurityContext.currentOrNull()).role == OperatorSecurityConfig.OPERATOR_CLI

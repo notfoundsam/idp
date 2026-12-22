@@ -31,5 +31,6 @@ class RequestEntitlementsHandler(
             Entitlements(message.plan, message.grants, message.overrides),
             operator(),
             operatorIp(),
+            viaCli(),
         )
 }
