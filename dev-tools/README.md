@@ -116,7 +116,7 @@ Then https://sp.idp.test/simplesaml/whoami.php logs in through `acme` and shows 
 
 ## Release smoke test
 
-`make release-smoke` sets up the synthetic tenant of the release smoke test on `release-smoke.idp.test` as [docs/release.md](../docs/release.md#the-synthetic-tenant) does in an environment: the operator CLI submits and approves it and moves it to the plan `HUB`, and `dev-tools/release-smoke.mjs` accepts the invitation of `admin@release-smoke.test` through the API, registers the test SP of `infra/deploy`, invites a synthetic user with TOTP and assigns it. The login of that user lands in `dev-tools/release-smoke/login.json`, outside git. A second run changes nothing while the file exists, so delete it after `make clean`.
+`make release-smoke` sets up the synthetic tenant of the release smoke test on `release-smoke.idp.test` as [docs/release.md](../docs/release.md#the-synthetic-tenant) does in an environment: the operator CLI requests it on the plan `HUB` with its own subdomain and the local approver of `worker` approves it, see [Operator](#operator), and `dev-tools/release-smoke.mjs` accepts the invitation of `admin@release-smoke.test` through the API, registers the test SP of `infra/deploy`, invites a synthetic user with TOTP and assigns it. The login of that user lands in `dev-tools/release-smoke/login.json`, outside git. A second run changes nothing while the file exists, so delete it after `make clean`.
 
 `make smoke-sso` runs `infra/deploy/smoke-sso.mjs` in the `release-smoke` container against that tenant, as the workflow `Deploy` runs it against an environment. Each run takes a TOTP code, so a second run in the same 30 seconds waits for the next one.
 
@@ -136,18 +136,19 @@ docker compose run --rm --no-deps ops java -jar /app/service.jar cli
 
 Without an operation it prints the usage. It exits with 1 when an operation is refused and with 2 on wrong arguments.
 
-The CLI also switches the plan of a local tenant, grants or revokes one feature on top of it and overrides a limit, for example to see `acme` as a FREE tenant does:
+The CLI submits requests, lists them, reads and cancels them, but never approves one: another operator does, through the API of `ops`. It shows the contact of a request as `***@<domain>`. Its one change without approvals besides suspending and offboarding is `reinvite-service-admin <contact>`, the break-glass that re-invites an admin of `ops-sso` when no operator can log in, see the [runbook](../docs/security/tenant-admin-recovery-runbook.md).
+
+Locally the second operator is `worker`: a one-off run of its image approves every pending request as `local-seed-approver`, as `LocalSeed` does, and prints what it approved. It runs only in the `local` profile and refuses any other. So a local tenant changes its plan, grants and limits through an entitlement request, which names the whole target state, for example to see `acme` as a FREE tenant does:
 
 ```bash
 acme=$(docker compose exec -T postgres psql -U postgres -d idp -tAc "select tenant_id from platform.tenant_domains where domain like 'acme.%'")
-docker compose run --rm --no-deps ops java -jar /app/service.jar cli plan "$acme" FREE
-docker compose run --rm --no-deps ops java -jar /app/service.jar cli grant "$acme" CUSTOM_APPS
-docker compose run --rm --no-deps ops java -jar /app/service.jar cli limit "$acme" MAX_USERS 5
-docker compose run --rm --no-deps ops java -jar /app/service.jar cli limit "$acme" MAX_USERS clear
-docker compose run --rm --no-deps ops java -jar /app/service.jar cli plan "$acme" HUB
+docker compose run --rm --no-deps ops java -jar /app/service.jar cli request-entitlements "$acme" FREE --grant CUSTOM_APPS --limit MAX_USERS=5
+docker compose run --rm --no-deps worker java -jar /app/service.jar approve-local
+docker compose run --rm --no-deps ops java -jar /app/service.jar cli request-entitlements "$acme" HUB
+docker compose run --rm --no-deps worker java -jar /app/service.jar approve-local
 ```
 
-`app` serves a change within `idp.tenants.cache-ttl`, 30 seconds, and the console reads it on the next page load. Grants and overrides outlive a plan change, and `make test-e2e` expects `acme` on `HUB` without them.
+`app` serves a change within `idp.tenants.cache-ttl`, 30 seconds, and the console reads it on the next page load. `make test-e2e` expects `acme` on `HUB` without grants or overrides.
 
 The console names the sales contact on the Plan page and wherever it explains a Hub feature. `app` reads it from `SALES_CONTACT`, an `https:` or `mailto:` link, and does not start with any other value; without one the console shows no contact. Compose sets `mailto:sales@idp.test`, and another value in `.env` takes effect after `docker compose up -d app`.
 

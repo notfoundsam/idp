@@ -11,6 +11,7 @@ import idp.audience.operator.application.command.ClearLimitOverrideHandler
 import idp.audience.operator.application.command.GrantFeatureHandler
 import idp.audience.operator.application.command.OffboardTenantHandler
 import idp.audience.operator.application.command.OverrideLimitHandler
+import idp.audience.operator.application.command.ReinviteServiceTenantAdminHandler
 import idp.audience.operator.application.command.RejectRequestHandler
 import idp.audience.operator.application.command.RequestAdminReinviteHandler
 import idp.audience.operator.application.command.RequestEntitlementsHandler
@@ -117,6 +118,9 @@ class OperatorConfiguration {
 
     @Bean
     fun bootstrapServiceTenantHandler(tenancy: TenancyService) = BootstrapServiceTenantHandler(tenancy)
+
+    @Bean
+    fun reinviteServiceTenantAdminHandler(tenancy: TenancyService) = ReinviteServiceTenantAdminHandler(tenancy)
 
     @Bean
     fun getTenantHandler(tenancy: TenancyService) = GetTenantHandler(tenancy)

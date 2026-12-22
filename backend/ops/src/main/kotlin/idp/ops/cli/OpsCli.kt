@@ -1,21 +1,21 @@
 package idp.ops.cli
 
 import idp.audience.operator.OperatorSecurityConfig
-import idp.audience.operator.application.command.ApproveApplication
 import idp.audience.operator.application.command.BootstrapServiceTenant
 import idp.audience.operator.application.command.CancelOffboarding
-import idp.audience.operator.application.command.ChangePlan
-import idp.audience.operator.application.command.ClearLimitOverride
-import idp.audience.operator.application.command.GrantFeature
+import idp.audience.operator.application.command.CancelRequest
 import idp.audience.operator.application.command.OffboardTenant
-import idp.audience.operator.application.command.OverrideLimit
+import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
+import idp.audience.operator.application.command.RequestAdminReinvite
+import idp.audience.operator.application.command.RequestEntitlements
 import idp.audience.operator.application.command.ResumeTenant
-import idp.audience.operator.application.command.RevokeFeature
-import idp.audience.operator.application.command.SubmitApplication
+import idp.audience.operator.application.command.SubmitTenantRequest
 import idp.audience.operator.application.command.SuspendTenant
-import idp.audience.operator.application.command.reinvite.ReinviteAdmin
-import idp.audience.operator.application.query.GetApplication
+import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.GetTenant
+import idp.audience.operator.application.query.ListRequests
+import idp.audience.operator.application.query.RequestResponse
+import idp.audience.operator.application.query.RequestedEntitlements
 import idp.ops.OpsApplication
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
@@ -43,22 +43,60 @@ private const val SUCCESS = 0
 private const val REFUSED = 1
 private const val USAGE = 2
 private const val KMS_UNAVAILABLE = 3
-private const val CLEAR = "clear"
+private const val OPTION = "--"
+private const val SUBDOMAIN = "subdomain"
+private const val CUSTOMER_REF = "customer-ref"
+private const val GRANT = "grant"
+private const val LIMIT = "limit"
+
+/** What follows the name of an operation: positional arguments, and options that each take the value after them. */
+private class Arguments(
+    val positional: List<String>,
+    private val options: Map<String, List<String>>,
+) {
+    fun all(option: String): List<String> = options[option].orEmpty()
+
+    fun single(option: String): String? = all(option).also { if (it.size > 1) throw BadArgument() }.singleOrNull()
+}
 
 private class Operation(
     val arguments: String,
-    val run: (List<String>) -> String,
+    private val count: IntRange,
+    private val options: Set<String> = emptySet(),
+    val run: (Arguments) -> String,
 ) {
-    val arity = arguments.split(' ').size
+    constructor(arguments: String, run: (Arguments) -> String) : this(arguments, arguments.split(' ').size.let { it..it }, run = run)
+
+    fun parse(args: List<String>): Arguments {
+        val positional = mutableListOf<String>()
+        val given = mutableMapOf<String, MutableList<String>>()
+        val rest = args.iterator()
+        while (rest.hasNext()) {
+            val argument = rest.next()
+            if (!argument.startsWith(OPTION)) {
+                positional += argument
+                continue
+            }
+            val option = argument.removePrefix(OPTION)
+            if (option !in options || !rest.hasNext()) throw BadArgument()
+            given.getOrPut(option, ::mutableListOf) += rest.next()
+        }
+        if (positional.size !in count) throw BadArgument()
+        return Arguments(positional, given)
+    }
 }
 
 private class BadArgument : RuntimeException()
 
 private fun choices(values: List<Enum<*>>) = values.joinToString("|", "<", ">") { it.name }
 
+private val ENTITLEMENT_OPTIONS = "[--$GRANT ${choices(Feature.entries)}]... [--$LIMIT ${choices(Limit.entries)}=<value>]..."
+
 /**
  * IAM admits whoever starts this container, so it works while the IdP is down.
  * It takes the same way through the bus as the API: Security decides, and handlers audit under the actor proved by IAM.
+ * It submits requests and never approves them; the one change it makes alone besides the lifecycle is the break-glass re-invite of an
+ * admin of the service tenant.
  */
 class OpsCli(
     private val commands: CommandBus,
@@ -70,91 +108,100 @@ class OpsCli(
 ) {
     private val operations =
         mapOf(
-            "submit" to
-                Operation("<company> <subdomain> <contact>") { (company, subdomain, contact) ->
-                    "application ${commands.dispatch(SubmitApplication(company, subdomain, contact))}"
+            "request-tenant" to
+                Operation(
+                    "<company> <contact> ${choices(Plan.entries)} [--$SUBDOMAIN <subdomain>] [--$CUSTOMER_REF <reference>] " +
+                        ENTITLEMENT_OPTIONS,
+                    3..3,
+                    setOf(SUBDOMAIN, CUSTOMER_REF, GRANT, LIMIT),
+                ) { arguments ->
+                    val (company, contact, plan) = arguments.positional
+                    val request =
+                        SubmitTenantRequest(
+                            company,
+                            arguments.single(CUSTOMER_REF),
+                            arguments.single(SUBDOMAIN),
+                            contact,
+                            enumOf<Plan>(plan),
+                            grantsOf(arguments),
+                            overridesOf(arguments),
+                        )
+                    "request ${commands.dispatch(request)}"
                 },
-            "approve" to
-                Operation("<application-id>") { (id) ->
-                    commands.dispatch(ApproveApplication(idOf(id)))
-                    "approved $id"
+            "request-entitlements" to
+                Operation("<tenant-id> ${choices(Plan.entries)} $ENTITLEMENT_OPTIONS", 2..2, setOf(GRANT, LIMIT)) { arguments ->
+                    val (id, plan) = arguments.positional
+                    val request = RequestEntitlements(idOf(id), enumOf<Plan>(plan), grantsOf(arguments), overridesOf(arguments))
+                    "request ${commands.dispatch(request)}"
+                },
+            "request-reinvite" to
+                Operation("<tenant-id> <contact>") { arguments ->
+                    val (id, contact) = arguments.positional
+                    "request ${commands.dispatch(RequestAdminReinvite(idOf(id), contact))}"
+                },
+            "requests" to
+                Operation("[status]", 0..1) { arguments ->
+                    queries.ask(ListRequests(arguments.positional.singleOrNull())).joinToString("\n") { it.line() }
+                },
+            "request" to
+                Operation("<request-id>") { arguments ->
+                    queries.ask(GetRequest(idOf(arguments.positional.single()))).line()
+                },
+            "cancel" to
+                Operation("<request-id>") { arguments ->
+                    val id = arguments.positional.single()
+                    commands.dispatch(CancelRequest(idOf(id)))
+                    "cancelled $id"
                 },
             "suspend" to
-                Operation("<tenant-id>") { (id) ->
+                Operation("<tenant-id>") { arguments ->
+                    val id = arguments.positional.single()
                     commands.dispatch(SuspendTenant(idOf(id)))
                     "suspended $id"
                 },
             "resume" to
-                Operation("<tenant-id>") { (id) ->
+                Operation("<tenant-id>") { arguments ->
+                    val id = arguments.positional.single()
                     commands.dispatch(ResumeTenant(idOf(id)))
                     "resumed $id"
                 },
             "offboard" to
-                Operation("<tenant-id>") { (id) ->
+                Operation("<tenant-id>") { arguments ->
+                    val id = arguments.positional.single()
                     "offboarding $id, deletion after ${commands.dispatch(OffboardTenant(idOf(id)))}"
                 },
             "cancel-offboarding" to
-                Operation("<tenant-id>") { (id) ->
+                Operation("<tenant-id>") { arguments ->
+                    val id = arguments.positional.single()
                     commands.dispatch(CancelOffboarding(idOf(id)))
                     "offboarding cancelled for $id"
                 },
-            "reinvite" to
-                Operation("<tenant-id> <contact>") { (id, contact) ->
-                    commands.dispatch(ReinviteAdmin(idOf(id), contact))
-                    "reinvite requested for $id"
-                },
             "tenant" to
-                Operation("<tenant-id>") { (id) ->
-                    val tenant = queries.ask(GetTenant(idOf(id)))
+                Operation("<tenant-id>") { arguments ->
+                    val tenant = queries.ask(GetTenant(idOf(arguments.positional.single())))
                     "id=${tenant.id} name=${tenant.name} status=${tenant.status} provisioningStep=${tenant.provisioningStep} " +
                         "offboardingAfter=${tenant.offboardingAfter} plan=${tenant.plan} grants=${tenant.grants} " +
                         "overrides=${tenant.overrides} features=${tenant.entitlements.features} limits=${tenant.entitlements.limits}"
                 },
-            "plan" to
-                Operation("<tenant-id> ${choices(Plan.entries)}") { (id, plan) ->
-                    commands.dispatch(ChangePlan(idOf(id), enumOf<Plan>(plan)))
-                    "plan $plan for $id"
-                },
-            "grant" to
-                Operation("<tenant-id> ${choices(Feature.entries)}") { (id, feature) ->
-                    commands.dispatch(GrantFeature(idOf(id), enumOf<Feature>(feature)))
-                    "granted $feature to $id"
-                },
-            "revoke" to
-                Operation("<tenant-id> ${choices(Feature.entries)}") { (id, feature) ->
-                    commands.dispatch(RevokeFeature(idOf(id), enumOf<Feature>(feature)))
-                    "revoked $feature from $id"
-                },
-            "limit" to
-                Operation("<tenant-id> ${choices(Limit.entries)} <value|$CLEAR>") { (id, limit, value) ->
-                    if (value == CLEAR) {
-                        commands.dispatch(ClearLimitOverride(idOf(id), enumOf<Limit>(limit)))
-                        "$limit of $id follows the plan"
-                    } else {
-                        commands.dispatch(OverrideLimit(idOf(id), enumOf<Limit>(limit), value.toLongOrNull() ?: throw BadArgument()))
-                        "$limit of $id is $value"
-                    }
-                },
-            "application" to
-                Operation("<application-id>") { (id) ->
-                    val application = queries.ask(GetApplication(idOf(id)))
-                    "id=${application.id} tenantId=${application.tenantId} company=${application.companyName} " +
-                        "subdomain=${application.subdomain} contact=${application.contactMask} status=${application.status}"
-                },
             "bootstrap" to
-                Operation("<company> <contact>") { (company, contact) ->
+                Operation("<company> <contact>") { arguments ->
+                    val (company, contact) = arguments.positional
                     val bootstrapped = commands.dispatch(BootstrapServiceTenant(company, contact))
                     "request ${bootstrapped.requestId} tenant ${bootstrapped.tenantId}"
+                },
+            "reinvite-service-admin" to
+                Operation("<contact>") { arguments ->
+                    "request ${commands.dispatch(ReinviteServiceTenantAdmin(arguments.positional.single()))}"
                 },
         )
 
     fun run(args: List<String>): Int {
         if (args == listOf(KMS_CHECK)) return checkKms()
-        val operation = operations[args.firstOrNull()]
-        if (operation == null || args.size - 1 != operation.arity) return usage()
+        val operation = operations[args.firstOrNull()] ?: return usage()
         return try {
+            val arguments = operation.parse(args.drop(1))
             val principal = Principal(Actor.Operator(identity.name()), OperatorSecurityConfig.OPERATOR_CLI)
-            out.println(SecurityContext.with(principal) { operation.run(args.drop(1)) })
+            out.println(SecurityContext.with(principal) { operation.run(arguments) })
             SUCCESS
         } catch (_: BadArgument) {
             usage()
@@ -174,6 +221,28 @@ class OpsCli(
 
     private inline fun <reified E : Enum<E>> enumOf(value: String): E =
         enumValues<E>().firstOrNull { it.name == value } ?: throw BadArgument()
+
+    private fun grantsOf(arguments: Arguments): Set<Feature> = arguments.all(GRANT).map { enumOf<Feature>(it) }.toSet()
+
+    /** `MAX_USERS=5` each, a limit at most once. */
+    private fun overridesOf(arguments: Arguments): Map<Limit, Long> {
+        val overrides =
+            arguments.all(LIMIT).map {
+                val (limit, value) = it.split('=', limit = 2).takeIf { parts -> parts.size == 2 } ?: throw BadArgument()
+                enumOf<Limit>(limit) to (value.toLongOrNull() ?: throw BadArgument())
+            }
+        if (overrides.map { it.first }.toSet().size != overrides.size) throw BadArgument()
+        return overrides.toMap()
+    }
+
+    /** The contact shows as its domain alone, as the API shows it. */
+    private fun RequestResponse.line() =
+        "id=$id kind=$kind status=$status author=$author tenantId=$tenantId company=$companyName customerRef=$customerRef " +
+            "subdomain=$subdomain contact=$contactMask from=${from?.line()} to=${to?.line()} " +
+            "approvals=${approvals.map { it.operator }}/$requiredApprovals decidedBy=$decidedBy decidedAt=$decidedAt " +
+            "reason=$reason createdAt=$createdAt"
+
+    private fun RequestedEntitlements.line() = "{plan=$plan grants=$grants overrides=$overrides}"
 
     /** A release runs it before new tasks start: a task that cannot reach KMS cannot open the keys of a tenant. */
     private fun checkKms(): Int =

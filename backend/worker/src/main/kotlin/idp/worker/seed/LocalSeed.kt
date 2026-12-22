@@ -1,11 +1,7 @@
 package idp.worker.seed
 
-import idp.audit.application.OperatorAuditService
-import idp.sharedkernel.audit.Actor
-import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.crypto.KeyManagementService
 import idp.sharedkernel.domain.DomainRuleViolation
-import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Plan
@@ -31,9 +27,6 @@ private val TENANTS =
         "globex" to Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN)),
     )
 private const val LOCAL_OPERATOR_CONTACT = "operator@ops-sso.test"
-private val OPERATOR = Actor.Operator("local-seed")
-private val APPROVER = Actor.Operator("local-seed-approver")
-private const val REQUIRED_APPROVALS = 1
 private val TIMEOUT: Duration = Duration.ofMinutes(2)
 private val POLL_INTERVAL: Duration = Duration.ofMillis(100)
 
@@ -55,14 +48,7 @@ class LocalSeed(
     private val tenancy: TenancyService,
 ) : ApplicationRunner {
     private val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
-    private val operator =
-        TenancyService(
-            platform,
-            OperatorAuditService(platform),
-            OutboxPublisher(),
-            FieldCipher.platform(kms, platformKekUri),
-            baseDomain,
-        )
+    private val operator = localOperatorTenancy(platform, kms, platformKekUri, baseDomain)
 
     /** A tenant that exists already is left as it is, whatever was changed on it since. */
     override fun run(args: ApplicationArguments) {
@@ -73,7 +59,7 @@ class LocalSeed(
     /** The service tenant, as the bootstrap of the CLI makes it, so `ops` has an IdP once `make up` returns. */
     private fun bootstrap(): UUID? =
         try {
-            operator.bootstrapServiceTenant("Platform", LOCAL_OPERATOR_CONTACT, OPERATOR).tenantId
+            operator.bootstrapServiceTenant("Platform", LOCAL_OPERATOR_CONTACT, LOCAL_AUTHOR).tenantId
         } catch (_: DomainRuleViolation) {
             null
         }
@@ -87,9 +73,9 @@ class LocalSeed(
             platform.execute {
                 val name = subdomain.replaceFirstChar { it.uppercase() }
                 val creation = TenantCreation(name, null, subdomain, "admin@$subdomain.test", entitlements)
-                val request = operator.submitCreation(creation, OPERATOR)
-                operator.approveRequest(request, APPROVER, REQUIRED_APPROVALS)
-                checkNotNull(operator.request(request, REQUIRED_APPROVALS)?.tenantId)
+                val request = operator.submitCreation(creation, LOCAL_AUTHOR)
+                operator.approveRequest(request, LOCAL_APPROVER, LOCAL_REQUIRED_APPROVALS)
+                checkNotNull(operator.request(request, LOCAL_REQUIRED_APPROVALS)?.tenantId)
             }
         } catch (_: DomainRuleViolation) {
             null

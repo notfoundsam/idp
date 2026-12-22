@@ -55,11 +55,14 @@ private const val REQUEST_SUBMITTED = "tenant.request_submitted"
 private const val REQUEST_APPROVED = "tenant.request_approved"
 private const val REQUEST_REJECTED = "tenant.request_rejected"
 private const val REQUEST_CANCELLED = "tenant.request_cancelled"
+private const val SERVICE_ADMIN_REINVITED = "tenant.service_admin_reinvited"
 private const val SUBDOMAIN_TRIES = 5
 
 class TenancyNotFound(
     id: UUID,
 ) : NotFound("No tenant or application $id")
+
+class ServiceTenantNotFound : NotFound("No service tenant")
 
 class TenantRequestNotFound(
     id: UUID,
@@ -215,6 +218,29 @@ class TenancyService(
             val tenant = load(dsl, tenantId).apply { ensureActive() }
             val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, clock.instant())
             submitRequest(dsl, request, actor, ip)
+        }
+
+    /**
+     * Break-glass: how operators get back into `ops` when none of them can log in to approve. It reaches the service tenant alone,
+     * so it opens no way past the approvals to a customer. The request stays as history, approved by its author.
+     */
+    fun reinviteServiceTenantAdmin(
+        contact: String,
+        actor: Actor.Operator,
+        ip: String? = null,
+    ): UUID =
+        transaction.execute { dsl ->
+            val tenantId = tenants.tenantOf(dsl, Subdomain.serviceTenant().host(baseDomain)) ?: throw ServiceTenantNotFound()
+            val tenant = load(dsl, tenantId).apply { ensureActive() }
+            val now = clock.instant()
+            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, now)
+            requests.add(dsl, request)
+            request.approveAsBreakGlass(actor.name, tenant, now)
+            requests.saveDecision(dsl, request)
+            publishReinvite(dsl, tenant, request)
+            val details = mapOf("request_id" to request.id.toString())
+            audit.recordChange(AuditRecord(actor, SERVICE_ADMIN_REINVITED, AuditTarget.tenant(tenant.id), ip, details))
+            request.id
         }
 
     /**
@@ -658,12 +684,19 @@ class TenancyService(
             }
             is Reinvite -> {
                 val tenant = load(dsl, checkNotNull(request.tenantId)).apply { ensureActive() }
-                TenantContext.with(TenantContext(tenant.id, tenant.kekUri)) {
-                    val event = NewEvent(TenancyEvents.REINVITE_AGGREGATE, request.id, 0, TenancyEvents.ADMIN_REINVITE_REQUESTED)
-                    outbox.publish(dsl, event)
-                }
+                publishReinvite(dsl, tenant, request)
                 audit.recordChange(AuditRecord(actor, TenancyEvents.ADMIN_REINVITE_REQUESTED, AuditTarget.tenant(tenant.id), ip, origin))
             }
+        }
+    }
+
+    private fun publishReinvite(
+        dsl: DSLContext,
+        tenant: Tenant,
+        request: TenantRequest,
+    ) {
+        TenantContext.with(TenantContext(tenant.id, tenant.kekUri)) {
+            outbox.publish(dsl, NewEvent(TenancyEvents.REINVITE_AGGREGATE, request.id, 0, TenancyEvents.ADMIN_REINVITE_REQUESTED))
         }
     }
 

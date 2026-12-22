@@ -6,6 +6,7 @@ import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
+import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.testing.TestOpenBao
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -350,6 +351,58 @@ class TenantRequestTest :
                 val request = bootstrap().apply { cancel("cli", NOW) }
 
                 shouldThrow<ForbiddenRequestChange> { request.approveAsBootstrap("cli", LATER) }
+
+                request.status shouldBe RequestStatus.CANCELLED
+            }
+        }
+
+        context("break-glass") {
+            fun tenant(
+                service: Boolean,
+                id: UUID = UUID.randomUUID(),
+            ) = Tenant(id, "Platform", TenantStatus.ACTIVE, 1, null, null, null, service = service)
+
+            fun reinvite(tenant: Tenant) = TenantRequest.reinvite(UUID.randomUUID(), "cli", tenant.id, CONTACT, cipher, NOW)
+
+            test("approves a re-invite to the service tenant without approvals") {
+                val service = tenant(service = true)
+                val request = reinvite(service)
+
+                request.approveAsBreakGlass("cli", service, LATER)
+
+                request.status shouldBe RequestStatus.APPROVED
+                request.decidedBy shouldBe "cli"
+                request.decidedAt shouldBe LATER
+                request.approvals.shouldBeEmpty()
+            }
+
+            test("refuses a re-invite to a customer tenant") {
+                val customer = tenant(service = false)
+                val request = reinvite(customer)
+
+                shouldThrow<ForbiddenRequestChange> { request.approveAsBreakGlass("cli", customer, LATER) }
+
+                request.status shouldBe RequestStatus.PENDING
+            }
+
+            test("refuses a re-invite to another tenant than the one given, and a request of another kind") {
+                val service = tenant(service = true)
+                val elsewhere = reinvite(tenant(service = false))
+                val change =
+                    TenantRequest.entitlementChange(UUID.randomUUID(), "cli", service.id, FREE, Entitlements(Plan.HUB), NOW)
+
+                shouldThrow<ForbiddenRequestChange> { elsewhere.approveAsBreakGlass("cli", service, LATER) }
+                shouldThrow<ForbiddenRequestChange> { change.approveAsBreakGlass("cli", service, LATER) }
+
+                elsewhere.status shouldBe RequestStatus.PENDING
+                change.status shouldBe RequestStatus.PENDING
+            }
+
+            test("refuses a decided request") {
+                val service = tenant(service = true)
+                val request = reinvite(service).apply { cancel("cli", NOW) }
+
+                shouldThrow<ForbiddenRequestChange> { request.approveAsBreakGlass("cli", service, LATER) }
 
                 request.status shouldBe RequestStatus.CANCELLED
             }

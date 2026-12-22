@@ -20,6 +20,8 @@ import { expect, test } from './support/test'
 
 /** An admin of the service tenant, invited anew before every run, who makes themselves an operator for this spec. */
 const OPERATOR = 'onboarding@ops-sso.test'
+/** The second operator, who approves what the first requests, since nobody approves their own request. */
+const APPROVER = 'approver@ops-sso.test'
 
 /** Letters outside hex, so no password of `newPassword` holds a word of the tenant. */
 const randomName = () => Array.from({ length: 10 }, () => 'ghjkmnpqrstvwxyz'.charAt(randomInt(16))).join('')
@@ -28,13 +30,13 @@ interface NewTenant {
   subdomain: string
   origin: string
   admin: string
-  application: string
+  request: string
   id: string
 }
 
 function newTenant(): NewTenant {
   const subdomain = `onb-${randomName()}`
-  return { subdomain, origin: `https://${host(subdomain)}`, admin: `first-admin@${subdomain}.test`, application: '', id: '' }
+  return { subdomain, origin: `https://${host(subdomain)}`, admin: `first-admin@${subdomain}.test`, request: '', id: '' }
 }
 
 interface Account {
@@ -92,6 +94,8 @@ test.describe('a new tenant', () => {
   const member: Account = { page: undefined as unknown as Page, email: '', id: '', password: '', codes: [] }
   let operator: Page
   let operatorId = ''
+  let approver: Page
+  let approverId = ''
   let opsSp = ''
   let testSp: TestSp = { entityId: '', acs: '' }
   let testSpId = ''
@@ -104,6 +108,7 @@ test.describe('a new tenant', () => {
 
   test.beforeAll(async ({ browser }) => {
     operator = await newPage(browser)
+    approver = await newPage(browser)
   })
 
   /** A test that failed before the last one leaves its tenants active, each with a schema and a KEK, unless they go here. */
@@ -116,48 +121,59 @@ test.describe('a new tenant', () => {
       if (status === 'ACTIVE') await opsApi(operator, 'POST', `/api/tenants/${tenant.id}/suspend`)
       if (status === 'ACTIVE' || status === 'SUSPENDED') await opsApi(operator, 'POST', `/api/tenants/${tenant.id}/offboarding`)
     }
-    if (opsSp !== '' && operatorId !== '') {
+    const assigned = [operatorId, approverId].filter((it) => it !== '')
+    if (opsSp !== '' && assigned.length > 0) {
       await operator.goto(`${OPS_SSO}/console/`)
-      await api(operator, 'POST', `/api/admin/service-providers/${opsSp}/users/removal`, { userIds: [operatorId] })
+      await api(operator, 'POST', `/api/admin/service-providers/${opsSp}/users/removal`, { userIds: assigned })
     }
     for (const context of opened.splice(0)) await context.close()
   })
 
-  /** New tenants start on FREE. The hub comes before anyone reaches them, so no `app` instance caches the free plan. */
-  test('the operator enters and approves the applications, moves them to the hub, and sees no personal data of them', async ({ request }) => {
+  /** The tenants are requested on the hub, so no `app` instance ever caches them on the free plan. */
+  test('the operator requests the tenants on the hub, another approves them, and neither sees personal data of them', async ({ request }) => {
     await virtualAuthenticator(operator)
     await acceptInvitation(operator, request, OPERATOR)
     await registerPasskey(operator)
     operatorId = (await userIdOf(operator, OPERATOR)) ?? ''
+    await virtualAuthenticator(approver)
+    await acceptInvitation(approver, request, APPROVER)
+    await registerPasskey(approver)
+    approverId = (await userIdOf(operator, APPROVER)) ?? ''
     const listed = JSON.parse((await api(operator, 'GET', '/api/admin/service-providers')).body) as {
       serviceProviders: { id: string; entityId: string }[]
     }
     opsSp = listed.serviceProviders.find((it) => it.entityId.startsWith(OPS))?.id ?? ''
-    expect((await api(operator, 'POST', `/api/admin/service-providers/${opsSp}/users`, { userIds: [operatorId] })).status).toBe(204)
-    await operator.goto(OPS_LOGIN)
-    await operator.waitForURL(`${OPS}/`)
+    const assignment = await api(operator, 'POST', `/api/admin/service-providers/${opsSp}/users`, { userIds: [operatorId, approverId] })
+    expect(assignment.status).toBe(204)
+    for (const page of [operator, approver]) {
+      await page.goto(OPS_LOGIN)
+      await page.waitForURL(`${OPS}/`)
+    }
 
     for (const tenant of [first, second]) {
-      const submitted = await opsApi(operator, 'POST', '/api/applications', {
+      const submitted = await opsApi(operator, 'POST', '/api/requests/tenants', {
         companyName: `Onboarding ${tenant.subdomain}`,
         subdomain: tenant.subdomain,
         contact: tenant.admin,
+        plan: 'HUB',
       })
       expect(submitted.status).toBe(201)
       expect(Object.keys(JSON.parse(submitted.body) as object)).toEqual(['id'])
-      tenant.application = (JSON.parse(submitted.body) as { id: string }).id
+      tenant.request = (JSON.parse(submitted.body) as { id: string }).id
 
-      const waiting = await opsApi(operator, 'GET', `/api/applications/${tenant.application}`)
+      const waiting = await opsApi(operator, 'GET', `/api/requests/${tenant.request}`)
       expect(JSON.parse(waiting.body)).toMatchObject({
+        kind: 'CREATE',
         subdomain: tenant.subdomain,
-        status: 'SUBMITTED',
-        contactMask: `f***@${tenant.subdomain}.test`,
+        status: 'PENDING',
+        contactMask: `***@${tenant.subdomain}.test`,
       })
       expect(waiting.body).not.toContain('first-admin')
-      tenant.id = (JSON.parse(waiting.body) as { tenantId: string }).tenantId
-      expect((await opsApi(operator, 'POST', `/api/applications/${tenant.application}/approve`)).status).toBe(204)
+      expect((await opsApi(operator, 'POST', `/api/requests/${tenant.request}/approve`)).status).toBe(422)
+      expect((await opsApi(approver, 'POST', `/api/requests/${tenant.request}/approve`)).status).toBe(204)
+      tenant.id = (JSON.parse((await opsApi(operator, 'GET', `/api/requests/${tenant.request}`)).body) as { tenantId: string }).tenantId
     }
-    expect((await opsApi(operator, 'POST', `/api/applications/${first.application}/approve`)).status).toBe(422)
+    expect((await opsApi(approver, 'POST', `/api/requests/${first.request}/approve`)).status).toBe(422)
 
     for (const tenant of [first, second]) {
       await expect
@@ -166,11 +182,8 @@ test.describe('a new tenant', () => {
           intervals: [1_000],
         })
         .toBe('ACTIVE')
-      const created = await opsApi(operator, 'GET', `/api/tenants/${tenant.id}`)
-      expect(JSON.parse(created.body)).toMatchObject({ plan: 'FREE', grants: [], overrides: {} })
-      expect((await opsApi(operator, 'PUT', `/api/tenants/${tenant.id}/plan`, { plan: 'HUB' })).status).toBe(204)
       const shown = await opsApi(operator, 'GET', `/api/tenants/${tenant.id}`)
-      expect(JSON.parse(shown.body)).toMatchObject({ plan: 'HUB', entitlements: { limits: { MAX_USERS: null } } })
+      expect(JSON.parse(shown.body)).toMatchObject({ plan: 'HUB', grants: [], overrides: {}, entitlements: { limits: { MAX_USERS: null } } })
       expect(Object.keys(JSON.parse(shown.body) as object).sort()).toEqual([
         'entitlements',
         'grants',
@@ -182,7 +195,7 @@ test.describe('a new tenant', () => {
         'provisioningStep',
         'status',
       ])
-      const approved = await opsApi(operator, 'GET', `/api/applications/${tenant.application}`)
+      const approved = await opsApi(operator, 'GET', `/api/requests/${tenant.request}`)
       expect(JSON.parse(approved.body)).toMatchObject({ status: 'APPROVED', contactMask: null })
       for (const body of [shown.body, approved.body]) {
         expect(body).not.toContain('first-admin')
@@ -363,9 +376,11 @@ test.describe('a new tenant', () => {
   test('the only admin who lost everything gets back in through the operator, who learns nothing of the tenant', async ({ request }) => {
     const admin = adminOf(first)
     const earlier = await mailIds(request, first.admin, 'You are invited')
-    const answer = await opsApi(operator, 'POST', `/api/tenants/${first.id}/admin-reinvite`, { contact: first.admin })
-    expect(answer.status).toBe(202)
-    expect(answer.body).toBe('')
+    const answer = await opsApi(operator, 'POST', `/api/tenants/${first.id}/requests/admin-reinvite`, { contact: first.admin })
+    expect(answer.status).toBe(201)
+    expect(answer.body).not.toContain('first-admin')
+    const reinvite = (JSON.parse(answer.body) as { id: string }).id
+    expect((await opsApi(approver, 'POST', `/api/requests/${reinvite}/approve`)).status).toBe(204)
     const link = await linkFromMail(request, { to: first.admin, subject: 'You are invited', path: '/invite', skip: earlier })
     await expect.poll(async () => (await api(admin.page, 'GET', `/api/admin/users/${member.id}`)).status).toBe(401)
 

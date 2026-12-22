@@ -1176,6 +1176,78 @@ class TenancyServiceTest :
             }
         }
 
+        context("break-glass re-invite of a service tenant admin") {
+            fun Platform.reinviteEvents(): List<Map<String, Any?>> =
+                sql.queryForList(
+                    "SELECT aggregate_type, aggregate_id, tenant_id, payload::text AS payload FROM platform.outbox WHERE event_type = ?",
+                    TenancyEvents.ADMIN_REINVITE_REQUESTED,
+                )
+
+            test("leaves a re-invite approved by its author alone, publishes its event and audits it under its own action") {
+                Platform().run {
+                    val service = serviceTenant()
+                    audit.changes.clear()
+
+                    val id = ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR, IP)
+
+                    requestOf(id).run {
+                        kind shouldBe "REINVITE"
+                        status shouldBe "APPROVED"
+                        author shouldBe "alice"
+                        decidedBy shouldBe "alice"
+                        tenantId shouldBe service
+                        approvals.shouldBeEmpty()
+                        contactDomain shouldBe "acme.example"
+                    }
+                    val event = reinviteEvents().single()
+                    event["aggregate_type"] shouldBe TenancyEvents.REINVITE_AGGREGATE
+                    event["aggregate_id"] shouldBe id
+                    event["tenant_id"] shouldBe service
+                    event["payload"].toString() shouldNotContain CONTACT
+                    audit.changes.single() shouldBe
+                        AuditRecord(
+                            OPERATOR,
+                            "tenant.service_admin_reinvited",
+                            AuditTarget.tenant(service),
+                            IP,
+                            mapOf("request_id" to "$id"),
+                        )
+                    audit.changes.toString() shouldNotContain CONTACT
+                    requestCiphertext(id).shouldNotBeNull().decodeToString() shouldNotContain CONTACT
+                    worker.reinviteContact(id) shouldBe CONTACT
+                }
+            }
+
+            test("reaches no customer tenant: without the service tenant it is refused and leaves nothing behind") {
+                Platform().run {
+                    active()
+                    val requests = count("tenant_requests")
+                    audit.changes.clear()
+
+                    shouldThrow<ServiceTenantNotFound> { ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR) }
+
+                    count("tenant_requests") shouldBe requests
+                    reinviteEvents().shouldBeEmpty()
+                    audit.changes.shouldBeEmpty()
+                }
+            }
+
+            test("a service tenant that is not active yet and a contact that is no address are refused") {
+                Platform().run {
+                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR)
+                    audit.changes.clear()
+
+                    shouldThrow<ForbiddenTenantChange> { ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR) }
+                    provisioned(sql.queryForObject("SELECT id FROM platform.tenants", UUID::class.java)!!)
+                    shouldThrow<InvalidApplication> { ops.reinviteServiceTenantAdmin("not an address", OPERATOR) }
+
+                    requestsOf("REINVITE") shouldBe 0
+                    reinviteEvents().shouldBeEmpty()
+                    audit.changes.shouldBeEmpty()
+                }
+            }
+        }
+
         context("contact") {
             test("of an application is stored encrypted") {
                 Platform().run {

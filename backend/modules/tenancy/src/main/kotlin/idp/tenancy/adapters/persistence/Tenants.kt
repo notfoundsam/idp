@@ -125,6 +125,16 @@ internal class Tenants {
         domain: String,
     ): Boolean = dsl.fetchExists(TENANT_DOMAINS, TENANT_DOMAINS.DOMAIN.eq(domain))
 
+    fun tenantOf(
+        dsl: DSLContext,
+        domain: String,
+    ): UUID? =
+        dsl
+            .select(TENANT_DOMAINS.TENANT_ID)
+            .from(TENANT_DOMAINS)
+            .where(TENANT_DOMAINS.DOMAIN.eq(domain))
+            .fetchOne(TENANT_DOMAINS.TENANT_ID)
+
     fun domainOf(
         dsl: DSLContext,
         tenantId: UUID,

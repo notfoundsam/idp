@@ -10,6 +10,7 @@ import idp.audience.operator.application.command.ClearLimitOverride
 import idp.audience.operator.application.command.GrantFeature
 import idp.audience.operator.application.command.OffboardTenant
 import idp.audience.operator.application.command.OverrideLimit
+import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestAdminReinvite
 import idp.audience.operator.application.command.RequestEntitlements
@@ -38,7 +39,10 @@ private val APPROVE = Permission("tenants.approve")
 object OperatorSecurityConfig : SecurityConfig {
     val OPERATOR = Role("Operator")
 
-    /** Whoever IAM lets start the one-off container. Only this role bootstraps, and the API never holds it. It never approves. */
+    /**
+     * Whoever IAM lets start the one-off container. Only this role bootstraps and re-invites an admin of the service tenant, and the
+     * API never holds it. It never approves.
+     */
     val OPERATOR_CLI = Role("OperatorCli")
 
     override val permissions: Map<KClass<out Message<*>>, Permission?> =
@@ -58,6 +62,7 @@ object OperatorSecurityConfig : SecurityConfig {
             GetTenant::class to READ,
             GetApplication::class to READ,
             BootstrapServiceTenant::class to BOOTSTRAP,
+            ReinviteServiceTenantAdmin::class to BOOTSTRAP,
             SubmitTenantRequest::class to MANAGE,
             RequestAdminReinvite::class to MANAGE,
             CancelRequest::class to MANAGE,

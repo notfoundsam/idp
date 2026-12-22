@@ -1,11 +1,15 @@
 package idp.ops.cli
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BootstrapServiceTenant
+import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
+import idp.audience.operator.application.command.RequestAdminReinvite
+import idp.ops.APPROVER_EMAIL
 import idp.ops.CONTACT
-import idp.ops.MASK
 import idp.ops.OpsApplication
 import idp.ops.OpsEnvironment
+import idp.ops.REQUEST_MASK
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -23,10 +27,13 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.builder.SpringApplicationBuilder
 import java.io.ByteArrayOutputStream
@@ -35,6 +42,7 @@ import java.sql.Timestamp
 import java.util.UUID
 
 private const val IAM_ACTOR = "arn:aws:sts::123456789012:assumed-role/ops-cli/alice"
+private const val APPROVER = APPROVER_EMAIL
 
 class OpsCliTest :
     FunSpec({
@@ -62,36 +70,209 @@ class OpsCliTest :
 
         fun printed() = out.toString().trim()
 
-        fun submit(subdomain: String): UUID {
-            cli.run(listOf("submit", "Acme", subdomain, CONTACT)) shouldBe 0
-            return UUID.fromString(printed().substringAfterLast(' ')).also { out.reset() }
+        fun printedRequest(): UUID {
+            val line = printed()
+            line shouldMatch Regex("request [0-9a-f-]{36}")
+            return UUID.fromString(line.substringAfter(' ')).also { out.reset() }
         }
 
-        fun tenantOf(application: UUID): UUID =
-            sql.queryForObject("SELECT tenant_id FROM platform.tenant_applications WHERE id = ?", UUID::class.java, application)!!
+        fun requestTenant(vararg extra: String): UUID {
+            cli.run(listOf("request-tenant", "Acme", CONTACT, "FREE") + extra) shouldBe 0
+            return printedRequest()
+        }
+
+        fun requestRow(id: UUID): Map<String, Any?> = sql.queryForMap("SELECT * FROM platform.tenant_requests WHERE id = ?", id)
+
+        /** Through the bus as the API approves, since the CLI never does. */
+        fun approveAsOperator(id: UUID) =
+            SecurityContext.with(Principal(Actor.Operator(APPROVER), OperatorSecurityConfig.OPERATOR)) {
+                commands.dispatch(ApproveRequest(id))
+            }
 
         fun statusOf(tenant: UUID): String? =
             sql.queryForObject("SELECT status FROM platform.tenants WHERE id = ?", String::class.java, tenant)
 
-        context("operations") {
-            test("submit, approve, suspend and resume work and are audited with the IAM actor") {
-                val id = submit("cli")
-                val tenant = tenantOf(id)
+        fun activate(tenant: UUID) = sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
 
-                cli.run(listOf("approve", id.toString())) shouldBe 0
-                sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
+        /** An active FREE tenant, requested through the CLI and approved by another operator. */
+        fun activeTenant(): UUID {
+            val request = requestTenant()
+            approveAsOperator(request)
+            val tenant = requestRow(request)["tenant_id"] as UUID
+            activate(tenant)
+            sql.update("DELETE FROM platform.operator_audit")
+            return tenant
+        }
+
+        context("requests") {
+            test("request-tenant prints the request alone, stores what it was given and is audited with the IAM actor") {
+                cli.run(
+                    listOf(
+                        "request-tenant",
+                        "Acme Corp",
+                        CONTACT,
+                        "FREE",
+                        "--subdomain",
+                        "acme-corp",
+                        "--customer-ref",
+                        "CRM-42",
+                        "--grant",
+                        "CUSTOM_SUBDOMAIN",
+                        "--grant",
+                        "GROUPS",
+                        "--limit",
+                        "MAX_USERS=500",
+                    ),
+                ) shouldBe 0
+                val id = printedRequest()
+
+                val row = requestRow(id)
+                row["kind"] shouldBe "CREATE"
+                row["status"] shouldBe "PENDING"
+                row["author"] shouldBe IAM_ACTOR
+                row["company_name"] shouldBe "Acme Corp"
+                row["customer_ref"] shouldBe "CRM-42"
+                row["subdomain"] shouldBe "acme-corp"
+                row["plan"] shouldBe "FREE"
+                (row["grants"] as java.sql.Array).array.shouldBeInstanceOf<Array<*>>().toSet() shouldBe setOf("CUSTOM_SUBDOMAIN", "GROUPS")
+                row["overrides"].toString() shouldContain "\"MAX_USERS\": 500"
+                row["contact_domain"] shouldBe "acme.example"
+                val record = environment.audit().single()
+                record["action"] shouldBe "tenant.request_submitted"
+                record["actor"] shouldBe IAM_ACTOR
+                record.toString() shouldNotContain CONTACT
+            }
+
+            test("request-tenant without options gives a generated subdomain") {
+                val id = requestTenant()
+
+                requestRow(id)["subdomain"].toString() shouldMatch Regex("t-[a-z2-9]{8}")
+            }
+
+            test("request and requests print the request with the domain of the contact alone") {
+                val id = requestTenant("--customer-ref", "CRM-7")
+
+                cli.run(listOf("request", id.toString())) shouldBe 0
+                printed() shouldContain "id=$id kind=CREATE status=PENDING author=$IAM_ACTOR tenantId=null company=Acme customerRef=CRM-7"
+                printed() shouldContain "contact=$REQUEST_MASK"
+                printed() shouldContain "to={plan=FREE grants=[] overrides={}}"
+                printed() shouldContain "approvals=[]/1"
+                printed() shouldNotContain CONTACT
+                out.reset()
+
+                cli.run(listOf("requests", "PENDING")) shouldBe 0
+                printed().lines().first() shouldContain "id=$id "
+                printed() shouldNotContain CONTACT
+                out.reset()
+
+                cli.run(listOf("requests")) shouldBe 0
+                printed().lines().first() shouldContain "id=$id "
+                out.reset()
+
+                cli.run(listOf("requests", "CANCELLED")) shouldBe 0
+                printed() shouldNotContain "id=$id "
+            }
+
+            test("an approved request shows its approver and its tenant") {
+                val id = requestTenant()
+                approveAsOperator(id)
+
+                cli.run(listOf("request", id.toString())) shouldBe 0
+
+                printed() shouldContain "status=APPROVED"
+                printed() shouldContain "tenantId=${requestRow(id)["tenant_id"]}"
+                printed() shouldContain "approvals=[$APPROVER]/1 decidedBy=$APPROVER"
+            }
+
+            test("request-entitlements asks for the whole target state, and request-reinvite for a new admin") {
+                val tenant = activeTenant()
+
+                cli.run(listOf("request-entitlements", tenant.toString(), "HUB", "--limit", "MAX_USERS=5")) shouldBe 0
+                val entitlements = printedRequest()
+                cli.run(listOf("request-reinvite", tenant.toString(), CONTACT)) shouldBe 0
+                val reinvite = printedRequest()
+
+                requestRow(entitlements).run {
+                    get("kind") shouldBe "ENTITLEMENTS"
+                    get("plan") shouldBe "HUB"
+                    get("from_plan") shouldBe "FREE"
+                    get("overrides").toString() shouldContain "\"MAX_USERS\": 5"
+                }
+                requestRow(reinvite).run {
+                    get("kind") shouldBe "REINVITE"
+                    get("tenant_id") shouldBe tenant
+                    get("contact_domain") shouldBe "acme.example"
+                }
+                environment.events(reinvite).shouldBeEmpty()
+                environment.audit().map { it["action"] } shouldBe listOf("tenant.request_submitted", "tenant.request_submitted")
+                environment.audit().forEach { it["actor"] shouldBe IAM_ACTOR }
+                environment.audit().toString() shouldNotContain CONTACT
+            }
+
+            test("cancel ends a pending request of the CLI actor") {
+                val id = requestTenant()
+
+                cli.run(listOf("cancel", id.toString())) shouldBe 0
+
+                printed() shouldBe "cancelled $id"
+                requestRow(id)["status"] shouldBe "CANCELLED"
+                environment.audit().map { it["action"] } shouldBe listOf("tenant.request_submitted", "tenant.request_cancelled")
+            }
+
+            test("cancel of a request by another operator is refused") {
+                val tenant = activeTenant()
+                val id =
+                    SecurityContext.with(Principal(Actor.Operator(APPROVER), OperatorSecurityConfig.OPERATOR)) {
+                        commands.dispatch(RequestAdminReinvite(tenant, CONTACT))
+                    }
+
+                cli.run(listOf("cancel", id.toString())) shouldBe 1
+
+                err.toString().trim() shouldBe "refused: ForbiddenRequestChange"
+                requestRow(id)["status"] shouldBe "PENDING"
+            }
+
+            test("a subdomain on a plan without CUSTOM_SUBDOMAIN, and none on HUB, are refused") {
+                cli.run(listOf("request-tenant", "Acme", CONTACT, "FREE", "--subdomain", "acme")) shouldBe 1
+                cli.run(listOf("request-tenant", "Acme", CONTACT, "HUB")) shouldBe 1
+
+                err.toString().trim().lines() shouldBe listOf("refused: InvalidRequest", "refused: InvalidRequest")
+                environment.audit().shouldBeEmpty()
+            }
+
+            test("a negative limit, an unknown status and an unknown request are refused") {
+                val tenant = activeTenant()
+
+                cli.run(listOf("request-entitlements", tenant.toString(), "FREE", "--limit", "MAX_USERS=-1")) shouldBe 1
+                cli.run(listOf("requests", "WAITING")) shouldBe 1
+                cli.run(listOf("request", UUID.randomUUID().toString())) shouldBe 1
+
+                err.toString().trim().lines() shouldBe
+                    listOf("refused: InvalidRequest", "refused: InvalidRequest", "refused: TenantRequestNotFound")
+                environment.audit().shouldBeEmpty()
+            }
+
+            test("request-reinvite is refused for a tenant that is not active") {
+                val request = requestTenant()
+                approveAsOperator(request)
+
+                cli.run(listOf("request-reinvite", requestRow(request)["tenant_id"].toString(), CONTACT)) shouldBe 1
+
+                err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
+            }
+        }
+
+        context("lifecycle") {
+            test("suspend and resume work and are audited with the IAM actor") {
+                val tenant = activeTenant()
+
                 cli.run(listOf("suspend", tenant.toString())) shouldBe 0
                 statusOf(tenant) shouldBe TenantStatus.SUSPENDED.name
                 cli.run(listOf("resume", tenant.toString())) shouldBe 0
                 statusOf(tenant) shouldBe TenantStatus.ACTIVE.name
 
                 val records = environment.audit()
-                records.map { it["action"] }.shouldContainExactly(
-                    "tenant.application.submitted",
-                    "tenant.approved",
-                    "tenant.suspended",
-                    "tenant.resumed",
-                )
+                records.map { it["action"] }.shouldContainExactly("tenant.suspended", "tenant.resumed")
                 records.forEach {
                     it["actor"] shouldBe IAM_ACTOR
                     it["tenant_id"] shouldBe tenant
@@ -99,9 +280,8 @@ class OpsCliTest :
             }
 
             test("offboard prints the end of the waiting period, and cancel-offboarding takes the tenant back to suspended") {
-                val tenant = tenantOf(submit("leaving"))
+                val tenant = activeTenant()
                 sql.update("UPDATE platform.tenants SET status = 'SUSPENDED', version = version + 1 WHERE id = ?", tenant)
-                sql.update("DELETE FROM platform.operator_audit")
 
                 cli.run(listOf("offboard", tenant.toString())) shouldBe 0
                 val after =
@@ -116,6 +296,8 @@ class OpsCliTest :
                 cli.run(listOf("tenant", tenant.toString())) shouldBe 0
                 printed() shouldContain "status=OFFBOARDING"
                 printed() shouldContain "offboardingAfter=${after.toInstant()}"
+                printed() shouldContain "plan=FREE grants=[] overrides={}"
+                printed() shouldNotContain "hcvault"
 
                 cli.run(listOf("cancel-offboarding", tenant.toString())) shouldBe 0
                 statusOf(tenant) shouldBe TenantStatus.SUSPENDED.name
@@ -124,140 +306,21 @@ class OpsCliTest :
             }
 
             test("offboard is refused for an active tenant") {
-                val tenant = tenantOf(submit("staying"))
-                sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
+                val tenant = activeTenant()
 
                 cli.run(listOf("offboard", tenant.toString())) shouldBe 1
 
                 err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
                 statusOf(tenant) shouldBe TenantStatus.ACTIVE.name
             }
-
-            test("reinvite seals the address, starts the event and prints neither the address nor anything of the tenant") {
-                val tenant = tenantOf(submit("reinvite"))
-                sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
-                sql.update("DELETE FROM platform.operator_audit")
-                val address = "new.admin@acme.example"
-
-                cli.run(listOf("reinvite", tenant.toString(), address)) shouldBe 0
-
-                printed() shouldBe "reinvite requested for $tenant"
-                val stored =
-                    sql.queryForObject(
-                        "SELECT contact_ciphertext FROM platform.admin_reinvites WHERE tenant_id = ?",
-                        ByteArray::class.java,
-                        tenant,
-                    )!!
-                String(stored, Charsets.ISO_8859_1) shouldNotContain address
-                sql
-                    .queryForObject(
-                        "SELECT count(*) FROM platform.outbox WHERE tenant_id = ? AND event_type = ?",
-                        Int::class.java,
-                        tenant,
-                        TenancyEvents.ADMIN_REINVITE_REQUESTED,
-                    ) shouldBe 1
-                val record = environment.audit().single()
-                record["action"] shouldBe "tenant.admin_reinvite_requested"
-                record["actor"] shouldBe IAM_ACTOR
-                record.toString() shouldNotContain address
-            }
-
-            test("reinvite is refused for a tenant that is not active") {
-                val tenant = tenantOf(submit("inactive"))
-
-                cli.run(listOf("reinvite", tenant.toString(), CONTACT)) shouldBe 1
-
-                err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
-            }
-
-            test("plan, grant, revoke and limit change the entitlements and are audited with the IAM actor") {
-                val tenant = tenantOf(submit("entitled"))
-                sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
-                sql.update("DELETE FROM platform.operator_audit")
-
-                cli.run(listOf("plan", tenant.toString(), "HUB")) shouldBe 0
-                cli.run(listOf("grant", tenant.toString(), "GROUPS")) shouldBe 0
-                cli.run(listOf("limit", tenant.toString(), "MAX_USERS", "500")) shouldBe 0
-                printed().lines() shouldBe listOf("plan HUB for $tenant", "granted GROUPS to $tenant", "MAX_USERS of $tenant is 500")
-                out.reset()
-
-                cli.run(listOf("tenant", tenant.toString())) shouldBe 0
-                printed() shouldContain "plan=HUB grants=[GROUPS] overrides={MAX_USERS=500}"
-                printed() shouldContain "limits={MAX_USERS=500}"
-                out.reset()
-
-                cli.run(listOf("revoke", tenant.toString(), "GROUPS")) shouldBe 0
-                cli.run(listOf("limit", tenant.toString(), "MAX_USERS", "clear")) shouldBe 0
-                cli.run(listOf("plan", tenant.toString(), "FREE")) shouldBe 0
-                printed().lines() shouldBe
-                    listOf("revoked GROUPS from $tenant", "MAX_USERS of $tenant follows the plan", "plan FREE for $tenant")
-                out.reset()
-
-                cli.run(listOf("tenant", tenant.toString())) shouldBe 0
-                printed() shouldContain "plan=FREE grants=[] overrides={} features=[] limits={MAX_USERS=100}"
-                val records = environment.audit()
-                records.map { it["action"] }.shouldContainExactly(
-                    "tenant.plan_changed",
-                    "tenant.feature_granted",
-                    "tenant.limit_overridden",
-                    "tenant.feature_grant_revoked",
-                    "tenant.limit_override_cleared",
-                    "tenant.plan_changed",
-                )
-                records.forEach {
-                    it["actor"] shouldBe IAM_ACTOR
-                    it["tenant_id"] shouldBe tenant
-                }
-            }
-
-            listOf(
-                listOf("plan", "HUB"),
-                listOf("grant", "GROUPS"),
-                listOf("revoke", "GROUPS"),
-                listOf("limit", "MAX_USERS", "5"),
-                listOf("limit", "MAX_USERS", "clear"),
-            ).forEachIndexed { index, arguments ->
-                test("'${arguments.joinToString(" ")}' is refused for a tenant that is neither active nor suspended") {
-                    val tenant = tenantOf(submit("requested-$index"))
-                    sql.update("DELETE FROM platform.operator_audit")
-
-                    cli.run(listOf(arguments.first(), tenant.toString()) + arguments.drop(1)) shouldBe 1
-
-                    err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
-                    environment.audit().shouldBeEmpty()
-                }
-            }
-
-            test("a negative limit is refused") {
-                val tenant = tenantOf(submit("negative"))
-                sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
-                sql.update("DELETE FROM platform.operator_audit")
-
-                cli.run(listOf("limit", tenant.toString(), "MAX_USERS", "-1")) shouldBe 1
-
-                err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
-                environment.audit().shouldBeEmpty()
-            }
-
-            test("reads print the same data as the API, with the mask only") {
-                val id = submit("read")
-
-                cli.run(listOf("application", id.toString())) shouldBe 0
-                printed() shouldContain MASK
-                printed() shouldNotContain CONTACT
-                out.reset()
-
-                cli.run(listOf("tenant", tenantOf(id).toString())) shouldBe 0
-                printed() shouldContain "status=REQUESTED"
-                printed() shouldNotContain "hcvault"
-            }
         }
 
         context("failures") {
             test("a broken rule exits with 1 and names the rule, not the data") {
-                submit("broken")
+                requestTenant("--subdomain", "broken", "--grant", "CUSTOM_SUBDOMAIN")
 
-                cli.run(listOf("submit", "Acme", "broken", CONTACT)) shouldBe 1
+                cli.run(listOf("request-tenant", "Acme", CONTACT, "FREE", "--subdomain", "broken", "--grant", "CUSTOM_SUBDOMAIN")) shouldBe
+                    1
 
                 err.toString().trim() shouldBe "refused: SubdomainTaken"
             }
@@ -269,36 +332,61 @@ class OpsCliTest :
             }
 
             test("a rejected contact does not reach the output") {
-                cli.run(listOf("submit", "Acme", "contact", "secret-person")) shouldBe 1
+                cli.run(listOf("request-tenant", "Acme", "secret-person", "FREE")) shouldBe 1
 
                 err.toString() shouldNotContain "secret-person"
             }
 
+            test("the break-glass is refused without a service tenant, so it reaches no customer tenant") {
+                val customer = activeTenant()
+
+                cli.run(listOf("reinvite-service-admin", CONTACT)) shouldBe 1
+
+                err.toString().trim() shouldBe "refused: ServiceTenantNotFound"
+                sql.queryForObject(
+                    "SELECT count(*) FROM platform.tenant_requests WHERE tenant_id = ? AND kind = 'REINVITE'",
+                    Int::class.java,
+                    customer,
+                ) shouldBe 0
+                environment.audit().shouldBeEmpty()
+            }
+
+            val id = UUID.randomUUID().toString()
             listOf(
                 emptyList(),
                 listOf("delete-everything"),
-                listOf("approve"),
-                listOf("approve", "not-an-id"),
-                listOf("approve", UUID.randomUUID().toString(), "extra"),
-                listOf("reinvite", UUID.randomUUID().toString()),
-                listOf("reinvite", "not-an-id", CONTACT),
+                listOf("request-tenant", "Acme", CONTACT),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "extra"),
+                listOf("request-tenant", "Acme", CONTACT, "GOLD"),
+                listOf("request-tenant", "Acme", CONTACT, "free"),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "--subdomain"),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "--subdomain", "a", "--subdomain", "b"),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "--customer-ref", "a", "--customer-ref", "b"),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "--color", "red"),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "--grant", "TELEPATHY"),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "--limit", "MAX_USERS"),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "--limit", "MAX_SEATS=5"),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "--limit", "MAX_USERS=many"),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "--limit", "MAX_USERS=99999999999999999999"),
+                listOf("request-tenant", "Acme", CONTACT, "FREE", "--limit", "MAX_USERS=1", "--limit", "MAX_USERS=2"),
+                listOf("request-entitlements", id),
+                listOf("request-entitlements", "not-an-id", "HUB"),
+                listOf("request-entitlements", id, "GOLD"),
+                listOf("request-entitlements", id, "HUB", "--subdomain", "acme"),
+                listOf("request-entitlements", id, "HUB", "--grant"),
+                listOf("request-reinvite", id),
+                listOf("request-reinvite", "not-an-id", CONTACT),
+                listOf("requests", "PENDING", "extra"),
+                listOf("requests", "--status", "PENDING"),
+                listOf("request"),
+                listOf("request", "not-an-id"),
+                listOf("cancel", "not-an-id"),
+                listOf("cancel", id, "extra"),
+                listOf("reinvite-service-admin"),
+                listOf("reinvite-service-admin", "Platform", CONTACT),
                 listOf("offboard"),
                 listOf("cancel-offboarding", "not-an-id"),
                 listOf("kms-check", "extra"),
-                listOf("plan", UUID.randomUUID().toString()),
-                listOf("plan", UUID.randomUUID().toString(), "GOLD"),
-                listOf("plan", UUID.randomUUID().toString(), "hub"),
-                listOf("plan", "not-an-id", "HUB"),
-                listOf("grant", UUID.randomUUID().toString(), "TELEPATHY"),
-                listOf("grant", UUID.randomUUID().toString()),
-                listOf("revoke", UUID.randomUUID().toString(), "TELEPATHY"),
-                listOf("revoke", "not-an-id", "GROUPS"),
-                listOf("limit", UUID.randomUUID().toString(), "MAX_USERS"),
-                listOf("limit", UUID.randomUUID().toString(), "MAX_SEATS", "5"),
-                listOf("limit", UUID.randomUUID().toString(), "MAX_SEATS", "clear"),
-                listOf("limit", UUID.randomUUID().toString(), "MAX_USERS", "many"),
-                listOf("limit", UUID.randomUUID().toString(), "MAX_USERS", "99999999999999999999"),
-                listOf("limit", "not-an-id", "MAX_USERS", "5"),
             ).forEach { arguments ->
                 test("'${arguments.joinToString(" ")}' exits with 2 and prints the usage") {
                     cli.run(arguments) shouldBe 2
@@ -307,19 +395,45 @@ class OpsCliTest :
                     environment.audit().shouldBeEmpty()
                 }
             }
+
+            listOf(
+                listOf("submit", "Acme", "acme", CONTACT),
+                listOf("approve", id),
+                listOf("reject", id, "no"),
+                listOf("application", id),
+                listOf("plan", id, "HUB"),
+                listOf("grant", id, "GROUPS"),
+                listOf("revoke", id, "GROUPS"),
+                listOf("limit", id, "MAX_USERS", "5"),
+                listOf("reinvite", id, CONTACT),
+            ).forEach { arguments ->
+                test("the operation '${arguments.first()}' is gone: it exits with 2 and prints the usage") {
+                    cli.run(arguments) shouldBe 2
+
+                    err.toString() shouldContain "usage"
+                    err.toString().lines().map { it.trim().split(' ').getOrNull(1) } shouldNotContain arguments.first()
+                    environment.audit().shouldBeEmpty()
+                }
+            }
         }
 
         context("usage") {
-            test("names the plans, features and limits the operations take") {
+            test("names the plans, features and limits the requests take") {
                 cli.run(emptyList()) shouldBe 2
 
+                val features = "<CONSOLE_USERS|CUSTOM_POLICY|CUSTOM_APPS|GROUPS|OUTBOUND_SCIM|DIRECTORY_IMPORT|CUSTOM_SUBDOMAIN>"
                 err.toString().lines().map { it.trim() }.run {
-                    this shouldContain "cli plan <tenant-id> <FREE|HUB>"
                     this shouldContain
-                        "cli grant <tenant-id> <CONSOLE_USERS|CUSTOM_POLICY|CUSTOM_APPS|GROUPS|OUTBOUND_SCIM|DIRECTORY_IMPORT|CUSTOM_SUBDOMAIN>"
+                        "cli request-tenant <company> <contact> <FREE|HUB> [--subdomain <subdomain>] [--customer-ref <reference>] " +
+                        "[--grant $features]... [--limit <MAX_USERS>=<value>]..."
                     this shouldContain
-                        "cli revoke <tenant-id> <CONSOLE_USERS|CUSTOM_POLICY|CUSTOM_APPS|GROUPS|OUTBOUND_SCIM|DIRECTORY_IMPORT|CUSTOM_SUBDOMAIN>"
-                    this shouldContain "cli limit <tenant-id> <MAX_USERS> <value|clear>"
+                        "cli request-entitlements <tenant-id> <FREE|HUB> [--grant $features]... [--limit <MAX_USERS>=<value>]..."
+                    this shouldContain "cli request-reinvite <tenant-id> <contact>"
+                    this shouldContain "cli requests [status]"
+                    this shouldContain "cli request <request-id>"
+                    this shouldContain "cli cancel <request-id>"
+                    this shouldContain "cli reinvite-service-admin <contact>"
+                    this shouldContain "cli kms-check"
                 }
             }
         }
@@ -328,24 +442,25 @@ class OpsCliTest :
             test("a failure to prove the actor stops the operation") {
                 val anonymous = OpsCli(commands, queries, { error("STS is down") }, usePlatformKek, PrintStream(out), PrintStream(err))
 
-                shouldThrow<IllegalStateException> { anonymous.run(listOf("submit", "Acme", "unproven", CONTACT)) }
+                shouldThrow<IllegalStateException> { anonymous.run(listOf("request-tenant", "Unproven", CONTACT, "FREE")) }
 
                 sql.queryForObject(
-                    "SELECT count(*) FROM platform.tenant_applications WHERE requested_subdomain = 'unproven'",
+                    "SELECT count(*) FROM platform.tenant_requests WHERE company_name = 'Unproven'",
                     Int::class.java,
                 ) shouldBe 0
             }
         }
 
-        context("bootstrap") {
+        context("bootstrap and break-glass") {
             val fresh = OpsEnvironment()
             val other =
                 SpringApplicationBuilder(OpsApplication::class.java)
                     .web(WebApplicationType.NONE)
                     .run(*fresh.settings, "--spring.profiles.active=local")
+            val otherCommands = other.getBean(CommandBus::class.java)
             val bootstrap =
                 OpsCli(
-                    other.getBean(CommandBus::class.java),
+                    otherCommands,
                     other.getBean(QueryBus::class.java),
                     CallerIdentity { IAM_ACTOR },
                     {},
@@ -355,10 +470,31 @@ class OpsCliTest :
 
             afterSpec { other.close() }
 
-            test("is refused for the role of the API") {
+            fun serviceTenant() =
+                fresh.sql
+                    .queryForList(
+                        "SELECT tenant_id FROM platform.tenant_domains WHERE domain = 'ops-sso.idp.test'",
+                        UUID::class.java,
+                    ).singleOrNull()
+
+            /** The service tenant, bootstrapped once for the tests below and active as `worker` would leave it. */
+            fun activeServiceTenant(): UUID {
+                if (serviceTenant() == null) bootstrap.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 0
+                val tenant = serviceTenant().shouldNotBeNull()
+                fresh.sql.update(
+                    "UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ? AND status <> 'ACTIVE'",
+                    tenant,
+                )
+                fresh.sql.update("DELETE FROM platform.operator_audit")
+                out.reset()
+                err.reset()
+                return tenant
+            }
+
+            test("bootstrap is refused for the role of the API") {
                 shouldThrow<AccessDeniedException> {
                     SecurityContext.with(Principal(Actor.Operator("oncall"), OperatorSecurityConfig.OPERATOR)) {
-                        other.getBean(CommandBus::class.java).dispatch(BootstrapServiceTenant("Platform", CONTACT))
+                        otherCommands.dispatch(BootstrapServiceTenant("Platform", CONTACT))
                     }
                 }
 
@@ -395,21 +531,52 @@ class OpsCliTest :
             }
 
             test("the service tenant keeps its plan") {
-                fun serviceTenant() =
-                    fresh.sql
-                        .queryForList(
-                            "SELECT tenant_id FROM platform.tenant_domains WHERE domain = 'ops-sso.idp.test'",
-                            UUID::class.java,
-                        ).singleOrNull()
-                if (serviceTenant() == null) bootstrap.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 0
-                val tenant = serviceTenant().shouldNotBeNull()
-                fresh.sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
-                err.reset()
+                val tenant = activeServiceTenant()
 
-                bootstrap.run(listOf("plan", tenant.toString(), "FREE")) shouldBe 1
+                bootstrap.run(listOf("request-entitlements", tenant.toString(), "FREE")) shouldBe 1
 
                 err.toString().trim() shouldBe "refused: ForbiddenTenantChange"
                 fresh.sql.queryForObject("SELECT plan FROM platform.tenants WHERE id = ?", String::class.java, tenant) shouldBe "HUB"
+            }
+
+            test("reinvite-service-admin re-invites an admin of the service tenant at once, audited under its own action") {
+                val tenant = activeServiceTenant()
+                val address = "new.operator@platform.example"
+
+                bootstrap.run(listOf("reinvite-service-admin", address)) shouldBe 0
+
+                val id = printedRequest()
+                fresh.sql.queryForMap("SELECT * FROM platform.tenant_requests WHERE id = ?", id).run {
+                    get("kind") shouldBe "REINVITE"
+                    get("status") shouldBe "APPROVED"
+                    get("tenant_id") shouldBe tenant
+                    get("author") shouldBe IAM_ACTOR
+                    get("decided_by") shouldBe IAM_ACTOR
+                    String(get("contact_ciphertext") as ByteArray, Charsets.ISO_8859_1) shouldNotContain address
+                }
+                fresh.events(id) shouldBe listOf(TenancyEvents.ADMIN_REINVITE_REQUESTED)
+                val record = fresh.audit().single()
+                record["action"] shouldBe "tenant.service_admin_reinvited"
+                record["actor"] shouldBe IAM_ACTOR
+                record["tenant_id"] shouldBe tenant
+                record.toString() shouldNotContain address
+                err.toString() shouldNotContain address
+            }
+
+            test("reinvite-service-admin is refused for the role of the API, which goes through requests") {
+                activeServiceTenant()
+
+                shouldThrow<AccessDeniedException> {
+                    SecurityContext.with(Principal(Actor.Operator("oncall"), OperatorSecurityConfig.OPERATOR)) {
+                        otherCommands.dispatch(ReinviteServiceTenantAdmin(CONTACT))
+                    }
+                }
+
+                fresh.audit().map { it["action"] } shouldBe listOf("access.denied")
+                fresh.sql.queryForObject(
+                    "SELECT count(*) FROM platform.tenant_requests WHERE kind = 'REINVITE' AND author = 'oncall'",
+                    Int::class.java,
+                ) shouldBe 0
             }
         }
 
@@ -448,7 +615,7 @@ class OpsCliTest :
             test("needs no server, and the local profile acts as the fixed operator") {
                 val fresh = OpsEnvironment()
 
-                runCli(listOf("submit", "Acme", "oneoff", CONTACT), *fresh.settings, "--spring.profiles.active=local") shouldBe 0
+                runCli(listOf("request-tenant", "Acme", CONTACT, "FREE"), *fresh.settings, "--spring.profiles.active=local") shouldBe 0
 
                 fresh.audit().map { it["actor"] } shouldBe listOf("local-operator")
             }
