@@ -112,10 +112,17 @@ class OpsAccessBoundaryTest :
                 denied { runtime.queryForList("SELECT * FROM platform.tenant_requests") }
             }
 
-            test("ops_runtime cannot overwrite or erase the contact of a request") {
-                denied { runtime.update("UPDATE platform.tenant_requests SET contact_ciphertext = NULL") }
-                denied { runtime.update("UPDATE platform.tenant_requests SET contact_domain = NULL") }
+            test("ops_runtime erases the contact of a request, but cannot overwrite it or delete the request") {
+                val id = api.submit()
+
+                shouldThrow<DataAccessException> {
+                    runtime.update("UPDATE platform.tenant_requests SET contact_ciphertext = '\\x01' WHERE id = ?", id)
+                }.message shouldContain "can only be erased"
+                shouldThrow<DataAccessException> {
+                    runtime.update("UPDATE platform.tenant_requests SET contact_domain = 'evil.example' WHERE id = ?", id)
+                }.message shouldContain "can only be erased"
                 denied { runtime.update("DELETE FROM platform.tenant_requests") }
+                runtime.update("UPDATE platform.tenant_requests SET contact_ciphertext = NULL, contact_domain = NULL WHERE id = ?", id)
             }
 
             test("ops_runtime cannot read, erase or overwrite the address of a new admin of the old table") {

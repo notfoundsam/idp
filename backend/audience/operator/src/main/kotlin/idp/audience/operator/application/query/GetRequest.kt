@@ -51,7 +51,8 @@ data class ApprovalResponse(
     val approvedAt: Instant,
 )
 
-internal fun TenantRequestView.response() =
+/** [requiredApprovals] is the setting of now, not of the decision. */
+internal fun TenantRequestView.response(requiredApprovals: Int) =
     RequestResponse(
         id,
         kind,
@@ -81,5 +82,5 @@ class GetRequestHandler(
     override val messageType = GetRequest::class
 
     override fun handle(message: GetRequest): RequestResponse =
-        (tenancy.request(message.id, requiredApprovals) ?: throw TenantRequestNotFound(message.id)).response()
+        (tenancy.request(message.id) ?: throw TenantRequestNotFound(message.id)).response(requiredApprovals)
 }

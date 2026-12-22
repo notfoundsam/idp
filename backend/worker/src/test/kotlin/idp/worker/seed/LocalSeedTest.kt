@@ -161,15 +161,18 @@ class LocalSeedTest :
                 val acme = "(SELECT tenant_id FROM platform.tenant_domains WHERE domain = 'acme.idp.test')"
                 jdbc.update("UPDATE platform.tenants SET plan = 'FREE' WHERE id = $acme")
 
-                runApplication<WorkerApplication>(*arguments).close()
+                try {
+                    runApplication<WorkerApplication>(*arguments).close()
 
-                plans() shouldBe mapOf("acme.idp.test" to "FREE", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
-                jdbc.queryForObject(
-                    "SELECT count(*) FROM platform.operator_audit WHERE action = 'tenant.plan_changed'",
-                    Int::class.java,
-                ) shouldBe
-                    0
-                jdbc.update("UPDATE platform.tenants SET plan = 'HUB' WHERE id = $acme")
+                    plans() shouldBe mapOf("acme.idp.test" to "FREE", "globex.idp.test" to "FREE", "ops-sso.idp.test" to "HUB")
+                    jdbc.queryForObject(
+                        "SELECT count(*) FROM platform.operator_audit WHERE action = 'tenant.plan_changed'",
+                        Int::class.java,
+                    ) shouldBe
+                        0
+                } finally {
+                    jdbc.update("UPDATE platform.tenants SET plan = 'HUB' WHERE id = $acme")
+                }
             }
 
             test("acme gets the users, the SimpleSAMLphp SP and one assignment, also after the restart") {

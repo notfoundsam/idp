@@ -293,13 +293,40 @@ class DatabaseRolesTest :
                         "from_plan = 'HUB'",
                         "from_grants = '{}'",
                         "from_overrides = '{}'",
-                        "contact_ciphertext = NULL",
-                        "contact_domain = NULL",
                         "created_at = now()",
                     ).forEach { change -> denied { ops.update("UPDATE platform.tenant_requests SET $change WHERE id = '$id'") } }
                     denied { ops.update("DELETE FROM platform.tenant_requests") }
                     denied { ops.update("UPDATE platform.tenant_request_approvals SET operator = 'x'") }
                     denied { ops.update("DELETE FROM platform.tenant_request_approvals") }
+                }
+            }
+
+            test("ops_runtime erases the contact of a request it closes, and still cannot read it") {
+                Requests().run {
+                    ops.update(create())
+                    val id = request()
+
+                    ops.update("UPDATE platform.tenant_requests SET contact_ciphertext = NULL, contact_domain = NULL WHERE id = '$id'")
+
+                    owner.query("SELECT count(*) FROM platform.tenant_requests WHERE contact_ciphertext IS NULL") shouldBe "1"
+                    denied { ops.query("SELECT contact_ciphertext FROM platform.tenant_requests") }
+                }
+            }
+
+            test("no role changes a contact after the submit, it only erases it") {
+                Requests().run {
+                    owner.update(reinvite())
+                    val id = request()
+
+                    listOf(ops, worker, owner).forEach { role ->
+                        listOf("contact_ciphertext = '\\x02'", "contact_domain = 'evil.example'").forEach { change ->
+                            shouldThrow<PSQLException> {
+                                role.update("UPDATE platform.tenant_requests SET $change WHERE id = '$id'")
+                            }.message shouldContain "can only be erased"
+                        }
+                    }
+                    owner.update("UPDATE platform.tenant_requests SET contact_domain = 'acme.com', status = 'CANCELLED' WHERE id = '$id'")
+                    owner.query("SELECT status FROM platform.tenant_requests") shouldBe "CANCELLED"
                 }
             }
 

@@ -187,7 +187,7 @@ class WorkerApplicationTest :
                 operator.approveRequest(request, Actor.Operator("bob"), 1)
                 val tenant =
                     operator
-                        .request(request, 1)
+                        .request(request)
                         .shouldNotBeNull()
                         .tenantId
                         .shouldNotBeNull()

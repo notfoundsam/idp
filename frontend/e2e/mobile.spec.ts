@@ -181,7 +181,7 @@ test('on a phone the admin of a FREE tenant opens the Plan page from the drawer 
     /Managing users.*In Hub/,
     /Your own policy.*In Hub/,
     /Your own services.*In Hub/,
-    /Own address.*(In Hub|Included)/,
+    /Own address.*Included/,
   ])
   await expect(page.getByTestId('plan-users')).toHaveAttribute('data-state', 'danger')
   await expect(page.getByTestId('sales-contact')).toHaveAttribute('href', 'mailto:sales@idp.test')

@@ -63,7 +63,7 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
     /Managing users.*In Hub/,
     /Your own policy.*In Hub/,
     /Your own services.*In Hub/,
-    /Own address.*(In Hub|Included)/,
+    /Own address.*Included/,
   ])
   await expect(page.getByTestId('plan-users')).toContainText(`${read.usage.MAX_USERS} of 1`)
   await expect(page.getByTestId('plan-users')).toHaveAttribute('data-state', 'danger')

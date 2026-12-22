@@ -122,17 +122,15 @@ internal class Tenant(
     }
 
     /** Plan, grants and overrides at once, as an approved request decided them. */
-    fun replaceEntitlements(target: Entitlements) = changeEntitlements { target }
+    fun replaceEntitlements(target: Entitlements) {
+        ensureEntitlementsChangeable()
+        entitlements = target
+    }
 
     /** Operators sign in through the service tenant, so it keeps every feature for good. */
     fun ensureEntitlementsChangeable() {
         if (service) throw ForbiddenTenantChange("The service tenant keeps its plan")
         if (status != ACTIVE && status != SUSPENDED) throw ForbiddenTenantChange("A tenant in $status keeps its plan")
-    }
-
-    private fun changeEntitlements(change: Entitlements.() -> Entitlements) {
-        ensureEntitlementsChangeable()
-        entitlements = entitlements.change()
     }
 
     /** After a restore the journal outranks the row: the tenant was deleted, whatever status the backup kept. */

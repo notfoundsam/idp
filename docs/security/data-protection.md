@@ -49,7 +49,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 
 ### Platform records
 
-- The contact of a tenant request is encrypted with the platform KEK, and the row keeps its domain beside it. `ops` sees only the domain, and `worker` erases both, for a new tenant once it is active and for a re-invite once the invitation is sent. The request itself stays as history.
+- The contact of a tenant request is encrypted with the platform KEK, and the row keeps its domain beside it. `ops` sees only the domain, and `worker` erases both, for a new tenant once it is active and for a re-invite once the invitation is sent. `ops` erases them when an operator rejects or cancels the request. A trigger lets no role change a contact after the submit, only erase it. The request itself stays as history.
 - The operator journal is append-only for `ops` and holds no customer data.
 - Subdomains of deleted tenants stay taken, so no new tenant inherits the trust of SPs and users in an old host.
 

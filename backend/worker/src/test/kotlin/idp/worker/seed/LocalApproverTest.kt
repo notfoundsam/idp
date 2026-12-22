@@ -16,6 +16,9 @@ import io.kotest.matchers.string.shouldNotContain
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
+import java.sql.Timestamp
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 private const val CONTACT = "admin@acme.example"
@@ -35,6 +38,15 @@ class LocalApproverTest :
 
         fun approvers(request: UUID): List<String?> =
             jdbc.queryForList("SELECT operator FROM platform.tenant_request_approvals WHERE request_id = ?", String::class.java, request)
+
+        fun createdAgo(
+            request: UUID,
+            ago: Duration,
+        ) = jdbc.update(
+            "UPDATE platform.tenant_requests SET created_at = ? WHERE id = ?",
+            Timestamp.from(Instant.now().minus(ago)),
+            request,
+        )
 
         fun pending(): Int? = jdbc.queryForObject("SELECT count(*) FROM platform.tenant_requests WHERE status = 'PENDING'", Int::class.java)
 
@@ -65,11 +77,14 @@ class LocalApproverTest :
             test("refuses to run in ${profile.ifEmpty { listOf("the default profile") }.single()} and approves nothing") {
                 val request = requestCreation()
 
-                runLocalApproval(*environment.arguments, *profile.toTypedArray()) shouldBe 2
+                try {
+                    runLocalApproval(*environment.arguments, *profile.toTypedArray()) shouldBe 2
 
-                status(request) shouldBe "PENDING"
-                approvers(request).shouldBeEmpty()
-                ops.cancelRequest(request, AUTHOR)
+                    status(request) shouldBe "PENDING"
+                    approvers(request).shouldBeEmpty()
+                } finally {
+                    ops.cancelRequest(request, AUTHOR)
+                }
             }
         }
 
@@ -77,10 +92,13 @@ class LocalApproverTest :
             test("refuses to run with the $deployed profile beside the local one") {
                 val request = requestCreation()
 
-                runLocalApproval(*environment.arguments, "--spring.profiles.active=local,$deployed") shouldBe 2
+                try {
+                    runLocalApproval(*environment.arguments, "--spring.profiles.active=local,$deployed") shouldBe 2
 
-                status(request) shouldBe "PENDING"
-                ops.cancelRequest(request, AUTHOR)
+                    status(request) shouldBe "PENDING"
+                } finally {
+                    ops.cancelRequest(request, AUTHOR)
+                }
             }
         }
 
@@ -114,6 +132,8 @@ class LocalApproverTest :
         test("prints each approval oldest first, and with nothing pending prints nothing") {
             val first = requestCreation()
             val second = requestCreation()
+            createdAgo(first, Duration.ofMinutes(2))
+            createdAgo(second, Duration.ofMinutes(1))
             val out = ByteArrayOutputStream()
             val err = ByteArrayOutputStream()
 
@@ -124,7 +144,7 @@ class LocalApproverTest :
             err.toString() shouldBe ""
         }
 
-        test("a request it may not apply is reported by the rule it breaks, and the others are still approved") {
+        test("a request it may not apply is reported by the rule it breaks and rejected, and the others are still approved") {
             val tenant = activeTenant()
             val stale = ops.requestReinvite(tenant, CONTACT, AUTHOR)
             jdbc.update("UPDATE platform.tenants SET status = 'SUSPENDED', version = version + 1 WHERE id = ?", tenant)
@@ -137,8 +157,45 @@ class LocalApproverTest :
             err.toString().trim() shouldBe "refused REINVITE $stale: ForbiddenTenantChange"
             err.toString() shouldNotContain CONTACT
             out.toString().trim() shouldBe "approved CREATE $creation"
-            status(stale) shouldBe "PENDING"
-            ops.cancelRequest(stale, AUTHOR)
+            status(stale) shouldBe "REJECTED"
+            jdbc.queryForObject("SELECT reason FROM platform.tenant_requests WHERE id = ?", String::class.java, stale) shouldBe
+                "The local approver could not apply it: ForbiddenTenantChange"
+            pending() shouldBe 0
+            approver(out, err).run() shouldBe 0
+        }
+
+        test("a request it can neither apply nor reject stays pending and ends the run") {
+            val tenant = activeTenant()
+            val own = ops.requestReinvite(tenant, CONTACT, LOCAL_APPROVER)
+            val err = ByteArrayOutputStream()
+
+            try {
+                approver(ByteArrayOutputStream(), err).run() shouldBe 1
+
+                err.toString().trim() shouldBe "refused REINVITE $own: ForbiddenRequestChange"
+                status(own) shouldBe "PENDING"
+            } finally {
+                ops.cancelRequest(own, LOCAL_APPROVER)
+            }
+        }
+
+        test("approves more pending requests than one list holds") {
+            jdbc.update(
+                """
+                INSERT INTO platform.tenant_requests (id, kind, status, author, company_name, subdomain, plan, grants, overrides)
+                SELECT gen_random_uuid(), 'CREATE', 'PENDING', 'alice', 'Bulk', 'bulk-' || n, 'FREE', '{}', '{}'
+                FROM generate_series(1, 101) AS n
+                """,
+            )
+            val out = ByteArrayOutputStream()
+
+            approver(out, ByteArrayOutputStream()).run() shouldBe 0
+
+            out
+                .toString()
+                .trim()
+                .lines()
+                .size shouldBe 101
             pending() shouldBe 0
         }
     })

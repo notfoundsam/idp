@@ -374,7 +374,12 @@ components:
           description: The CRM id or contract number of the customer
         subdomain:
           type: [string, "null"]
-          description: Required with `CUSTOM_SUBDOMAIN` in the target and refused without it
+          minLength: 3
+          maxLength: 30
+          pattern: "^[a-z][a-z0-9-]{1,28}[a-z0-9]$"
+          description: >-
+            Required with `CUSTOM_SUBDOMAIN` in the target and refused without it. Neither `--` nor the prefix `t-` of generated
+            subdomains, and no reserved name
         contact:
           type: string
           format: email

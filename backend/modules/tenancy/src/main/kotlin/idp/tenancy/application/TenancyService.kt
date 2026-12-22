@@ -76,7 +76,7 @@ data class RequestApprovalView(
     val approvedAt: Instant,
 )
 
-/** Operators see the domain of a contact, never the address. [requiredApprovals] is the setting of now, not of the decision. */
+/** Operators see the domain of a contact, never the address. */
 data class TenantRequestView(
     val id: UUID,
     val kind: String,
@@ -90,7 +90,6 @@ data class TenantRequestView(
     val from: Entitlements?,
     val to: Entitlements?,
     val approvals: List<RequestApprovalView>,
-    val requiredApprovals: Int,
     val decidedBy: String?,
     val decidedAt: Instant?,
     val reason: String?,
@@ -231,8 +230,9 @@ class TenancyService(
     ) {
         transaction.execute { dsl ->
             val request = findRequest(dsl, id)
+            val known = request.approvals.size
             val applies = request.approve(actor.name, requiredApprovals, clock.instant())
-            val version = requests.addApproval(dsl, request, request.approvals.last())
+            val version = if (request.approvals.size > known) requests.addApproval(dsl, request) else requests.saveDecision(dsl, request)
             val details =
                 mapOf(
                     "kind" to request.kind.name,
@@ -244,7 +244,10 @@ class TenancyService(
         }
     }
 
-    /** The reason stays in the request: the journal outlives it and must not carry what an operator wrote about a customer. */
+    /**
+     * The reason stays in the request: the journal outlives it and must not carry what an operator wrote about a customer. Nothing
+     * reads the contact of a closed request, so it goes with the decision, as it does with a cancellation.
+     */
     fun rejectRequest(
         id: UUID,
         reason: String,
@@ -258,19 +261,13 @@ class TenancyService(
         ip: String? = null,
     ) = decide(id, actor, ip, REQUEST_CANCELLED) { cancel(actor.name, clock.instant()) }
 
-    fun request(
-        id: UUID,
-        requiredApprovals: Int,
-    ): TenantRequestView? = transaction.execute { dsl -> requests.find(dsl, id) }?.view(requiredApprovals)
+    fun request(id: UUID): TenantRequestView? = transaction.execute { dsl -> requests.find(dsl, id) }?.view()
 
     /** At most the newest 100. */
-    fun requests(
-        status: String?,
-        requiredApprovals: Int,
-    ): List<TenantRequestView> {
+    fun requests(status: String?): List<TenantRequestView> {
         val wanted =
             status?.let { name -> RequestStatus.entries.find { it.name == name } ?: throw InvalidRequest("No request status '$name'") }
-        return transaction.execute { dsl -> requests.list(dsl, wanted) }.map { it.view(requiredApprovals) }
+        return transaction.execute { dsl -> requests.list(dsl, wanted) }.map { it.view() }
     }
 
     /**
@@ -386,11 +383,18 @@ class TenancyService(
             true
         }
 
-    /** The contact of an applied re-invite request. Null once [eraseReinvite] ran, so a redelivered event ends here. */
-    fun reinviteContact(requestId: UUID): String? =
+    /**
+     * The contact of an applied re-invite request. Null once [eraseReinvite] ran, so a redelivered event ends here. The request must
+     * be of [tenantId], so an event that names another tenant invites nobody there.
+     */
+    fun reinviteContact(
+        requestId: UUID,
+        tenantId: UUID,
+    ): String? =
         transaction
             .execute { dsl -> requests.findContact(dsl, requestId) }
             ?.takeIf { it.kind == RequestKind.REINVITE && it.status == RequestStatus.APPROVED }
+            ?.also { check(it.tenantId == tenantId) { "Request $requestId is not of tenant $tenantId" } }
             ?.contact(contacts)
 
     /** The request stays as history, without the address. */
@@ -513,6 +517,7 @@ class TenancyService(
         transaction.execute { dsl ->
             val request = findRequest(dsl, id).apply(decision)
             requests.saveDecision(dsl, request)
+            requests.eraseContact(dsl, request.id)
             audit.recordChange(AuditRecord(actor, action, request.auditTarget(), ip, mapOf("kind" to request.kind.name)))
         }
     }
@@ -598,34 +603,38 @@ class TenancyService(
 
     private fun TenantRequest.auditTarget() = AuditTarget.tenantRequest(id, tenantId)
 
-    private fun TenantRequest.view(requiredApprovals: Int): TenantRequestView {
-        val creation = payload as? Creation
-        val change = payload as? EntitlementChange
-        val contact =
-            when (val payload = payload) {
-                is Creation -> payload.contact
-                is Reinvite -> payload.contact
-                is EntitlementChange -> null
-            }
-        return TenantRequestView(
-            id,
-            kind.name,
-            status.name,
-            author,
-            tenantId,
-            creation?.companyName,
-            creation?.customerRef,
-            creation?.subdomain?.value,
-            contact?.domain,
-            change?.from,
-            creation?.target ?: change?.to,
-            approvals.map { RequestApprovalView(it.operator, it.approvedAt) },
-            requiredApprovals,
-            decidedBy,
-            decidedAt,
-            reason,
-            createdAt,
-        )
+    private fun TenantRequest.view(): TenantRequestView {
+        val view =
+            TenantRequestView(
+                id,
+                kind.name,
+                status.name,
+                author,
+                tenantId,
+                companyName = null,
+                customerRef = null,
+                subdomain = null,
+                contactDomain = null,
+                from = null,
+                to = null,
+                approvals.map { RequestApprovalView(it.operator, it.approvedAt) },
+                decidedBy,
+                decidedAt,
+                reason,
+                createdAt,
+            )
+        return when (val payload = payload) {
+            is Creation ->
+                view.copy(
+                    companyName = payload.companyName,
+                    customerRef = payload.customerRef,
+                    subdomain = payload.subdomain.value,
+                    contactDomain = payload.contact.domain,
+                    to = payload.target,
+                )
+            is EntitlementChange -> view.copy(from = payload.from, to = payload.to)
+            is Reinvite -> view.copy(contactDomain = payload.contact.domain)
+        }
     }
 
     /** The publisher takes `tenant_id` from the context, and `ops` runs outside any tenant. */

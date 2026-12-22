@@ -19,5 +19,5 @@ class ListRequestsHandler(
     override val messageType = ListRequests::class
 
     override fun handle(message: ListRequests): List<RequestResponse> =
-        tenancy.requests(message.status, requiredApprovals).map { it.response() }
+        tenancy.requests(message.status).map { it.response(requiredApprovals) }
 }

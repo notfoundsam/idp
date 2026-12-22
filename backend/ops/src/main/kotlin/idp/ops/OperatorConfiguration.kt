@@ -33,14 +33,13 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import java.time.Duration
 
-private const val REQUIRED_APPROVALS = "\${idp.ops.required-approvals}"
-
-/** Below one a request would apply without any approval but its author's submission. */
-private fun requiredApprovals(count: Int): Int =
-    count.also { require(it >= 1) { "idp.ops.required-approvals must be at least 1, not $it" } }
-
 @Configuration(proxyBeanMethods = false)
-class OperatorConfiguration {
+class OperatorConfiguration(
+    @Value("\${idp.ops.required-approvals}") count: Int,
+) {
+    /** Below one a request would apply without any approval but its author's submission. */
+    private val requiredApprovals = count.also { require(it >= 1) { "idp.ops.required-approvals must be at least 1, not $it" } }
+
     /** The credentials allow `Encrypt` alone, so `FieldCipher` here can store a contact and never read one. */
     @Bean
     fun keyManagement(
@@ -102,10 +101,7 @@ class OperatorConfiguration {
     fun requestAdminReinviteHandler(tenancy: TenancyService) = RequestAdminReinviteHandler(tenancy)
 
     @Bean
-    fun approveRequestHandler(
-        tenancy: TenancyService,
-        @Value(REQUIRED_APPROVALS) count: Int,
-    ) = ApproveRequestHandler(tenancy, requiredApprovals(count))
+    fun approveRequestHandler(tenancy: TenancyService) = ApproveRequestHandler(tenancy, requiredApprovals)
 
     @Bean
     fun rejectRequestHandler(tenancy: TenancyService) = RejectRequestHandler(tenancy)
@@ -114,16 +110,10 @@ class OperatorConfiguration {
     fun cancelRequestHandler(tenancy: TenancyService) = CancelRequestHandler(tenancy)
 
     @Bean
-    fun getRequestHandler(
-        tenancy: TenancyService,
-        @Value(REQUIRED_APPROVALS) count: Int,
-    ) = GetRequestHandler(tenancy, requiredApprovals(count))
+    fun getRequestHandler(tenancy: TenancyService) = GetRequestHandler(tenancy, requiredApprovals)
 
     @Bean
-    fun listRequestsHandler(
-        tenancy: TenancyService,
-        @Value(REQUIRED_APPROVALS) count: Int,
-    ) = ListRequestsHandler(tenancy, requiredApprovals(count))
+    fun listRequestsHandler(tenancy: TenancyService) = ListRequestsHandler(tenancy, requiredApprovals)
 
     @Bean
     fun requestOpsController(

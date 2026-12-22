@@ -136,10 +136,7 @@ private class Platform {
         contact: String = CONTACT,
     ): UUID = service.submitCreation(TenantCreation("Acme", "CRM-1", subdomain, contact, target), OPERATOR, IP)
 
-    fun requestOf(
-        id: UUID,
-        required: Int = 1,
-    ) = ops.request(id, required).shouldNotBeNull()
+    fun requestOf(id: UUID) = ops.request(id).shouldNotBeNull()
 
     fun count(table: String): Int? = sql.queryForObject("SELECT count(*) FROM platform.$table", Int::class.java)
 
@@ -360,7 +357,6 @@ class TenancyServiceTest :
                     view.from.shouldBeNull()
                     view.to shouldBe Entitlements(Plan.FREE)
                     view.approvals.shouldBeEmpty()
-                    view.requiredApprovals shouldBe 1
                     count("tenants") shouldBe 0
                     count("tenant_domains") shouldBe 0
                 }
@@ -507,7 +503,7 @@ class TenancyServiceTest :
                     shouldThrow<TenantRequestNotFound> { ops.approveRequest(unknown, BOB, 1) }
                     shouldThrow<TenantRequestNotFound> { ops.rejectRequest(unknown, "no", BOB) }
                     shouldThrow<TenantRequestNotFound> { ops.cancelRequest(unknown, OPERATOR) }
-                    ops.request(unknown, 1).shouldBeNull()
+                    ops.request(unknown).shouldBeNull()
                 }
             }
 
@@ -584,8 +580,7 @@ class TenancyServiceTest :
 
                     ops.approveRequest(id, BOB, 2)
 
-                    requestOf(id, 2).status shouldBe "PENDING"
-                    requestOf(id, 2).requiredApprovals shouldBe 2
+                    requestOf(id).status shouldBe "PENDING"
                     count("tenants") shouldBe 0
                     count("tenant_domains") shouldBe 0
                     count("tenant_feature_grants") shouldBe 0
@@ -595,7 +590,7 @@ class TenancyServiceTest :
 
                     ops.approveRequest(id, CAROL, 2)
 
-                    val view = requestOf(id, 2)
+                    val view = requestOf(id)
                     view.status shouldBe "APPROVED"
                     view.decidedBy shouldBe "carol"
                     view.approvals.map { it.operator }.shouldContainExactly("bob", "carol")
@@ -603,6 +598,30 @@ class TenancyServiceTest :
                     audit.changes.filter { it.action == "tenant.request_approved" }.map { it.details["approvals"] } shouldBe
                         listOf("1", "2")
                     audit.changes.last().actor shouldBe CAROL
+                }
+            }
+
+            test("a repeated approval applies the request once a lowered N finds it with enough approvals") {
+                Platform().run {
+                    val id = requestCreation()
+                    ops.approveRequest(id, BOB, 2)
+                    audit.changes.clear()
+
+                    ops.approveRequest(id, BOB, 1, IP)
+
+                    requestOf(id).run {
+                        status shouldBe "APPROVED"
+                        approvals.map { it.operator }.shouldContainExactly("bob")
+                    }
+                    count("tenants") shouldBe 1
+                    audit.changes.first() shouldBe
+                        AuditRecord(
+                            BOB,
+                            "tenant.request_approved",
+                            AuditTarget.tenantRequest(id, null),
+                            IP,
+                            mapOf("kind" to "CREATE", "approvals" to "1", "required" to "1"),
+                        )
                 }
             }
 
@@ -628,6 +647,8 @@ class TenancyServiceTest :
                     view.status shouldBe "REJECTED"
                     view.reason shouldBe "No signed contract"
                     view.decidedBy shouldBe "carol"
+                    view.contactDomain.shouldBeNull()
+                    requestCiphertext(id).shouldBeNull()
                     count("tenants") shouldBe 0
                     audit.changes.last() shouldBe
                         AuditRecord(CAROL, "tenant.request_rejected", AuditTarget.tenantRequest(id, null), IP, mapOf("kind" to "CREATE"))
@@ -656,6 +677,8 @@ class TenancyServiceTest :
                     ops.cancelRequest(id, OPERATOR, IP)
 
                     requestOf(id).status shouldBe "CANCELLED"
+                    requestOf(id).contactDomain.shouldBeNull()
+                    requestCiphertext(id).shouldBeNull()
                     count("tenants") shouldBe 0
                     audit.changes.last() shouldBe
                         AuditRecord(
@@ -716,14 +739,14 @@ class TenancyServiceTest :
 
                     outcomes.count { it.isSuccess } shouldBe 1
                     outcomes.mapNotNull { it.exceptionOrNull() }.single().shouldBeInstanceOf<VersionConflictException>()
-                    requestOf(id, 2).status shouldBe "PENDING"
+                    requestOf(id).status shouldBe "PENDING"
                     count("tenants") shouldBe 0
 
                     val loser = if (outcomes[0].isSuccess) CAROL else BOB
                     ops.approveRequest(id, loser, 2)
 
-                    requestOf(id, 2).status shouldBe "APPROVED"
-                    requestOf(id, 2).approvals.map { it.operator }.shouldContainExactlyInAnyOrder("bob", "carol")
+                    requestOf(id).status shouldBe "APPROVED"
+                    requestOf(id).approvals.map { it.operator }.shouldContainExactlyInAnyOrder("bob", "carol")
                     count("tenants") shouldBe 1
                 }
             }
@@ -735,11 +758,11 @@ class TenancyServiceTest :
                     val second = requestCreation()
                     ops.cancelRequest(first, OPERATOR)
 
-                    ops.requests(null, 2).map { it.id }.shouldContainExactly(second, first)
-                    ops.requests("PENDING", 2).map { it.id }.shouldContainExactly(second)
-                    ops.requests("CANCELLED", 2).single().requiredApprovals shouldBe 2
-                    ops.requests("APPROVED", 2).shouldBeEmpty()
-                    shouldThrow<InvalidRequest> { ops.requests("pending", 2) }
+                    ops.requests(null).map { it.id }.shouldContainExactly(second, first)
+                    ops.requests("PENDING").map { it.id }.shouldContainExactly(second)
+                    ops.requests("CANCELLED").single().id shouldBe first
+                    ops.requests("APPROVED").shouldBeEmpty()
+                    shouldThrow<InvalidRequest> { ops.requests("pending") }
                 }
             }
         }
@@ -862,13 +885,13 @@ class TenancyServiceTest :
 
                     ops.approveRequest(id, BOB, 2)
 
-                    requestOf(id, 2).status shouldBe "PENDING"
+                    requestOf(id).status shouldBe "PENDING"
                     worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
                     events(tenant) shouldBe published
 
                     ops.approveRequest(id, CAROL, 2)
 
-                    requestOf(id, 2).status shouldBe "APPROVED"
+                    requestOf(id).status shouldBe "APPROVED"
                     worker.entitlements(tenant) shouldBe hub
                     events(tenant) shouldBe published + TenancyEvents.ENTITLEMENTS_CHANGED
                     audit.changes
@@ -1074,12 +1097,22 @@ class TenancyServiceTest :
 
             test("worker reads the contact of an approved request with the platform key, and ops cannot") {
                 Platform().run {
-                    val id = requestReinvite(active())
+                    val tenant = active()
+                    val id = requestReinvite(tenant)
 
                     ops.approveRequest(id, BOB, 1)
 
-                    worker.reinviteContact(id) shouldBe CONTACT
-                    shouldThrow<DataAccessException> { ops.reinviteContact(id) }.message shouldContain "permission denied"
+                    worker.reinviteContact(id, tenant) shouldBe CONTACT
+                    shouldThrow<DataAccessException> { ops.reinviteContact(id, tenant) }.message shouldContain "permission denied"
+                }
+            }
+
+            test("an approved request read for another tenant is refused") {
+                Platform().run {
+                    val id = requestReinvite(active())
+                    ops.approveRequest(id, BOB, 1)
+
+                    shouldThrow<IllegalStateException> { worker.reinviteContact(id, UUID.randomUUID()) }
                 }
             }
 
@@ -1088,11 +1121,16 @@ class TenancyServiceTest :
                     val tenant = active()
                     val pending = requestReinvite(tenant)
                     val rejected = requestReinvite(tenant).also { ops.rejectRequest(it, "Not the customer", BOB) }
+                    val cancelled = requestReinvite(tenant).also { ops.cancelRequest(it, OPERATOR) }
 
-                    worker.reinviteContact(pending).shouldBeNull()
-                    worker.reinviteContact(rejected).shouldBeNull()
-                    worker.reinviteContact(creationOf(created())).shouldBeNull()
-                    worker.reinviteContact(UUID.randomUUID()).shouldBeNull()
+                    requestCiphertext(pending).shouldNotBeNull()
+                    requestCiphertext(rejected).shouldBeNull()
+                    requestCiphertext(cancelled).shouldBeNull()
+                    worker.reinviteContact(pending, tenant).shouldBeNull()
+                    worker.reinviteContact(rejected, tenant).shouldBeNull()
+                    val created = created()
+                    worker.reinviteContact(creationOf(created), created).shouldBeNull()
+                    worker.reinviteContact(UUID.randomUUID(), tenant).shouldBeNull()
                 }
             }
 
@@ -1105,7 +1143,7 @@ class TenancyServiceTest :
                     worker.eraseReinvite(id)
                     worker.eraseReinvite(id)
 
-                    worker.reinviteContact(id).shouldBeNull()
+                    worker.reinviteContact(id, tenant).shouldBeNull()
                     requestCiphertext(id).shouldBeNull()
                     requestOf(id).run {
                         status shouldBe "APPROVED"
@@ -1170,7 +1208,7 @@ class TenancyServiceTest :
                         )
                     audit.changes.toString() shouldNotContain CONTACT
                     requestCiphertext(id).shouldNotBeNull().decodeToString() shouldNotContain CONTACT
-                    worker.reinviteContact(id) shouldBe CONTACT
+                    worker.reinviteContact(id, service) shouldBe CONTACT
                 }
             }
 
@@ -1268,11 +1306,17 @@ class TenancyServiceTest :
                 Platform().run {
                     val first = created()
                     val second = created()
-                    sql.update(
-                        "UPDATE platform.tenant_requests SET contact_ciphertext = ? WHERE id = ?",
-                        requestCiphertext(creationOf(first)),
-                        creationOf(second),
-                    )
+                    val trigger = "TRIGGER tenant_requests_contact_erased_only"
+                    sql.update("ALTER TABLE platform.tenant_requests DISABLE $trigger")
+                    try {
+                        sql.update(
+                            "UPDATE platform.tenant_requests SET contact_ciphertext = ? WHERE id = ?",
+                            requestCiphertext(creationOf(first)),
+                            creationOf(second),
+                        )
+                    } finally {
+                        sql.update("ALTER TABLE platform.tenant_requests ENABLE $trigger")
+                    }
 
                     shouldThrow<FieldDecryptionException> { worker.contact(second) }
                 }

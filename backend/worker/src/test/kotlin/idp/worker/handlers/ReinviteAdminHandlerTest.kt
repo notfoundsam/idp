@@ -15,6 +15,7 @@ import idp.tenancy.application.TenancyEvents
 import idp.worker.WorkerApplication
 import idp.worker.WorkerEnvironment
 import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -232,6 +233,32 @@ class ReinviteAdminHandlerTest :
 
             handler.handle(event)
 
+            mailpit.messages().shouldBeEmpty()
+        }
+
+        test("an event that names another tenant than its request invites nobody and keeps the contact") {
+            val tenant = environment.tenant(context)
+            val other = environment.tenant(context)
+            val request = operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR)
+            environment.jdbc.update("UPDATE platform.tenant_requests SET status = 'APPROVED' WHERE id = ?", request)
+            val event =
+                OutboxEvent(
+                    UUID.randomUUID(),
+                    other.tenantId,
+                    TenancyEvents.REINVITE_AGGREGATE,
+                    request,
+                    0,
+                    TenancyEvents.ADMIN_REINVITE_REQUESTED,
+                    UUID.randomUUID(),
+                    null,
+                    0,
+                    "{}",
+                )
+
+            shouldThrow<IllegalStateException> { context.getBean(ReinviteAdminHandler::class.java).handle(event) }
+
+            TenantContext.with(other) { identity.findByEmail(ADMIN) }.shouldBeNull()
+            contacts(tenant) shouldBe 1
             mailpit.messages().shouldBeEmpty()
         }
     })

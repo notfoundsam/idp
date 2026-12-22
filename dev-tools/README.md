@@ -136,9 +136,9 @@ docker compose run --rm --no-deps ops java -jar /app/service.jar cli
 
 Without an operation it prints the usage. It exits with 1 when an operation is refused and with 2 on wrong arguments.
 
-The CLI submits requests, lists them, reads and cancels them, but never approves one: another operator does, through the API of `ops`. It shows the contact of a request as `***@<domain>`. Its one change without approvals besides suspending and offboarding is `reinvite-service-admin <contact>`, the break-glass that re-invites an admin of `ops-sso` when no operator can log in, see the [runbook](../docs/security/tenant-admin-recovery-runbook.md).
+The CLI submits requests, lists them, reads and cancels them, but never approves one: another operator does, through the API of `ops`. It shows the contact of a request as `***@<domain>`, and of a rejection reason only whether there is one. Besides `bootstrap`, suspending, resuming, offboarding and cancelling it, its one change without approvals is `reinvite-service-admin <contact>`, the break-glass that re-invites an admin of `ops-sso` when no operator can log in, see the [runbook](../docs/security/tenant-admin-recovery-runbook.md).
 
-Locally the second operator is `worker`: a one-off run of its image approves every pending request as `local-seed-approver`, as `LocalSeed` does, and prints what it approved. It runs only in the `local` profile and refuses any other. So a local tenant changes its plan, grants and limits through an entitlement request, which names the whole target state, for example to see `acme` as a FREE tenant does:
+Locally the second operator is `worker`: a one-off run of its image approves every pending request as `local-seed-approver`, as `LocalSeed` does, and prints what it approved. A request it may not apply it rejects, so it stops no later run, and it then exits with 1. It runs only in the `local` profile and refuses any other. So a local tenant changes its plan, grants and limits through an entitlement request, which names the whole target state, for example to see `acme` as a FREE tenant does:
 
 ```bash
 acme=$(docker compose exec -T postgres psql -U postgres -d idp -tAc "select tenant_id from platform.tenant_domains where domain like 'acme.%'")
@@ -151,6 +151,16 @@ docker compose run --rm --no-deps worker java -jar /app/service.jar approve-loca
 `app` serves a change within `idp.tenants.cache-ttl`, 30 seconds, and the console reads it on the next page load. `make test-e2e` expects `acme` on `HUB` without grants or overrides.
 
 The console names the sales contact on the Plan page and wherever it explains a Hub feature. `app` reads it from `SALES_CONTACT`, an `https:` or `mailto:` link, and does not start with any other value; without one the console shows no contact. Compose sets `mailto:sales@idp.test`, and another value in `.env` takes effect after `docker compose up -d app`.
+
+### Approving a request
+
+There is no page for operators yet, so an approver calls the API of `ops` from a browser session:
+
+1. Log in at `https://ops.<domain>/saml2/authenticate/ops-sso`. The admin of `ops-sso` must be assigned to the SP `ops` in the console of `ops-sso`.
+2. List what waits with `GET /api/requests?status=PENDING`, and read one with `GET /api/requests/{id}`. A request shows its target, its approvals and `requiredApprovals`, the setting of now.
+3. Send `POST /api/requests/{id}/approve`, or `POST /api/requests/{id}/reject` with the body `{"reason": "..."}`. A `POST` needs the `XSRF-TOKEN` cookie echoed in the header `X-XSRF-TOKEN`.
+
+The author never approves or rejects their own request, so each one needs `OPS_REQUIRED_APPROVALS` operators besides its author, 1 locally and `ops_required_approvals` of Terraform in an environment. `contracts/openapi/ops.yaml` describes every call.
 
 ## Observability
 

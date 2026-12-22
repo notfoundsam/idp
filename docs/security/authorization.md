@@ -61,7 +61,7 @@ A tenant comes into being, changes its entitlements and gets a new first admin o
 
 | Field | The user themselves | `TENANT_ADMIN` | Operator |
 |---|---|---|---|
-| Email | Yes, on the sessions page | On the card, and as a search term that must match whole. Never in a list | Never. The contact of a request only as its domain, `***@<domain>`, until `worker` erases it |
+| Email | Yes, on the sessions page | On the card, and as a search term that must match whole. Never in a list | Never. The contact of a request only as its domain, `***@<domain>`, until it is erased |
 | Name | No API yet | On the card | Never |
 | Phone | No API yet | Never | Never |
 | Role, status | Their own role, on the sessions page, so the console shows the admin pages only to an admin | On the card and in a search hit | Never |

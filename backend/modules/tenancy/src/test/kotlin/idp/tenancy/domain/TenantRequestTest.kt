@@ -111,6 +111,13 @@ class TenantRequestTest :
                 shouldThrow<InvalidRequest> { creation(contact = "admin") }
             }
 
+            test("a contact may reach 254 characters, and one more is refused") {
+                val domain = "@acme.example"
+
+                (creation(contact = "a".repeat(254 - domain.length) + domain).payload as Creation).contact.domain shouldBe "acme.example"
+                shouldThrow<InvalidRequest> { creation(contact = "a".repeat(255 - domain.length) + domain) }
+            }
+
             test("a request needs an author") {
                 shouldThrow<InvalidRequest> { creation(author = " ") }
             }
@@ -129,8 +136,21 @@ class TenantRequestTest :
                 }
             }
 
-            test("a negative limit is refused") {
-                shouldThrow<InvalidRequest> { creation(target = Entitlements(Plan.FREE, overrides = mapOf(Limit.MAX_USERS to -1))) }
+            test("a negative limit is refused, of a creation and of an entitlement change") {
+                val negative = Entitlements(Plan.FREE, overrides = mapOf(Limit.MAX_USERS to -1))
+
+                shouldThrow<InvalidRequest> { creation(target = negative) }
+                shouldThrow<InvalidRequest> {
+                    TenantRequest.entitlementChange(UUID.randomUUID(), "alice", UUID.randomUUID(), Entitlements(Plan.HUB), negative, NOW)
+                }
+            }
+
+            test("a limit of 0 is taken, by a creation and by an entitlement change") {
+                val zero = Entitlements(Plan.FREE, overrides = mapOf(Limit.MAX_USERS to 0))
+
+                (creation(target = zero).payload as Creation).target shouldBe zero
+                TenantRequest.entitlementChange(UUID.randomUUID(), "alice", UUID.randomUUID(), FREE, zero, NOW).payload shouldBe
+                    EntitlementChange(FREE, zero)
             }
 
             test("an entitlement change keeps both states") {
@@ -237,6 +257,18 @@ class TenantRequestTest :
                 request.status shouldBe RequestStatus.PENDING
             }
 
+            test("a repeated approval applies a request that a lowered threshold finds with enough approvals, and adds none") {
+                val request = pending()
+                request.approve("bob", required = 2, NOW)
+
+                request.approve("Bob", required = 1, LATER) shouldBe true
+
+                request.status shouldBe RequestStatus.APPROVED
+                request.decidedBy shouldBe "Bob"
+                request.decidedAt shouldBe LATER
+                request.approvals shouldContainExactly listOf(Approval("bob", NOW))
+            }
+
             listOf(0, -1).forEach { required ->
                 test("$required required approvals are refused") {
                     shouldThrow<IllegalArgumentException> { pending().approve("bob", required, NOW) }
@@ -272,6 +304,16 @@ class TenantRequestTest :
 
             test("the author cannot reject") {
                 shouldThrow<ForbiddenRequestChange> { pending(author = "Alice").reject("alice", "changed my mind", NOW) }
+            }
+
+            test("an operator who approved may still reject") {
+                val request = pending()
+                request.approve("bob", required = 2, NOW)
+
+                request.reject("bob", "the contract fell through", LATER)
+
+                request.status shouldBe RequestStatus.REJECTED
+                request.decidedBy shouldBe "bob"
             }
         }
 

@@ -33,17 +33,21 @@ sql() {
   docker compose exec -T postgres psql -U postgres -d idp -tAc "$1"
 }
 
-tenant="$(sql "select tenant_id from platform.tenant_domains where domain = '$domain'")"
-if [ -z "$tenant" ]; then
+# A request an earlier run left pending, such as the creation below, is settled first, so it stops no request here. A refusal there
+# belongs to that run, and the approver rejects what it refuses, so the run goes on.
+approve_local || true
+
+if [ -z "$(sql "select tenant_id from platform.tenant_domains where domain = '$domain'")" ]; then
   cli request-tenant "Release smoke test" "$admin" HUB --subdomain release-smoke
   approve_local
-  for _ in $(seq 1 60); do
-    tenant="$(sql "select tenant_id from platform.tenant_domains where domain = '$domain'")"
-    [ -n "$tenant" ] && [ "$(sql "select status from platform.tenants where id = '$tenant'")" = ACTIVE ] && break
-    sleep 2
-  done
-  [ -n "$tenant" ] || { echo "release-smoke was not provisioned" >&2; exit 1; }
-elif [ "$(sql "select plan from platform.tenants where id = '$tenant'")" != HUB ]; then
+fi
+for _ in $(seq 1 60); do
+  tenant="$(sql "select tenant_id from platform.tenant_domains where domain = '$domain'")"
+  [ -n "$tenant" ] && [ "$(sql "select status from platform.tenants where id = '$tenant'")" = ACTIVE ] && break
+  sleep 2
+done
+[ -n "$tenant" ] || { echo "release-smoke was not provisioned" >&2; exit 1; }
+if [ "$(sql "select plan from platform.tenants where id = '$tenant'")" != HUB ]; then
   cli request-entitlements "$tenant" HUB
   approve_local
   # app may still hold the tenant on its former plan until its tenant cache expires.

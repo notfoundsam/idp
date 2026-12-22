@@ -20,7 +20,6 @@ import java.util.UUID
 import java.util.zip.Inflater
 
 const val CONTACT = "admin@acme.example"
-const val MASK = "a***@acme.example"
 const val REQUEST_MASK = "***@acme.example"
 
 /** The second operator of the tests, who approves what [OPERATOR_EMAIL] requests. */

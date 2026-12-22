@@ -32,6 +32,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.springframework.boot.runApplication
 import tools.jackson.databind.JsonNode
+import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -235,6 +236,7 @@ class OpsApiTest :
 
                 requestStatusOf(id) shouldBe "PENDING"
                 requestJson(id).get("approvals").isEmpty shouldBe true
+                environment.audit().map { it["action"] } shouldNotContain "tenant.request_approved"
             }
 
             test("invalid fields answer 422") {
@@ -258,7 +260,9 @@ class OpsApiTest :
                     """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","overrides":{"MAX_SEATS":5}}""",
                     """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","overrides":{"MAX_USERS":"many"}}""",
                     """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","extra":true}""",
-                ).map { requestTenant(it).status } shouldBe List(8) { 400 }
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","grants":[null]}""",
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","overrides":{"MAX_USERS":null}}""",
+                ).map { requestTenant(it).status } shouldBe List(10) { 400 }
             }
         }
 
@@ -322,11 +326,13 @@ class OpsApiTest :
                 val tenant = activeTenant()
                 val id = idOf(requestEntitlements(tenant, """{"plan":"FREE","grants":["GROUPS"]}"""))
                 sql.update("UPDATE platform.tenants SET plan = 'HUB', version = version + 1 WHERE id = ?", tenant)
+                sql.update("DELETE FROM platform.operator_audit")
 
                 approver.post("/api/requests/$id/approve").status shouldBe 409
 
                 requestStatusOf(id) shouldBe "PENDING"
                 tenantJson(tenant).get("grants").isEmpty shouldBe true
+                environment.audit().map { it["action"] } shouldNotContain "tenant.request_approved"
             }
 
             test("a request that changes nothing, grants a feature of the plan or lowers a limit below zero answers 422") {
@@ -361,7 +367,9 @@ class OpsApiTest :
                     """{"plan":"HUB","overrides":{"MAX_SEATS":5}}""",
                     """{"plan":"HUB","overrides":{"MAX_USERS":"many"}}""",
                     """{"plan":"HUB","overrides":{"MAX_USERS":99999999999999999999}}""",
-                ).map { requestEntitlements(tenant, it).status } shouldBe List(7) { 400 }
+                    """{"plan":"HUB","grants":[null]}""",
+                    """{"plan":"HUB","overrides":{"MAX_USERS":null}}""",
+                ).map { requestEntitlements(tenant, it).status } shouldBe List(9) { 400 }
                 environment.events(tenant).shouldContainExactly(TenancyEvents.APPROVED)
             }
         }
@@ -438,11 +446,12 @@ class OpsApiTest :
                 )
             }
 
-            test("an operator who approved may still not reject, and another may") {
+            test("an operator who approved may still reject, as any operator but the author") {
                 val id = author.submit()
                 first.approve(id)
 
-                second.post("/api/requests/$id/reject", """{"reason":"duplicate customer"}""").status shouldBe 204
+                author.post("/api/requests/$id/reject", """{"reason":"duplicate customer"}""").status shouldBe 422
+                first.post("/api/requests/$id/reject", """{"reason":"duplicate customer"}""").status shouldBe 204
 
                 author
                     .get("/api/requests/$id")
@@ -451,7 +460,7 @@ class OpsApiTest :
                     .asString() shouldBe "REJECTED"
             }
 
-            test("of two concurrent approvals one answers 409 and changes nothing") {
+            test("an approval that finds the version moved answers 409 and changes nothing") {
                 val id = author.submit()
                 two.sql.update(
                     """
@@ -483,32 +492,44 @@ class OpsApiTest :
                 val waiting = api.submit()
                 val cancelled = api.submit().also { api.post("/api/requests/$it/cancel") }
                 val newest = api.submit()
+                val now = Instant.now()
+                listOf(waiting, cancelled, newest).forEachIndexed { order, id ->
+                    sql.update(
+                        "UPDATE platform.tenant_requests SET created_at = ? WHERE id = ?",
+                        Timestamp.from(now.plusSeconds(order.toLong())),
+                        id,
+                    )
+                }
 
-                val pending =
+                try {
+                    val pending =
+                        api
+                            .get("/api/requests?status=PENDING")
+                            .json()
+                            .get("requests")
+                            .values()
+                            .map { it.get("id").asString() }
+                    val all =
+                        api
+                            .get("/api/requests")
+                            .json()
+                            .get("requests")
+                            .values()
+                            .map { it.get("id").asString() }
+
+                    pending.take(2) shouldBe listOf(newest.toString(), waiting.toString())
+                    pending shouldNotContain cancelled.toString()
+                    all.take(3) shouldBe listOf(newest, cancelled, waiting).map { it.toString() }
                     api
-                        .get("/api/requests?status=PENDING")
+                        .get("/api/requests?status=CANCELLED")
                         .json()
                         .get("requests")
-                        .values()
-                        .map { it.get("id").asString() }
-                val all =
-                    api
-                        .get("/api/requests")
-                        .json()
-                        .get("requests")
-                        .values()
-                        .map { it.get("id").asString() }
-
-                pending.take(2) shouldBe listOf(newest.toString(), waiting.toString())
-                pending shouldNotContain cancelled.toString()
-                all.take(3) shouldBe listOf(newest, cancelled, waiting).map { it.toString() }
-                api
-                    .get("/api/requests?status=CANCELLED")
-                    .json()
-                    .get("requests")
-                    .first()
-                    .get("id")
-                    .asString() shouldBe cancelled.toString()
+                        .first()
+                        .get("id")
+                        .asString() shouldBe cancelled.toString()
+                } finally {
+                    listOf(waiting, newest).forEach { api.post("/api/requests/$it/cancel") }
+                }
             }
 
             test("an unknown status answers 422") {
@@ -635,7 +656,7 @@ class OpsApiTest :
 
                 SecurityContext.with(cli) {
                     queries.ask(GetRequest(id)).author shouldBe "cli"
-                    queries.ask(ListRequests("PENDING")).first().id shouldBe id
+                    queries.ask(ListRequests("PENDING")).map { it.id } shouldContain id
                     bus.dispatch(CancelRequest(id))
                 }
 

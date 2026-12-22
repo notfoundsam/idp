@@ -154,7 +154,7 @@ private class Provisioning {
         val request = ops.submitCreation(TenantCreation("Acme", null, subdomain, CONTACT, target), OPERATOR)
         ops.approveRequest(request, APPROVER, 1)
         return ops
-            .request(request, 1)
+            .request(request)
             .shouldNotBeNull()
             .tenantId
             .shouldNotBeNull()

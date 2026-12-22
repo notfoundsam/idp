@@ -23,23 +23,25 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.server.ResponseStatusException
 import java.util.UUID
 
-/** Not a data class: `toString` must not print the contact. */
+/** Not a data class: `toString` must not print the contact. The elements may be null as far as JSON goes, so they are checked. */
 class TenantRequestBody(
     val companyName: String,
     val customerRef: String? = null,
     val subdomain: String? = null,
     val contact: String,
     val plan: Plan,
-    val grants: Set<Feature> = emptySet(),
-    val overrides: Map<Limit, Long> = emptyMap(),
+    val grants: Set<Feature?> = emptySet(),
+    val overrides: Map<Limit, Long?> = emptyMap(),
 )
 
+/** The elements may be null as far as JSON goes, so they are checked rather than trusted. */
 data class EntitlementsRequestBody(
     val plan: Plan,
-    val grants: Set<Feature> = emptySet(),
-    val overrides: Map<Limit, Long> = emptyMap(),
+    val grants: Set<Feature?> = emptySet(),
+    val overrides: Map<Limit, Long?> = emptyMap(),
 )
 
 /** Not a data class: `toString` must not print the contact. */
@@ -79,8 +81,8 @@ class RequestOpsController(
                 body.subdomain,
                 body.contact,
                 body.plan,
-                body.grants,
-                body.overrides,
+                checked(body.grants),
+                checked(body.overrides),
             ),
         ),
     )
@@ -90,7 +92,7 @@ class RequestOpsController(
     fun requestEntitlements(
         @PathVariable id: UUID,
         @RequestBody body: EntitlementsRequestBody,
-    ) = RequestCreatedResponse(commands.dispatch(RequestEntitlements(id, body.plan, body.grants, body.overrides)))
+    ) = RequestCreatedResponse(commands.dispatch(RequestEntitlements(id, body.plan, checked(body.grants), checked(body.overrides))))
 
     /** The answer is the same whether the tenant knows the address or not: the operator sees nothing of it. */
     @PostMapping("/tenants/{id}/requests/admin-reinvite")
@@ -129,3 +131,9 @@ class RequestOpsController(
         @PathVariable id: UUID,
     ) = commands.dispatch(CancelRequest(id))
 }
+
+private fun checked(grants: Set<Feature?>): Set<Feature> = grants.mapTo(mutableSetOf()) { it ?: malformed() }
+
+private fun checked(overrides: Map<Limit, Long?>): Map<Limit, Long> = overrides.mapValues { (_, value) -> value ?: malformed() }
+
+private fun malformed(): Nothing = throw ResponseStatusException(HttpStatus.BAD_REQUEST)

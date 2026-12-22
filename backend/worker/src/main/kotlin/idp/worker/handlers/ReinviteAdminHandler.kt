@@ -29,8 +29,8 @@ class ReinviteAdminHandler(
     override val scope: EventScope = EventScope.PLATFORM
 
     override fun handle(event: OutboxEvent) {
-        val contact = tenancy.reinviteContact(event.aggregateId) ?: return
         val tenantId = checkNotNull(event.tenantId) { "Event ${event.id} has no tenant" }
+        val contact = tenancy.reinviteContact(event.aggregateId, tenantId) ?: return
         val tenant = tenancy.tenant(tenantId) ?: throw TenancyNotFound(tenantId)
         TenantContext.with(TenantContext(tenantId, tenant.kekUri)) {
             transaction.atomically {

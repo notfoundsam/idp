@@ -14,7 +14,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 
 | Input | Where | Rule | Otherwise |
 |---|---|---|---|
-| Email | Invitation, change of the own email, contact of a tenant request or a re-invite request | Trimmed, at most 254 characters, one `@` with no whitespace (`Email`, `requireContact`) | `422` |
+| Email | Invitation, change of the own email, contact of a tenant request or a re-invite request | At most 254 characters, one `@` with no whitespace. Trimmed for a user (`Email`), not for the contact of a request (`SealedContact`) | `422` |
 | Login, searched email | Login flow, user search | Any string, looked up by its blind index, so it matches a whole address or nobody | An unknown login walks the same steps as a real one, see [authentication.md](authentication.md). A search finds nobody |
 | Password | Invitation, reset, change | 8 to 128 code points, not on the banned list, no word of the user's context or the product (`PasswordPolicy`) | `422`. A login with a longer one is a wrong password and is never hashed |
 | TOTP code, recovery code, mail token | Login, account, recovery | Any string, compared with what is stored | A wrong credential, `422`, or `410` for an expired token |
@@ -31,7 +31,6 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Plan, feature, limit | Tenant and entitlement requests of the operator API and the CLI | One of the values the contract lists, in upper case | `400`, a usage error of the CLI |
 | Limit override | Tenant and entitlement requests, `--limit <LIMIT>=<value>` of the CLI | A whole number of at least 0 (`TenantRequest`, and a CHECK of the table) | `400` for no number, `422` for a negative one, a usage error of the CLI |
 | Sales contact | `idp.sales-contact` (`SALES_CONTACT`) of `app` | Blank for none, else an `https:` link with a host or a `mailto:` link with an address, schemes in lower case, not trimmed (`salesContactOf`) | `app` does not start |
-| Company name | Application | Any text within the body limit. Only the operator enters it, behind VPN and IAM | |
 | SAML messages | `/saml/*` | See [limits.md](limits.md) and `AuthnRequestValidator`: one value per parameter, size, age, issuer, signature and ACS of a registered SP | Error page or SAML error at the ACS |
 
 ## Combinations

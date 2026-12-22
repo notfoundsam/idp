@@ -219,7 +219,7 @@ class TenantRequestsTest :
                     val loaded = find(request.id)
                     loaded.approve("Bob", required = 2, NOW)
 
-                    ops.execute { requests.addApproval(it, loaded, loaded.approvals.last()) } shouldBe 1
+                    ops.execute { requests.addApproval(it, loaded) } shouldBe 1
 
                     val found = find(request.id)
                     found.version shouldBe 1
@@ -233,10 +233,10 @@ class TenantRequestsTest :
                     val request = creation().also(::add)
                     val first = find(request.id).apply { approve("bob", required = 2, NOW) }
                     val second = find(request.id).apply { approve("carol", required = 2, NOW) }
-                    ops.execute { requests.addApproval(it, first, first.approvals.last()) }
+                    ops.execute { requests.addApproval(it, first) }
 
                     shouldThrow<VersionConflictException> {
-                        ops.execute { requests.addApproval(it, second, second.approvals.last()) }
+                        ops.execute { requests.addApproval(it, second) }
                     }
 
                     find(request.id).approvals.map { it.operator } shouldContainExactly listOf("bob")
@@ -250,7 +250,7 @@ class TenantRequestsTest :
                     val tenant = tenant()
 
                     ops.execute { dsl ->
-                        val version = requests.addApproval(dsl, loaded, loaded.approvals.last())
+                        val version = requests.addApproval(dsl, loaded)
                         loaded.linkTenant(tenant)
                         requests.saveDecision(dsl, loaded, version)
                     }
@@ -298,7 +298,7 @@ class TenantRequestsTest :
                     val tenant = tenant()
                     val loaded = find(creation.id).apply { approve("bob", required = 1, NOW) }
                     ops.execute { dsl ->
-                        val version = requests.addApproval(dsl, loaded, loaded.approvals.last())
+                        val version = requests.addApproval(dsl, loaded)
                         requests.saveDecision(dsl, loaded.apply { linkTenant(tenant) }, version)
                     }
 

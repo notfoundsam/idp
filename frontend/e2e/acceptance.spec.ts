@@ -108,6 +108,8 @@ test.describe('a new tenant', () => {
   let opsSp = ''
   let testSp: TestSp = { entityId: '', acs: '' }
   let testSpId = ''
+  /** Every request the spec submits, so one a failed test left pending is cancelled instead of approved by a later run. */
+  const requests: string[] = []
 
   const adminOf = (tenant: NewTenant) => {
     const admin = admins.get(tenant)
@@ -120,8 +122,13 @@ test.describe('a new tenant', () => {
     approver = await newPage(browser)
   })
 
-  /** A test that failed before the last one leaves its tenants active, each with a schema and a KEK, unless they go here. */
+  /**
+   * A test that failed before the last one leaves its tenants active, each with a schema and a KEK, unless they go here. A request
+   * it left pending would be approved by the local approver of the next `e2e-invitation.sh`, so the author cancels it: one that is
+   * decided already answers `422`.
+   */
   test.afterAll(async () => {
+    for (const request of requests) await opsApi(operator, 'POST', `/api/requests/${request}/cancel`)
     for (const tenant of [first, second]) {
       if (tenant.id === '') continue
       const shown = await opsApi(operator, 'GET', `/api/tenants/${tenant.id}`)
@@ -183,6 +190,7 @@ test.describe('a new tenant', () => {
       expect(submitted.status).toBe(201)
       expect(Object.keys(JSON.parse(submitted.body) as object)).toEqual(['id'])
       tenant.request = (JSON.parse(submitted.body) as { id: string }).id
+      requests.push(tenant.request)
 
       const waiting = await opsApi(operator, 'GET', `/api/requests/${tenant.request}`)
       expect(JSON.parse(waiting.body)).toMatchObject({
@@ -247,6 +255,7 @@ test.describe('a new tenant', () => {
     const upgrade = await opsApi(operator, 'POST', `/api/tenants/${second.id}/requests/entitlements`, { plan: 'HUB' })
     expect(upgrade.status).toBe(201)
     const entitlements = (JSON.parse(upgrade.body) as { id: string }).id
+    requests.push(entitlements)
     expect((await opsApi(operator, 'POST', `/api/requests/${entitlements}/approve`)).status).toBe(422)
     expect(JSON.parse((await opsApi(operator, 'GET', `/api/tenants/${second.id}`)).body)).toMatchObject({ plan: 'FREE' })
     expect((await opsApi(approver, 'POST', `/api/requests/${entitlements}/approve`)).status).toBe(204)
@@ -441,6 +450,7 @@ test.describe('a new tenant', () => {
     expect(answer.status).toBe(201)
     expect(answer.body).not.toContain('first-admin')
     const reinvite = (JSON.parse(answer.body) as { id: string }).id
+    requests.push(reinvite)
     expect((await opsApi(approver, 'POST', `/api/requests/${reinvite}/approve`)).status).toBe(204)
     const link = await linkFromMail(request, { to: first.admin, subject: 'You are invited', path: '/invite', skip: earlier })
     await expect.poll(async () => (await api(admin.page, 'GET', `/api/admin/users/${member.id}`)).status).toBe(401)

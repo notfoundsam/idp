@@ -106,7 +106,10 @@ class SubdomainTest :
             }
 
             test("leaves out the letters that read as digits") {
-                ALPHABET.toSet() shouldBe (('a'..'z') - setOf('l', 'o') + ('2'..'9')).toSet()
+                val random = SecureRandom()
+                val drawn = List(1_000) { Subdomain.generated(random).value.drop(2) }.joinToString("")
+
+                drawn.toSet() shouldBe (('a'..'z') - setOf('l', 'o') + ('2'..'9')).toSet()
             }
 
             test("is never a name an operator can choose") {

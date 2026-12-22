@@ -75,7 +75,7 @@ class LocalSeed(
                 val creation = TenantCreation(name, null, subdomain, "admin@$subdomain.test", entitlements)
                 val request = operator.submitCreation(creation, LOCAL_AUTHOR)
                 operator.approveRequest(request, LOCAL_APPROVER, LOCAL_REQUIRED_APPROVALS)
-                checkNotNull(operator.request(request, LOCAL_REQUIRED_APPROVALS)?.tenantId)
+                checkNotNull(operator.request(request)?.tenantId)
             }
         } catch (_: DomainRuleViolation) {
             null

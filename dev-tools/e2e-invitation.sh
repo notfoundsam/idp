@@ -4,8 +4,9 @@
 # it had. The operator CLI requests the re-invites of `acme` and `globex`, and the local approver of `worker` approves them as a second
 # operator would. The operators of `ops-sso` come back through the break-glass of the CLI, which needs no approval. Older mails to an
 # address go first, so a test finds the new one. Mailpit keeps mail only until it is recreated, which this also covers. `globex` stays
-# on FREE with a user limit of 1, below the three admins it gets here, so a test finds it over the limit as after a downgrade. That test
-# erases `deputy@globex.test`, so it needs this run before each run.
+# on FREE with a user limit of 1, below the three admins it gets here, so a test finds it over the limit as after a downgrade, and
+# with the grant of its own address. That test erases `deputy@globex.test`, so it needs this run before each run. A request an earlier
+# run left pending is settled first, so it stops no request below.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -51,6 +52,9 @@ reinvite_operator() {
   cli reinvite-service-admin "$1"
 }
 
+# A refusal here belongs to an earlier run, and the approver rejects what it refuses, so the run goes on.
+approve_local || true
+
 reinvite acme.$IDP_DOMAIN invitee@acme.test
 reinvite acme.$IDP_DOMAIN passkey@acme.test
 reinvite acme.$IDP_DOMAIN account@acme.test
@@ -63,11 +67,14 @@ reinvite globex.$IDP_DOMAIN admin@globex.test
 reinvite globex.$IDP_DOMAIN deputy@globex.test
 reinvite globex.$IDP_DOMAIN mobile@globex.test
 
-# The target of an entitlement request is the whole state, so it names the grants globex keeps.
+# The target of an entitlement request is the whole state, so it names the grants globex keeps besides its own address.
 globex="$(tenant_of globex.$IDP_DOMAIN)"
-if [ "$(sql "select value from platform.tenant_limit_overrides where tenant_id = '$globex' and limit_name = 'MAX_USERS'")" != 1 ]; then
-  grants=()
-  for feature in $(sql "select feature from platform.tenant_feature_grants where tenant_id = '$globex' order by feature"); do
+limit="$(sql "select value from platform.tenant_limit_overrides where tenant_id = '$globex' and limit_name = 'MAX_USERS'")"
+features="$(sql "select feature from platform.tenant_feature_grants where tenant_id = '$globex' and feature <> 'CUSTOM_SUBDOMAIN' order by feature")"
+own_address="$(sql "select count(*) from platform.tenant_feature_grants where tenant_id = '$globex' and feature = 'CUSTOM_SUBDOMAIN'")"
+if [ "$limit" != 1 ] || [ "$own_address" != 1 ]; then
+  grants=(--grant CUSTOM_SUBDOMAIN)
+  for feature in $features; do
     grants+=(--grant "$feature")
   done
   cli request-entitlements "$globex" FREE "${grants[@]}" --limit MAX_USERS=1

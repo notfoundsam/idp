@@ -235,12 +235,15 @@ class OpsCli(
         return overrides.toMap()
     }
 
-    /** The contact shows as its domain alone, as the API shows it. */
+    /**
+     * The contact shows as its domain alone, as the API shows it. The output reaches the logs, so of a rejection reason, which is
+     * what an operator wrote about a customer, it shows only whether there is one: the API shows the text.
+     */
     private fun RequestResponse.line() =
         "id=$id kind=$kind status=$status author=$author tenantId=$tenantId company=$companyName customerRef=$customerRef " +
             "subdomain=$subdomain contact=$contactMask from=${from?.line()} to=${to?.line()} " +
             "approvals=${approvals.map { it.operator }}/$requiredApprovals decidedBy=$decidedBy decidedAt=$decidedAt " +
-            "reason=$reason createdAt=$createdAt"
+            "reason=${if (reason == null) "none" else "given"} createdAt=$createdAt"
 
     private fun RequestedEntitlements.line() = "{plan=$plan grants=$grants overrides=$overrides}"
 

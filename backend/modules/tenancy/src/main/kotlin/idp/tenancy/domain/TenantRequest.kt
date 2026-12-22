@@ -140,7 +140,10 @@ internal class TenantRequest(
 
     val kind get() = payload.kind
 
-    /** True when this approval is the [required]-th, so the caller applies the request in the same transaction. */
+    /**
+     * True when the request holds [required] approvals with this one, so the caller applies it in the same transaction. A repeated
+     * approval adds none, but applies a request that already holds enough after [required] was lowered, which nothing else would.
+     */
     fun approve(
         operator: String,
         required: Int,
@@ -149,8 +152,9 @@ internal class TenantRequest(
         require(required >= 1) { "A request needs at least one approval" }
         ensureDecidable(operator, "approve")
         val name = operator.lowercase()
-        if (approved.any { it.operator == name }) throw ForbiddenRequestChange("$operator already approved request $id")
-        approved += Approval(name, now)
+        val repeated = approved.any { it.operator == name }
+        if (repeated && approved.size < required) throw ForbiddenRequestChange("$operator already approved request $id")
+        if (!repeated) approved += Approval(name, now)
         if (approved.size >= required) decide(RequestStatus.APPROVED, operator, now)
         return status == RequestStatus.APPROVED
     }

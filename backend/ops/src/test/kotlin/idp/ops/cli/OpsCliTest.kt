@@ -4,6 +4,7 @@ import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BootstrapServiceTenant
 import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
+import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestAdminReinvite
 import idp.ops.APPROVER_EMAIL
 import idp.ops.CONTACT
@@ -182,6 +183,21 @@ class OpsCliTest :
                 printed() shouldContain "status=APPROVED"
                 printed() shouldContain "tenantId=${requestRow(id)["tenant_id"]}"
                 printed() shouldContain "approvals=[$APPROVER]/1 decidedBy=$APPROVER"
+                printed() shouldContain "reason=none"
+            }
+
+            test("a rejected request shows that it has a reason, never the reason, since the output reaches the logs") {
+                val id = requestTenant()
+                SecurityContext.with(Principal(Actor.Operator(APPROVER), OperatorSecurityConfig.OPERATOR)) {
+                    commands.dispatch(RejectRequest(id, "Customer in arrears"))
+                }
+
+                cli.run(listOf("request", id.toString())) shouldBe 0
+                cli.run(listOf("requests", "REJECTED")) shouldBe 0
+
+                printed() shouldContain "status=REJECTED"
+                printed() shouldContain "reason=given"
+                printed() shouldNotContain "arrears"
             }
 
             test("request-entitlements asks for the whole target state, and request-reinvite for a new admin") {
@@ -492,6 +508,8 @@ class OpsCliTest :
             }
 
             test("bootstrap is refused for the role of the API") {
+                fresh.sql.update("DELETE FROM platform.operator_audit")
+
                 shouldThrow<AccessDeniedException> {
                     SecurityContext.with(Principal(Actor.Operator("oncall"), OperatorSecurityConfig.OPERATOR)) {
                         otherCommands.dispatch(BootstrapServiceTenant("Platform", CONTACT))
@@ -499,35 +517,54 @@ class OpsCliTest :
                 }
 
                 fresh.audit().map { it["action"] } shouldBe listOf("access.denied")
-                fresh.sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 0
+                fresh.sql.queryForObject("SELECT count(*) FROM platform.tenant_requests WHERE author = 'oncall'", Int::class.java) shouldBe
+                    0
             }
 
+            // On a database of its own: the tests around it bootstrap theirs, in whatever order they run.
             test("requests and approves the service tenant alone, asks worker to set it up for ops, and a second run is refused") {
-                fresh.sql.update("DELETE FROM platform.operator_audit")
+                val own = OpsEnvironment()
+                SpringApplicationBuilder(OpsApplication::class.java)
+                    .web(WebApplicationType.NONE)
+                    .run(*own.settings, "--spring.profiles.active=local")
+                    .use { context ->
+                        val first =
+                            OpsCli(
+                                context.getBean(CommandBus::class.java),
+                                context.getBean(QueryBus::class.java),
+                                CallerIdentity { IAM_ACTOR },
+                                {},
+                                PrintStream(out),
+                                PrintStream(err),
+                            )
 
-                bootstrap.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 0
+                        first.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 0
 
-                val tenant = fresh.sql.queryForObject("SELECT tenant_id FROM platform.tenant_domains", UUID::class.java)!!
-                val request =
-                    fresh.sql.queryForMap("SELECT id, status, author, decided_by FROM platform.tenant_requests WHERE tenant_id = ?", tenant)
-                printed() shouldBe "request ${request["id"]} tenant $tenant"
-                request["status"] shouldBe "APPROVED"
-                request["author"] shouldBe IAM_ACTOR
-                request["decided_by"] shouldBe IAM_ACTOR
-                fresh.sql.queryForObject(
-                    "SELECT domain FROM platform.tenant_domains WHERE tenant_id = ?",
-                    String::class.java,
-                    tenant,
-                ) shouldBe "ops-sso.idp.test"
-                fresh.events(tenant).shouldContainExactlyInAnyOrder(TenancyEvents.APPROVED, TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED)
-                fresh.audit().map { it["action"] }.shouldContainExactlyInAnyOrder("tenant.request_submitted", "tenant.approved")
-                fresh.audit().forEach { it["actor"] shouldBe IAM_ACTOR }
+                        val tenant = own.sql.queryForObject("SELECT tenant_id FROM platform.tenant_domains", UUID::class.java)!!
+                        val request =
+                            own.sql.queryForMap(
+                                "SELECT id, status, author, decided_by FROM platform.tenant_requests WHERE tenant_id = ?",
+                                tenant,
+                            )
+                        printed() shouldBe "request ${request["id"]} tenant $tenant"
+                        request["status"] shouldBe "APPROVED"
+                        request["author"] shouldBe IAM_ACTOR
+                        request["decided_by"] shouldBe IAM_ACTOR
+                        own.sql.queryForObject(
+                            "SELECT domain FROM platform.tenant_domains WHERE tenant_id = ?",
+                            String::class.java,
+                            tenant,
+                        ) shouldBe "ops-sso.idp.test"
+                        own.events(tenant).shouldContainExactlyInAnyOrder(TenancyEvents.APPROVED, TenancyEvents.SERVICE_TENANT_BOOTSTRAPPED)
+                        own.audit().map { it["action"] }.shouldContainExactlyInAnyOrder("tenant.request_submitted", "tenant.approved")
+                        own.audit().forEach { it["actor"] shouldBe IAM_ACTOR }
 
-                bootstrap.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 1
+                        first.run(listOf("bootstrap", "Platform", CONTACT)) shouldBe 1
 
-                err.toString().trim() shouldBe "refused: SubdomainTaken"
-                fresh.events(tenant).shouldHaveSize(2)
-                fresh.sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 1
+                        err.toString().trim() shouldBe "refused: SubdomainTaken"
+                        own.events(tenant).shouldHaveSize(2)
+                        own.sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 1
+                    }
             }
 
             test("the service tenant keeps its plan") {

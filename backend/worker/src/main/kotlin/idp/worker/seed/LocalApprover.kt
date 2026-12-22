@@ -5,13 +5,13 @@ import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.crypto.KeyManagementService
 import idp.sharedkernel.crypto.adapter.KeyManagementSettings
-import idp.sharedkernel.domain.Conflict
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.persistence.VersionConflictException
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.tenancy.application.TenancyService
+import idp.tenancy.application.TenantRequestView
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.builder.SpringApplicationBuilder
@@ -19,6 +19,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Profile
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import java.io.PrintStream
+import java.util.UUID
 
 const val APPROVE_LOCAL = "approve-local"
 
@@ -43,8 +44,10 @@ internal fun localOperatorTenancy(
 ) = TenancyService(platform, OperatorAuditService(platform), OutboxPublisher(), FieldCipher.platform(kms, platformKekUri), baseDomain)
 
 /**
- * The second operator of local scripts, who has no browser to log in to `ops` with: it approves every pending request, oldest first,
- * as `local-seed-approver`, like [LocalSeed] does. The CLI never approves, and no deployed profile has this.
+ * The second operator of local scripts, who has no browser to log in to `ops` with: it approves every pending request as
+ * `local-seed-approver`, like [LocalSeed] does, oldest first within each hundred the list returns. It rejects a request it may not
+ * apply, so one that never can, such as a re-invite to a tenant offboarded since, stops no later run. The CLI never approves, and no
+ * deployed profile has this.
  */
 class LocalApprover(
     private val tenancy: TenancyService,
@@ -52,24 +55,44 @@ class LocalApprover(
     private val err: PrintStream = System.err,
 ) {
     fun run(): Int {
-        val refused =
-            tenancy.requests(PENDING, LOCAL_REQUIRED_APPROVALS).reversed().count { request ->
-                try {
-                    tenancy.approveRequest(request.id, LOCAL_APPROVER, LOCAL_REQUIRED_APPROVALS)
-                    out.println("approved ${request.kind} ${request.id}")
-                    false
-                } catch (failure: RuntimeException) {
-                    if (!failure.isRefusal()) throw failure
-                    err.println("refused ${request.kind} ${request.id}: ${failure.javaClass.simpleName}")
-                    true
-                }
+        val seen = mutableSetOf<UUID>()
+        var refused = 0
+        while (true) {
+            val batch = tenancy.requests(PENDING).filter { seen.add(it.id) }.reversed()
+            if (batch.isEmpty()) break
+            for (request in batch) {
+                if (!approve(request)) refused++
             }
+        }
         return if (refused == 0) SUCCESS else REFUSED
     }
 
+    private fun approve(request: TenantRequestView): Boolean =
+        try {
+            tenancy.approveRequest(request.id, LOCAL_APPROVER, LOCAL_REQUIRED_APPROVALS)
+            out.println("approved ${request.kind} ${request.id}")
+            true
+        } catch (failure: RuntimeException) {
+            if (!failure.isRefusal()) throw failure
+            err.println("refused ${request.kind} ${request.id}: ${failure.javaClass.simpleName}")
+            reject(request, failure)
+            false
+        }
+
+    /** A request it cannot reject either, such as its own, stays pending and is skipped for the rest of the run. */
+    private fun reject(
+        request: TenantRequestView,
+        failure: RuntimeException,
+    ) {
+        try {
+            tenancy.rejectRequest(request.id, "The local approver could not apply it: ${failure.javaClass.simpleName}", LOCAL_APPROVER)
+        } catch (again: RuntimeException) {
+            if (!again.isRefusal()) throw again
+        }
+    }
+
     /** Exception texts can carry personal data, so the output names the type alone. */
-    private fun RuntimeException.isRefusal() =
-        this is DomainRuleViolation || this is Conflict || this is NotFound || this is VersionConflictException
+    private fun RuntimeException.isRefusal() = this is DomainRuleViolation || this is NotFound || this is VersionConflictException
 }
 
 /** The only source of the one-off run, outside the scan of `WorkerApplication`: it starts neither the outbox, the jobs nor the seed. */
