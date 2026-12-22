@@ -42,7 +42,7 @@ import java.io.PrintStream
 import java.sql.Timestamp
 import java.util.UUID
 
-private const val IAM_ACTOR = "arn:aws:sts::123456789012:assumed-role/ops-cli/alice"
+private const val IAM_ACTOR = "arn:aws:sts::123456789012:assumed-role/ops-cli"
 private const val APPROVER = APPROVER_EMAIL
 
 class OpsCliTest :

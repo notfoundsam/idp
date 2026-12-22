@@ -128,7 +128,7 @@ The API of `ops` needs a SAML login at the service tenant `ops-sso`: https://ops
 
 In production the operator does the same by hand: run the CLI `bootstrap`, wait until the tenant is active, store its `/saml/metadata` where `IDP_METADATA_FILE` points, and start `ops`. `ops` does not start without the file or with the metadata of another IdP. After a key rotation at the service tenant the file is replaced between starting and completing the rotation.
 
-The CLI is a one-off run of the same image. In production IAM decides who may start it and `sts:GetCallerIdentity` names the actor. Locally the actor is `local-operator`.
+The CLI is a one-off run of the same image. In production IAM decides who may start it, and `sts:GetCallerIdentity` names the actor: the role of the CLI without the session, which ECS names after the task, so every run is the same author and CloudTrail's `RunTask` names who started one. Locally the actor is `local-operator`.
 
 ```bash
 docker compose run --rm --no-deps ops java -jar /app/service.jar cli
@@ -136,7 +136,7 @@ docker compose run --rm --no-deps ops java -jar /app/service.jar cli
 
 Without an operation it prints the usage. It exits with 1 when an operation is refused and with 2 on wrong arguments.
 
-The CLI submits requests, lists them, reads and cancels them, but never approves one: another operator does, through the API of `ops`. It shows the contact of a request as `***@<domain>`, and of a rejection reason only whether there is one. Besides `bootstrap`, suspending, resuming, offboarding and cancelling it, its one change without approvals is `reinvite-service-admin <contact>`, the break-glass that re-invites an admin of `ops-sso` when no operator can log in, see the [runbook](../docs/security/tenant-admin-recovery-runbook.md).
+The CLI submits requests, lists them, reads them and cancels any pending one it submitted, also in an earlier run, but never approves one: another operator does, through the API of `ops`. It shows the contact of a request as `***@<domain>`, and of a rejection reason only whether there is one. Besides `bootstrap`, suspending, resuming, offboarding and cancelling it, its one change without approvals is `reinvite-service-admin <contact>`, the break-glass that re-invites an admin of `ops-sso` when no operator can log in, see the [runbook](../docs/security/tenant-admin-recovery-runbook.md).
 
 Locally the second operator is `worker`: a one-off run of its image approves every pending request as `local-seed-approver`, as `LocalSeed` does, and prints what it approved. A request it may not apply it rejects, so it stops no later run, and it then exits with 1. It runs only in the `local` profile and refuses any other. So a local tenant changes its plan, grants and limits through an entitlement request, which names the whole target state, for example to see `acme` as a FREE tenant does:
 
