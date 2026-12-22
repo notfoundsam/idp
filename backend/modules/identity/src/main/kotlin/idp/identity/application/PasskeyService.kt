@@ -6,8 +6,6 @@ import idp.identity.adapters.persistence.Passkeys
 import idp.identity.adapters.persistence.RecoveryCodes
 import idp.identity.adapters.persistence.Totps
 import idp.identity.adapters.persistence.Users
-import idp.identity.adapters.webauthn.AssertionCheck
-import idp.identity.adapters.webauthn.PasskeyVerifier
 import idp.identity.domain.credential.PasskeyCredential
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
@@ -16,6 +14,8 @@ import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.tenant.TenantTransaction
+import idp.sharedkernel.webauthn.AssertionCheck
+import idp.sharedkernel.webauthn.PasskeyVerifier
 import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
@@ -188,7 +188,11 @@ class PasskeyService(
             if (!credential.isOwnedBy(assertion.userHandle)) return@execute null
             val check =
                 verifier.verifyAssertion(
-                    credential,
+                    credential.credentialId,
+                    credential.attestedCredentialData,
+                    credential.signCount,
+                    credential.backupEligible,
+                    credential.backedUp,
                     assertion.authenticatorData,
                     assertion.clientDataJson,
                     assertion.signature,

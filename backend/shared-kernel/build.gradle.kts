@@ -20,6 +20,7 @@ dependencies {
     implementation(libs.bucket4j.lettuce)
     implementation(libs.micrometer.core)
     implementation(libs.opentelemetry.api)
+    implementation(libs.webauthn4j.core)
     compileOnly(libs.logback.classic)
     compileOnly(libs.spring.web)
     compileOnly(libs.spring.context)
@@ -28,6 +29,7 @@ dependencies {
     testImplementation(libs.logback.classic)
     testImplementation(libs.spring.web)
     testImplementation(libs.testcontainers)
+    testImplementation(libs.webauthn4j.test)
 
     testFixturesApi(platform(libs.spring.boot.bom))
     testFixturesApi(libs.postgresql)
