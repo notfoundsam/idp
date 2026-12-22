@@ -38,7 +38,18 @@ class OperatorPasskey(
         token: String,
         options: JsonNode,
         label: String? = null,
-    ): String {
+    ): String = json.writeValueAsString(mapOf("token" to token) + registration(options, label))
+
+    /** The body of a passkey added in a live session, which names no token. */
+    fun addition(
+        options: JsonNode,
+        label: String? = null,
+    ): String = json.writeValueAsString(registration(options, label))
+
+    private fun registration(
+        options: JsonNode,
+        label: String?,
+    ): Map<String, String?> {
         val user =
             PublicKeyCredentialUserEntity(
                 decoded(options.get("userHandle").asString()),
@@ -62,13 +73,10 @@ class OperatorPasskey(
                 ),
             )
         val response = checkNotNull(credential.response)
-        return json.writeValueAsString(
-            mapOf(
-                "token" to token,
-                "attestationObject" to encoded(checkNotNull(response.attestationObject)),
-                "clientDataJson" to encoded(checkNotNull(response.clientDataJSON)),
-                "label" to label,
-            ),
+        return mapOf(
+            "attestationObject" to encoded(checkNotNull(response.attestationObject)),
+            "clientDataJson" to encoded(checkNotNull(response.clientDataJSON)),
+            "label" to label,
         )
     }
 

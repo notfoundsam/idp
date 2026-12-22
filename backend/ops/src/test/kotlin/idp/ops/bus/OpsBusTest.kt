@@ -1,8 +1,22 @@
 package idp.ops.bus
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.command.AddPasskey
+import idp.audience.operator.application.command.ApproveOperatorChange
 import idp.audience.operator.application.command.ApproveRequest
+import idp.audience.operator.application.command.BeginPasskeyAddition
+import idp.audience.operator.application.command.BreakGlassAddOperator
+import idp.audience.operator.application.command.BreakGlassReenrolOperator
+import idp.audience.operator.application.command.CancelOperatorChange
+import idp.audience.operator.application.command.OperatorChangeRequest
+import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
+import idp.audience.operator.application.command.RemovePasskey
+import idp.audience.operator.application.command.SubmitOperatorChange
+import idp.audience.operator.application.query.GetOperatorChange
+import idp.audience.operator.application.query.ListOperatorChanges
+import idp.audience.operator.application.query.ListOperators
+import idp.audience.operator.application.query.ListPasskeys
 import idp.ops.OpsApplication
 import idp.ops.OpsClient
 import idp.ops.OpsEnvironment
@@ -23,6 +37,7 @@ import idp.tenancy.application.TenantRequestNotFound
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.springframework.boot.SpringApplication
@@ -37,6 +52,31 @@ import kotlin.reflect.KClass
 private val MANAGE = Permission("tenants.manage")
 private val SUPPORT = Role("support")
 private val ADMIN = Role("admin")
+
+/** A message of the operator audience, the permission it needs, and whether the API role and the CLI role hold it. */
+private class Grant(
+    val message: KClass<out Message<*>>,
+    val permission: String,
+    val operator: Boolean,
+    val cli: Boolean,
+)
+
+private val operatorGrants =
+    listOf(
+        Grant(ListOperators::class, "operators.read", operator = true, cli = true),
+        Grant(ListOperatorChanges::class, "operators.read", operator = true, cli = true),
+        Grant(GetOperatorChange::class, "operators.read", operator = true, cli = true),
+        Grant(SubmitOperatorChange::class, "operators.request", operator = true, cli = false),
+        Grant(CancelOperatorChange::class, "operators.request", operator = true, cli = false),
+        Grant(ApproveOperatorChange::class, "operators.approve", operator = true, cli = false),
+        Grant(RejectOperatorChange::class, "operators.approve", operator = true, cli = false),
+        Grant(BreakGlassAddOperator::class, "tenants.bootstrap", operator = false, cli = true),
+        Grant(BreakGlassReenrolOperator::class, "tenants.bootstrap", operator = false, cli = true),
+        Grant(ListPasskeys::class, "operators.own_passkeys", operator = true, cli = false),
+        Grant(BeginPasskeyAddition::class, "operators.own_passkeys", operator = true, cli = false),
+        Grant(AddPasskey::class, "operators.own_passkeys", operator = true, cli = false),
+        Grant(RemovePasskey::class, "operators.own_passkeys", operator = true, cli = false),
+    )
 
 private class ApproveTenant : Command<Unit> {
     override val transaction = TransactionScope.PLATFORM
@@ -133,5 +173,49 @@ class OpsBusTest :
 
             sql.queryForList("SELECT actor, action FROM platform.operator_audit").map { it["actor"] to it["action"] } shouldBe
                 listOf("cli" to "access.denied", "cli" to "access.denied")
+        }
+
+        operatorGrants.forEach { grant ->
+            test("${grant.message.simpleName} needs ${grant.permission}: API role ${grant.operator}, CLI role ${grant.cli}") {
+                val config = OperatorSecurityConfig
+                val permission = config.permissions.getValue(grant.message).shouldNotBeNull()
+
+                permission.name shouldBe grant.permission
+                (permission in config.roles.getValue(OperatorSecurityConfig.OPERATOR)) shouldBe grant.operator
+                (permission in config.roles.getValue(OperatorSecurityConfig.OPERATOR_CLI)) shouldBe grant.cli
+            }
+        }
+
+        test("the role of the CLI never submits, cancels, approves or rejects an operator change, and each refusal is recorded") {
+            val cli = Principal(Actor.Operator("cli"), OperatorSecurityConfig.OPERATOR_CLI)
+            val unknown = UUID.randomUUID()
+
+            listOf(
+                SubmitOperatorChange(OperatorChangeRequest.ADD, "Mallory", "mallory@platform.example"),
+                CancelOperatorChange(unknown),
+                ApproveOperatorChange(unknown),
+                RejectOperatorChange(unknown, "no"),
+            ).forEach { message ->
+                val failure = shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(message) } }
+                failure.authenticated shouldBe true
+            }
+
+            sql.queryForList("SELECT actor, action FROM platform.operator_audit").map { it["actor"] to it["action"] } shouldBe
+                List(4) { "cli" to "access.denied" }
+            sql.queryForObject("SELECT count(*) FROM platform.operator_changes", Int::class.java) shouldBe 0
+        }
+
+        test("the role of the API never uses the break-glass") {
+            val operator = Principal(Actor.Operator(UUID.randomUUID().toString()), OperatorSecurityConfig.OPERATOR)
+
+            shouldThrow<AccessDeniedException> {
+                SecurityContext.with(operator) { bus.dispatch(BreakGlassAddOperator("Mallory", "mallory@platform.example")) }
+            }
+            shouldThrow<AccessDeniedException> {
+                SecurityContext.with(operator) { bus.dispatch(BreakGlassReenrolOperator(UUID.randomUUID())) }
+            }
+
+            sql.queryForList("SELECT action FROM platform.operator_audit", String::class.java) shouldBe List(2) { "access.denied" }
+            sql.queryForObject("SELECT count(*) FROM platform.operators", Int::class.java) shouldBe 0
         }
     })

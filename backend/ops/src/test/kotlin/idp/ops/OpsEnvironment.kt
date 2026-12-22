@@ -211,6 +211,16 @@ class OpsClient(
         }
     }
 
+    /** Asks for the options of a new passkey and answers them with [device], as the passkey page does. */
+    fun addPasskey(
+        device: OperatorPasskey,
+        label: String? = null,
+    ): OpsResponse {
+        val options = post("/api/me/passkeys/options")
+        check(options.status == 200) { "The passkey options answered ${options.status}" }
+        return post("/api/me/passkeys", device.addition(options.json(), label))
+    }
+
     /** A request for a FREE tenant, with a generated subdomain unless [subdomain] is chosen, which needs `CUSTOM_SUBDOMAIN`. */
     fun submit(
         subdomain: String? = null,

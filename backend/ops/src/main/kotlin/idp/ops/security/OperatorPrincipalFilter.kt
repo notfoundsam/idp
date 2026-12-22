@@ -40,5 +40,5 @@ class OperatorPrincipalFilter(
 
     private fun live(authentication: OperatorAuthentication): Boolean =
         clock.instant().isBefore(authentication.expiresAt) &&
-            operators.sessionValid(authentication.operatorId, authentication.authenticatedAt)
+            operators.sessionValid(authentication.operatorId, authentication.validFrom)
 }

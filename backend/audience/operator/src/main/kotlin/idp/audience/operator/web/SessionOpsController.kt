@@ -2,6 +2,7 @@ package idp.audience.operator.web
 
 import idp.audience.operator.application.command.BeginOperatorEnrolment
 import idp.audience.operator.application.command.BeginOperatorLogin
+import idp.audience.operator.application.command.EnrolmentOptions
 import idp.audience.operator.application.command.FinishOperatorEnrolment
 import idp.audience.operator.application.command.FinishOperatorLogin
 import idp.audience.operator.application.command.SignedInOperator
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 import java.security.SecureRandom
+import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
@@ -49,6 +51,16 @@ interface OperatorSessions {
     )
 
     fun current(request: HttpServletRequest): SignedInOperator?
+
+    /**
+     * Keeps the session of the request alive after [endedAt] ended every session of its operator: it moves to a new id and counts
+     * from after that moment, while its login time, which a fresh login is measured by, and its absolute end stay.
+     */
+    fun continueAfter(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        endedAt: Instant,
+    )
 
     fun end(
         request: HttpServletRequest,
@@ -101,21 +113,40 @@ data class SessionResponse(
     val displayName: String,
 )
 
-private fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+internal fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
-private fun decoded(value: String): ByteArray =
+internal fun decoded(value: String): ByteArray =
     try {
         Base64.getUrlDecoder().decode(value)
     } catch (_: IllegalArgumentException) {
         throw ResponseStatusException(HttpStatus.BAD_REQUEST)
     }
 
+private val random = SecureRandom()
+
+/** A challenge that is missing or spent is replaced by a fresh one nobody signed, so the passkey is refused like any other. */
+internal fun OperatorSessions.challenge(http: HttpServletRequest): ByteArray =
+    takeChallenge(http) ?: ByteArray(UNSIGNED_CHALLENGE_BYTES).also(random::nextBytes)
+
+internal fun EnrolmentOptions.response(rpId: String) =
+    EnrolmentOptionsResponse(
+        encoded(challenge),
+        rpId,
+        encoded(userHandle),
+        name,
+        displayName,
+        algorithms,
+        excludeCredentials.map(::encoded),
+        RESIDENT_KEY,
+        USER_VERIFICATION,
+        ATTESTATION,
+    )
+
 private fun SignedInOperator.response() = SessionResponse(id, displayName)
 
 /**
  * Login and enrolment are the only writes that need no session. The relying party is the host the request came to, which
- * `OpsHostFilter` has already held to the host of `ops`. A challenge that is missing or spent is replaced by a fresh one nobody signed,
- * so the passkey is refused and the refusal recorded like any other.
+ * `OpsHostFilter` has already held to the host of `ops`.
  */
 @RestController
 @RequestMapping("/api")
@@ -123,8 +154,6 @@ class SessionOpsController(
     private val commands: CommandBus,
     private val sessions: OperatorSessions,
 ) {
-    private val random = SecureRandom()
-
     /** No `allowCredentials`: passkeys are discoverable, and listing them would tell who is an operator. */
     @PostMapping("/session/options")
     fun loginOptions(http: HttpServletRequest): LoginOptionsResponse {
@@ -147,7 +176,7 @@ class SessionOpsController(
                 decoded(body.clientDataJson),
                 decoded(body.signature),
             )
-        val operator = commands.dispatch(FinishOperatorLogin(assertion, challenge(http), http.serverName))
+        val operator = commands.dispatch(FinishOperatorLogin(assertion, sessions.challenge(http), http.serverName))
         sessions.start(http, response, operator)
         return operator.response()
     }
@@ -171,18 +200,7 @@ class SessionOpsController(
     ): EnrolmentOptionsResponse {
         val options = commands.dispatch(BeginOperatorEnrolment(body.token))
         sessions.keepChallenge(http, options.challenge)
-        return EnrolmentOptionsResponse(
-            encoded(options.challenge),
-            http.serverName,
-            encoded(options.userHandle),
-            options.name,
-            options.displayName,
-            options.algorithms,
-            options.excludeCredentials.map(::encoded),
-            RESIDENT_KEY,
-            USER_VERIFICATION,
-            ATTESTATION,
-        )
+        return options.response(http.serverName)
     }
 
     /** Opens no session: the operator logs in with the new passkey next. */
@@ -193,9 +211,6 @@ class SessionOpsController(
         http: HttpServletRequest,
     ) {
         val attestation = OperatorAttestation(decoded(body.attestationObject), decoded(body.clientDataJson))
-        commands.dispatch(FinishOperatorEnrolment(body.token, attestation, challenge(http), http.serverName, body.label))
+        commands.dispatch(FinishOperatorEnrolment(body.token, attestation, sessions.challenge(http), http.serverName, body.label))
     }
-
-    private fun challenge(http: HttpServletRequest): ByteArray =
-        sessions.takeChallenge(http) ?: ByteArray(UNSIGNED_CHALLENGE_BYTES).also(random::nextBytes)
 }

@@ -12,6 +12,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 private const val CHALLENGE = "idp.ops.challenge"
 private val CHALLENGE_LIFETIME: Duration = Duration.ofMinutes(5)
@@ -62,11 +63,19 @@ class OpsSessions(
             request.getSession(true)
         }
         val expiresAt = if (continued) held.expiresAt else operator.authenticatedAt.plus(ABSOLUTE_LIFETIME)
-        val authentication = OperatorAuthentication(operator.id, operator.displayName, operator.authenticatedAt, expiresAt)
-        val context = SecurityContextHolder.createEmptyContext().apply { this.authentication = authentication }
-        SecurityContextHolder.setContext(context)
-        contexts.saveContext(context, request, response)
-        csrf.saveToken(csrf.generateToken(request), request, response)
+        keep(OperatorAuthentication(operator.id, operator.displayName, operator.authenticatedAt, expiresAt), request, response)
+    }
+
+    /** The operator's row takes a session that started after its end of sessions, so this one counts from a microsecond later. */
+    override fun continueAfter(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        endedAt: Instant,
+    ) {
+        val held = authenticationOf() ?: return
+        request.changeSessionId()
+        val validFrom = endedAt.plus(1, ChronoUnit.MICROS)
+        keep(OperatorAuthentication(held.operatorId, held.displayName, held.authenticatedAt, held.expiresAt, validFrom), request, response)
     }
 
     override fun current(request: HttpServletRequest): SignedInOperator? =
@@ -79,6 +88,17 @@ class OpsSessions(
         SecurityContextHolder.clearContext()
         request.getSession(false)?.invalidate()
         csrf.saveToken(null, request, response)
+    }
+
+    private fun keep(
+        authentication: OperatorAuthentication,
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        val context = SecurityContextHolder.createEmptyContext().apply { this.authentication = authentication }
+        SecurityContextHolder.setContext(context)
+        contexts.saveContext(context, request, response)
+        csrf.saveToken(csrf.generateToken(request), request, response)
     }
 
     private fun authenticationOf(): OperatorAuthentication? = SecurityContextHolder.getContext().authentication as? OperatorAuthentication

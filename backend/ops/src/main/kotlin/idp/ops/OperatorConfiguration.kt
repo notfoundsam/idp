@@ -1,26 +1,40 @@
 package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.command.AddPasskeyHandler
+import idp.audience.operator.application.command.ApproveOperatorChangeHandler
 import idp.audience.operator.application.command.ApproveRequestHandler
 import idp.audience.operator.application.command.BeginOperatorEnrolmentHandler
 import idp.audience.operator.application.command.BeginOperatorLoginHandler
+import idp.audience.operator.application.command.BeginPasskeyAdditionHandler
 import idp.audience.operator.application.command.BootstrapServiceTenantHandler
+import idp.audience.operator.application.command.BreakGlassAddOperatorHandler
+import idp.audience.operator.application.command.BreakGlassReenrolOperatorHandler
 import idp.audience.operator.application.command.CancelOffboardingHandler
+import idp.audience.operator.application.command.CancelOperatorChangeHandler
 import idp.audience.operator.application.command.CancelRequestHandler
 import idp.audience.operator.application.command.FinishOperatorEnrolmentHandler
 import idp.audience.operator.application.command.FinishOperatorLoginHandler
 import idp.audience.operator.application.command.OffboardTenantHandler
 import idp.audience.operator.application.command.ReinviteServiceTenantAdminHandler
+import idp.audience.operator.application.command.RejectOperatorChangeHandler
 import idp.audience.operator.application.command.RejectRequestHandler
+import idp.audience.operator.application.command.RemovePasskeyHandler
 import idp.audience.operator.application.command.RequestAdminReinviteHandler
 import idp.audience.operator.application.command.RequestEntitlementsHandler
 import idp.audience.operator.application.command.ResumeTenantHandler
+import idp.audience.operator.application.command.SubmitOperatorChangeHandler
 import idp.audience.operator.application.command.SubmitTenantRequestHandler
 import idp.audience.operator.application.command.SuspendTenantHandler
+import idp.audience.operator.application.query.GetOperatorChangeHandler
 import idp.audience.operator.application.query.GetRequestHandler
 import idp.audience.operator.application.query.GetTenantHandler
+import idp.audience.operator.application.query.ListOperatorChangesHandler
+import idp.audience.operator.application.query.ListOperatorsHandler
+import idp.audience.operator.application.query.ListPasskeysHandler
 import idp.audience.operator.application.query.ListRequestsHandler
 import idp.audience.operator.web.EnvironmentOpsController
+import idp.audience.operator.web.OperatorOpsController
 import idp.audience.operator.web.OperatorSessions
 import idp.audience.operator.web.RequestOpsController
 import idp.audience.operator.web.SessionOpsController
@@ -160,6 +174,45 @@ class OperatorConfiguration(
     ) = ListRequestsHandler(tenancy, operators, requiredApprovals)
 
     @Bean
+    fun listOperatorsHandler(operators: OperatorsService) = ListOperatorsHandler(operators)
+
+    @Bean
+    fun listOperatorChangesHandler(operators: OperatorsService) = ListOperatorChangesHandler(operators, requiredApprovals)
+
+    @Bean
+    fun getOperatorChangeHandler(operators: OperatorsService) = GetOperatorChangeHandler(operators, requiredApprovals)
+
+    @Bean
+    fun submitOperatorChangeHandler(operators: OperatorsService) = SubmitOperatorChangeHandler(operators)
+
+    @Bean
+    fun approveOperatorChangeHandler(operators: OperatorsService) = ApproveOperatorChangeHandler(operators, requiredApprovals)
+
+    @Bean
+    fun rejectOperatorChangeHandler(operators: OperatorsService) = RejectOperatorChangeHandler(operators)
+
+    @Bean
+    fun cancelOperatorChangeHandler(operators: OperatorsService) = CancelOperatorChangeHandler(operators)
+
+    @Bean
+    fun breakGlassAddOperatorHandler(operators: OperatorsService) = BreakGlassAddOperatorHandler(operators, requiredApprovals)
+
+    @Bean
+    fun breakGlassReenrolOperatorHandler(operators: OperatorsService) = BreakGlassReenrolOperatorHandler(operators, requiredApprovals)
+
+    @Bean
+    fun listPasskeysHandler(operators: OperatorsService) = ListPasskeysHandler(operators)
+
+    @Bean
+    fun beginPasskeyAdditionHandler(operators: OperatorsService) = BeginPasskeyAdditionHandler(operators)
+
+    @Bean
+    fun addPasskeyHandler(operators: OperatorsService) = AddPasskeyHandler(operators)
+
+    @Bean
+    fun removePasskeyHandler(operators: OperatorsService) = RemovePasskeyHandler(operators)
+
+    @Bean
     fun requestOpsController(
         commands: CommandBus,
         queries: QueryBus,
@@ -177,6 +230,14 @@ class OperatorConfiguration(
         commands: CommandBus,
         sessions: OperatorSessions,
     ) = SessionOpsController(commands, sessions)
+
+    @Bean
+    @ConditionalOnWebApplication
+    fun operatorOpsController(
+        commands: CommandBus,
+        queries: QueryBus,
+        sessions: OperatorSessions,
+    ) = OperatorOpsController(commands, queries, sessions)
 
     /** Only the service shows a banner, so the CLI starts without the label. */
     @Bean

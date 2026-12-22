@@ -6,8 +6,6 @@ import idp.operators.domain.ForbiddenOperatorChange
 import idp.operators.domain.InvalidOperator
 import idp.operators.domain.InvalidOperatorChange
 import idp.operators.domain.Operator
-import idp.operators.domain.OperatorChangeKind
-import idp.operators.domain.OperatorChangeStatus
 import idp.operators.domain.OperatorNameTaken
 import idp.operators.domain.PendingOperatorChangeExists
 import idp.operators.domain.StaleOperatorChange
@@ -157,8 +155,8 @@ class OperatorChangesTest :
                     val id = ops.submitAdd(" Grace Hopper ", "Grace@Ops.Test", author.actor, IP)
 
                     val change = ops.change(id).shouldNotBeNull()
-                    change.kind shouldBe OperatorChangeKind.ADD
-                    change.status shouldBe OperatorChangeStatus.PENDING
+                    change.kind shouldBe "ADD"
+                    change.status shouldBe "PENDING"
                     change.author shouldBe author
                     change.displayName shouldBe "Grace Hopper"
                     change.email shouldBe "grace@ops.test"
@@ -189,7 +187,7 @@ class OperatorChangesTest :
                     val remove = ops.submitRemove(other, author.actor)
 
                     ops.change(reenrol).shouldNotBeNull().targetOperatorId shouldBe target
-                    ops.change(remove).shouldNotBeNull().kind shouldBe OperatorChangeKind.REMOVE
+                    ops.change(remove).shouldNotBeNull().kind shouldBe "REMOVE"
                     records("operator_change.submitted").map { it.details } shouldContainExactly
                         listOf(mapOf("kind" to "REENROL", "operator" to "$target"), mapOf("kind" to "REMOVE", "operator" to "$other"))
                 }
@@ -305,12 +303,12 @@ class OperatorChangesTest :
                     val id = ops.submitAdd("Grace", "grace@ops.test", author.actor)
 
                     ops.approveChange(id, first.actor, requiredApprovals = 2, IP)
-                    ops.change(id).shouldNotBeNull().status shouldBe OperatorChangeStatus.PENDING
+                    ops.change(id).shouldNotBeNull().status shouldBe "PENDING"
                     events().shouldBeEmpty()
                     ops.approveChange(id, second.actor, requiredApprovals = 2, IP)
 
                     val change = ops.change(id).shouldNotBeNull()
-                    change.status shouldBe OperatorChangeStatus.APPROVED
+                    change.status shouldBe "APPROVED"
                     change.decidedBy shouldBe second
                     change.approvals.map { it.operatorId } shouldContainExactly listOf(first, second)
                     val operator = operatorByEmail("grace@ops.test")
@@ -449,7 +447,7 @@ class OperatorChangesTest :
                     ops.approveChange(id, approver.actor, requiredApprovals = 1)
 
                     ops.change(id).shouldNotBeNull().run {
-                        status shouldBe OperatorChangeStatus.APPROVED
+                        status shouldBe "APPROVED"
                         approvals shouldHaveSize 1
                     }
                     status(target) shouldBe "REMOVED"
@@ -481,7 +479,7 @@ class OperatorChangesTest :
                         "Change $id no longer applies: an operator holds the email or display name"
 
                     ops.change(id).shouldNotBeNull().run {
-                        status shouldBe OperatorChangeStatus.PENDING
+                        status shouldBe "PENDING"
                         approvals.shouldBeEmpty()
                     }
                     events().shouldBeEmpty()
@@ -525,7 +523,7 @@ class OperatorChangesTest :
                     ops.rejectChange(id, "keep carol", approver.actor, IP)
 
                     ops.change(id).shouldNotBeNull().run {
-                        status shouldBe OperatorChangeStatus.REJECTED
+                        status shouldBe "REJECTED"
                         reason shouldBe "keep carol"
                         decidedBy shouldBe approver
                         decidedAt.shouldNotBeNull()
@@ -555,7 +553,7 @@ class OperatorChangesTest :
 
                     shouldThrow<ForbiddenOperatorChange> { ops.rejectChange(id, "no", author.actor) }
                     shouldThrow<ForbiddenOperatorChange> { ops.rejectChange(id, "no", target.actor) }
-                    ops.change(id).shouldNotBeNull().status shouldBe OperatorChangeStatus.PENDING
+                    ops.change(id).shouldNotBeNull().status shouldBe "PENDING"
                 }
             }
 
@@ -568,7 +566,7 @@ class OperatorChangesTest :
                     ops.cancelChange(id, author.actor, IP)
                     shouldThrow<ForbiddenOperatorChange> { ops.approveChange(id, other.actor, 1) }
 
-                    ops.change(id).shouldNotBeNull().status shouldBe OperatorChangeStatus.CANCELLED
+                    ops.change(id).shouldNotBeNull().status shouldBe "CANCELLED"
                     records("operator_change.cancelled") shouldContainExactly
                         listOf(
                             AuditRecord(

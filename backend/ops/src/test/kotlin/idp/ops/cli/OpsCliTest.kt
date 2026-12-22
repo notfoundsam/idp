@@ -1,11 +1,17 @@
 package idp.ops.cli
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.command.ApproveOperatorChange
 import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BootstrapServiceTenant
+import idp.audience.operator.application.command.BreakGlassAddOperator
+import idp.audience.operator.application.command.CancelOperatorChange
+import idp.audience.operator.application.command.OperatorChangeRequest
 import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
+import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestAdminReinvite
+import idp.audience.operator.application.command.SubmitOperatorChange
 import idp.ops.APPROVER_EMAIL
 import idp.ops.CONTACT
 import idp.ops.OpsApplication
@@ -418,6 +424,12 @@ class OpsCliTest :
                 listOf("offboard"),
                 listOf("cancel-offboarding", "not-an-id"),
                 listOf("kms-check", "extra"),
+                listOf("operators", "extra"),
+                listOf("break-glass-add", "Olga Operator"),
+                listOf("break-glass-add", "Olga", "Operator", "olga@platform.example"),
+                listOf("break-glass-reenrol"),
+                listOf("break-glass-reenrol", "not-an-id"),
+                listOf("break-glass-reenrol", id, "extra"),
             ).forEach { arguments ->
                 test("'${arguments.joinToString(" ")}' exits with 2 and prints the usage") {
                     cli.run(arguments) shouldBe 2
@@ -437,6 +449,8 @@ class OpsCliTest :
                 listOf("revoke", id, "GROUPS"),
                 listOf("limit", id, "MAX_USERS", "5"),
                 listOf("reinvite", id, CONTACT),
+                listOf("operator-change", "ADD", "Olga Operator", "olga@platform.example"),
+                listOf("approve-operator-change", id),
             ).forEach { arguments ->
                 test("the operation '${arguments.first()}' is gone: it exits with 2 and prints the usage") {
                     cli.run(arguments) shouldBe 2
@@ -464,6 +478,9 @@ class OpsCliTest :
                     this shouldContain "cli request <request-id>"
                     this shouldContain "cli cancel <request-id>"
                     this shouldContain "cli reinvite-service-admin <contact>"
+                    this shouldContain "cli operators"
+                    this shouldContain "cli break-glass-add <display-name> <email>"
+                    this shouldContain "cli break-glass-reenrol <operator-id>"
                     this shouldContain "cli kms-check"
                 }
             }
@@ -629,6 +646,139 @@ class OpsCliTest :
                     "SELECT count(*) FROM platform.tenant_requests WHERE kind = 'REINVITE' AND author = 'oncall'",
                     Int::class.java,
                 ) shouldBe 0
+            }
+        }
+
+        context("operators and the break-glass") {
+            val own = OpsEnvironment()
+            val context =
+                SpringApplicationBuilder(OpsApplication::class.java)
+                    .web(WebApplicationType.NONE)
+                    .run(*own.settings, "--spring.profiles.active=local")
+            val ownCommands = context.getBean(CommandBus::class.java)
+            val glass =
+                OpsCli(
+                    ownCommands,
+                    context.getBean(QueryBus::class.java),
+                    CallerIdentity { IAM_ACTOR },
+                    {},
+                    PrintStream(out),
+                    PrintStream(err),
+                )
+
+            afterSpec { context.close() }
+
+            beforeTest { own.sql.update("DELETE FROM platform.operator_audit") }
+
+            fun operatorRow(id: UUID) = own.sql.queryForMap("SELECT * FROM platform.operators WHERE id = ?", id)
+
+            fun printedOperator(): UUID {
+                val line = printed()
+                line shouldMatch Regex("operator [0-9a-f-]{36} invited")
+                return UUID.fromString(line.split(' ')[1]).also { out.reset() }
+            }
+
+            fun enrolled(id: UUID) =
+                own.sql.update(
+                    "UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL, version = version + 1 WHERE id = ?",
+                    id,
+                )
+
+            // In order: with one approval required, the quorum is two operators, and the tests below fill it.
+            var first: UUID? = null
+
+            test("break-glass-add invites an operator, asks worker to mail the link and is audited with the IAM actor") {
+                glass.run(listOf("break-glass-add", "Olga Operator", "Olga@Platform.example")) shouldBe 0
+                val id = printedOperator().also { first = it }
+
+                operatorRow(id).run {
+                    get("display_name") shouldBe "Olga Operator"
+                    get("email") shouldBe "olga@platform.example"
+                    get("status") shouldBe "INVITED"
+                    get("added_by") shouldBe IAM_ACTOR
+                    get("added_via") shouldBe "BREAK_GLASS"
+                }
+                own.events(id) shouldBe listOf("operator.enrolment_requested")
+                own.audit().map { it["action"] to it["actor"] } shouldBe listOf("operator.break_glass_added" to IAM_ACTOR)
+            }
+
+            test("operators lists each operator with its address and status, and writes no record") {
+                glass.run(listOf("operators")) shouldBe 0
+
+                printed() shouldContain "id=$first name=Olga Operator email=olga@platform.example status=INVITED invitedUntil="
+                printed() shouldContain "addedVia=BREAK_GLASS"
+                own.audit().shouldBeEmpty()
+            }
+
+            test("a taken name or an invalid address exits with 1 and names the rule alone") {
+                glass.run(listOf("break-glass-add", "Someone Else", "olga@platform.example")) shouldBe 1
+                err.toString().trim() shouldBe "refused: OperatorNameTaken"
+                err.reset()
+
+                glass.run(listOf("break-glass-add", "Someone Else", "not an address")) shouldBe 1
+                err.toString().trim() shouldBe "refused: InvalidOperator"
+                own.audit().shouldBeEmpty()
+            }
+
+            test("break-glass-add is refused once as many operators as the quorum can log in or enrol") {
+                glass.run(listOf("break-glass-add", "Pavel Operator", "pavel@platform.example")) shouldBe 0
+                printedOperator()
+
+                glass.run(listOf("break-glass-add", "Third Operator", "third@platform.example")) shouldBe 1
+
+                err.toString().trim() shouldBe "refused: BreakGlassNotNeeded"
+                own.sql.queryForObject("SELECT count(*) FROM platform.operators", Int::class.java) shouldBe 2
+                own.audit().map { it["action"] } shouldBe listOf("operator.break_glass_added")
+            }
+
+            test("break-glass-reenrol invites again while too few operators are active, and is refused once enough are") {
+                val id = checkNotNull(first)
+                enrolled(id)
+
+                glass.run(listOf("break-glass-reenrol", id.toString())) shouldBe 0
+
+                printed() shouldBe "operator $id invited again"
+                operatorRow(id)["status"] shouldBe "INVITED"
+                own.audit().map { it["action"] to it["actor"] } shouldBe listOf("operator.break_glass_reenrolled" to IAM_ACTOR)
+                own.sql
+                    .queryForList("SELECT id FROM platform.operators", UUID::class.java)
+                    .forEach { enrolled(checkNotNull(it)) }
+                err.reset()
+
+                glass.run(listOf("break-glass-reenrol", id.toString())) shouldBe 1
+
+                err.toString().trim() shouldBe "refused: BreakGlassNotNeeded"
+                operatorRow(id)["status"] shouldBe "ACTIVE"
+            }
+
+            test("break-glass-reenrol of an unknown operator exits with 1") {
+                glass.run(listOf("break-glass-reenrol", UUID.randomUUID().toString())) shouldBe 1
+
+                err.toString().trim() shouldBe "refused: OperatorNotFound"
+            }
+
+            test("the role of the CLI is refused on every operator change, and the API role on the break-glass") {
+                val operator = checkNotNull(first)
+                val cliPrincipal = Principal(Actor.Operator(IAM_ACTOR), OperatorSecurityConfig.OPERATOR_CLI)
+                val apiPrincipal = Principal(Actor.Operator(operator.toString()), OperatorSecurityConfig.OPERATOR)
+
+                listOf(
+                    SubmitOperatorChange(OperatorChangeRequest.ADD, "Mallory", "mallory@platform.example"),
+                    SubmitOperatorChange(OperatorChangeRequest.REENROL, operatorId = operator),
+                    ApproveOperatorChange(UUID.randomUUID()),
+                    RejectOperatorChange(UUID.randomUUID(), "no"),
+                    CancelOperatorChange(UUID.randomUUID()),
+                ).forEach { message ->
+                    shouldThrow<AccessDeniedException> { SecurityContext.with(cliPrincipal) { ownCommands.dispatch(message) } }
+                }
+                shouldThrow<AccessDeniedException> {
+                    SecurityContext.with(
+                        apiPrincipal,
+                    ) { ownCommands.dispatch(BreakGlassAddOperator("Mallory", "mallory@platform.example")) }
+                }
+
+                own.audit().map { it["action"] } shouldBe List(6) { "access.denied" }
+                own.sql.queryForObject("SELECT count(*) FROM platform.operator_changes", Int::class.java) shouldBe 0
             }
         }
 

@@ -156,8 +156,8 @@ data class OperatorChangeApprovalView(
 /** The address is shown in full, so approvers see where the enrolment link of an added operator goes. */
 class OperatorChangeView(
     val id: UUID,
-    val kind: OperatorChangeKind,
-    val status: OperatorChangeStatus,
+    val kind: String,
+    val status: String,
     val author: UUID,
     val targetOperatorId: UUID?,
     val displayName: String?,
@@ -667,8 +667,8 @@ class OperatorsService(
     private fun OperatorChange.view() =
         OperatorChangeView(
             id,
-            kind,
-            status,
+            kind.name,
+            status.name,
             author,
             targetOperatorId,
             displayName,

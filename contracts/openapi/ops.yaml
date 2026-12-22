@@ -8,7 +8,8 @@ info:
     the `__Host-ops-session` cookie. Every request checks that the operator can still log in and that its passkeys did not change
     since; a session that fails, or is past 12 hours from its login, answers 401 and ends. It also ends after 30 idle minutes. A
     call that changes something in a live session echoes the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN`, and gets 403 without it.
-    Binary values of WebAuthn travel as base64url without padding.
+    Binary values of WebAuthn travel as base64url without padding. Who is an operator changes only by an operator change, which
+    waits for the approvals of operators other than its author and its target, as a tenant request does.
 paths:
   /api/session/options:
     post:
@@ -146,6 +147,254 @@ paths:
                 $ref: "#/components/schemas/Environment"
         "401":
           $ref: "#/components/responses/SessionEnded"
+  /api/me/passkeys:
+    get:
+      operationId: listOwnPasskeys
+      summary: List the passkeys of the operator of the session
+      responses:
+        "200":
+          description: The passkeys, the oldest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: addOwnPasskey
+      summary: Add a passkey to the operator of the session
+      description: >-
+        Answers the challenge of `POST /api/me/passkeys/options`, which is spent either way. Needs a login at most 10 minutes old,
+        as the options do.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyAttestation"
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/SessionEnded"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "422":
+          description: The passkey does not answer the challenge, or is registered already
+  /api/me/passkeys/options:
+    post:
+      operationId: ownPasskeyOptions
+      summary: Start adding a passkey
+      description: >-
+        Needs a login at most 10 minutes old: otherwise the answer is 403 with `reauthentication_required`, and the client logs in
+        again in the same session, which is the step-up, then repeats the call. The challenge stays in the HTTP session as for a
+        login, and the passkeys the operator holds are excluded.
+      responses:
+        "200":
+          description: The options of `navigator.credentials.create`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrolmentOptions"
+        "401":
+          $ref: "#/components/responses/SessionEnded"
+        "403":
+          $ref: "#/components/responses/Refused"
+  /api/me/passkeys/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      operationId: removeOwnPasskey
+      summary: Remove a passkey of the operator of the session
+      description: >-
+        Never the last one. Every other session of the operator ends, since it may run on the passkey that goes; the session of
+        this call moves to a new id and lives on.
+      responses:
+        "204":
+          description: Removed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/SessionEnded"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: It is the last passkey of the operator
+  /api/operators:
+    get:
+      operationId: listOperators
+      summary: List every operator, removed ones included, the oldest first
+      responses:
+        "200":
+          description: The operators
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/operator-changes:
+    get:
+      operationId: listOperatorChanges
+      summary: List the newest 100 operator changes, of one status or of all
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/RequestStatus"
+      responses:
+        "200":
+          description: The changes, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorChangeList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+    post:
+      operationId: submitOperatorChange
+      summary: Ask to add an operator, re-enrol one who lost their passkeys, or remove one
+      description: >-
+        Nothing changes until the last approval by operators other than the author and the target. An added or re-enrolled operator
+        then gets an enrolment link by email, valid for 72 hours, so the author never sees it. A re-enrolment or a removal takes the
+        passkeys of the operator and ends its sessions. One change waits per operator, and one per email or display name to add.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperatorChangeBody"
+      responses:
+        "201":
+          description: The change waits for approvals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such operator
+        "409":
+          $ref: "#/components/responses/OperatorConflict"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
+  /api/operator-changes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getOperatorChange
+      summary: Read an operator change
+      responses:
+        "200":
+          description: The change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such change
+  /api/operator-changes/{id}/approve:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: approveOperatorChange
+      summary: Approve a waiting operator change
+      description: >-
+        Each operator but the author and the target approves once, as for a tenant request. The approval that reaches the number the
+        `ops` setting asks for now applies the change at once. Of two operators approving at the same moment one gets 409 and tries
+        again.
+      responses:
+        "204":
+          description: Approved, and applied if it was the last approval
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such change
+        "409":
+          $ref: "#/components/responses/OperatorConflict"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
+  /api/operator-changes/{id}/reject:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: rejectOperatorChange
+      summary: Reject a waiting operator change
+      description: Neither the author nor the target rejects. The reason stays in the change and never goes into the journal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectRequestBody"
+      responses:
+        "204":
+          description: Rejected
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such change
+        "409":
+          $ref: "#/components/responses/OperatorConflict"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
+  /api/operator-changes/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: cancelOperatorChange
+      summary: Withdraw an own waiting operator change
+      responses:
+        "204":
+          description: Cancelled
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such change
+        "409":
+          $ref: "#/components/responses/OperatorConflict"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
   /api/requests/tenants:
     post:
       operationId: requestTenant
@@ -497,6 +746,23 @@ components:
       description: The role of the operator does not allow this action, or the CSRF token is missing
     NotFound:
       description: No such tenant or request
+    Refused:
+      description: >-
+        The CSRF token is missing, with no body, or the login is more than 10 minutes old, with `reauthentication_required` in the
+        body
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ReauthenticationRequired"
+    OperatorConflict:
+      description: >-
+        Someone changed the same change first, so the action can be repeated; another change of the operator waits; an operator or
+        a waiting change holds the email or the display name; or what the change asks for no longer applies, as when its operator
+        was removed or the name was taken in between, so it has to be rejected or cancelled
+    OperatorRuleViolated:
+      description: >-
+        The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, an operator
+        approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid
     Conflict:
       description: >-
         Someone changed the same record first, so the action can be repeated; or another entitlement request of the tenant waits;
@@ -611,6 +877,201 @@ components:
       properties:
         label:
           type: string
+    ReauthenticationRequired:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [reauthentication_required]
+    PasskeyList:
+      type: object
+      additionalProperties: false
+      required: [passkeys]
+      properties:
+        passkeys:
+          type: array
+          items:
+            $ref: "#/components/schemas/Passkey"
+    Passkey:
+      type: object
+      additionalProperties: false
+      required: [id, label, createdAt, lastUsedAt, backedUp]
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, "null"]
+          format: date-time
+        backedUp:
+          type: boolean
+          description: Whether the authenticator said the passkey is synced elsewhere at its last use
+    PasskeyAttestation:
+      type: object
+      additionalProperties: false
+      required: [attestationObject, clientDataJson]
+      properties:
+        attestationObject:
+          type: string
+        clientDataJson:
+          type: string
+        label:
+          type: [string, "null"]
+          maxLength: 80
+          description: A name for the passkey, of printable characters
+    PasskeyCreated:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+    OperatorList:
+      type: object
+      additionalProperties: false
+      required: [operators]
+      properties:
+        operators:
+          type: array
+          items:
+            $ref: "#/components/schemas/Operator"
+    Operator:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, email, status, invitedUntil, addedVia, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        email:
+          type: string
+          description: In full, so approvers see where an enrolment link goes
+        status:
+          $ref: "#/components/schemas/OperatorStatus"
+        invitedUntil:
+          type: [string, "null"]
+          format: date-time
+          description: The end of the invitation of an operator who has not enrolled yet
+        addedVia:
+          type: string
+          enum: [BREAK_GLASS, REQUEST]
+        createdAt:
+          type: string
+          format: date-time
+    OperatorStatus:
+      type: string
+      description: Only an active operator logs in; an invited one enrols first
+      enum: [INVITED, ACTIVE, REMOVED]
+    OperatorChangeBody:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/OperatorChangeKind"
+        displayName:
+          type: [string, "null"]
+          maxLength: 80
+          description: Required for `ADD`
+        email:
+          type: [string, "null"]
+          format: email
+          maxLength: 254
+          description: Required for `ADD`, where the enrolment link goes
+        operatorId:
+          type: [string, "null"]
+          format: uuid
+          description: Required for `REENROL` and `REMOVE`
+    OperatorChangeKind:
+      type: string
+      enum: [ADD, REENROL, REMOVE]
+    OperatorChangeList:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/OperatorChange"
+    OperatorChange:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - status
+        - author
+        - authorName
+        - operatorId
+        - operatorName
+        - displayName
+        - email
+        - approvals
+        - requiredApprovals
+        - decidedBy
+        - decidedByName
+        - decidedAt
+        - reason
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/OperatorChangeKind"
+        status:
+          $ref: "#/components/schemas/RequestStatus"
+        author:
+          type: string
+          format: uuid
+        authorName:
+          type: [string, "null"]
+        operatorId:
+          type: [string, "null"]
+          format: uuid
+          description: The operator a `REENROL` or a `REMOVE` targets
+        operatorName:
+          type: [string, "null"]
+        displayName:
+          type: [string, "null"]
+          description: The name an `ADD` asks for
+        email:
+          type: [string, "null"]
+          description: The address an `ADD` asks for, in full
+        approvals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Approval"
+        requiredApprovals:
+          type: integer
+          minimum: 1
+          description: The approvals the setting of `ops` asks for now, not when the change was decided
+        decidedBy:
+          type: [string, "null"]
+          format: uuid
+        decidedByName:
+          type: [string, "null"]
+        decidedAt:
+          type: [string, "null"]
+          format: date-time
+        reason:
+          type: [string, "null"]
+          description: Why the change was rejected
+        createdAt:
+          type: string
+          format: date-time
     TenantRequestBody:
       type: object
       additionalProperties: false
