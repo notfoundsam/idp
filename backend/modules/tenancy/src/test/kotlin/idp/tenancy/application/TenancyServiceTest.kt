@@ -1716,6 +1716,18 @@ class TenancyServiceTest :
                 }
             }
 
+            test("a tenant that loses CUSTOM_SUBDOMAIN keeps its chosen subdomain") {
+                Platform().run {
+                    val tenant = provisioned(approved("acme"))
+
+                    entitle(tenant, Entitlements(Plan.FREE))
+
+                    worker.entitlements(tenant).has(Feature.CUSTOM_SUBDOMAIN) shouldBe false
+                    domainsOf(tenant).shouldContainExactly("acme.$BASE_DOMAIN")
+                    worker.site(tenant).shouldNotBeNull().host shouldBe "acme.$BASE_DOMAIN"
+                }
+            }
+
             test("an override of an unlimited plan records where it came from") {
                 Platform().run {
                     val tenant = active()
