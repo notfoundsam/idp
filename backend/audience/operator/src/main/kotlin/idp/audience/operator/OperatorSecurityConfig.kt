@@ -1,9 +1,13 @@
 package idp.audience.operator
 
 import idp.audience.operator.application.command.ApproveRequest
+import idp.audience.operator.application.command.BeginOperatorEnrolment
+import idp.audience.operator.application.command.BeginOperatorLogin
 import idp.audience.operator.application.command.BootstrapServiceTenant
 import idp.audience.operator.application.command.CancelOffboarding
 import idp.audience.operator.application.command.CancelRequest
+import idp.audience.operator.application.command.FinishOperatorEnrolment
+import idp.audience.operator.application.command.FinishOperatorLogin
 import idp.audience.operator.application.command.OffboardTenant
 import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
 import idp.audience.operator.application.command.RejectRequest
@@ -53,6 +57,10 @@ object OperatorSecurityConfig : SecurityConfig {
             RejectRequest::class to APPROVE,
             GetRequest::class to READ,
             ListRequests::class to READ,
+            BeginOperatorLogin::class to null,
+            FinishOperatorLogin::class to null,
+            BeginOperatorEnrolment::class to null,
+            FinishOperatorEnrolment::class to null,
         )
 
     override val roles: Map<Role, Set<Permission>> =

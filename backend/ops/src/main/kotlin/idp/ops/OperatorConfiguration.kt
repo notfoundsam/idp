@@ -2,9 +2,13 @@ package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveRequestHandler
+import idp.audience.operator.application.command.BeginOperatorEnrolmentHandler
+import idp.audience.operator.application.command.BeginOperatorLoginHandler
 import idp.audience.operator.application.command.BootstrapServiceTenantHandler
 import idp.audience.operator.application.command.CancelOffboardingHandler
 import idp.audience.operator.application.command.CancelRequestHandler
+import idp.audience.operator.application.command.FinishOperatorEnrolmentHandler
+import idp.audience.operator.application.command.FinishOperatorLoginHandler
 import idp.audience.operator.application.command.OffboardTenantHandler
 import idp.audience.operator.application.command.ReinviteServiceTenantAdminHandler
 import idp.audience.operator.application.command.RejectRequestHandler
@@ -16,8 +20,13 @@ import idp.audience.operator.application.command.SuspendTenantHandler
 import idp.audience.operator.application.query.GetRequestHandler
 import idp.audience.operator.application.query.GetTenantHandler
 import idp.audience.operator.application.query.ListRequestsHandler
+import idp.audience.operator.web.EnvironmentOpsController
+import idp.audience.operator.web.OperatorSessions
 import idp.audience.operator.web.RequestOpsController
+import idp.audience.operator.web.SessionOpsController
 import idp.audience.operator.web.TenantOpsController
+import idp.operators.application.OperatorsService
+import idp.ops.web.LOCAL
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -29,8 +38,13 @@ import idp.sharedkernel.security.SecurityConfig
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.tenancy.application.TenancyService
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.env.Environment
+import org.springframework.core.env.Profiles
+import java.time.Clock
 import java.time.Duration
 
 @Configuration(proxyBeanMethods = false)
@@ -67,8 +81,32 @@ class OperatorConfiguration(
         offboardingGrace = offboardingGrace,
     )
 
+    /** Tests move it to reach the end of a challenge or a session. */
+    @Bean
+    @ConditionalOnMissingBean
+    fun clock(): Clock = Clock.systemUTC()
+
+    @Bean
+    fun operatorsService(
+        platform: PlatformTransaction,
+        audit: AuditLog,
+        clock: Clock,
+    ) = OperatorsService(platform, audit, OutboxPublisher(clock), clock)
+
     @Bean
     fun operatorSecurityConfig(): SecurityConfig = OperatorSecurityConfig
+
+    @Bean
+    fun beginOperatorLoginHandler(operators: OperatorsService) = BeginOperatorLoginHandler(operators)
+
+    @Bean
+    fun finishOperatorLoginHandler(operators: OperatorsService) = FinishOperatorLoginHandler(operators)
+
+    @Bean
+    fun beginOperatorEnrolmentHandler(operators: OperatorsService) = BeginOperatorEnrolmentHandler(operators)
+
+    @Bean
+    fun finishOperatorEnrolmentHandler(operators: OperatorsService) = FinishOperatorEnrolmentHandler(operators)
 
     @Bean
     fun suspendTenantHandler(tenancy: TenancyService) = SuspendTenantHandler(tenancy)
@@ -110,10 +148,16 @@ class OperatorConfiguration(
     fun cancelRequestHandler(tenancy: TenancyService) = CancelRequestHandler(tenancy)
 
     @Bean
-    fun getRequestHandler(tenancy: TenancyService) = GetRequestHandler(tenancy, requiredApprovals)
+    fun getRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = GetRequestHandler(tenancy, operators, requiredApprovals)
 
     @Bean
-    fun listRequestsHandler(tenancy: TenancyService) = ListRequestsHandler(tenancy, requiredApprovals)
+    fun listRequestsHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = ListRequestsHandler(tenancy, operators, requiredApprovals)
 
     @Bean
     fun requestOpsController(
@@ -126,4 +170,23 @@ class OperatorConfiguration(
         commands: CommandBus,
         queries: QueryBus,
     ) = TenantOpsController(commands, queries)
+
+    @Bean
+    @ConditionalOnWebApplication
+    fun sessionOpsController(
+        commands: CommandBus,
+        sessions: OperatorSessions,
+    ) = SessionOpsController(commands, sessions)
+
+    /** Only the service shows a banner, so the CLI starts without the label. */
+    @Bean
+    @ConditionalOnWebApplication
+    fun environmentOpsController(
+        @Value("\${idp.ops.environment-label}") label: String,
+        environment: Environment,
+    ): EnvironmentOpsController {
+        val local = environment.acceptsProfiles(Profiles.of(LOCAL))
+        check(label.isNotBlank() || local) { "OPS_ENVIRONMENT_LABEL must name the environment outside the $LOCAL profile" }
+        return EnvironmentOpsController(label.ifBlank { LOCAL })
+    }
 }

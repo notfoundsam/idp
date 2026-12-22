@@ -28,8 +28,8 @@ class OpsAccessBoundaryTest :
         val runtime = JdbcTemplate(environment.database.role("ops_runtime"))
         val application = runApplication<OpsApplication>(*environment.arguments)
         val port = application.environment.getProperty("local.server.port")
-        val api = OpsClient(port).also { it.login(environment.idp) }
-        val approver = OpsClient(port).also { it.loginAs(environment.idp, APPROVER_EMAIL) }
+        val api = environment.signedIn(port, OPERATOR_EMAIL, OPERATOR_NAME)
+        val approver = environment.signedIn(port, APPROVER_EMAIL, APPROVER_NAME)
 
         afterSpec { application.close() }
 

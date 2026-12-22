@@ -104,6 +104,10 @@ object ArchitectureRules {
             "audience.login.application.command.recovery.ConfirmPasswordReset",
             "audience.login.application.command.recovery.ConfirmEmailChange",
             "audience.account.application.command.Logout",
+            "audience.operator.application.command.BeginOperatorLogin",
+            "audience.operator.application.command.FinishOperatorLogin",
+            "audience.operator.application.command.BeginOperatorEnrolment",
+            "audience.operator.application.command.FinishOperatorEnrolment",
         )
 
     /** Names below the root package of the commands of `admin` and `account` that take an old login, and why. */

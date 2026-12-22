@@ -15,7 +15,7 @@ spring:
     encoding:
       force-response: true
   autoconfigure:
-    # Operators log in through SAML alone, so Spring Boot must not create a user with a generated password.
+    # Operators log in with a passkey alone, so Spring Boot must not create a user with a generated password.
     exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   ssl:
     bundle:
@@ -30,16 +30,15 @@ idp:
     # Approvals by operators other than the author that apply a request, counted against the setting of the approving task, not
     # of the submitting one. Below 1 ops does not start.
     required-approvals: ${OPS_REQUIRED_APPROVALS:1}
+    # The name of the environment on the banner of every page, so an operator never takes production for staging. Required outside
+    # the local profile, which falls back to `local`.
+    environment-label: ${OPS_ENVIRONMENT_LABEL:}
   tenants:
     base-domain: ${TENANTS_BASE_DOMAIN}
     # Between the operator's decision and the deletion of the data. The customer can still change their mind.
     offboarding-grace: P30D
   client-ip:
     trusted-header: ${CLIENT_IP_HEADER:}
-  saml:
-    # A file with the metadata of the service tenant, taken from its /saml/metadata after the bootstrap and after each key rotation.
-    # The CLI does not read it.
-    idp-metadata: ${IDP_METADATA_FILE:}
   kms:
     new-keys: ${KMS_NEW_KEYS}
     platform-kek-uri: ${PLATFORM_KEK_URI}
@@ -61,13 +60,12 @@ server:
     enabled-protocols: TLSv1.3,TLSv1.2
   servlet:
     session:
-      # Idle. The absolute end is the SessionNotOnOrAfter of the assertion.
+      # Idle. The absolute end, 12 hours after the login, is kept by OpsSessions.
       timeout: 30m
       cookie:
         name: __Host-ops-session
         secure: true
         http-only: true
-        # The IdP lives on a sibling host, so its form post to the ACS is same-site and carries the cookie.
         same-site: strict
 
 # One JSON object per line, in UTC, with the MDC fields as keys. See docs/security/logging.md.

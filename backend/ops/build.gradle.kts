@@ -10,20 +10,20 @@ dependencies {
     implementation(libs.spring.boot.starter.opentelemetry)
     implementation(libs.spring.boot.starter.jdbc)
     implementation(libs.spring.boot.starter.security)
-    implementation(libs.spring.security.saml2)
-    implementation(libs.opensaml.saml.impl)
     implementation(libs.jackson.module.kotlin)
     implementation(project(":shared-kernel"))
     implementation(project(":modules:tenancy"))
     implementation(project(":modules:audit"))
+    implementation(project(":modules:operators"))
     implementation(project(":audience:operator"))
     runtimeOnly(libs.postgresql)
 
     testImplementation(testFixtures(project(":shared-kernel")))
-    testImplementation(testFixtures(project(":modules:federation")))
     testImplementation(libs.micrometer.registry.otlp)
     testImplementation(libs.bouncycastle)
     testImplementation(libs.bouncycastle.pkix)
+    testImplementation(libs.webauthn4j.core)
+    testImplementation(libs.webauthn4j.test)
 }
 
 tasks.bootJar {

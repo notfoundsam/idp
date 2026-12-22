@@ -3,10 +3,149 @@ info:
   title: IdP operator API
   version: 1.0.0
   description: >-
-    Operators manage tenants here and see no customer data. An operator logs in with a passkey through the service tenant: the
-    browser opens `/saml2/authenticate/ops-sso` and comes back with the `__Host-ops-session` cookie. A call that changes something
-    echoes the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN`, and gets 403 without it.
+    Operators manage tenants here and see no customer data. An operator is an account of `ops` and logs in with a discoverable
+    passkey of the host of `ops` alone: `POST /api/session/options`, then `POST /api/session` with the assertion, which answers with
+    the `__Host-ops-session` cookie. Every request checks that the operator can still log in and that its passkeys did not change
+    since; a session that fails, or is past 12 hours from its login, answers 401 and ends. It also ends after 30 idle minutes. A
+    call that changes something in a live session echoes the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN`, and gets 403 without it.
+    Binary values of WebAuthn travel as base64url without padding.
 paths:
+  /api/session/options:
+    post:
+      operationId: loginOptions
+      summary: Start a passkey login
+      description: >-
+        The challenge stays in the HTTP session for 5 minutes and works once; a second call replaces it. No `allowCredentials`:
+        the passkey is discoverable.
+      responses:
+        "200":
+          description: The options of `navigator.credentials.get`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginOptions"
+        "401":
+          $ref: "#/components/responses/SessionEnded"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/session:
+    get:
+      operationId: getSession
+      summary: Read the operator of the session
+      responses:
+        "200":
+          description: The operator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: login
+      summary: Log in with the assertion of the passkey
+      description: >-
+        Answers the challenge of the session, which is spent either way. The session moves to a new id and gets a new CSRF token.
+        In a live session of the same operator this is the step-up: it refreshes the login time that a call needing a fresh login
+        checks, and keeps the absolute end. A login of another operator starts a new session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyAssertion"
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/SessionEnded"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          description: >-
+            The passkey is unknown, of an operator who cannot log in, does not answer the challenge, or its counter went back. The
+            answer is the same for each, and the journal records which
+    delete:
+      operationId: logout
+      summary: End the session
+      description: Answers the same without a session.
+      responses:
+        "204":
+          description: Logged out
+        "401":
+          $ref: "#/components/responses/SessionEnded"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/enrolment/options:
+    post:
+      operationId: enrolmentOptions
+      summary: Start enrolling the first passkey with the token of a mailed link
+      description: The challenge stays in the HTTP session as for a login.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrolmentToken"
+      responses:
+        "200":
+          description: The options of `navigator.credentials.create`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrolmentOptions"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/SessionEnded"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/EnrolmentRefused"
+  /api/enrolment:
+    post:
+      operationId: enrol
+      summary: Enrol the first passkey
+      description: >-
+        The operator can log in from now on, and every link mailed for this invitation is spent. Opens no session: the operator
+        logs in with the new passkey next.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Enrolment"
+      responses:
+        "204":
+          description: Enrolled
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/SessionEnded"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/EnrolmentRefused"
+  /api/environment:
+    get:
+      operationId: getEnvironment
+      summary: Name the environment, for the banner of every page
+      description: Open without a session.
+      responses:
+        "200":
+          description: The environment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Environment"
+        "401":
+          $ref: "#/components/responses/SessionEnded"
   /api/requests/tenants:
     post:
       operationId: requestTenant
@@ -346,6 +485,14 @@ components:
       description: The call is malformed, or names a plan, feature or limit the IdP does not know
     Unauthorized:
       description: The request has no live operator session
+    SessionEnded:
+      description: >-
+        The session ended: its operator was removed or re-enrolled, lost a passkey, or the session is past its absolute end. The
+        session is gone, and the call can be repeated without it
+    EnrolmentRefused:
+      description: >-
+        The link is unknown, spent or expired, its operator may no longer enrol, or the passkey does not answer the challenge. The
+        answer is the same for each
     Forbidden:
       description: The role of the operator does not allow this action, or the CSRF token is missing
     NotFound:
@@ -360,6 +507,110 @@ components:
         the request is decided already, the subdomain is missing, not allowed or taken, the entitlements of a tenant that is neither
         active nor suspended or of the service tenant change, a limit is negative, or a field is invalid
   schemas:
+    LoginOptions:
+      type: object
+      additionalProperties: false
+      required: [challenge, rpId, userVerification]
+      properties:
+        challenge:
+          type: string
+        rpId:
+          type: string
+          description: The host of `ops`
+        userVerification:
+          type: string
+          enum: [required]
+    PasskeyAssertion:
+      type: object
+      additionalProperties: false
+      required: [credentialId, authenticatorData, clientDataJson, signature]
+      properties:
+        credentialId:
+          type: string
+        userHandle:
+          type: [string, "null"]
+          description: Always sent by a discoverable passkey, and refused without
+        authenticatorData:
+          type: string
+        clientDataJson:
+          type: string
+        signature:
+          type: string
+    Session:
+      type: object
+      additionalProperties: false
+      required: [id, displayName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+    EnrolmentToken:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: From the fragment of the mailed link
+    EnrolmentOptions:
+      type: object
+      additionalProperties: false
+      required: [challenge, rpId, userHandle, name, displayName, algorithms, excludeCredentials, residentKey, userVerification, attestation]
+      properties:
+        challenge:
+          type: string
+        rpId:
+          type: string
+        userHandle:
+          type: string
+          description: Random, the id of the operator and nothing personal
+        name:
+          type: string
+          description: The address of the operator
+        displayName:
+          type: string
+        algorithms:
+          type: array
+          items:
+            type: integer
+            format: int64
+        excludeCredentials:
+          type: array
+          items:
+            type: string
+        residentKey:
+          type: string
+          enum: [required]
+        userVerification:
+          type: string
+          enum: [required]
+        attestation:
+          type: string
+          enum: [none]
+    Enrolment:
+      type: object
+      additionalProperties: false
+      required: [token, attestationObject, clientDataJson]
+      properties:
+        token:
+          type: string
+        attestationObject:
+          type: string
+        clientDataJson:
+          type: string
+        label:
+          type: [string, "null"]
+          maxLength: 80
+          description: A name for the passkey, of printable characters
+    Environment:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label:
+          type: string
     TenantRequestBody:
       type: object
       additionalProperties: false
@@ -446,6 +697,7 @@ components:
         - kind
         - status
         - author
+        - authorName
         - tenantId
         - companyName
         - customerRef
@@ -456,6 +708,7 @@ components:
         - approvals
         - requiredApprovals
         - decidedBy
+        - decidedByName
         - decidedAt
         - reason
         - createdAt
@@ -470,6 +723,10 @@ components:
           $ref: "#/components/schemas/RequestStatus"
         author:
           type: string
+          description: The id of the operator, or the IAM name of a run of the CLI
+        authorName:
+          type: [string, "null"]
+          description: The display name of the operator, null for a run of the CLI
         tenantId:
           type: [string, "null"]
           format: uuid
@@ -503,6 +760,8 @@ components:
           description: The approvals the setting of `ops` asks for now, not when the request was decided
         decidedBy:
           type: [string, "null"]
+        decidedByName:
+          type: [string, "null"]
         decidedAt:
           type: [string, "null"]
           format: date-time
@@ -529,10 +788,13 @@ components:
     Approval:
       type: object
       additionalProperties: false
-      required: [operator, approvedAt]
+      required: [operator, operatorName, approvedAt]
       properties:
         operator:
           type: string
+          description: The id of the operator
+        operatorName:
+          type: [string, "null"]
         approvedAt:
           type: string
           format: date-time

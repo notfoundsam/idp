@@ -18,7 +18,8 @@ class OpsContractTest :
         val contract = OpenApiContract(File("../../contracts/openapi/ops.yaml"))
         val environment = OpsEnvironment()
         val application = runApplication<OpsApplication>(*environment.arguments)
-        val api = OpsClient(application.environment.getProperty("local.server.port")).also { it.login(environment.idp) }
+        val port = application.environment.getProperty("local.server.port")
+        val api = environment.signedIn(port, OPERATOR_EMAIL, OPERATOR_NAME)
 
         afterSpec { application.close() }
 
@@ -31,10 +32,7 @@ class OpsContractTest :
             return this
         }
 
-        val approver =
-            OpsClient(application.environment.getProperty("local.server.port")).also {
-                it.loginAs(environment.idp, APPROVER_EMAIL)
-            }
+        val approver = environment.signedIn(port, APPROVER_EMAIL, APPROVER_NAME)
         val requestTenant = "/api/requests/tenants"
         val request = "/api/requests/{id}"
 
@@ -70,6 +68,68 @@ class OpsContractTest :
                 setOf("contact")
             contract.requestSchema("POST", "$request/reject")["properties"].asMap().keys shouldBe setOf("reason")
             contract.queryParameters("GET", "/api/requests") shouldBe setOf("status")
+            contract.requestSchema("POST", "/api/session")["properties"].asMap().keys shouldBe
+                setOf("credentialId", "userHandle", "authenticatorData", "clientDataJson", "signature")
+            contract.requestSchema("POST", "/api/enrolment/options")["properties"].asMap().keys shouldBe setOf("token")
+            contract.requestSchema("POST", "/api/enrolment")["properties"].asMap().keys shouldBe
+                setOf("token", "attestationObject", "clientDataJson", "label")
+        }
+
+        test("an enrolment, a login, a step-up and a logout conform") {
+            val session = "/api/session"
+            val options = "/api/session/options"
+            val enrolment = "/api/enrolment"
+            val operator = environment.invite("contract@platform.example")
+            val browser = OpsClient(port)
+
+            browser.get(session).conforms("GET", session).status shouldBe 401
+            browser.post("$enrolment/options", """{"token":"unknown"}""").conforms("POST", "$enrolment/options").status shouldBe 422
+            browser.post("$enrolment/options", "{}").conforms("POST", "$enrolment/options").status shouldBe 400
+            val offered = browser.post("$enrolment/options", """{"token":"${operator.token}"}""").conforms("POST", "$enrolment/options")
+            offered.status shouldBe 200
+            browser.post(enrolment, """{"token":"${operator.token}"}""").conforms("POST", enrolment).status shouldBe 400
+            val attestation = browser.passkey.attestation(operator.token, offered.json())
+            browser.post(enrolment, attestation).conforms("POST", enrolment).status shouldBe 204
+            browser.post(enrolment, attestation).conforms("POST", enrolment).status shouldBe 422
+
+            val challenge = browser.post(options).conforms("POST", options).json()
+            val assertion = browser.passkey.assertion(challenge)
+            browser.post(session, """{"credentialId":"!"}""").conforms("POST", session).status shouldBe 400
+            browser.post(session, assertion).conforms("POST", session).status shouldBe 200
+            browser.post(session, assertion).conforms("POST", session).status shouldBe 422
+            browser.get(session).conforms("GET", session).status shouldBe 200
+            browser.post(session, browser.passkey.assertion(browser.post(options).json())).conforms("POST", session).status shouldBe 200
+            browser.cookies.remove(CSRF_COOKIE)
+            browser.post(options).conforms("POST", options).status shouldBe 403
+            browser.cookies.remove(CSRF_COOKIE)
+            browser.delete(session).conforms("DELETE", session).status shouldBe 403
+            browser.get(session)
+            browser.delete(session).conforms("DELETE", session).status shouldBe 204
+            browser.delete(session).conforms("DELETE", session).status shouldBe 204
+        }
+
+        test("a session whose operator was invited again ends as the contract says") {
+            val environmentPath = "/api/environment"
+            val ended = environment.signedIn(port)
+            val again = environment.signedIn(port)
+            val third = environment.signedIn(port)
+            val token = environment.invite("late@platform.example").token
+
+            ended
+                .get(environmentPath)
+                .conforms("GET", environmentPath)
+                .json()
+                .get("label")
+                .asString() shouldBe "test"
+            OpsClient(port).get(environmentPath).conforms("GET", environmentPath).status shouldBe 200
+            listOf(ended, again, third).forEach { environment.reenrol(it.operator) }
+
+            ended.get(environmentPath).conforms("GET", environmentPath).status shouldBe 401
+            again.post("/api/session/options").conforms("POST", "/api/session/options").status shouldBe 401
+            third.delete("/api/session").conforms("DELETE", "/api/session").status shouldBe 401
+            environment.signedIn(port).also { environment.reenrol(it.operator) }.run {
+                post("/api/enrolment/options", """{"token":"$token"}""").conforms("POST", "/api/enrolment/options").status shouldBe 401
+            }
         }
 
         test("a required field cannot be left out") {
@@ -220,8 +280,7 @@ class OpsContractTest :
         }
 
         test("a change without the CSRF token answers as the contract says") {
-            val forged = OpsClient(application.environment.getProperty("local.server.port"))
-            forged.login(environment.idp)
+            val forged = environment.signedIn(port)
             forged.get("/api/tenants/${UUID.randomUUID()}")
             forged.cookies.remove(CSRF_COOKIE)
 

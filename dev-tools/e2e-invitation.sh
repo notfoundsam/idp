@@ -6,7 +6,8 @@
 # address go first, so a test finds the new one. Mailpit keeps mail only until it is recreated, which this also covers. `globex` stays
 # on FREE with a user limit of 1, below the three admins it gets here, so a test finds it over the limit as after a downgrade, and
 # with the grant of its own address. That test erases `deputy@globex.test`, so it needs this run before each run. A request an earlier
-# run left pending is settled first, so it stops no request below.
+# run left pending is settled first, so it stops no request below. The operators of `ops` come from the `local-operators` command of
+# `worker`, which puts each address back to invited without passkeys, and `worker` mails each a new enrolment link.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -47,6 +48,15 @@ reinvite() {
   cli request-reinvite "$tenant" "$contact"
 }
 
+# The operators of the e2e specs of `ops`.
+local_operators() {
+  for email in "$@"; do
+    forget_mail "$email"
+  done
+  docker compose run --rm --no-deps -e SPRING_MAIN_BANNER_MODE=off -e LOGGING_LEVEL_ROOT=WARN \
+    worker java -jar /app/service.jar local-operators "$@"
+}
+
 reinvite_operator() {
   forget_mail "$1"
   cli reinvite-service-admin "$1"
@@ -85,3 +95,5 @@ reinvite_operator operator@ops-sso.test
 reinvite_operator outsider@ops-sso.test
 reinvite_operator onboarding@ops-sso.test
 reinvite_operator approver@ops-sso.test
+
+local_operators operator@ops.test onboarding@ops.test approver@ops.test

@@ -13,15 +13,14 @@ import {
   sessionCookie,
 } from './support/login'
 import { linkFromMail, mailIds } from './support/mail'
-import { OPS, OPS_LOGIN, OPS_SSO, opsApi, registerPasskey } from './support/ops'
-import { virtualAuthenticator } from './support/passkey'
+import { opsApi, signedInOperator } from './support/ops'
 import { authnRequest, samlResponseOf, serveAcs, type TestSp } from './support/saml'
 import { expect, test } from './support/test'
 
-/** An admin of the service tenant, invited anew before every run, who makes themselves an operator for this spec. */
-const OPERATOR = 'onboarding@ops-sso.test'
+/** An operator of `ops`, invited anew before every run by `dev-tools/e2e-invitation.sh`, whose display name is the address. */
+const OPERATOR = 'onboarding@ops.test'
 /** The second operator, who approves what the first requests, since nobody approves their own request. */
-const APPROVER = 'approver@ops-sso.test'
+const APPROVER = 'approver@ops.test'
 
 /** Letters outside hex, so no password of `newPassword` holds a word of the tenant. */
 const randomName = () => Array.from({ length: 10 }, () => 'ghjkmnpqrstvwxyz'.charAt(randomInt(16))).join('')
@@ -105,7 +104,6 @@ test.describe('a new tenant', () => {
   let operatorId = ''
   let approver: Page
   let approverId = ''
-  let opsSp = ''
   let testSp: TestSp = { entityId: '', acs: '' }
   let testSpId = ''
   /** Every request the spec submits, so one a failed test left pending is cancelled instead of approved by a later run. */
@@ -137,11 +135,6 @@ test.describe('a new tenant', () => {
       if (status === 'ACTIVE') await opsApi(operator, 'POST', `/api/tenants/${tenant.id}/suspend`)
       if (status === 'ACTIVE' || status === 'SUSPENDED') await opsApi(operator, 'POST', `/api/tenants/${tenant.id}/offboarding`)
     }
-    const assigned = [operatorId, approverId].filter((it) => it !== '')
-    if (opsSp !== '' && assigned.length > 0) {
-      await operator.goto(`${OPS_SSO}/console/`)
-      await api(operator, 'POST', `/api/admin/service-providers/${opsSp}/users/removal`, { userIds: assigned })
-    }
     for (const context of opened.splice(0)) await context.close()
   })
 
@@ -150,24 +143,8 @@ test.describe('a new tenant', () => {
    * entitlement request moves the second to the hub before anyone reaches it, so no `app` instance caches it on the free plan.
    */
   test('the operator requests the tenants, another approves them, and neither sees personal data of them', async ({ request }) => {
-    await virtualAuthenticator(operator)
-    await acceptInvitation(operator, request, OPERATOR)
-    await registerPasskey(operator)
-    operatorId = (await userIdOf(operator, OPERATOR)) ?? ''
-    await virtualAuthenticator(approver)
-    await acceptInvitation(approver, request, APPROVER)
-    await registerPasskey(approver)
-    approverId = (await userIdOf(operator, APPROVER)) ?? ''
-    const listed = JSON.parse((await api(operator, 'GET', '/api/admin/service-providers')).body) as {
-      serviceProviders: { id: string; entityId: string }[]
-    }
-    opsSp = listed.serviceProviders.find((it) => it.entityId.startsWith(OPS))?.id ?? ''
-    const assignment = await api(operator, 'POST', `/api/admin/service-providers/${opsSp}/users`, { userIds: [operatorId, approverId] })
-    expect(assignment.status).toBe(204)
-    for (const page of [operator, approver]) {
-      await page.goto(OPS_LOGIN)
-      await page.waitForURL(`${OPS}/`)
-    }
+    operatorId = await signedInOperator(operator, request, OPERATOR)
+    approverId = await signedInOperator(approver, request, APPROVER)
 
     const chosenOnFree = await opsApi(operator, 'POST', '/api/requests/tenants', {
       companyName: `Onboarding ${second.name}`,
@@ -196,7 +173,8 @@ test.describe('a new tenant', () => {
       expect(JSON.parse(waiting.body)).toMatchObject({
         kind: 'CREATE',
         status: 'PENDING',
-        author: OPERATOR,
+        author: operatorId,
+        authorName: OPERATOR,
         tenantId: null,
         contactMask: `***@${tenant.mailDomain}`,
         to: { plan, grants: [], overrides: {} },
@@ -210,7 +188,7 @@ test.describe('a new tenant', () => {
         subdomain: string
         tenantId: string
       }
-      expect(decided).toMatchObject({ status: 'APPROVED', decidedBy: APPROVER })
+      expect(decided).toMatchObject({ status: 'APPROVED', decidedBy: approverId, decidedByName: APPROVER })
       tenant.id = decided.tenantId
       if (tenant.subdomain === '') {
         expect(decided.subdomain).toMatch(GENERATED)
@@ -262,8 +240,8 @@ test.describe('a new tenant', () => {
     expect(JSON.parse((await opsApi(operator, 'GET', `/api/requests/${entitlements}`)).body)).toMatchObject({
       kind: 'ENTITLEMENTS',
       status: 'APPROVED',
-      author: OPERATOR,
-      decidedBy: APPROVER,
+      author: operatorId,
+      decidedBy: approverId,
       tenantId: second.id,
       from: { plan: 'FREE', grants: [], overrides: {} },
       to: { plan: 'HUB', grants: [], overrides: {} },
