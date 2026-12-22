@@ -12,6 +12,8 @@ internal const val REQUEST_CONTACT_FIELD = "tenant_requests.contact_ciphertext"
 private const val MAX_COMPANY_NAME_LENGTH = 200
 private const val MAX_CUSTOMER_REF_LENGTH = 100
 private const val MAX_REASON_LENGTH = 500
+private const val MAX_CONTACT_LENGTH = 254
+private val EMAIL = Regex("""[^@\s]+@[^@\s]+""")
 
 class InvalidRequest(
     message: String,
@@ -56,7 +58,7 @@ internal class SealedContact(
             requestId: UUID,
             cipher: FieldCipher,
         ): SealedContact {
-            requireContact(contact)
+            if (contact.length > MAX_CONTACT_LENGTH || !EMAIL.matches(contact)) throw InvalidRequest("A contact must be an email address")
             val ciphertext = cipher.encrypt(contact.toByteArray(), FieldContext(REQUEST_CONTACT_FIELD, requestId))
             return SealedContact(ciphertext, contact.substringAfter('@'))
         }

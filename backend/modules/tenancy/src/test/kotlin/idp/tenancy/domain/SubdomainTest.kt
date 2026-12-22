@@ -46,44 +46,6 @@ private const val ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
 
 class SubdomainTest :
     FunSpec({
-        context("of") {
-            listOf("acme", "a", "a1", "acme-corp", "1acme", "t-acme", "a--b", "a".repeat(63)).forEach { value ->
-                test("'$value' is valid") {
-                    Subdomain.of(value).value shouldBe value
-                }
-            }
-
-            listOf(
-                "",
-                "-acme",
-                "acme-",
-                "Acme",
-                "ac me",
-                "acme.evil",
-                "acme_corp",
-                "ácme",
-                "acme\n",
-                "xn--80ak6aa92e",
-                "a".repeat(64),
-            ).forEach { value ->
-                test("'${value.replace("\n", "\\n")}' is invalid") {
-                    shouldThrow<InvalidSubdomain> { Subdomain.of(value) }
-                }
-            }
-
-            listOf("ops", "ops-sso", "platform", "api", "www").forEach { value ->
-                test("'$value' is reserved") {
-                    shouldThrow<InvalidSubdomain> { Subdomain.of(value) }
-                }
-            }
-
-            listOf("admin", "login", "demo").forEach { value ->
-                test("'$value' is still free, as before chosen names") {
-                    Subdomain.of(value).value shouldBe value
-                }
-            }
-        }
-
         context("chosen") {
             listOf(
                 "abc" to "the shortest",
@@ -147,10 +109,9 @@ class SubdomainTest :
                 ALPHABET.toSet() shouldBe (('a'..'z') - setOf('l', 'o') + ('2'..'9')).toSet()
             }
 
-            test("is a valid DNS label, which no operator can choose") {
+            test("is never a name an operator can choose") {
                 val generated = Subdomain.generated(SecureRandom()).value
 
-                Subdomain.of(generated).value shouldBe generated
                 shouldThrow<InvalidSubdomain> { Subdomain.chosen(generated) }
             }
         }
@@ -160,6 +121,6 @@ class SubdomainTest :
         }
 
         test("the host is the subdomain under the base domain") {
-            Subdomain.of("acme").host("idp.test") shouldBe "acme.idp.test"
+            Subdomain.chosen("acme").host("idp.test") shouldBe "acme.idp.test"
         }
     })

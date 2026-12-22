@@ -1,26 +1,17 @@
 package idp.audience.operator
 
-import idp.audience.operator.application.command.ApproveApplication
 import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BootstrapServiceTenant
 import idp.audience.operator.application.command.CancelOffboarding
 import idp.audience.operator.application.command.CancelRequest
-import idp.audience.operator.application.command.ChangePlan
-import idp.audience.operator.application.command.ClearLimitOverride
-import idp.audience.operator.application.command.GrantFeature
 import idp.audience.operator.application.command.OffboardTenant
-import idp.audience.operator.application.command.OverrideLimit
 import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestAdminReinvite
 import idp.audience.operator.application.command.RequestEntitlements
 import idp.audience.operator.application.command.ResumeTenant
-import idp.audience.operator.application.command.RevokeFeature
-import idp.audience.operator.application.command.SubmitApplication
 import idp.audience.operator.application.command.SubmitTenantRequest
 import idp.audience.operator.application.command.SuspendTenant
-import idp.audience.operator.application.command.reinvite.ReinviteAdmin
-import idp.audience.operator.application.query.GetApplication
 import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.GetTenant
 import idp.audience.operator.application.query.ListRequests
@@ -47,20 +38,11 @@ object OperatorSecurityConfig : SecurityConfig {
 
     override val permissions: Map<KClass<out Message<*>>, Permission?> =
         mapOf(
-            SubmitApplication::class to MANAGE,
-            ApproveApplication::class to MANAGE,
             SuspendTenant::class to MANAGE,
             ResumeTenant::class to MANAGE,
             OffboardTenant::class to MANAGE,
             CancelOffboarding::class to MANAGE,
-            ReinviteAdmin::class to MANAGE,
-            ChangePlan::class to ENTITLEMENTS,
-            GrantFeature::class to ENTITLEMENTS,
-            RevokeFeature::class to ENTITLEMENTS,
-            OverrideLimit::class to ENTITLEMENTS,
-            ClearLimitOverride::class to ENTITLEMENTS,
             GetTenant::class to READ,
-            GetApplication::class to READ,
             BootstrapServiceTenant::class to BOOTSTRAP,
             ReinviteServiceTenantAdmin::class to BOOTSTRAP,
             SubmitTenantRequest::class to MANAGE,

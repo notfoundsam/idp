@@ -2,16 +2,12 @@ package idp.tenancy.domain
 
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.tenant.Entitlements
-import idp.sharedkernel.tenant.Feature
-import idp.sharedkernel.tenant.Limit
-import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.tenant.TenantStatus.ACTIVE
 import idp.sharedkernel.tenant.TenantStatus.APPROVED
 import idp.sharedkernel.tenant.TenantStatus.DELETED
 import idp.sharedkernel.tenant.TenantStatus.OFFBOARDING
 import idp.sharedkernel.tenant.TenantStatus.PROVISIONING
-import idp.sharedkernel.tenant.TenantStatus.REQUESTED
 import idp.sharedkernel.tenant.TenantStatus.SUSPENDED
 import java.time.Instant
 import java.util.UUID
@@ -47,8 +43,6 @@ internal class Tenant(
         private set
     var entitlements = entitlements
         private set
-
-    fun approve() = move(REQUESTED, to = APPROVED)
 
     fun startProvisioning() = move(APPROVED, to = PROVISIONING)
 
@@ -127,22 +121,6 @@ internal class Tenant(
         previousKekDestroyAfter = null
     }
 
-    fun changePlan(plan: Plan) = changeEntitlements { copy(plan = plan) }
-
-    fun grantFeature(feature: Feature) = changeEntitlements { copy(grants = grants + feature) }
-
-    fun revokeFeature(feature: Feature) = changeEntitlements { copy(grants = grants - feature) }
-
-    fun overrideLimit(
-        limit: Limit,
-        value: Long,
-    ) {
-        if (value < 0) throw ForbiddenTenantChange("A limit cannot be negative")
-        changeEntitlements { copy(overrides = overrides + (limit to value)) }
-    }
-
-    fun clearLimitOverride(limit: Limit) = changeEntitlements { copy(overrides = overrides - limit) }
-
     /** Plan, grants and overrides at once, as an approved request decided them. */
     fun replaceEntitlements(target: Entitlements) = changeEntitlements { target }
 
@@ -172,31 +150,13 @@ internal class Tenant(
     }
 
     companion object {
-        fun requested(
-            id: UUID,
-            name: String,
-            plan: Plan = Plan.FREE,
-        ): Tenant {
-            if (name.isBlank()) throw InvalidApplication("A tenant needs a name")
-            return Tenant(
-                id,
-                name,
-                REQUESTED,
-                version = 0,
-                provisioningStep = null,
-                kekUri = null,
-                offboardingAfter = null,
-                entitlements = Entitlements(plan),
-            )
-        }
-
         /** The tenant of an approved creation request, which already decided its entitlements. */
         fun approved(
             id: UUID,
             name: String,
             entitlements: Entitlements,
         ): Tenant {
-            if (name.isBlank()) throw InvalidApplication("A tenant needs a name")
+            if (name.isBlank()) throw InvalidRequest("A tenant needs a name")
             return Tenant(
                 id,
                 name,

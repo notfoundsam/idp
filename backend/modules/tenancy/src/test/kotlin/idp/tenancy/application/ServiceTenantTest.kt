@@ -15,7 +15,7 @@ class ServiceTenantTest :
             ServiceTenant.acsUrl("idp.test") shouldBe "https://ops.idp.test/login/saml2/sso/ops-sso"
         }
 
-        test("no tenant can apply for the host of ops") {
-            shouldThrow<InvalidSubdomain> { Subdomain.of("ops") }
+        test("no tenant can choose the host of ops") {
+            shouldThrow<InvalidSubdomain> { Subdomain.chosen("ops") }
         }
     })

@@ -1,27 +1,18 @@
 package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
-import idp.audience.operator.application.command.ApproveApplicationHandler
 import idp.audience.operator.application.command.ApproveRequestHandler
 import idp.audience.operator.application.command.BootstrapServiceTenantHandler
 import idp.audience.operator.application.command.CancelOffboardingHandler
 import idp.audience.operator.application.command.CancelRequestHandler
-import idp.audience.operator.application.command.ChangePlanHandler
-import idp.audience.operator.application.command.ClearLimitOverrideHandler
-import idp.audience.operator.application.command.GrantFeatureHandler
 import idp.audience.operator.application.command.OffboardTenantHandler
-import idp.audience.operator.application.command.OverrideLimitHandler
 import idp.audience.operator.application.command.ReinviteServiceTenantAdminHandler
 import idp.audience.operator.application.command.RejectRequestHandler
 import idp.audience.operator.application.command.RequestAdminReinviteHandler
 import idp.audience.operator.application.command.RequestEntitlementsHandler
 import idp.audience.operator.application.command.ResumeTenantHandler
-import idp.audience.operator.application.command.RevokeFeatureHandler
-import idp.audience.operator.application.command.SubmitApplicationHandler
 import idp.audience.operator.application.command.SubmitTenantRequestHandler
 import idp.audience.operator.application.command.SuspendTenantHandler
-import idp.audience.operator.application.command.reinvite.ReinviteAdminHandler
-import idp.audience.operator.application.query.GetApplicationHandler
 import idp.audience.operator.application.query.GetRequestHandler
 import idp.audience.operator.application.query.GetTenantHandler
 import idp.audience.operator.application.query.ListRequestsHandler
@@ -81,12 +72,6 @@ class OperatorConfiguration {
     fun operatorSecurityConfig(): SecurityConfig = OperatorSecurityConfig
 
     @Bean
-    fun submitApplicationHandler(tenancy: TenancyService) = SubmitApplicationHandler(tenancy)
-
-    @Bean
-    fun approveApplicationHandler(tenancy: TenancyService) = ApproveApplicationHandler(tenancy)
-
-    @Bean
     fun suspendTenantHandler(tenancy: TenancyService) = SuspendTenantHandler(tenancy)
 
     @Bean
@@ -99,24 +84,6 @@ class OperatorConfiguration {
     fun cancelOffboardingHandler(tenancy: TenancyService) = CancelOffboardingHandler(tenancy)
 
     @Bean
-    fun reinviteAdminHandler(tenancy: TenancyService) = ReinviteAdminHandler(tenancy)
-
-    @Bean
-    fun changePlanHandler(tenancy: TenancyService) = ChangePlanHandler(tenancy)
-
-    @Bean
-    fun grantFeatureHandler(tenancy: TenancyService) = GrantFeatureHandler(tenancy)
-
-    @Bean
-    fun revokeFeatureHandler(tenancy: TenancyService) = RevokeFeatureHandler(tenancy)
-
-    @Bean
-    fun overrideLimitHandler(tenancy: TenancyService) = OverrideLimitHandler(tenancy)
-
-    @Bean
-    fun clearLimitOverrideHandler(tenancy: TenancyService) = ClearLimitOverrideHandler(tenancy)
-
-    @Bean
     fun bootstrapServiceTenantHandler(tenancy: TenancyService) = BootstrapServiceTenantHandler(tenancy)
 
     @Bean
@@ -124,9 +91,6 @@ class OperatorConfiguration {
 
     @Bean
     fun getTenantHandler(tenancy: TenancyService) = GetTenantHandler(tenancy)
-
-    @Bean
-    fun getApplicationHandler(tenancy: TenancyService) = GetApplicationHandler(tenancy)
 
     @Bean
     fun submitTenantRequestHandler(tenancy: TenancyService) = SubmitTenantRequestHandler(tenancy)

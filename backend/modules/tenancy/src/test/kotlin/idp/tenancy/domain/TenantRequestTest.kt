@@ -108,7 +108,7 @@ class TenantRequestTest :
             }
 
             test("a contact that is not an email address is refused") {
-                shouldThrow<InvalidApplication> { creation(contact = "admin") }
+                shouldThrow<InvalidRequest> { creation(contact = "admin") }
             }
 
             test("a request needs an author") {
@@ -161,7 +161,7 @@ class TenantRequestTest :
             }
 
             test("a re-invite to an address that is not an email is refused") {
-                shouldThrow<InvalidApplication> {
+                shouldThrow<InvalidRequest> {
                     TenantRequest.reinvite(UUID.randomUUID(), "alice", UUID.randomUUID(), "nobody", cipher, NOW)
                 }
             }

@@ -10,16 +10,12 @@ import idp.sharedkernel.outbox.NewEvent
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
-import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantStatus
-import idp.tenancy.adapters.persistence.AdminReinvites
-import idp.tenancy.adapters.persistence.TenantApplications
 import idp.tenancy.adapters.persistence.TenantRequests
 import idp.tenancy.adapters.persistence.Tenants
-import idp.tenancy.domain.AdminReinvite
 import idp.tenancy.domain.Creation
 import idp.tenancy.domain.EntitlementChange
 import idp.tenancy.domain.InvalidRequest
@@ -30,7 +26,6 @@ import idp.tenancy.domain.StaleEntitlements
 import idp.tenancy.domain.Subdomain
 import idp.tenancy.domain.SubdomainTaken
 import idp.tenancy.domain.Tenant
-import idp.tenancy.domain.TenantApplication
 import idp.tenancy.domain.TenantRequest
 import org.jooq.DSLContext
 import java.security.SecureRandom
@@ -40,7 +35,6 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-private const val APPLICATION_SUBMITTED = "tenant.application.submitted"
 private const val APPROVED = "tenant.approved"
 private const val SUSPENDED = "tenant.suspended"
 private const val RESUMED = "tenant.resumed"
@@ -60,7 +54,7 @@ private const val SUBDOMAIN_TRIES = 5
 
 class TenancyNotFound(
     id: UUID,
-) : NotFound("No tenant or application $id")
+) : NotFound("No tenant $id")
 
 class ServiceTenantNotFound : NotFound("No service tenant")
 
@@ -103,13 +97,6 @@ data class TenantRequestView(
     val createdAt: Instant,
 )
 
-/** Not a data class: `toString` must not print the contact. */
-class NewApplication(
-    val companyName: String,
-    val subdomain: String,
-    val contact: String,
-)
-
 data class TenantView(
     val id: UUID,
     val name: String,
@@ -125,15 +112,6 @@ data class TenantView(
     /** Everything that must go to make the tenant's data unreadable, backups included. */
     val keks: List<String> get() = listOfNotNull(kekUri, previousKekUri)
 }
-
-data class TenantApplicationView(
-    val id: UUID,
-    val tenantId: UUID,
-    val companyName: String,
-    val subdomain: String,
-    val contactMask: String?,
-    val status: String,
-)
 
 data class TenantSite(
     val name: String,
@@ -160,8 +138,6 @@ class TenancyService(
     private val random: SecureRandom = SecureRandom(),
 ) {
     private val tenants = Tenants()
-    private val applications = TenantApplications()
-    private val reinvites = AdminReinvites()
     private val requests = TenantRequests()
 
     /** Nothing exists of the tenant until the request is approved, so a rejected or cancelled one leaves nothing behind. */
@@ -297,12 +273,6 @@ class TenancyService(
         return transaction.execute { dsl -> requests.list(dsl, wanted) }.map { it.view(requiredApprovals) }
     }
 
-    fun submit(
-        application: NewApplication,
-        actor: Actor.Operator,
-        ip: String? = null,
-    ): UUID = add(application.companyName, Subdomain.of(application.subdomain), application.contact, Plan.FREE, actor, ip)
-
     /**
      * The only way to the reserved name, so only the bootstrap of `ops` may call it. No operator can log in to approve before the
      * service tenant exists, so its request is approved by the bootstrap alone and `worker` provisions it like any other.
@@ -339,26 +309,6 @@ class TenancyService(
             BootstrappedServiceTenant(request.id, tenant.id)
         }
 
-    fun approve(
-        applicationId: UUID,
-        actor: Actor.Operator,
-        ip: String? = null,
-    ) {
-        transaction.execute { dsl ->
-            val application = applications.find(dsl, applicationId) ?: throw TenancyNotFound(applicationId)
-            val tenant = load(dsl, application.tenantId)
-            application.approve()
-            tenant.approve()
-            applications.saveStatus(dsl, application)
-            val version = tenants.save(dsl, tenant)
-            if (!tenants.addDomain(dsl, application.subdomain.host(baseDomain), tenant.id)) {
-                throw SubdomainTaken(application.subdomain.value)
-            }
-            publish(dsl, tenant, version, TenancyEvents.APPROVED)
-            audit.recordChange(AuditRecord(actor, APPROVED, AuditTarget.tenant(tenant.id), ip))
-        }
-    }
-
     fun suspend(
         tenantId: UUID,
         actor: Actor.Operator,
@@ -381,59 +331,6 @@ class TenancyService(
             tenants.save(dsl, tenant)
             audit.recordChange(AuditRecord(actor, RESUMED, AuditTarget.tenant(tenant.id), ip))
         }
-    }
-
-    fun changePlan(
-        tenantId: UUID,
-        plan: Plan,
-        actor: Actor.Operator,
-        ip: String? = null,
-    ) = changeEntitlements(tenantId, actor, ip, PLAN_CHANGED) {
-        val from = entitlements.plan
-        changePlan(plan)
-        mapOf("from" to from.name, "to" to plan.name)
-    }
-
-    fun grantFeature(
-        tenantId: UUID,
-        feature: Feature,
-        actor: Actor.Operator,
-        ip: String? = null,
-    ) = changeEntitlements(tenantId, actor, ip, FEATURE_GRANTED) {
-        grantFeature(feature)
-        mapOf("feature" to feature.name)
-    }
-
-    fun revokeFeature(
-        tenantId: UUID,
-        feature: Feature,
-        actor: Actor.Operator,
-        ip: String? = null,
-    ) = changeEntitlements(tenantId, actor, ip, FEATURE_GRANT_REVOKED) {
-        revokeFeature(feature)
-        mapOf("feature" to feature.name)
-    }
-
-    fun overrideLimit(
-        tenantId: UUID,
-        limit: Limit,
-        value: Long,
-        actor: Actor.Operator,
-        ip: String? = null,
-    ) = changeEntitlements(tenantId, actor, ip, LIMIT_OVERRIDDEN) {
-        val from = entitlements.limit(limit)
-        overrideLimit(limit, value)
-        mapOf("limit" to limit.name, "from" to (from?.toString() ?: UNLIMITED), "to" to value.toString())
-    }
-
-    fun clearLimitOverride(
-        tenantId: UUID,
-        limit: Limit,
-        actor: Actor.Operator,
-        ip: String? = null,
-    ) = changeEntitlements(tenantId, actor, ip, LIMIT_OVERRIDE_CLEARED) {
-        clearLimitOverride(limit)
-        mapOf("limit" to limit.name)
     }
 
     /** On a connection of its own, because a `worker` handler calls it inside a tenant transaction. */
@@ -488,25 +385,6 @@ class TenancyService(
             tenants.save(dsl, tenant.apply { deleteAgain() })
             true
         }
-
-    /** The operator names an address and learns nothing of the tenant: whether it holds that address stays inside `worker`. */
-    fun requestAdminReinvite(
-        tenantId: UUID,
-        contact: String,
-        actor: Actor.Operator,
-        ip: String? = null,
-    ) {
-        val reinvite = AdminReinvite.requested(UUID.randomUUID(), tenantId, contact, contacts)
-        transaction.execute { dsl ->
-            val tenant = load(dsl, tenantId).apply { ensureActive() }
-            reinvites.add(dsl, reinvite)
-            TenantContext.with(TenantContext(tenant.id, tenant.kekUri)) {
-                val event = NewEvent(TenancyEvents.REINVITE_AGGREGATE, reinvite.id, 0, TenancyEvents.ADMIN_REINVITE_REQUESTED)
-                outbox.publish(dsl, event)
-            }
-            audit.recordChange(AuditRecord(actor, TenancyEvents.ADMIN_REINVITE_REQUESTED, AuditTarget.tenant(tenant.id), ip))
-        }
-    }
 
     /** The contact of an applied re-invite request. Null once [eraseReinvite] ran, so a redelivered event ends here. */
     fun reinviteContact(requestId: UUID): String? =
@@ -569,8 +447,6 @@ class TenancyService(
 
     fun tenant(id: UUID): TenantView? = transaction.execute { dsl -> tenants.find(dsl, id)?.view() }
 
-    fun application(id: UUID): TenantApplicationView? = transaction.execute { dsl -> applications.find(dsl, id)?.view() }
-
     /** The first admin named in the tenant's creation request. Null once the tenant is active. */
     fun contact(tenantId: UUID): String? = transaction.execute { dsl -> requests.findCreationContact(dsl, tenantId) }?.contact(contacts)
 
@@ -581,27 +457,6 @@ class TenancyService(
             val host = tenants.domainOf(dsl, tenantId) ?: return@executeSeparately null
             TenantSite(tenant.name, host)
         }
-
-    private fun add(
-        companyName: String,
-        subdomain: Subdomain,
-        contact: String,
-        plan: Plan,
-        actor: Actor.Operator,
-        ip: String?,
-    ): UUID {
-        val tenant = Tenant.requested(UUID.randomUUID(), companyName, plan)
-        val application = TenantApplication.submitted(UUID.randomUUID(), tenant.id, companyName, subdomain, contact, contacts)
-        transaction.execute { dsl ->
-            if (applications.openFor(dsl, subdomain.value) || tenants.domainExists(dsl, subdomain.host(baseDomain))) {
-                throw SubdomainTaken(subdomain.value)
-            }
-            tenants.add(dsl, tenant)
-            applications.add(dsl, application)
-            audit.recordChange(AuditRecord(actor, APPLICATION_SUBMITTED, AuditTarget.tenant(tenant.id), ip))
-        }
-        return application.id
-    }
 
     private fun load(
         dsl: DSLContext,
@@ -773,27 +628,6 @@ class TenancyService(
         )
     }
 
-    /**
-     * Nothing evicts the tenant cache of `app`, so it serves the change once the cached entry expires. A change that changes nothing
-     * leaves the version, the outbox and the journal alone.
-     */
-    private fun changeEntitlements(
-        tenantId: UUID,
-        actor: Actor.Operator,
-        ip: String?,
-        action: String,
-        change: Tenant.() -> Map<String, String>,
-    ) {
-        transaction.execute { dsl ->
-            val tenant = load(dsl, tenantId)
-            val before = tenant.entitlements
-            val details = tenant.change()
-            if (tenant.entitlements == before) return@execute
-            publish(dsl, tenant, tenants.saveEntitlements(dsl, tenant, before), TenancyEvents.ENTITLEMENTS_CHANGED)
-            audit.recordChange(AuditRecord(actor, action, AuditTarget.tenant(tenant.id), ip, details))
-        }
-    }
-
     /** The publisher takes `tenant_id` from the context, and `ops` runs outside any tenant. */
     private fun publish(
         dsl: DSLContext,
@@ -820,6 +654,4 @@ class TenancyService(
             previousKekDestroyAfter,
             entitlements,
         )
-
-    private fun TenantApplication.view() = TenantApplicationView(id, tenantId, companyName, subdomain.value, contactMask, status.name)
 }

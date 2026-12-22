@@ -24,7 +24,6 @@ import idp.sharedkernel.testing.TestOpenBao
 import idp.tenancy.adapters.persistence.Tenants
 import idp.tenancy.domain.ForbiddenRequestChange
 import idp.tenancy.domain.ForbiddenTenantChange
-import idp.tenancy.domain.InvalidApplication
 import idp.tenancy.domain.InvalidRequest
 import idp.tenancy.domain.InvalidSubdomain
 import idp.tenancy.domain.PendingRequestExists
@@ -35,7 +34,6 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
-import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.date.shouldBeBetween
 import io.kotest.matchers.nulls.shouldBeNull
@@ -57,7 +55,6 @@ import java.util.concurrent.TimeUnit
 
 private const val BASE_DOMAIN = "idp.test"
 private const val CONTACT = "admin@acme.example"
-private const val MASK = "a***@acme.example"
 private const val KEK = "hcvault://tenant-key"
 private const val IP = "198.51.100.7"
 private val OPERATOR = Actor.Operator("alice")
@@ -136,7 +133,8 @@ private class Platform {
         subdomain: String? = null,
         target: Entitlements = Entitlements(Plan.FREE),
         service: TenancyService = ops,
-    ): UUID = service.submitCreation(TenantCreation("Acme", "CRM-1", subdomain, CONTACT, target), OPERATOR, IP)
+        contact: String = CONTACT,
+    ): UUID = service.submitCreation(TenantCreation("Acme", "CRM-1", subdomain, contact, target), OPERATOR, IP)
 
     fun requestOf(
         id: UUID,
@@ -162,18 +160,29 @@ private class Platform {
             Boolean::class.java,
         ) == true
 
-    fun submit(
-        subdomain: String = "acme",
-        contact: String = CONTACT,
-    ): UUID = ops.submit(NewApplication("Acme", subdomain, contact), OPERATOR)
-
-    fun tenantOf(application: UUID): UUID = ops.application(application).shouldNotBeNull().tenantId
-
+    /** A tenant from a creation request approved by another operator, with the chosen [subdomain]. */
     fun approved(subdomain: String = "acme"): UUID {
-        val application = submit(subdomain)
-        ops.approve(application, OPERATOR)
-        return tenantOf(application)
+        val request = requestCreation(subdomain, Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN)))
+        ops.approveRequest(request, BOB, 1)
+        return requestOf(request).tenantId.shouldNotBeNull()
     }
+
+    /** A tenant as the path before requests left it: a row of its own, without a creation request. */
+    fun withoutRequest(
+        status: TenantStatus = TenantStatus.APPROVED,
+        subdomain: String? = null,
+    ): UUID {
+        val id = UUID.randomUUID()
+        sql.update("INSERT INTO platform.tenants (id, name, status) VALUES (?, 'Other', ?)", id, status.name)
+        subdomain?.let { sql.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES (?, ?)", "$it.$BASE_DOMAIN", id) }
+        return id
+    }
+
+    /** Moves the entitlements of [tenant] through a request approved by another operator. */
+    fun entitle(
+        tenant: UUID,
+        target: Entitlements,
+    ) = ops.approveRequest(ops.requestEntitlements(tenant, target, OPERATOR), BOB, 1)
 
     /** A tenant from a creation request, approved by another operator, on FREE with a generated subdomain. */
     fun created(): UUID {
@@ -208,9 +217,6 @@ private class Platform {
         )
 
     fun actions(): List<String> = audit.changes.map { it.action }
-
-    fun ciphertext(application: UUID): ByteArray? =
-        sql.queryForObject("SELECT contact_ciphertext FROM platform.tenant_applications WHERE id = ?", ByteArray::class.java, application)
 }
 
 class TenancyServiceTest :
@@ -243,64 +249,7 @@ class TenancyServiceTest :
             }
         }
 
-        context("application") {
-            test("a submitted application holds a requested tenant") {
-                Platform().run {
-                    val application = submit()
-
-                    val view = ops.application(application).shouldNotBeNull()
-                    view.companyName shouldBe "Acme"
-                    view.subdomain shouldBe "acme"
-                    view.status shouldBe "SUBMITTED"
-                    statusOf(view.tenantId) shouldBe TenantStatus.REQUESTED
-                    ops.tenant(view.tenantId).shouldNotBeNull().name shouldBe "Acme"
-                    domainsOf(view.tenantId).shouldBeEmpty()
-                }
-            }
-
-            test("submitting is audited with the operator and the tenant") {
-                Platform().run {
-                    val tenant = tenantOf(submit())
-
-                    val record = audit.changes.single()
-                    record.actor shouldBe OPERATOR
-                    record.action shouldBe "tenant.application.submitted"
-                    record.target shouldBe AuditTarget.tenant(tenant)
-                }
-            }
-
-            test("the audit record does not carry the contact") {
-                Platform().run {
-                    submit()
-
-                    audit.changes
-                        .single()
-                        .details
-                        .toString() shouldNotContain "admin"
-                    audit.changes
-                        .single()
-                        .details
-                        .toString() shouldNotContain "acme.example"
-                }
-            }
-
-            test("a blank company name stores nothing") {
-                Platform().run {
-                    shouldThrow<InvalidApplication> { ops.submit(NewApplication(" ", "acme", CONTACT), OPERATOR) }
-
-                    sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 0
-                    sql.queryForObject("SELECT count(*) FROM platform.tenant_applications", Int::class.java) shouldBe 0
-                }
-            }
-
-            test("a reserved subdomain is rejected") {
-                Platform().run {
-                    shouldThrow<InvalidSubdomain> { submit("ops-sso") }
-
-                    audit.changes.shouldBeEmpty()
-                }
-            }
-
+        context("bootstrap of the service tenant") {
             test("the service tenant takes its reserved subdomain on HUB, is approved and asks worker to make it the IdP of ops") {
                 Platform().run {
                     val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId
@@ -390,22 +339,6 @@ class TenancyServiceTest :
                     statusOf(tenant) shouldBe TenantStatus.APPROVED
                 }
             }
-
-            test("a subdomain in an open application is taken") {
-                Platform().run {
-                    submit("acme")
-
-                    shouldThrow<SubdomainTaken> { submit("acme") }
-                }
-            }
-
-            test("a subdomain of an approved tenant is taken") {
-                Platform().run {
-                    approved("acme")
-
-                    shouldThrow<SubdomainTaken> { submit("acme") }
-                }
-            }
         }
 
         context("creation request") {
@@ -466,6 +399,17 @@ class TenancyServiceTest :
                     }
 
                     count("tenant_requests") shouldBe 0
+                }
+            }
+
+            test("refuses a blank company name and stores nothing") {
+                Platform().run {
+                    shouldThrow<InvalidRequest> {
+                        ops.submitCreation(TenantCreation(" ", null, null, CONTACT, Entitlements(Plan.FREE)), OPERATOR)
+                    }
+
+                    count("tenant_requests") shouldBe 0
+                    audit.changes.shouldBeEmpty()
                 }
             }
 
@@ -594,6 +538,19 @@ class TenancyServiceTest :
                 }
             }
 
+            test("its approval publishes one event with the tenant and its first version") {
+                Platform().run {
+                    val tenant = created()
+
+                    val event = sql.queryForMap("SELECT * FROM platform.outbox WHERE aggregate_id = ?", tenant)
+                    event["event_type"] shouldBe TenancyEvents.APPROVED
+                    event["aggregate_type"] shouldBe TenancyEvents.AGGREGATE
+                    event["aggregate_version"] shouldBe 0L
+                    event["tenant_id"] shouldBe tenant
+                    event["payload"].toString() shouldBe "{}"
+                }
+            }
+
             test("the approval and the creation are audited, the creation under the last approver with the request and its author") {
                 Platform().run {
                     val id = requestCreation()
@@ -715,7 +672,7 @@ class TenancyServiceTest :
             test("a subdomain claimed between submit and the last approval rolls the whole approval back") {
                 Platform().run {
                     val id = requestCreation("acme", custom)
-                    val claimed = approved("acme")
+                    val claimed = withoutRequest(TenantStatus.ACTIVE, "acme")
                     audit.changes.clear()
 
                     shouldThrow<SubdomainTaken> { ops.approveRequest(id, BOB, 1) }
@@ -826,8 +783,7 @@ class TenancyServiceTest :
             test("one approval applies it with one version bump, one event and a record per changed item") {
                 Platform().run {
                     val tenant = active()
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR)
+                    entitle(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS), mapOf(Limit.MAX_USERS to 7L)))
                     val version = ops.tenant(tenant).shouldNotBeNull().version
                     val published = events(tenant)
                     val target = Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN, Feature.OUTBOUND_SCIM))
@@ -926,7 +882,7 @@ class TenancyServiceTest :
                 Platform().run {
                     val tenant = active()
                     val id = requestEntitlements(tenant)
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    sql.update("INSERT INTO platform.tenant_feature_grants (tenant_id, feature) VALUES (?, 'GROUPS')", tenant)
                     val version = ops.tenant(tenant).shouldNotBeNull().version
                     audit.changes.clear()
 
@@ -944,11 +900,11 @@ class TenancyServiceTest :
             test("a target equal to the current state is refused") {
                 Platform().run {
                     val tenant = active()
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    entitle(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS)))
 
                     shouldThrow<InvalidRequest> { requestEntitlements(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS))) }
 
-                    requestsOf("ENTITLEMENTS") shouldBe 0
+                    requestsOf("ENTITLEMENTS") shouldBe 1
                 }
             }
 
@@ -1110,7 +1066,7 @@ class TenancyServiceTest :
                     shouldThrow<ForbiddenTenantChange> { requestReinvite(suspended) }
                     shouldThrow<ForbiddenTenantChange> { requestReinvite(approved("globex")) }
                     shouldThrow<TenancyNotFound> { requestReinvite(UUID.randomUUID()) }
-                    shouldThrow<InvalidApplication> { requestReinvite(active(), "not an address") }
+                    shouldThrow<InvalidRequest> { requestReinvite(active(), "not an address") }
 
                     requestsOf("REINVITE") shouldBe 0
                 }
@@ -1239,7 +1195,7 @@ class TenancyServiceTest :
 
                     shouldThrow<ForbiddenTenantChange> { ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR) }
                     provisioned(sql.queryForObject("SELECT id FROM platform.tenants", UUID::class.java)!!)
-                    shouldThrow<InvalidApplication> { ops.reinviteServiceTenantAdmin("not an address", OPERATOR) }
+                    shouldThrow<InvalidRequest> { ops.reinviteServiceTenantAdmin("not an address", OPERATOR) }
 
                     requestsOf("REINVITE") shouldBe 0
                     reinviteEvents().shouldBeEmpty()
@@ -1249,14 +1205,6 @@ class TenancyServiceTest :
         }
 
         context("contact") {
-            test("of an application is stored encrypted") {
-                Platform().run {
-                    val application = submit()
-
-                    ciphertext(application).shouldNotBeNull().decodeToString() shouldNotContain CONTACT
-                }
-            }
-
             test("is read by worker from the creation request of the tenant, with the platform key") {
                 Platform().run {
                     val tenant = created()
@@ -1266,11 +1214,8 @@ class TenancyServiceTest :
                 }
             }
 
-            test("of an application is masked at input, and ops cannot read the contact of a request back") {
+            test("cannot be read back by ops") {
                 Platform().run {
-                    val application = submit()
-
-                    ops.application(application).shouldNotBeNull().contactMask shouldBe MASK
                     shouldThrow<DataAccessException> { ops.contact(created()) }.message shouldContain "permission denied"
                 }
             }
@@ -1290,33 +1235,7 @@ class TenancyServiceTest :
 
             test("is none for a tenant without an approved creation request") {
                 Platform().run {
-                    worker.contact(approved()).shouldBeNull()
-                }
-            }
-
-            test("keeps no plaintext beside the mask") {
-                Platform().run {
-                    val application = submit()
-
-                    val columns = "company_name, requested_subdomain, contact_mask, status"
-                    sql
-                        .queryForMap("SELECT $columns FROM platform.tenant_applications WHERE id = ?", application)
-                        .toString() shouldNotContain CONTACT
-                }
-            }
-
-            test("the mask keeps one letter of the local part") {
-                Platform().run {
-                    ops.application(submit(contact = "x@acme.example")).shouldNotBeNull().contactMask shouldBe "x***@acme.example"
-                }
-            }
-
-            test("the mask does not depend on the length of the local part") {
-                Platform().run {
-                    val short = ops.application(submit("short", "ab@acme.example")).shouldNotBeNull()
-                    val long = ops.application(submit("long", "abcdefgh@acme.example")).shouldNotBeNull()
-
-                    short.contactMask shouldBe long.contactMask
+                    worker.contact(withoutRequest()).shouldBeNull()
                 }
             }
 
@@ -1332,14 +1251,16 @@ class TenancyServiceTest :
             ).forEach { contact ->
                 test("'${contact.take(20).replace("\n", "\\n")}' is rejected") {
                     Platform().run {
-                        shouldThrow<InvalidApplication> { submit(contact = contact) }
+                        shouldThrow<InvalidRequest> { requestCreation(contact = contact) }
+
+                        count("tenant_requests") shouldBe 0
                     }
                 }
             }
 
             test("a rejected contact does not appear in the error") {
                 Platform().run {
-                    shouldThrow<InvalidApplication> { submit(contact = "secret-person") }.message shouldNotContain "secret-person"
+                    shouldThrow<InvalidRequest> { requestCreation(contact = "secret-person") }.message shouldNotContain "secret-person"
                 }
             }
 
@@ -1412,98 +1333,13 @@ class TenancyServiceTest :
 
             test("a tenant without a creation request is not activated") {
                 Platform().run {
-                    val tenant = approved()
+                    val tenant = withoutRequest()
                     worker.startProvisioning(tenant)
                     worker.recordProvisioningStep(tenant, "keys", KEK)
 
                     shouldThrow<TenancyNotFound> { worker.activate(tenant) }
 
                     statusOf(tenant) shouldBe TenantStatus.PROVISIONING
-                }
-            }
-        }
-
-        context("approval") {
-            test("approves the tenant and the application and registers the domain") {
-                Platform().run {
-                    val application = submit()
-                    val tenant = tenantOf(application)
-
-                    ops.approve(application, OPERATOR)
-
-                    statusOf(tenant) shouldBe TenantStatus.APPROVED
-                    ops.application(application).shouldNotBeNull().status shouldBe "APPROVED"
-                    domainsOf(tenant).shouldContainExactly("acme.idp.test")
-                }
-            }
-
-            test("publishes one event with the tenant and its version") {
-                Platform().run {
-                    val tenant = approved()
-
-                    val event = sql.queryForMap("SELECT * FROM platform.outbox WHERE aggregate_id = ?", tenant)
-                    event["event_type"] shouldBe TenancyEvents.APPROVED
-                    event["aggregate_type"] shouldBe TenancyEvents.AGGREGATE
-                    event["aggregate_version"] shouldBe 1L
-                    event["tenant_id"] shouldBe tenant
-                    event["payload"].toString() shouldBe "{}"
-                }
-            }
-
-            test("is audited") {
-                Platform().run {
-                    val tenant = approved()
-
-                    actions().shouldContainExactly("tenant.application.submitted", "tenant.approved")
-                    audit.changes.last().actor shouldBe OPERATOR
-                    audit.changes.last().target shouldBe AuditTarget.tenant(tenant)
-                }
-            }
-
-            test("cannot repeat") {
-                Platform().run {
-                    val application = submit()
-                    ops.approve(application, OPERATOR)
-
-                    shouldThrow<ForbiddenTenantChange> { ops.approve(application, OPERATOR) }
-
-                    events(tenantOf(application)).shouldHaveSize(1)
-                }
-            }
-
-            test("of a missing application is an error") {
-                Platform().run {
-                    shouldThrow<TenancyNotFound> { ops.approve(UUID.randomUUID(), OPERATOR) }
-                }
-            }
-
-            test("rolls back everything when the domain went to another tenant") {
-                Platform().run {
-                    val application = submit()
-                    val tenant = tenantOf(application)
-                    val other = UUID.randomUUID()
-                    sql.update("INSERT INTO platform.tenants (id, name, status) VALUES (?, 'other', 'ACTIVE')", other)
-                    sql.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES ('acme.idp.test', ?)", other)
-
-                    shouldThrow<SubdomainTaken> { ops.approve(application, OPERATOR) }
-
-                    statusOf(tenant) shouldBe TenantStatus.REQUESTED
-                    ops.application(application).shouldNotBeNull().status shouldBe "SUBMITTED"
-                    events(tenant).shouldBeEmpty()
-                }
-            }
-
-            test("rolls back when the audit fails") {
-                Platform().run {
-                    val application = submit()
-                    val tenant = tenantOf(application)
-                    audit.failing = true
-
-                    shouldThrow<IllegalStateException> { ops.approve(application, OPERATOR) }
-
-                    statusOf(tenant) shouldBe TenantStatus.REQUESTED
-                    domainsOf(tenant).shouldBeEmpty()
-                    events(tenant).shouldBeEmpty()
                 }
             }
         }
@@ -1533,13 +1369,13 @@ class TenancyServiceTest :
                     worker.startProvisioning(tenant)
                     worker.recordProvisioningStep(tenant, "keys", KEK)
 
-                    worker.tenant(tenant).shouldNotBeNull().version shouldBe 3
+                    worker.tenant(tenant).shouldNotBeNull().version shouldBe 2
                 }
             }
 
-            test("a tenant that is not approved cannot start") {
+            test("a tenant still requested, as the path before requests stored it, cannot start") {
                 Platform().run {
-                    val tenant = tenantOf(submit())
+                    val tenant = withoutRequest(TenantStatus.REQUESTED)
 
                     shouldThrow<ForbiddenTenantChange> { worker.startProvisioning(tenant) }
                 }
@@ -1608,80 +1444,6 @@ class TenancyServiceTest :
             }
         }
 
-        context("a new invitation for an admin") {
-            fun Platform.request(tenant: UUID): UUID {
-                ops.requestAdminReinvite(tenant, CONTACT, OPERATOR, IP)
-                return sql.queryForObject("SELECT id FROM platform.admin_reinvites WHERE tenant_id = ?", UUID::class.java, tenant)!!
-            }
-
-            test("seals the address with the KEK of the platform") {
-                Platform().run {
-                    val tenant = active()
-
-                    val reinvite = request(tenant)
-
-                    val stored =
-                        sql.queryForObject(
-                            "SELECT contact_ciphertext FROM platform.admin_reinvites WHERE id = ?",
-                            ByteArray::class.java,
-                            reinvite,
-                        )!!
-                    String(stored, Charsets.ISO_8859_1) shouldNotContain CONTACT
-                }
-            }
-
-            test("publishes an event with IDs alone") {
-                Platform().run {
-                    val tenant = active()
-
-                    val reinvite = request(tenant)
-
-                    val event =
-                        sql.queryForMap(
-                            "SELECT aggregate_id, tenant_id, payload::text AS payload FROM platform.outbox WHERE event_type = ?",
-                            TenancyEvents.ADMIN_REINVITE_REQUESTED,
-                        )
-                    event["aggregate_id"] shouldBe reinvite
-                    event["tenant_id"] shouldBe tenant
-                    event["payload"].toString() shouldNotContain CONTACT
-                }
-            }
-
-            test("is audited under the operator, without the address") {
-                Platform().run {
-                    val tenant = active()
-                    audit.changes.clear()
-
-                    request(tenant)
-
-                    val record = audit.changes.single()
-                    record.action shouldBe "tenant.admin_reinvite_requested"
-                    record.actor shouldBe OPERATOR
-                    record.target shouldBe AuditTarget.tenant(tenant)
-                    record.ip shouldBe IP
-                    record.details.shouldBe(emptyMap())
-                }
-            }
-
-            test("is refused for a tenant that is not active") {
-                Platform().run {
-                    val tenant = active()
-                    ops.suspend(tenant, OPERATOR)
-
-                    shouldThrow<ForbiddenTenantChange> { ops.requestAdminReinvite(tenant, CONTACT, OPERATOR) }
-                }
-            }
-
-            test("is refused for a missing tenant and for a contact that is no address") {
-                Platform().run {
-                    val tenant = active()
-
-                    shouldThrow<TenancyNotFound> { ops.requestAdminReinvite(UUID.randomUUID(), CONTACT, OPERATOR) }
-                    shouldThrow<InvalidApplication> { ops.requestAdminReinvite(tenant, "not an address", OPERATOR) }
-                }
-            }
-        }
-
         context("operator address") {
             test("reaches the record of every action") {
                 Platform().run {
@@ -1698,7 +1460,7 @@ class TenancyServiceTest :
 
             test("is absent when the action came from no address") {
                 Platform().run {
-                    submit()
+                    ops.submitCreation(TenantCreation("Acme", null, null, CONTACT, Entitlements(Plan.FREE)), OPERATOR)
 
                     audit.changes
                         .single()
@@ -1913,18 +1675,9 @@ class TenancyServiceTest :
         }
 
         context("entitlements") {
-            val changes =
-                mapOf<String, TenancyService.(UUID) -> Unit>(
-                    "change the plan" to { changePlan(it, Plan.HUB, OPERATOR) },
-                    "grant a feature" to { grantFeature(it, Feature.GROUPS, OPERATOR) },
-                    "revoke a grant" to { revokeFeature(it, Feature.GROUPS, OPERATOR) },
-                    "override a limit" to { overrideLimit(it, Limit.MAX_USERS, 500, OPERATOR) },
-                    "clear a limit override" to { clearLimitOverride(it, Limit.MAX_USERS, OPERATOR) },
-                )
-
-            test("a new tenant starts on FREE") {
+            test("a new tenant starts on the plan of its request") {
                 Platform().run {
-                    val tenant = tenantOf(submit())
+                    val tenant = created()
 
                     planOf(tenant) shouldBe "FREE"
                     worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
@@ -1940,183 +1693,51 @@ class TenancyServiceTest :
                 }
             }
 
-            test("a plan change is stored, audited and published inside the tenant") {
-                Platform().run {
-                    val tenant = active()
-                    audit.changes.clear()
-
-                    ops.changePlan(tenant, Plan.HUB, OPERATOR, IP)
-
-                    planOf(tenant) shouldBe "HUB"
-                    worker.entitlements(tenant) shouldBe Entitlements(Plan.HUB)
-                    audit.changes.single() shouldBe
-                        AuditRecord(OPERATOR, "tenant.plan_changed", AuditTarget.tenant(tenant), IP, mapOf("from" to "FREE", "to" to "HUB"))
-                    events(tenant).last() shouldBe TenancyEvents.ENTITLEMENTS_CHANGED
-                    sql.queryForObject(
-                        "SELECT tenant_id FROM platform.outbox WHERE event_type = ?",
-                        UUID::class.java,
-                        TenancyEvents.ENTITLEMENTS_CHANGED,
-                    ) shouldBe tenant
-                }
-            }
-
             test("the view of a tenant carries its entitlements") {
                 Platform().run {
                     val tenant = active()
-                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 500, OPERATOR)
+                    val target = Entitlements(Plan.HUB, overrides = mapOf(Limit.MAX_USERS to 500L))
 
-                    ops.tenant(tenant).shouldNotBeNull().entitlements shouldBe
-                        Entitlements(Plan.HUB, setOf(Feature.GROUPS), mapOf(Limit.MAX_USERS to 500L))
+                    entitle(tenant, target)
+
+                    ops.tenant(tenant).shouldNotBeNull().entitlements shouldBe target
                 }
             }
 
             test("a downgrade goes back to FREE") {
                 Platform().run {
                     val tenant = active()
-                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
+                    entitle(tenant, Entitlements(Plan.HUB))
 
-                    ops.changePlan(tenant, Plan.FREE, OPERATOR)
+                    entitle(tenant, Entitlements(Plan.FREE))
+
                     worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
-
                     planOf(tenant) shouldBe "FREE"
-                }
-            }
-
-            test("a grant and its revocation are stored, audited and published") {
-                Platform().run {
-                    val tenant = active()
-                    audit.changes.clear()
-
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR, IP)
-                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
-                    worker.entitlements(tenant).has(Feature.GROUPS) shouldBe true
-
-                    ops.revokeFeature(tenant, Feature.GROUPS, OPERATOR, IP)
-                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
-                    worker.entitlements(tenant).has(Feature.GROUPS) shouldBe false
-
-                    audit.changes.map { it.action to it.details }.shouldContainExactly(
-                        "tenant.feature_granted" to mapOf("feature" to "GROUPS"),
-                        "tenant.feature_grant_revoked" to mapOf("feature" to "GROUPS"),
-                    )
-                    events(tenant).takeLast(2).shouldContainExactly(TenancyEvents.ENTITLEMENTS_CHANGED, TenancyEvents.ENTITLEMENTS_CHANGED)
-                }
-            }
-
-            test("an override up, down and cleared is stored and audited") {
-                Platform().run {
-                    val tenant = active()
-                    audit.changes.clear()
-
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 500, OPERATOR)
-                    worker.entitlements(tenant).limit(Limit.MAX_USERS) shouldBe 500
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 20, OPERATOR)
-                    worker.entitlements(tenant).limit(Limit.MAX_USERS) shouldBe 20
-
-                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR)
-                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
-                    worker.entitlements(tenant).limit(Limit.MAX_USERS) shouldBe 100
-
-                    audit.changes.map { it.action to it.details }.shouldContainExactly(
-                        "tenant.limit_overridden" to mapOf("limit" to "MAX_USERS", "from" to "100", "to" to "500"),
-                        "tenant.limit_overridden" to mapOf("limit" to "MAX_USERS", "from" to "500", "to" to "20"),
-                        "tenant.limit_override_cleared" to mapOf("limit" to "MAX_USERS"),
-                    )
                 }
             }
 
             test("an override of an unlimited plan records where it came from") {
                 Platform().run {
                     val tenant = active()
-                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
+                    entitle(tenant, Entitlements(Plan.HUB))
 
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 1_000, OPERATOR)
+                    entitle(tenant, Entitlements(Plan.HUB, overrides = mapOf(Limit.MAX_USERS to 1_000L)))
 
-                    audit.changes.last().details shouldBe mapOf("limit" to "MAX_USERS", "from" to "unlimited", "to" to "1000")
+                    audit.changes.last().details - "request_id" - "author" shouldBe
+                        mapOf("limit" to "MAX_USERS", "from" to "unlimited", "to" to "1000")
                 }
             }
 
-            test("a negative override is refused and stores nothing") {
+            test("a failing audit stores neither the approval nor the change") {
                 Platform().run {
                     val tenant = active()
-                    audit.changes.clear()
-
-                    shouldThrow<ForbiddenTenantChange> { ops.overrideLimit(tenant, Limit.MAX_USERS, -1, OPERATOR) }
-
-                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
-                    audit.changes.shouldBeEmpty()
-                }
-            }
-
-            test("a suspended tenant can change its plan") {
-                Platform().run {
-                    val tenant = active()
-                    ops.suspend(tenant, OPERATOR)
-
-                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
-                    worker.entitlements(tenant) shouldBe Entitlements(Plan.HUB)
-                }
-            }
-
-            test("each change bumps the version of the tenant and of its event") {
-                Platform().run {
-                    val tenant = active()
-                    val version = ops.tenant(tenant).shouldNotBeNull().version
-
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
-                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
-
-                    ops.tenant(tenant).shouldNotBeNull().version shouldBe version + 2
-                    sql.queryForList(
-                        "SELECT aggregate_version FROM platform.outbox WHERE event_type = ? ORDER BY aggregate_version",
-                        Long::class.java,
-                        TenancyEvents.ENTITLEMENTS_CHANGED,
-                    ) shouldBe listOf(version + 1, version + 2)
-                }
-            }
-
-            test("a change that changes nothing leaves the version, the outbox and the journal alone") {
-                Platform().run {
-                    val tenant = active()
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR)
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
-                    val version = ops.tenant(tenant).shouldNotBeNull().version
-                    val published = events(tenant)
-                    audit.changes.clear()
-
-                    ops.changePlan(tenant, Plan.FREE, OPERATOR)
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
-                    ops.revokeFeature(tenant, Feature.OUTBOUND_SCIM, OPERATOR)
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR)
-                    worker.entitlements(tenant).limit(Limit.MAX_USERS) shouldBe 7
-                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR)
-                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR)
-                    worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
-
-                    ops.tenant(tenant).shouldNotBeNull().version shouldBe version + 1
-                    events(tenant) shouldBe published + TenancyEvents.ENTITLEMENTS_CHANGED
-                    audit.changes.map { it.action }.shouldContainExactly("tenant.limit_override_cleared")
-                }
-            }
-
-            test("a change that changes nothing is still refused for the service tenant") {
-                Platform().run {
-                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId
-
-                    shouldThrow<ForbiddenTenantChange> { ops.changePlan(tenant, Plan.HUB, OPERATOR) }
-                }
-            }
-
-            test("a failing audit stores nothing") {
-                Platform().run {
-                    val tenant = active()
+                    val id = ops.requestEntitlements(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS)), OPERATOR)
                     audit.failing = true
 
-                    shouldThrow<IllegalStateException> { ops.grantFeature(tenant, Feature.GROUPS, OPERATOR) }
+                    shouldThrow<IllegalStateException> { ops.approveRequest(id, BOB, 1) }
 
                     audit.failing = false
+                    requestOf(id).approvals.shouldBeEmpty()
                     worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
                     events(tenant) shouldNotContain TenancyEvents.ENTITLEMENTS_CHANGED
                 }
@@ -2130,11 +1751,10 @@ class TenancyServiceTest :
                         "INSERT INTO platform.tenant_limit_overrides (tenant_id, limit_name, value) VALUES ('$tenant', 'MAX_PLANETS', 3)",
                     )
 
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    entitle(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS)))
                     worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE, setOf(Feature.GROUPS))
-                    ops.revokeFeature(tenant, Feature.GROUPS, OPERATOR)
-                    ops.overrideLimit(tenant, Limit.MAX_USERS, 7, OPERATOR)
-                    ops.clearLimitOverride(tenant, Limit.MAX_USERS, OPERATOR)
+                    entitle(tenant, Entitlements(Plan.FREE, overrides = mapOf(Limit.MAX_USERS to 7L)))
+                    entitle(tenant, Entitlements(Plan.FREE))
 
                     sql.queryForList("SELECT feature FROM platform.tenant_feature_grants", String::class.java) shouldBe listOf("TELEPATHY")
                     sql.queryForList("SELECT limit_name FROM platform.tenant_limit_overrides", String::class.java) shouldBe
@@ -2142,44 +1762,10 @@ class TenancyServiceTest :
                 }
             }
 
-            changes.forEach { (name, change) ->
-                test("$name is refused before the tenant is active, and leaves no trace") {
-                    Platform().run {
-                        val tenant = approved()
-                        audit.changes.clear()
-                        val before = events(tenant)
-
-                        shouldThrow<ForbiddenTenantChange> { ops.change(tenant) }
-
-                        worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
-                        audit.changes.shouldBeEmpty()
-                        events(tenant) shouldBe before
-                    }
-                }
-
-                test("$name is refused for the service tenant") {
-                    Platform().run {
-                        val tenant = serviceTenant()
-                        audit.changes.clear()
-
-                        shouldThrow<ForbiddenTenantChange> { ops.change(tenant) }
-
-                        planOf(tenant) shouldBe "HUB"
-                        audit.changes.shouldBeEmpty()
-                    }
-                }
-
-                test("$name of an unknown tenant is not found") {
-                    Platform().run {
-                        shouldThrow<TenancyNotFound> { ops.change(UUID.randomUUID()) }
-                    }
-                }
-            }
-
             test("are read from inside a tenant transaction, whose role cannot see platform") {
                 Platform().run {
                     val tenant = active()
-                    ops.grantFeature(tenant, Feature.GROUPS, OPERATOR)
+                    entitle(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS)))
                     TenantSchemaFactory(owner).create(tenant)
                     val transaction = TenantTransaction(database.pooled("worker_runtime"))
 
@@ -2229,7 +1815,6 @@ class TenancyServiceTest :
 
                     isService(tenant) shouldBe true
                     shouldThrow<ForbiddenTenantChange> { ops.requestEntitlements(tenant, Entitlements(Plan.FREE), OPERATOR) }
-                    shouldThrow<ForbiddenTenantChange> { ops.changePlan(tenant, Plan.FREE, OPERATOR) }
                 }
             }
 
@@ -2262,9 +1847,9 @@ class TenancyServiceTest :
                     val tenant = active()
                     val tenants = Tenants()
                     val stale = opsTransaction.execute { dsl -> tenants.find(dsl, tenant) }.shouldNotBeNull()
-                    ops.changePlan(tenant, Plan.HUB, OPERATOR)
+                    entitle(tenant, Entitlements(Plan.HUB))
                     val before = stale.entitlements
-                    stale.grantFeature(Feature.GROUPS)
+                    stale.replaceEntitlements(Entitlements(Plan.FREE, setOf(Feature.GROUPS)))
 
                     shouldThrow<VersionConflictException> {
                         opsTransaction.execute { dsl -> tenants.saveEntitlements(dsl, stale, before) }
@@ -2278,7 +1863,6 @@ class TenancyServiceTest :
         test("reads return nothing for an unknown id") {
             Platform().run {
                 ops.tenant(UUID.randomUUID()).shouldBeNull()
-                ops.application(UUID.randomUUID()).shouldBeNull()
                 worker.contact(UUID.randomUUID()).shouldBeNull()
             }
         }
