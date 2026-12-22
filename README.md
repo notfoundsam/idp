@@ -4,7 +4,7 @@ A multi-tenant SAML Identity Provider for B2B customers.
 
 - **Users** sign in through a Service Provider of their company or directly at the IdP, with a password, TOTP, recovery codes or a passkey, and manage their factors and sessions in the console.
 - **Tenant admins** manage the users of their tenant, its login policy, its Service Providers and who may use them, and read its audit journal. The plan of the tenant decides which of these they may change: on `FREE` they keep every protective action, on `HUB` they get every part. A paid action the plan lacks opens an explanation with the sales contact instead, and the Plan page shows what the plan includes. The pages speak English, Russian and Japanese.
-- **The operator** of the platform enters and approves tenants and sets their plans through a CLI and an API, and has no access to the data of a customer.
+- **The operator** of the platform requests tenants, their plans and new first admins through a CLI and an API, other operators approve each request through the API, and none of them has access to the data of a customer.
 
 Each tenant lives in a Postgres schema of its own, and its personal data is encrypted under a key of its own in a KMS. [ADR-001](docs/adr/001-record-architecture-decisions.md) gives the baseline.
 

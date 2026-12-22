@@ -35,13 +35,16 @@ Who may call which function, reach which data and read which field. A new messag
 | `admin` | `admin.signing_keys` | `TENANT_ADMIN` | List the SAML signing keys, start and complete a rotation | Completing needs a login at most 10 minutes old |
 | `admin` | `admin.audit` | `TENANT_ADMIN` | Read the journal of the tenant, whole or about one target | |
 | `admin` | `admin.entitlements` | `TENANT_ADMIN` | Read the plan, features and limits of the tenant with the count of its invited and active users, and the sales contact of the platform | Free, so the console hides what the plan lacks. It hides only: every paid message is checked on the bus |
-| `operator` | `tenants.read` | `Operator`, `OperatorCli` | Read a tenant and an application | |
-| `operator` | `tenants.manage` | `Operator`, `OperatorCli` | Submit and approve an application, suspend, resume, offboard, cancel offboarding, reinvite the admin | |
-| `operator` | `tenants.entitlements` | `Operator`, `OperatorCli` | Change the plan of a tenant, grant and revoke a feature, override a limit and clear the override | Only an active or suspended tenant, never the service tenant. No fresh login, like every operator action: the CLI has none |
-| `operator` | `tenants.bootstrap` | `OperatorCli` | Bootstrap the service tenant | The API never holds this role |
+| `operator` | `tenants.read` | `Operator`, `OperatorCli` | Read a tenant, list and read requests | At most 100 requests, newest first |
+| `operator` | `tenants.manage` | `Operator`, `OperatorCli` | Request a new tenant and the re-invite of an admin, cancel a request, suspend, resume, offboard, cancel offboarding | Only the author cancels, while the request is pending. A re-invite only for an active tenant. No fresh login, like every operator action: the CLI has none |
+| `operator` | `tenants.entitlements` | `Operator`, `OperatorCli` | Request a plan, grants and limit overrides for a tenant, the whole target state | Only an active or suspended tenant, never the service tenant, one pending request per tenant |
+| `operator` | `tenants.approve` | `Operator` | Approve and reject a request | Never by its author, each operator once. The N-th distinct approval, `idp.ops.required-approvals`, applies the request, and a rejection needs a reason. The CLI never holds this permission |
+| `operator` | `tenants.bootstrap` | `OperatorCli` | Bootstrap the service tenant, re-invite an admin of the service tenant at once, the break-glass | The API never holds this role. Neither needs an approval, and the break-glass reaches the service tenant alone |
 | SAML | none, outside the bus | anyone | AuthnRequest, resume, metadata | A Response goes only to a user assigned to the SP, checked after the login |
 
 Domain rules stand on top of permissions: the last active admin of a tenant cannot step down, be blocked or be erased, and MFA of `TENANT_ADMIN` cannot be switched off. At the service tenant `ops-sso` an admin cannot remove or reconfigure the SP `ops` or drop the passkeys of the policy, which `worker` set up: operators would be locked out of `ops`. Its signing key still rotates in the admin area, and the operator then replaces the metadata `ops` trusts, see [crypto-inventory.md](crypto-inventory.md). The service tenant keeps the plan `HUB` for good, so no operator can take from it what operators need to be invited and assigned.
+
+A tenant comes into being, changes its entitlements and gets a new first admin only through a request that operators other than its author approve, see [ADR-012](../adr/012-operator-requests-and-approvals.md). The CLI names its author by the AWS identity that starts it, so a person with that AWS access and an operator login can submit through the CLI and approve through the API under two names. This risk is accepted, because AWS access already reaches the database credentials of `ops`.
 
 ## Data
 
@@ -50,7 +53,7 @@ Domain rules stand on top of permissions: the last active admin of a tenant cann
 | Anonymous | The flow bound to their browser, the user named by a valid one-time token | Anything else |
 | `USER` | Their own factors and sessions. A message of `account` names no user, the handler takes the one of the session | Other users: a passkey or a session of someone else reads as missing |
 | `TENANT_ADMIN` | Every user of the tenant, themselves too, the policy, the SPs and their assignments, the signing keys, the journal of the tenant, its plan, features and limits with the count of invited and active users | Users and SPs of other tenants read as missing, a session of another tenant counts as none, and a list of users that names one of another tenant assigns nobody |
-| `Operator`, `OperatorCli` | `platform` only, under `ops_runtime`, with the plan, grants and limit overrides of each tenant | Tenant schemas and customer data |
+| `Operator`, `OperatorCli` | `platform` only, under `ops_runtime`, with the plan, grants and limit overrides of each tenant and the requests with their approvals | Tenant schemas, customer data and the ciphertext of a contact |
 | An SP | The NameID and the attributes released to it, for its assigned users | Everyone else and every attribute not released |
 | System | One tenant per transaction, under the role of its job | |
 
@@ -58,7 +61,7 @@ Domain rules stand on top of permissions: the last active admin of a tenant cann
 
 | Field | The user themselves | `TENANT_ADMIN` | Operator |
 |---|---|---|---|
-| Email | Yes, on the sessions page | On the card, and as a search term that must match whole. Never in a list | Never. The application contact only as a mask |
+| Email | Yes, on the sessions page | On the card, and as a search term that must match whole. Never in a list | Never. The contact of a request only as its domain, `***@<domain>`, until `worker` erases it |
 | Name | No API yet | On the card | Never |
 | Phone | No API yet | Never | Never |
 | Role, status | Their own role, on the sessions page, so the console shows the admin pages only to an admin | On the card and in a search hit | Never |
@@ -71,6 +74,7 @@ Domain rules stand on top of permissions: the last active admin of a tenant cann
 | Audit journal of the tenant | No | Every record: time, action, actor type and ID, target, IP and details. A record whose actor was erased keeps the fact without the IP and the details | Never. The operator journal only |
 | Policy | No | Yes | Never |
 | Tenant | No | No | Name, status, provisioning step, offboarding date |
+| Tenant request | No | No | Kind, status, author, tenant, company name, customer reference, subdomain, the entitlements at the submit and the target, the domain of the contact, the approvals with N, the decision and the reason of a rejection |
 | Plan, features, limits | No | Through `GET /api/admin/entitlements`: the plan, the features it gives with the grants, every limit, the count of invited and active users and the sales contact of the platform | Through `GET /api/tenants/{id}` and `cli tenant`: the plan, the grants, the overrides and the effective features and limits |
 
 The journal shows the IP and the details, because finding out who did what from where is what an admin reads it for, and the tenant is the controller of that data. Neither names anyone but the actor, see `AuditRecord`. The card leaves them out, since it is a summary that every look at a user opens.

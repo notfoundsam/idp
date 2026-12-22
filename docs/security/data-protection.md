@@ -12,7 +12,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 | Credentials | What proves a person or a browser | Password hashes, TOTP secrets, recovery codes, passkey public keys, session tokens, invitation, reset and email change tokens |
 | Personal data | What names or reaches a person of a customer | Email, name, phone, SP attributes, IP and User-Agent of a session, the login typed into a flow, IP and details of an audit record |
 | Customer configuration | What a tenant admin sets | Policies, SP registrations and their metadata, assignments to SPs |
-| Platform records | What the operator works with | Tenant names and subdomains, statuses, plans, feature grants and limit overrides, application contacts, the operator journal |
+| Platform records | What the operator works with | Tenant names and subdomains, statuses, plans, feature grants and limit overrides, tenant requests with their contacts, the operator journal |
 | Identifiers | Random IDs that name nothing by themselves | Tenant, user and SP IDs, outbox events, the erasure journal |
 
 ## Requirements
@@ -49,7 +49,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 
 ### Platform records
 
-- An application contact is encrypted with the platform KEK. `ops` sees only its mask, and `worker` erases it once the tenant is active. A contact for a new admin invitation is deleted after use.
+- The contact of a tenant request is encrypted with the platform KEK, and the row keeps its domain beside it. `ops` sees only the domain, and `worker` erases both, for a new tenant once it is active and for a re-invite once the invitation is sent. The request itself stays as history.
 - The operator journal is append-only for `ops` and holds no customer data.
 - Subdomains of deleted tenants stay taken, so no new tenant inherits the trust of SPs and users in an old host.
 

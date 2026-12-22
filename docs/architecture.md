@@ -49,6 +49,14 @@ SAML endpoints (`SsoEndpoint`, `ResumeEndpoint`, `MetadataEndpoint`) skip the bu
 
 Handlers and jobs call services directly, without the bus.
 
+## Tenant requests in `ops`
+
+1. **Submit:** an operator of the API or the CLI sends `SubmitTenantRequest`, `RequestEntitlements` or `RequestAdminReinvite`. `TenancyService` checks the rules, seals the contact with the platform KEK and writes a `PENDING` row of `platform.tenant_requests`, without touching a tenant.
+2. **Approve:** another operator of the API sends `ApproveRequest`, with the permission `tenants.approve` that the CLI lacks. `TenancyService.approveRequest` refuses the author and a second approval of one operator, bumps the version of the request and adds a row of `platform.tenant_request_approvals`.
+3. **Apply:** the approval that reaches N, `idp.ops.required-approvals`, applies the request in the same transaction: it creates the tenant in `APPROVED` and publishes `tenant.approved`, saves the entitlements and publishes `tenant.entitlements_changed`, or publishes `tenant.admin_reinvite_requested` under the request ID. From there `worker` provisions, serves or re-invites as for any event, and erases the contact of the request once it is used.
+
+Only `bootstrap` and the break-glass `reinvite-service-admin` of the CLI skip the approvals, both for the service tenant alone. Locally `approve-local`, a one-off run of the `worker` image in the `local` profile, approves as a second operator. [ADR-012](adr/012-operator-requests-and-approvals.md) gives the rules and the reasons.
+
 ## Frontend
 
 - **Apps:** `login` shows the sign-in and the pages of mail links in `AuthCard`, on the `CardPage` of `@idp/ui` that the signed-out page of the console shares. `console` shows the account and admin pages in `AppShell`, with a sidebar from 1024px and a drawer below. Each imports `@idp/ui/styles` and its own `layout.css`, the classes its pages lay out with, once in `main.ts`, and a layout lives in the app that uses it.
