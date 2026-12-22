@@ -39,6 +39,13 @@ internal class Operators {
         id: UUID,
     ): Operator? = dsl.selectFrom(OPERATORS).where(OPERATORS.ID.eq(id)).fetchOne(::toOperator)
 
+    /** The oldest first. Removed operators too, since records still name them. */
+    fun list(dsl: DSLContext): List<Operator> =
+        dsl
+            .selectFrom(OPERATORS)
+            .orderBy(OPERATORS.CREATED_AT, OPERATORS.ID)
+            .fetch(::toOperator)
+
     /** Holds the row to the end of the transaction, so changes of one operator's passkeys run one after the other. */
     fun lock(
         dsl: DSLContext,

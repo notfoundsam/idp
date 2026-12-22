@@ -308,6 +308,47 @@ class MailDispatcherTest :
             }
         }
 
+        context("a mail to a given address") {
+            val operator = UUID.randomUUID()
+            val operatorAddress = "grace@ops.test"
+
+            fun enrolment() =
+                AddressedMail(
+                    operatorAddress,
+                    operator,
+                    MailTemplate.OPERATOR_ENROLMENT,
+                    mapOf(
+                        "host" to "ops.idp.test",
+                        "link" to LINK,
+                    ),
+                )
+
+            test("goes to that address without asking for a tenant user") {
+                val recipients = Recipients()
+                CapturedLog().use { log ->
+                    dispatcher(recipients).send(enrolment())
+
+                    val mail = mailpit.messages().single()
+                    mail.to.shouldContainExactly(operatorAddress)
+                    mail.subject shouldBe "Enrol your passkey for ops.idp.test"
+                    recipients.asked.shouldBeEmpty()
+                    log.text shouldContain "sent to recipient $operator"
+                    log.text shouldNotContain operatorAddress
+                    log.text shouldNotContain TOKEN
+                }
+            }
+
+            test("fails by the recipient's ID alone when the SMTP server rejects it") {
+                mailpit.rejectRecipients()
+
+                val failure = shouldThrow<MailNotSent> { dispatcher().send(enrolment()) }
+
+                failure.message shouldContain "recipient $operator"
+                failure.message shouldNotContain operatorAddress
+                mailpit.messages().shouldBeEmpty()
+            }
+        }
+
         context("the default SMTP settings") {
             test("refuse a server without STARTTLS") {
                 worker(

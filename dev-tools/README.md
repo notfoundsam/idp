@@ -148,6 +148,12 @@ docker compose run --rm --no-deps ops java -jar /app/service.jar cli request-ent
 docker compose run --rm --no-deps worker java -jar /app/service.jar approve-local
 ```
 
+Local operators of `ops` come from another one-off run of `worker`. Each address becomes an invited operator, or one put back to invited with its passkeys and sessions gone, and the link to enrol a passkey lands in Mailpit. It runs only in the `local` profile:
+
+```bash
+docker compose run --rm --no-deps worker java -jar /app/service.jar local-operators ada@ops.test grace@ops.test
+```
+
 `app` serves a change within `idp.tenants.cache-ttl`, 30 seconds, and the console reads it on the next page load. `make test-e2e` expects `acme` on `HUB` without grants or overrides.
 
 The console names the sales contact on the Plan page and wherever it explains a Hub feature. `app` reads it from `SALES_CONTACT`, an `https:` or `mailto:` link, and does not start with any other value; without one the console shows no contact. Compose sets `mailto:sales@idp.test`, and another value in `.env` takes effect after `docker compose up -d app`.

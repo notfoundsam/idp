@@ -129,6 +129,17 @@ class LoggedInOperator(
     val authenticatedAt: Instant,
 )
 
+/** The address is shown in full, as in [OperatorChangeView]. */
+class OperatorView(
+    val id: UUID,
+    val displayName: String,
+    val email: String,
+    val status: String,
+    val invitedUntil: Instant?,
+    val addedVia: String,
+    val createdAt: Instant,
+)
+
 class OperatorPasskeyView(
     val id: UUID,
     val label: String?,
@@ -291,6 +302,15 @@ class OperatorsService(
             passkey.id
         }
     }
+
+    /** Every operator, removed ones included, the oldest first. */
+    fun operators(): List<OperatorView> =
+        transaction.execute { dsl ->
+            operators
+                .list(
+                    dsl,
+                ).map { OperatorView(it.id, it.displayName, it.email, it.status.name, it.invitedUntil, it.addedVia.name, it.createdAt) }
+        }
 
     /** The oldest first. */
     fun passkeysOf(operatorId: UUID): List<OperatorPasskeyView> =

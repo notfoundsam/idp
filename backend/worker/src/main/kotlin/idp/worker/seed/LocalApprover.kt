@@ -21,9 +21,6 @@ private const val SUCCESS = 0
 private const val REFUSED = 1
 private const val NOT_LOCAL = 2
 
-/** A deployed profile beside the local one still keeps it out. */
-private const val LOCAL_ONLY = "local & !prod & !staging"
-
 /**
  * The second operator of local scripts, who has no browser to log in to `ops` with: it approves every pending request as
  * `local-seed-approver`, like [LocalSeed] does, oldest first within each batch the capped list returns. It rejects a request it may not

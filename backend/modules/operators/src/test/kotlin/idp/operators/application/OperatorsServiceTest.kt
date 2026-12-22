@@ -201,6 +201,37 @@ class OperatorsServiceTest :
             OpsHost.of("idp.example") shouldBe "ops.idp.example"
         }
 
+        context("listing operators") {
+            test("shows every operator with its address and status, removed ones too, the oldest first") {
+                Accounts().run {
+                    val active = enrolled(Device())
+                    clock.offset = clock.offset.plusSeconds(1)
+                    val invited = invite("grace@ops.test", "Grace Hopper")
+                    clock.offset = clock.offset.plusSeconds(1)
+                    val removed = invite("alan@ops.test", "Alan Turing")
+                    remove(removed)
+
+                    val listed = worker.operators()
+
+                    listed.map { it.id } shouldContainExactly listOf(active, invited, removed)
+                    listed.map { it.status } shouldContainExactly
+                        listOf("ACTIVE", "INVITED", "REMOVED")
+                    listed[1].email shouldBe "grace@ops.test"
+                    listed[1].displayName shouldBe "Grace Hopper"
+                    listed[1].addedVia shouldBe "BREAK_GLASS"
+                    listed[1].invitedUntil shouldBe
+                        sql
+                            .queryForObject("SELECT invited_until FROM platform.operators WHERE id = ?", Timestamp::class.java, invited)!!
+                            .toInstant()
+                    listed[0].invitedUntil.shouldBeNull()
+                }
+            }
+
+            test("is empty before the first operator") {
+                Accounts().run { ops.operators().shouldBeEmpty() }
+            }
+        }
+
         context("issuing an enrolment") {
             test("stores only the hash of a 256-bit token, expiring with the invitation, and returns the address") {
                 Accounts().run {
