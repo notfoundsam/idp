@@ -96,6 +96,8 @@ The ALBs check the health of `app` and `ops` over HTTPS on the management port 8
 
 After a key rotation at the service tenant, store the new metadata and redeploy `ops` between starting and completing the rotation.
 
+`ops_required_approvals` of each environment, 1 by default, is how many distinct operators approve a tenant request, such as a new tenant, a plan change or a re-invite, before `ops` applies it. It reaches `ops` and the CLI as `OPS_REQUIRED_APPROVALS`, and `modules/app` refuses anything but a whole number from 1. Set it in `terraform.tfvars` once the environment has that many operators and apply: `ops` takes it with the next release, or at once with the input `full`, as Releases says.
+
 The output `one_off_tasks` names the family of each one-off task, whose latest revision the last release or rollback registered with its images. `recovery` is the exception: no release registers it, so before a recovery run apply the environment with `release` set to the image tag that `app` runs. A one-off task runs with its network from the same output and its arguments in `overrides`:
 
 ```bash

@@ -29,8 +29,9 @@ locals {
   }
 
   ops_environment = merge(var.services.ops.environment, local.shared_environment, local.pooled_database, local.telemetry, {
-    DB_USERNAME         = "ops_runtime"
-    TENANTS_BASE_DOMAIN = var.domain
+    DB_USERNAME            = "ops_runtime"
+    TENANTS_BASE_DOMAIN    = var.domain
+    OPS_REQUIRED_APPROVALS = tostring(var.ops_required_approvals)
   })
 
   migrator_environment = merge(var.services.migrator.environment, local.shared_environment, {

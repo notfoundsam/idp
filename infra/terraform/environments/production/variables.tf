@@ -69,6 +69,12 @@ variable "ops_client_cidrs" {
   default     = []
 }
 
+variable "ops_required_approvals" {
+  description = "Distinct operators who approve a tenant request, such as a new tenant or a plan change, before ops applies it."
+  type        = number
+  default     = 1
+}
+
 variable "desired_counts" {
   description = "Tasks of app, worker and ops. Each one left out keeps the default of modules/app."
   type = object({

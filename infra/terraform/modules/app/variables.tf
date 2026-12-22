@@ -244,6 +244,17 @@ variable "ops_client_cidrs" {
   }
 }
 
+variable "ops_required_approvals" {
+  description = "Distinct operators who approve a tenant request before ops applies it, OPS_REQUIRED_APPROVALS of ops and the CLI."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.ops_required_approvals >= 1 && floor(var.ops_required_approvals) == var.ops_required_approvals
+    error_message = "A whole number of operators, at least 1."
+  }
+}
+
 variable "desired_counts" {
   description = "Tasks of each service. ops keeps its sessions in memory, so its ALB keeps a browser on one task."
   type = object({
