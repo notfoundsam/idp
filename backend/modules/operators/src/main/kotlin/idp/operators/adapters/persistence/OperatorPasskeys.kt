@@ -56,6 +56,13 @@ internal class OperatorPasskeys {
             .where(OPERATOR_PASSKEYS.ID.eq(id), OPERATOR_PASSKEYS.OPERATOR_ID.eq(operatorId))
             .execute() == 1
 
+    fun deleteOf(
+        dsl: DSLContext,
+        operatorId: UUID,
+    ) {
+        dsl.deleteFrom(OPERATOR_PASSKEYS).where(OPERATOR_PASSKEYS.OPERATOR_ID.eq(operatorId)).execute()
+    }
+
     /** A counter of zero means the authenticator keeps none. Any other must grow, or two copies of the key are in use. */
     fun recordUse(
         dsl: DSLContext,

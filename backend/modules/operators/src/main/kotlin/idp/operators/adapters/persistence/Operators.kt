@@ -6,15 +6,20 @@ import idp.operators.domain.AddedVia
 import idp.operators.domain.Operator
 import idp.operators.domain.OperatorStatus
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
+/** Any constant does, as long as no other advisory lock of the platform database uses it. */
+private const val BREAK_GLASS_LOCK = 1_832_405_117L
+
 internal class Operators {
+    /** False when a non-removed operator already holds the address or the display name. */
     fun add(
         dsl: DSLContext,
         operator: Operator,
-    ) {
+    ): Boolean =
         dsl
             .insertInto(OPERATORS)
             .set(OPERATORS.ID, operator.id)
@@ -26,8 +31,8 @@ internal class Operators {
             .set(OPERATORS.ADDED_BY, operator.addedBy)
             .set(OPERATORS.ADDED_VIA, operator.addedVia.name)
             .set(OPERATORS.CREATED_AT, operator.createdAt.atOffset(ZoneOffset.UTC))
-            .execute()
-    }
+            .onConflictDoNothing()
+            .execute() == 1
 
     fun find(
         dsl: DSLContext,
@@ -62,6 +67,53 @@ internal class Operators {
                 OPERATORS.INVITED_UNTIL.gt(now.atOffset(ZoneOffset.UTC)),
             ).execute() == 1
 
+    /** Whether a non-removed operator holds the address or the display name, each compared without case. */
+    fun holdsName(
+        dsl: DSLContext,
+        email: String,
+        displayName: String,
+    ): Boolean =
+        dsl.fetchExists(
+            OPERATORS,
+            OPERATORS.STATUS.ne(OperatorStatus.REMOVED.name),
+            DSL.lower(OPERATORS.EMAIL).eq(email.lowercase()).or(DSL.lower(OPERATORS.DISPLAY_NAME).eq(displayName.lowercase())),
+        )
+
+    fun countActive(dsl: DSLContext): Int = dsl.fetchCount(OPERATORS, OPERATORS.STATUS.eq(OperatorStatus.ACTIVE.name))
+
+    fun countLiveInvitations(
+        dsl: DSLContext,
+        now: Instant,
+    ): Int =
+        dsl.fetchCount(
+            OPERATORS,
+            OPERATORS.STATUS.eq(OperatorStatus.INVITED.name),
+            OPERATORS.INVITED_UNTIL.gt(now.atOffset(ZoneOffset.UTC)),
+        )
+
+    /**
+     * Held until the transaction ends, so two runs of the break-glass cannot both count the last free place. Transaction-scoped, so it
+     * stays safe with PgBouncer in transaction mode.
+     */
+    fun lockBreakGlass(dsl: DSLContext) {
+        dsl.fetch("SELECT pg_advisory_xact_lock(?)", BREAK_GLASS_LOCK)
+    }
+
+    /** Back to [OperatorStatus.INVITED] with a new invitation. Every session ends. Returns the new version. */
+    fun reinvite(
+        dsl: DSLContext,
+        id: UUID,
+        invitedUntil: Instant,
+        now: Instant,
+    ): Long = changeStatus(dsl, id, OperatorStatus.INVITED, invitedUntil, now)
+
+    /** Frees the address and the display name. Every session ends. Returns the new version. */
+    fun remove(
+        dsl: DSLContext,
+        id: UUID,
+        now: Instant,
+    ): Long = changeStatus(dsl, id, OperatorStatus.REMOVED, invitedUntil = null, now)
+
     /** Every session that started until [now] ends at its next request. */
     fun endSessions(
         dsl: DSLContext,
@@ -75,6 +127,25 @@ internal class Operators {
             .where(OPERATORS.ID.eq(id))
             .execute()
     }
+
+    private fun changeStatus(
+        dsl: DSLContext,
+        id: UUID,
+        status: OperatorStatus,
+        invitedUntil: Instant?,
+        now: Instant,
+    ): Long =
+        checkNotNull(
+            dsl
+                .update(OPERATORS)
+                .set(OPERATORS.STATUS, status.name)
+                .set(OPERATORS.INVITED_UNTIL, invitedUntil?.atOffset(ZoneOffset.UTC))
+                .set(OPERATORS.SESSIONS_VALID_AFTER, now.atOffset(ZoneOffset.UTC))
+                .set(OPERATORS.VERSION, OPERATORS.VERSION.plus(1))
+                .where(OPERATORS.ID.eq(id))
+                .returningResult(OPERATORS.VERSION)
+                .fetchOne(OPERATORS.VERSION),
+        ) { "No operator $id" }
 
     private fun toOperator(row: OperatorsRecord) =
         Operator(

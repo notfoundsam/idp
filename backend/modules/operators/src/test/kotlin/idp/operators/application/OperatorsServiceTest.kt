@@ -24,6 +24,7 @@ import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
@@ -125,8 +126,8 @@ private class Accounts {
     val clock = MovableClock()
     val opsTransaction = PlatformTransaction(database.pooled("ops_runtime"))
     val workerTransaction = PlatformTransaction(database.pooled("worker_runtime"))
-    val ops = OperatorsService(opsTransaction, audit, clock)
-    val worker = OperatorsService(workerTransaction, audit, clock)
+    val ops = OperatorsService(opsTransaction, audit, OutboxPublisher(clock), clock)
+    val worker = OperatorsService(workerTransaction, audit, OutboxPublisher(clock), clock)
 
     fun invite(
         email: String = "ada@ops.test",
