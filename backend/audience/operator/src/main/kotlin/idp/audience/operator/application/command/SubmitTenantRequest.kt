@@ -39,7 +39,7 @@ class SubmitTenantRequestHandler(
                 Entitlements(message.plan, message.grants, message.overrides),
             ),
             operator(),
+            channel(),
             operatorIp(),
-            viaCli(),
         )
 }

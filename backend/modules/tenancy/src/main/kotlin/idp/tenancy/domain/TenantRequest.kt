@@ -50,7 +50,10 @@ internal class SealedContact(
     val ciphertext: ByteArray?,
     val domain: String?,
 ) {
-    override fun toString() = domain?.let { "***@$it" } ?: "erased"
+    /** What operators see of the address. Null once erased. */
+    val mask: String? get() = domain?.let { "***@$it" }
+
+    override fun toString() = mask ?: "erased"
 
     companion object {
         fun of(
@@ -105,6 +108,18 @@ internal class Reinvite(
     override val kind get() = RequestKind.REINVITE
 }
 
+/** Whether an approval added a row, and whether the request now applies. */
+internal enum class ApprovalOutcome(
+    val added: Boolean,
+    val applies: Boolean,
+) {
+    ADDED(added = true, applies = false),
+    ADDED_AND_APPLIES(added = true, applies = true),
+
+    /** Lowering the required number left a request with enough approvals, which nothing else would apply. */
+    REPEAT_APPLIES(added = false, applies = true),
+}
+
 /** Stored lowercased, so `Alice` and `alice` count once. */
 internal data class Approval(
     val operator: String,
@@ -145,22 +160,23 @@ internal class TenantRequest(
     val kind get() = payload.kind
 
     /**
-     * True when the request holds [required] approvals with this one, so the caller applies it in the same transaction. A repeated
-     * approval adds none, but applies a request that already holds enough after [required] was lowered, which nothing else would.
+     * A request that holds [required] approvals with this one applies, and the caller applies it in the same transaction. A repeated
+     * approval is refused unless the request already holds enough.
      */
     fun approve(
         operator: String,
         required: Int,
         now: Instant,
-    ): Boolean {
+    ): ApprovalOutcome {
         require(required >= 1) { "A request needs at least one approval" }
         ensureDecidable(operator, "approve")
         val name = operator.lowercase()
         val repeated = approved.any { it.operator == name }
         if (repeated && approved.size < required) throw ForbiddenRequestChange("$operator already approved request $id")
         if (!repeated) approved += Approval(name, now)
-        if (approved.size >= required) decide(RequestStatus.APPROVED, operator, now)
-        return status == RequestStatus.APPROVED
+        if (approved.size < required) return ApprovalOutcome.ADDED
+        decide(RequestStatus.APPROVED, operator, now)
+        return if (repeated) ApprovalOutcome.REPEAT_APPLIES else ApprovalOutcome.ADDED_AND_APPLIES
     }
 
     /** The bootstrap of `ops` creates the service tenant while no operator can log in to approve anything yet. */
@@ -206,7 +222,7 @@ internal class TenantRequest(
     fun cancel(
         operator: String,
         now: Instant,
-        viaCli: Boolean = false,
+        viaCli: Boolean,
     ) {
         ensurePending()
         if (!isAuthor(operator) && !(viaCli && this.viaCli)) throw ForbiddenRequestChange("Only the author cancels request $id")
@@ -256,7 +272,7 @@ internal class TenantRequest(
             target: Entitlements,
             cipher: FieldCipher,
             now: Instant,
-            viaCli: Boolean = false,
+            viaCli: Boolean,
         ): TenantRequest {
             val name = companyName.trim()
             if (name.isEmpty() || name.length > MAX_COMPANY_NAME_LENGTH) {
@@ -278,7 +294,7 @@ internal class TenantRequest(
             from: Entitlements,
             to: Entitlements,
             now: Instant,
-            viaCli: Boolean = false,
+            viaCli: Boolean,
         ): TenantRequest {
             requireTarget(to)
             if (from == to) throw InvalidRequest("Tenant $tenantId already has these entitlements")
@@ -292,7 +308,7 @@ internal class TenantRequest(
             contact: String,
             cipher: FieldCipher,
             now: Instant,
-            viaCli: Boolean = false,
+            viaCli: Boolean,
         ): TenantRequest = pending(id, author, viaCli, tenantId, Reinvite(SealedContact.of(contact, id, cipher)), now)
 
         private fun requireTarget(target: Entitlements) {

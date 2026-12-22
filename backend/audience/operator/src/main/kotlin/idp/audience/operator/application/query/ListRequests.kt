@@ -5,7 +5,7 @@ import idp.sharedkernel.bus.Query
 import idp.sharedkernel.bus.TransactionScope
 import idp.tenancy.application.TenancyService
 
-/** The newest 100, of one status or of all. */
+/** The newest, of one status or of all, up to the cap of the list. */
 data class ListRequests(
     val status: String?,
 ) : Query<List<RequestResponse>> {

@@ -9,6 +9,7 @@ import idp.audience.operator.application.command.RequestEntitlements
 import idp.audience.operator.application.command.SubmitTenantRequest
 import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.ListRequests
+import idp.audience.operator.application.query.RequestResponse
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -676,9 +677,32 @@ class OpsApiTest :
                 environment.audit().map { it["action"] } shouldBe listOf("access.denied")
             }
 
-            test("a command with a contact or a reason does not print it") {
+            test("a command with a contact or a reason does not print it, nor a request read back") {
+                val now = Instant.now()
+                val rejected =
+                    RequestResponse(
+                        UUID.randomUUID(),
+                        "CREATE",
+                        "REJECTED",
+                        OPERATOR_EMAIL,
+                        tenantId = null,
+                        "Acme",
+                        customerRef = null,
+                        "acme",
+                        REQUEST_MASK,
+                        from = null,
+                        to = null,
+                        approvals = emptyList(),
+                        requiredApprovals = 2,
+                        APPROVER_EMAIL,
+                        now,
+                        "secret reason",
+                        now,
+                    )
+
                 SubmitTenantRequest("Acme", null, null, CONTACT, Plan.FREE, emptySet(), emptyMap()).toString() shouldNotContain CONTACT
                 RejectRequest(UUID.randomUUID(), "secret reason").toString() shouldNotContain "secret reason"
+                rejected.toString() shouldNotContain "secret reason"
             }
         }
 

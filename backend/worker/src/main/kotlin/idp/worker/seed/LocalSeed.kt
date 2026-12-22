@@ -7,6 +7,7 @@ import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantStatus
+import idp.tenancy.application.RequestChannel
 import idp.tenancy.application.TenancyService
 import idp.tenancy.application.TenantCreation
 import org.springframework.beans.factory.annotation.Value
@@ -59,7 +60,7 @@ class LocalSeed(
     /** The service tenant, as the bootstrap of the CLI makes it, so `ops` has an IdP once `make up` returns. */
     private fun bootstrap(): UUID? =
         try {
-            operator.bootstrapServiceTenant("Platform", LOCAL_OPERATOR_CONTACT, LOCAL_AUTHOR).tenantId
+            operator.bootstrapServiceTenant("Platform", LOCAL_OPERATOR_CONTACT, LOCAL_AUTHOR, RequestChannel.CLI).tenantId
         } catch (_: DomainRuleViolation) {
             null
         }
@@ -73,7 +74,7 @@ class LocalSeed(
             platform.execute {
                 val name = subdomain.replaceFirstChar { it.uppercase() }
                 val creation = TenantCreation(name, null, subdomain, "admin@$subdomain.test", entitlements)
-                val request = operator.submitCreation(creation, LOCAL_AUTHOR)
+                val request = operator.submitCreation(creation, LOCAL_AUTHOR, RequestChannel.API)
                 operator.approveRequest(request, LOCAL_APPROVER, LOCAL_REQUIRED_APPROVALS)
                 checkNotNull(operator.request(request)?.tenantId)
             }

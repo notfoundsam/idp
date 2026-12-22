@@ -16,6 +16,7 @@ import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestMailpit
 import idp.sharedkernel.testing.shutdownBudget
 import idp.sharedkernel.throttle.RateLimiter
+import idp.tenancy.application.RequestChannel
 import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
 import idp.tenancy.application.TenantCreation
@@ -181,7 +182,7 @@ class WorkerApplicationTest :
 
         "an approved tenant becomes active through the outbox" {
             val operator = environment.operatorService()
-            val request = operator.submitCreation(creation(), Actor.Operator("alice"))
+            val request = operator.submitCreation(creation(), Actor.Operator("alice"), RequestChannel.API)
 
             runApplication<WorkerApplication>(*arguments).use { context ->
                 operator.approveRequest(request, Actor.Operator("bob"), 1)
@@ -199,7 +200,7 @@ class WorkerApplicationTest :
         "the first admin of an approved tenant gets the invitation through the beans of worker" {
             val isolated = WorkerEnvironment()
             val operator = isolated.operatorService()
-            val request = operator.submitCreation(creation(), Actor.Operator("alice"))
+            val request = operator.submitCreation(creation(), Actor.Operator("alice"), RequestChannel.API)
             val mailpit = TestMailpit.start()
 
             mailpit.use {

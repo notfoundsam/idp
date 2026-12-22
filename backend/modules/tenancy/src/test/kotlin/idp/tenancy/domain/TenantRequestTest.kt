@@ -46,6 +46,7 @@ private fun creation(
     target,
     cipher,
     NOW,
+    viaCli = false,
 )
 
 /** Every state test starts from one, so it needs no key. */
@@ -63,7 +64,7 @@ private fun decided(status: RequestStatus): TenantRequest =
             RequestStatus.PENDING -> Unit
             RequestStatus.APPROVED -> approve("bob", required = 1, NOW)
             RequestStatus.REJECTED -> reject("bob", "not a customer", NOW)
-            RequestStatus.CANCELLED -> cancel("Alice", NOW)
+            RequestStatus.CANCELLED -> cancel("Alice", NOW, viaCli = false)
         }
     }
 
@@ -84,6 +85,7 @@ class TenantRequestTest :
                 payload.customerRef shouldBe "CRM-42"
                 payload.contact.domain shouldBe "acme.example"
                 payload.contact.toString() shouldBe "***@acme.example"
+                payload.contact.mask shouldBe "***@acme.example"
                 RequestContact(request.id, request.kind, null, request.status, payload.contact.ciphertext).contact(cipher) shouldBe CONTACT
             }
 
@@ -137,6 +139,7 @@ class TenantRequestTest :
                         FREE,
                         Entitlements(Plan.HUB, grants = setOf(Feature.GROUPS)),
                         NOW,
+                        viaCli = false,
                     )
                 }
             }
@@ -146,7 +149,15 @@ class TenantRequestTest :
 
                 shouldThrow<InvalidRequest> { creation(target = negative) }
                 shouldThrow<InvalidRequest> {
-                    TenantRequest.entitlementChange(UUID.randomUUID(), "alice", UUID.randomUUID(), Entitlements(Plan.HUB), negative, NOW)
+                    TenantRequest.entitlementChange(
+                        UUID.randomUUID(),
+                        "alice",
+                        UUID.randomUUID(),
+                        Entitlements(Plan.HUB),
+                        negative,
+                        NOW,
+                        viaCli = false,
+                    )
                 }
             }
 
@@ -154,7 +165,16 @@ class TenantRequestTest :
                 val zero = Entitlements(Plan.FREE, overrides = mapOf(Limit.MAX_USERS to 0))
 
                 (creation(target = zero).payload as Creation).target shouldBe zero
-                TenantRequest.entitlementChange(UUID.randomUUID(), "alice", UUID.randomUUID(), FREE, zero, NOW).payload shouldBe
+                TenantRequest
+                    .entitlementChange(
+                        UUID.randomUUID(),
+                        "alice",
+                        UUID.randomUUID(),
+                        FREE,
+                        zero,
+                        NOW,
+                        viaCli = false,
+                    ).payload shouldBe
                     EntitlementChange(FREE, zero)
             }
 
@@ -162,7 +182,7 @@ class TenantRequestTest :
                 val tenant = UUID.randomUUID()
                 val to = Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN), mapOf(Limit.MAX_USERS to 5))
 
-                val request = TenantRequest.entitlementChange(UUID.randomUUID(), "alice", tenant, FREE, to, NOW)
+                val request = TenantRequest.entitlementChange(UUID.randomUUID(), "alice", tenant, FREE, to, NOW, viaCli = false)
 
                 request.kind shouldBe RequestKind.ENTITLEMENTS
                 request.tenantId shouldBe tenant
@@ -171,12 +191,12 @@ class TenantRequestTest :
 
             test("an entitlement change to the current state is refused") {
                 shouldThrow<InvalidRequest> {
-                    TenantRequest.entitlementChange(UUID.randomUUID(), "alice", UUID.randomUUID(), FREE, FREE, NOW)
+                    TenantRequest.entitlementChange(UUID.randomUUID(), "alice", UUID.randomUUID(), FREE, FREE, NOW, viaCli = false)
                 }
             }
 
             test("a re-invite seals its contact") {
-                val request = TenantRequest.reinvite(UUID.randomUUID(), "alice", UUID.randomUUID(), CONTACT, cipher, NOW)
+                val request = TenantRequest.reinvite(UUID.randomUUID(), "alice", UUID.randomUUID(), CONTACT, cipher, NOW, viaCli = false)
 
                 request.kind shouldBe RequestKind.REINVITE
                 val contact = request.payload.shouldBeInstanceOf<Reinvite>().contact
@@ -187,13 +207,13 @@ class TenantRequestTest :
 
             test("a re-invite to an address that is not an email is refused") {
                 shouldThrow<InvalidRequest> {
-                    TenantRequest.reinvite(UUID.randomUUID(), "alice", UUID.randomUUID(), "nobody", cipher, NOW)
+                    TenantRequest.reinvite(UUID.randomUUID(), "alice", UUID.randomUUID(), "nobody", cipher, NOW, viaCli = false)
                 }
             }
 
             test("no class that holds a contact prints it") {
                 val created = creation()
-                val reinvite = TenantRequest.reinvite(UUID.randomUUID(), "alice", UUID.randomUUID(), CONTACT, cipher, NOW)
+                val reinvite = TenantRequest.reinvite(UUID.randomUUID(), "alice", UUID.randomUUID(), CONTACT, cipher, NOW, viaCli = false)
 
                 listOf(created, created.payload, (created.payload as Creation).contact, reinvite, reinvite.payload).forEach {
                     it.toString() shouldNotContain "first.admin"
@@ -202,6 +222,7 @@ class TenantRequestTest :
 
             test("an erased contact reads as none") {
                 SealedContact(null, null).toString() shouldBe "erased"
+                SealedContact(null, null).mask.shouldBeNull()
                 RequestContact(UUID.randomUUID(), RequestKind.REINVITE, UUID.randomUUID(), RequestStatus.APPROVED, null)
                     .contact(cipher)
                     .shouldBeNull()
@@ -212,7 +233,7 @@ class TenantRequestTest :
             test("the only approval needed applies the request") {
                 val request = pending()
 
-                request.approve("bob", required = 1, NOW) shouldBe true
+                request.approve("bob", required = 1, NOW) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
 
                 request.status shouldBe RequestStatus.APPROVED
                 request.decidedBy shouldBe "bob"
@@ -223,11 +244,11 @@ class TenantRequestTest :
             test("three approvals are needed when three are required") {
                 val request = pending()
 
-                request.approve("bob", required = 3, NOW) shouldBe false
-                request.approve("carol", required = 3, NOW) shouldBe false
+                request.approve("bob", required = 3, NOW) shouldBe ApprovalOutcome.ADDED
+                request.approve("carol", required = 3, NOW) shouldBe ApprovalOutcome.ADDED
                 request.status shouldBe RequestStatus.PENDING
                 request.decidedBy.shouldBeNull()
-                request.approve("dave", required = 3, LATER) shouldBe true
+                request.approve("dave", required = 3, LATER) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
 
                 request.status shouldBe RequestStatus.APPROVED
                 request.decidedBy shouldBe "dave"
@@ -239,7 +260,7 @@ class TenantRequestTest :
                 val request = pending()
                 request.approve("bob", required = 3, NOW)
 
-                request.approve("carol", required = 1, NOW) shouldBe true
+                request.approve("carol", required = 1, NOW) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
             }
 
             listOf("Alice", "alice", "ALICE").forEach { name ->
@@ -266,7 +287,7 @@ class TenantRequestTest :
                 val request = pending()
                 request.approve("bob", required = 2, NOW)
 
-                request.approve("Bob", required = 1, LATER) shouldBe true
+                request.approve("Bob", required = 1, LATER) shouldBe ApprovalOutcome.REPEAT_APPLIES
 
                 request.status shouldBe RequestStatus.APPROVED
                 request.decidedBy shouldBe "Bob"
@@ -326,7 +347,7 @@ class TenantRequestTest :
             test("the author cancels, whatever the case of the name") {
                 val request = pending(author = "Alice")
 
-                request.cancel("alice", NOW)
+                request.cancel("alice", NOW, viaCli = false)
 
                 request.status shouldBe RequestStatus.CANCELLED
                 request.decidedBy shouldBe "alice"
@@ -336,7 +357,7 @@ class TenantRequestTest :
             test("nobody else cancels") {
                 val request = pending(author = "Alice")
 
-                shouldThrow<ForbiddenRequestChange> { request.cancel("bob", NOW) }
+                shouldThrow<ForbiddenRequestChange> { request.cancel("bob", NOW, viaCli = false) }
 
                 request.status shouldBe RequestStatus.PENDING
             }
@@ -356,8 +377,8 @@ class TenantRequestTest :
                 val ofCli = pending(author = FIRST_RUN, viaCli = true)
 
                 shouldThrow<ForbiddenRequestChange> { ofApi.cancel(LATER_RUN, NOW, viaCli = true) }
-                shouldThrow<ForbiddenRequestChange> { ofCli.cancel(LATER_RUN, NOW) }
-                shouldThrow<ForbiddenRequestChange> { ofCli.cancel("bob", NOW) }
+                shouldThrow<ForbiddenRequestChange> { ofCli.cancel(LATER_RUN, NOW, viaCli = false) }
+                shouldThrow<ForbiddenRequestChange> { ofCli.cancel("bob", NOW, viaCli = false) }
 
                 ofApi.status shouldBe RequestStatus.PENDING
                 ofCli.status shouldBe RequestStatus.PENDING
@@ -371,7 +392,7 @@ class TenantRequestTest :
 
                     shouldThrow<ForbiddenRequestChange> { request.approve("carol", required = 1, LATER) }
                     shouldThrow<ForbiddenRequestChange> { request.reject("carol", "late", LATER) }
-                    shouldThrow<ForbiddenRequestChange> { request.cancel("Alice", LATER) }
+                    shouldThrow<ForbiddenRequestChange> { request.cancel("Alice", LATER, viaCli = false) }
 
                     request.status shouldBe status
                     request.decidedAt shouldBe NOW
@@ -391,6 +412,7 @@ class TenantRequestTest :
                     Entitlements(Plan.HUB),
                     cipher,
                     NOW,
+                    viaCli = false,
                 )
 
             test("approves the request of the service tenant without approvals") {
@@ -417,7 +439,7 @@ class TenantRequestTest :
             }
 
             test("refuses a decided request") {
-                val request = bootstrap().apply { cancel("cli", NOW) }
+                val request = bootstrap().apply { cancel("cli", NOW, viaCli = false) }
 
                 shouldThrow<ForbiddenRequestChange> { request.approveAsBootstrap("cli", LATER) }
 
@@ -431,7 +453,7 @@ class TenantRequestTest :
                 id: UUID = UUID.randomUUID(),
             ) = Tenant(id, "Platform", TenantStatus.ACTIVE, 1, null, null, null, service = service)
 
-            fun reinvite(tenant: Tenant) = TenantRequest.reinvite(UUID.randomUUID(), "cli", tenant.id, CONTACT, cipher, NOW)
+            fun reinvite(tenant: Tenant) = TenantRequest.reinvite(UUID.randomUUID(), "cli", tenant.id, CONTACT, cipher, NOW, viaCli = false)
 
             test("approves a re-invite to the service tenant without approvals") {
                 val service = tenant(service = true)
@@ -458,7 +480,7 @@ class TenantRequestTest :
                 val service = tenant(service = true)
                 val elsewhere = reinvite(tenant(service = false))
                 val change =
-                    TenantRequest.entitlementChange(UUID.randomUUID(), "cli", service.id, FREE, Entitlements(Plan.HUB), NOW)
+                    TenantRequest.entitlementChange(UUID.randomUUID(), "cli", service.id, FREE, Entitlements(Plan.HUB), NOW, viaCli = false)
 
                 shouldThrow<ForbiddenRequestChange> { elsewhere.approveAsBreakGlass("cli", service, LATER) }
                 shouldThrow<ForbiddenRequestChange> { change.approveAsBreakGlass("cli", service, LATER) }
@@ -469,7 +491,7 @@ class TenantRequestTest :
 
             test("refuses a decided request") {
                 val service = tenant(service = true)
-                val request = reinvite(service).apply { cancel("cli", NOW) }
+                val request = reinvite(service).apply { cancel("cli", NOW, viaCli = false) }
 
                 shouldThrow<ForbiddenRequestChange> { request.approveAsBreakGlass("cli", service, LATER) }
 

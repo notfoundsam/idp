@@ -134,7 +134,7 @@ private class Platform {
         target: Entitlements = Entitlements(Plan.FREE),
         service: TenancyService = ops,
         contact: String = CONTACT,
-    ): UUID = service.submitCreation(TenantCreation("Acme", "CRM-1", subdomain, contact, target), OPERATOR, IP)
+    ): UUID = service.submitCreation(TenantCreation("Acme", "CRM-1", subdomain, contact, target), OPERATOR, RequestChannel.API, IP)
 
     fun requestOf(id: UUID) = ops.request(id).shouldNotBeNull()
 
@@ -179,7 +179,7 @@ private class Platform {
     fun entitle(
         tenant: UUID,
         target: Entitlements,
-    ) = ops.approveRequest(ops.requestEntitlements(tenant, target, OPERATOR), BOB, 1)
+    ) = ops.approveRequest(ops.requestEntitlements(tenant, target, OPERATOR, RequestChannel.API), BOB, 1)
 
     /** A tenant from a creation request, approved by another operator, on FREE with a generated subdomain. */
     fun created(): UUID {
@@ -197,7 +197,7 @@ private class Platform {
 
     fun active(): UUID = provisioned(created())
 
-    fun serviceTenant(): UUID = provisioned(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId)
+    fun serviceTenant(): UUID = provisioned(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId)
 
     fun planOf(tenant: UUID): String? = sql.queryForObject("SELECT plan FROM platform.tenants WHERE id = ?", String::class.java, tenant)
 
@@ -249,7 +249,7 @@ class TenancyServiceTest :
         context("bootstrap of the service tenant") {
             test("the service tenant takes its reserved subdomain on HUB, is approved and asks worker to make it the IdP of ops") {
                 Platform().run {
-                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId
+                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId
 
                     statusOf(tenant) shouldBe TenantStatus.APPROVED
                     ops.tenant(tenant).shouldNotBeNull().entitlements shouldBe Entitlements(Plan.HUB)
@@ -265,7 +265,7 @@ class TenancyServiceTest :
 
             test("the bootstrap leaves a creation request approved by the CLI actor alone, without approvals") {
                 Platform().run {
-                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR)
+                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API)
 
                     requestOf(bootstrapped.requestId).run {
                         kind shouldBe "CREATE"
@@ -275,7 +275,7 @@ class TenancyServiceTest :
                         approvals.shouldBeEmpty()
                         tenantId shouldBe bootstrapped.tenantId
                         subdomain shouldBe "ops-sso"
-                        contactDomain shouldBe "acme.example"
+                        contactMask shouldBe "***@acme.example"
                         to shouldBe Entitlements(Plan.HUB)
                     }
                     count("tenant_request_approvals") shouldBe 0
@@ -285,7 +285,7 @@ class TenancyServiceTest :
 
             test("the bootstrap is audited as a submitted request and an approved tenant, without the contact") {
                 Platform().run {
-                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, IP)
+                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API, IP)
 
                     audit.changes.shouldContainExactly(
                         AuditRecord(
@@ -309,9 +309,9 @@ class TenancyServiceTest :
 
             test("the service tenant cannot be bootstrapped twice, and the second run leaves nothing behind") {
                 Platform().run {
-                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR)
+                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API)
 
-                    shouldThrow<SubdomainTaken> { ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR) }
+                    shouldThrow<SubdomainTaken> { ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API) }
 
                     count("tenants") shouldBe 1
                     count("tenant_requests") shouldBe 1
@@ -326,12 +326,12 @@ class TenancyServiceTest :
             test("a failed bootstrap leaves the reserved name free") {
                 Platform().run {
                     audit.failing = true
-                    shouldThrow<IllegalStateException> { ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR) }
+                    shouldThrow<IllegalStateException> { ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API) }
                     audit.failing = false
                     count("tenant_requests") shouldBe 0
                     count("tenants") shouldBe 0
 
-                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId
+                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId
 
                     statusOf(tenant) shouldBe TenantStatus.APPROVED
                 }
@@ -353,7 +353,7 @@ class TenancyServiceTest :
                     view.companyName shouldBe "Acme"
                     view.customerRef shouldBe "CRM-1"
                     view.subdomain.shouldNotBeNull() shouldMatch GENERATED
-                    view.contactDomain shouldBe "acme.example"
+                    view.contactMask shouldBe "***@acme.example"
                     view.from.shouldBeNull()
                     view.to shouldBe Entitlements(Plan.FREE)
                     view.approvals.shouldBeEmpty()
@@ -401,7 +401,7 @@ class TenancyServiceTest :
             test("refuses a blank company name and stores nothing") {
                 Platform().run {
                     shouldThrow<InvalidRequest> {
-                        ops.submitCreation(TenantCreation(" ", null, null, CONTACT, Entitlements(Plan.FREE)), OPERATOR)
+                        ops.submitCreation(TenantCreation(" ", null, null, CONTACT, Entitlements(Plan.FREE)), OPERATOR, RequestChannel.API)
                     }
 
                     count("tenant_requests") shouldBe 0
@@ -423,7 +423,7 @@ class TenancyServiceTest :
 
                     shouldThrow<SubdomainTaken> { requestCreation("acme", custom) }
 
-                    ops.cancelRequest(first, OPERATOR)
+                    ops.cancelRequest(first, OPERATOR, RequestChannel.API)
                     requestOf(requestCreation("acme", custom)).status shouldBe "PENDING"
                 }
             }
@@ -502,7 +502,7 @@ class TenancyServiceTest :
 
                     shouldThrow<TenantRequestNotFound> { ops.approveRequest(unknown, BOB, 1) }
                     shouldThrow<TenantRequestNotFound> { ops.rejectRequest(unknown, "no", BOB) }
-                    shouldThrow<TenantRequestNotFound> { ops.cancelRequest(unknown, OPERATOR) }
+                    shouldThrow<TenantRequestNotFound> { ops.cancelRequest(unknown, OPERATOR, RequestChannel.API) }
                     ops.request(unknown).shouldBeNull()
                 }
             }
@@ -646,8 +646,9 @@ class TenancyServiceTest :
                     val view = requestOf(id)
                     view.status shouldBe "REJECTED"
                     view.reason shouldBe "No signed contract"
+                    view.toString() shouldNotContain "signed contract"
                     view.decidedBy shouldBe "carol"
-                    view.contactDomain.shouldBeNull()
+                    view.contactMask.shouldBeNull()
                     requestCiphertext(id).shouldBeNull()
                     count("tenants") shouldBe 0
                     audit.changes.last() shouldBe
@@ -673,11 +674,11 @@ class TenancyServiceTest :
                 Platform().run {
                     val id = requestCreation()
 
-                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(id, BOB) }
-                    ops.cancelRequest(id, OPERATOR, IP)
+                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(id, BOB, RequestChannel.API) }
+                    ops.cancelRequest(id, OPERATOR, RequestChannel.API, IP)
 
                     requestOf(id).status shouldBe "CANCELLED"
-                    requestOf(id).contactDomain.shouldBeNull()
+                    requestOf(id).contactMask.shouldBeNull()
                     requestCiphertext(id).shouldBeNull()
                     count("tenants") shouldBe 0
                     audit.changes.last() shouldBe
@@ -688,7 +689,7 @@ class TenancyServiceTest :
                             IP,
                             mapOf("kind" to "CREATE"),
                         )
-                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(id, OPERATOR) }
+                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(id, OPERATOR, RequestChannel.API) }
                 }
             }
 
@@ -697,12 +698,12 @@ class TenancyServiceTest :
                     val first = Actor.Operator("arn:aws:sts::123456789012:assumed-role/idp-cli/0123456789abcdef")
                     val later = Actor.Operator("arn:aws:sts::123456789012:assumed-role/idp-cli/fedcba9876543210")
                     val tenant = active()
-                    val ofCli = ops.requestReinvite(tenant, CONTACT, first, viaCli = true)
-                    val ofApi = ops.requestReinvite(tenant, CONTACT, OPERATOR)
+                    val ofCli = ops.requestReinvite(tenant, CONTACT, first, RequestChannel.CLI)
+                    val ofApi = ops.requestReinvite(tenant, CONTACT, OPERATOR, RequestChannel.API)
 
-                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(ofCli, BOB) }
-                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(ofApi, later, viaCli = true) }
-                    ops.cancelRequest(ofCli, later, viaCli = true)
+                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(ofCli, BOB, RequestChannel.API) }
+                    shouldThrow<ForbiddenRequestChange> { ops.cancelRequest(ofApi, later, RequestChannel.CLI) }
+                    ops.cancelRequest(ofCli, later, RequestChannel.CLI)
 
                     requestOf(ofCli).status shouldBe "CANCELLED"
                     requestOf(ofCli).author shouldBe first.name
@@ -777,7 +778,7 @@ class TenancyServiceTest :
                     val first = requestCreation()
                     clock.offset = Duration.ofSeconds(1)
                     val second = requestCreation()
-                    ops.cancelRequest(first, OPERATOR)
+                    ops.cancelRequest(first, OPERATOR, RequestChannel.API)
 
                     ops.requests(null).map { it.id }.shouldContainExactly(second, first)
                     ops.requests("PENDING").map { it.id }.shouldContainExactly(second)
@@ -794,7 +795,7 @@ class TenancyServiceTest :
             fun Platform.requestEntitlements(
                 tenant: UUID,
                 target: Entitlements = hub,
-            ): UUID = ops.requestEntitlements(tenant, target, OPERATOR, IP)
+            ): UUID = ops.requestEntitlements(tenant, target, OPERATOR, RequestChannel.API, IP)
 
             test("keeps the entitlements of now as its origin and changes nothing yet") {
                 Platform().run {
@@ -809,7 +810,7 @@ class TenancyServiceTest :
                     view.tenantId shouldBe tenant
                     view.from shouldBe Entitlements(Plan.FREE)
                     view.to shouldBe hub
-                    view.contactDomain.shouldBeNull()
+                    view.contactMask.shouldBeNull()
                     view.subdomain.shouldBeNull()
                     worker.entitlements(tenant) shouldBe Entitlements(Plan.FREE)
                     ops.tenant(tenant).shouldNotBeNull().version shouldBe version
@@ -1017,7 +1018,7 @@ class TenancyServiceTest :
             fun Platform.requestReinvite(
                 tenant: UUID,
                 contact: String = CONTACT,
-            ): UUID = ops.requestReinvite(tenant, contact, OPERATOR, IP)
+            ): UUID = ops.requestReinvite(tenant, contact, OPERATOR, RequestChannel.API, IP)
 
             fun Platform.reinviteEvents(): List<Map<String, Any?>> =
                 sql.queryForList(
@@ -1034,7 +1035,7 @@ class TenancyServiceTest :
                     val view = requestOf(id)
                     view.kind shouldBe "REINVITE"
                     view.tenantId shouldBe tenant
-                    view.contactDomain shouldBe "acme.example"
+                    view.contactMask shouldBe "***@acme.example"
                     view.from.shouldBeNull()
                     view.to.shouldBeNull()
                     requestCiphertext(id).shouldNotBeNull().decodeToString() shouldNotContain CONTACT
@@ -1142,7 +1143,7 @@ class TenancyServiceTest :
                     val tenant = active()
                     val pending = requestReinvite(tenant)
                     val rejected = requestReinvite(tenant).also { ops.rejectRequest(it, "Not the customer", BOB) }
-                    val cancelled = requestReinvite(tenant).also { ops.cancelRequest(it, OPERATOR) }
+                    val cancelled = requestReinvite(tenant).also { ops.cancelRequest(it, OPERATOR, RequestChannel.API) }
 
                     requestCiphertext(pending).shouldNotBeNull()
                     requestCiphertext(rejected).shouldBeNull()
@@ -1169,7 +1170,7 @@ class TenancyServiceTest :
                     requestOf(id).run {
                         status shouldBe "APPROVED"
                         tenantId shouldBe tenant
-                        contactDomain.shouldBeNull()
+                        contactMask.shouldBeNull()
                     }
                 }
             }
@@ -1203,7 +1204,7 @@ class TenancyServiceTest :
                     val service = serviceTenant()
                     audit.changes.clear()
 
-                    val id = ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR, IP)
+                    val id = ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR, RequestChannel.API, IP)
 
                     requestOf(id).run {
                         kind shouldBe "REINVITE"
@@ -1212,7 +1213,7 @@ class TenancyServiceTest :
                         decidedBy shouldBe "alice"
                         tenantId shouldBe service
                         approvals.shouldBeEmpty()
-                        contactDomain shouldBe "acme.example"
+                        contactMask shouldBe "***@acme.example"
                     }
                     val event = reinviteEvents().single()
                     event["aggregate_type"] shouldBe TenancyEvents.REINVITE_AGGREGATE
@@ -1239,7 +1240,7 @@ class TenancyServiceTest :
                     val requests = count("tenant_requests")
                     audit.changes.clear()
 
-                    shouldThrow<ServiceTenantNotFound> { ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR) }
+                    shouldThrow<ServiceTenantNotFound> { ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR, RequestChannel.API) }
 
                     count("tenant_requests") shouldBe requests
                     reinviteEvents().shouldBeEmpty()
@@ -1249,12 +1250,12 @@ class TenancyServiceTest :
 
             test("a service tenant that is not active yet and a contact that is no address are refused") {
                 Platform().run {
-                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR)
+                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API)
                     audit.changes.clear()
 
-                    shouldThrow<ForbiddenTenantChange> { ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR) }
+                    shouldThrow<ForbiddenTenantChange> { ops.reinviteServiceTenantAdmin(CONTACT, OPERATOR, RequestChannel.API) }
                     provisioned(sql.queryForObject("SELECT id FROM platform.tenants", UUID::class.java)!!)
-                    shouldThrow<InvalidRequest> { ops.reinviteServiceTenantAdmin("not an address", OPERATOR) }
+                    shouldThrow<InvalidRequest> { ops.reinviteServiceTenantAdmin("not an address", OPERATOR, RequestChannel.API) }
 
                     requestsOf("REINVITE") shouldBe 0
                     reinviteEvents().shouldBeEmpty()
@@ -1357,7 +1358,7 @@ class TenancyServiceTest :
                     worker.contact(tenant).shouldBeNull()
                     requestOf(request).run {
                         status shouldBe "APPROVED"
-                        contactDomain.shouldBeNull()
+                        contactMask.shouldBeNull()
                         tenantId shouldBe tenant
                     }
                 }
@@ -1365,7 +1366,7 @@ class TenancyServiceTest :
 
             test("of the service tenant is read and erased the same way") {
                 Platform().run {
-                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR)
+                    val bootstrapped = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API)
                     worker.contact(bootstrapped.tenantId) shouldBe CONTACT
 
                     provisioned(bootstrapped.tenantId)
@@ -1512,7 +1513,7 @@ class TenancyServiceTest :
         context("operator address") {
             test("reaches the record of every action") {
                 Platform().run {
-                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, IP)
+                    ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API, IP)
                     val request = requestCreation()
                     ops.approveRequest(request, BOB, 1, IP)
                     val tenant = provisioned(requestOf(request).tenantId.shouldNotBeNull())
@@ -1525,7 +1526,7 @@ class TenancyServiceTest :
 
             test("is absent when the action came from no address") {
                 Platform().run {
-                    ops.submitCreation(TenantCreation("Acme", null, null, CONTACT, Entitlements(Plan.FREE)), OPERATOR)
+                    ops.submitCreation(TenantCreation("Acme", null, null, CONTACT, Entitlements(Plan.FREE)), OPERATOR, RequestChannel.API)
 
                     audit.changes
                         .single()
@@ -1751,7 +1752,7 @@ class TenancyServiceTest :
 
             test("the service tenant starts on HUB") {
                 Platform().run {
-                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId
+                    val tenant = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId
 
                     planOf(tenant) shouldBe "HUB"
                     worker.entitlements(tenant) shouldBe Entitlements(Plan.HUB)
@@ -1808,7 +1809,7 @@ class TenancyServiceTest :
             test("a failing audit stores neither the approval nor the change") {
                 Platform().run {
                     val tenant = active()
-                    val id = ops.requestEntitlements(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS)), OPERATOR)
+                    val id = ops.requestEntitlements(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS)), OPERATOR, RequestChannel.API)
                     audit.failing = true
 
                     shouldThrow<IllegalStateException> { ops.approveRequest(id, BOB, 1) }
@@ -1882,7 +1883,7 @@ class TenancyServiceTest :
 
             test("marks the service tenant bootstrapped through a request") {
                 Platform().run {
-                    isService(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId) shouldBe true
+                    isService(ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId) shouldBe true
                 }
             }
 
@@ -1891,7 +1892,14 @@ class TenancyServiceTest :
                     val tenant = legacyTenant("ops-sso")
 
                     isService(tenant) shouldBe true
-                    shouldThrow<ForbiddenTenantChange> { ops.requestEntitlements(tenant, Entitlements(Plan.FREE), OPERATOR) }
+                    shouldThrow<ForbiddenTenantChange> {
+                        ops.requestEntitlements(
+                            tenant,
+                            Entitlements(Plan.FREE),
+                            OPERATOR,
+                            RequestChannel.API,
+                        )
+                    }
                 }
             }
 

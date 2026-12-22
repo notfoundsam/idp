@@ -36,6 +36,7 @@ import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestMailpit
 import idp.sharedkernel.testing.TestOpenBao
 import idp.sharedkernel.testing.scan
+import idp.tenancy.application.RequestChannel
 import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyNotFound
 import idp.tenancy.application.TenancyService
@@ -151,7 +152,7 @@ private class Provisioning {
     /** A tenant from a creation request that another operator approved, on the subdomain [subdomain]. */
     fun approved(subdomain: String = "acme"): UUID {
         val target = Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN))
-        val request = ops.submitCreation(TenantCreation("Acme", null, subdomain, CONTACT, target), OPERATOR)
+        val request = ops.submitCreation(TenantCreation("Acme", null, subdomain, CONTACT, target), OPERATOR, RequestChannel.API)
         ops.approveRequest(request, APPROVER, 1)
         return ops
             .request(request)
@@ -160,7 +161,7 @@ private class Provisioning {
             .shouldNotBeNull()
     }
 
-    fun bootstrapped(): UUID = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR).tenantId
+    fun bootstrapped(): UUID = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId
 
     /** The ciphertext and the domain of the contact in the creation request of [tenant]. */
     fun storedContact(tenant: UUID): Map<String, Any?> =

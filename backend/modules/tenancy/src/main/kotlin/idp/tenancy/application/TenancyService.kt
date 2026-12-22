@@ -52,6 +52,8 @@ private const val REQUEST_CANCELLED = "tenant.request_cancelled"
 private const val SERVICE_ADMIN_REINVITED = "tenant.service_admin_reinvited"
 private const val SUBDOMAIN_TRIES = 5
 
+private val RequestChannel.viaCli get() = this == RequestChannel.CLI
+
 class TenancyNotFound(
     id: UUID,
 ) : NotFound("No tenant $id")
@@ -61,6 +63,12 @@ class ServiceTenantNotFound : NotFound("No service tenant")
 class TenantRequestNotFound(
     id: UUID,
 ) : NotFound("No tenant request $id")
+
+/** Each run of the CLI has a name of its own, so a request keeps its channel and any run of the CLI may cancel what the CLI submitted. */
+enum class RequestChannel {
+    API,
+    CLI,
+}
 
 /** Not a data class: `toString` must not print the contact. */
 class TenantCreation(
@@ -76,8 +84,11 @@ data class RequestApprovalView(
     val approvedAt: Instant,
 )
 
-/** Operators see the domain of a contact, never the address. */
-data class TenantRequestView(
+/**
+ * Operators see the domain of a contact, never the address. Not a data class: the reason is what an operator wrote about a customer,
+ * and `toString` must not print it.
+ */
+class TenantRequestView(
     val id: UUID,
     val kind: String,
     val status: String,
@@ -86,7 +97,7 @@ data class TenantRequestView(
     val companyName: String?,
     val customerRef: String?,
     val subdomain: String?,
-    val contactDomain: String?,
+    val contactMask: String?,
     val from: Entitlements?,
     val to: Entitlements?,
     val approvals: List<RequestApprovalView>,
@@ -143,8 +154,8 @@ class TenancyService(
     fun submitCreation(
         creation: TenantCreation,
         actor: Actor.Operator,
+        channel: RequestChannel,
         ip: String? = null,
-        viaCli: Boolean = false,
     ): UUID =
         transaction.execute { dsl ->
             val request =
@@ -158,7 +169,7 @@ class TenancyService(
                     creation.target,
                     contacts,
                     clock.instant(),
-                    viaCli,
+                    channel.viaCli,
                 )
             submitRequest(dsl, request, actor, ip)
         }
@@ -168,8 +179,8 @@ class TenancyService(
         tenantId: UUID,
         target: Entitlements,
         actor: Actor.Operator,
+        channel: RequestChannel,
         ip: String? = null,
-        viaCli: Boolean = false,
     ): UUID =
         transaction.execute { dsl ->
             val tenant = load(dsl, tenantId).apply { ensureEntitlementsChangeable() }
@@ -181,7 +192,7 @@ class TenancyService(
                     tenant.entitlements,
                     target,
                     clock.instant(),
-                    viaCli,
+                    channel.viaCli,
                 )
             submitRequest(dsl, request, actor, ip)
         }
@@ -191,12 +202,13 @@ class TenancyService(
         tenantId: UUID,
         contact: String,
         actor: Actor.Operator,
+        channel: RequestChannel,
         ip: String? = null,
-        viaCli: Boolean = false,
     ): UUID =
         transaction.execute { dsl ->
             val tenant = load(dsl, tenantId).apply { ensureActive() }
-            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, clock.instant(), viaCli)
+            val now = clock.instant()
+            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, now, channel.viaCli)
             submitRequest(dsl, request, actor, ip)
         }
 
@@ -207,14 +219,14 @@ class TenancyService(
     fun reinviteServiceTenantAdmin(
         contact: String,
         actor: Actor.Operator,
+        channel: RequestChannel,
         ip: String? = null,
-        viaCli: Boolean = false,
     ): UUID =
         transaction.execute { dsl ->
             val tenantId = tenants.tenantOf(dsl, Subdomain.serviceTenant().host(baseDomain)) ?: throw ServiceTenantNotFound()
             val tenant = load(dsl, tenantId).apply { ensureActive() }
             val now = clock.instant()
-            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, now, viaCli)
+            val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, now, channel.viaCli)
             requests.add(dsl, request)
             request.approveAsBreakGlass(actor.name, tenant, now)
             requests.saveDecision(dsl, request)
@@ -236,9 +248,8 @@ class TenancyService(
     ) {
         transaction.execute { dsl ->
             val request = findRequest(dsl, id)
-            val known = request.approvals.size
-            val applies = request.approve(actor.name, requiredApprovals, clock.instant())
-            val version = if (request.approvals.size > known) requests.addApproval(dsl, request) else requests.saveDecision(dsl, request)
+            val outcome = request.approve(actor.name, requiredApprovals, clock.instant())
+            val version = if (outcome.added) requests.addApproval(dsl, request) else requests.saveDecision(dsl, request)
             val details =
                 mapOf(
                     "kind" to request.kind.name,
@@ -246,7 +257,7 @@ class TenancyService(
                     "required" to requiredApprovals.toString(),
                 )
             audit.recordChange(AuditRecord(actor, REQUEST_APPROVED, request.auditTarget(), ip, details))
-            if (applies) applyRequest(dsl, request, version, actor, ip)
+            if (outcome.applies) applyRequest(dsl, request, version, actor, ip)
         }
     }
 
@@ -261,17 +272,17 @@ class TenancyService(
         ip: String? = null,
     ) = decide(id, actor, ip, REQUEST_REJECTED) { reject(actor.name, reason, clock.instant()) }
 
-    /** Any run of the CLI cancels what the CLI submitted, so [viaCli] says whether the CLI cancels. */
+    /** Any run of the CLI cancels what the CLI submitted. */
     fun cancelRequest(
         id: UUID,
         actor: Actor.Operator,
+        channel: RequestChannel,
         ip: String? = null,
-        viaCli: Boolean = false,
-    ) = decide(id, actor, ip, REQUEST_CANCELLED) { cancel(actor.name, clock.instant(), viaCli) }
+    ) = decide(id, actor, ip, REQUEST_CANCELLED) { cancel(actor.name, clock.instant(), channel.viaCli) }
 
     fun request(id: UUID): TenantRequestView? = transaction.execute { dsl -> requests.find(dsl, id) }?.view()
 
-    /** At most the newest 100. */
+    /** The newest first, up to the cap of the list. */
     fun requests(status: String?): List<TenantRequestView> {
         val wanted =
             status?.let { name -> RequestStatus.entries.find { it.name == name } ?: throw InvalidRequest("No request status '$name'") }
@@ -288,8 +299,8 @@ class TenancyService(
         companyName: String,
         contact: String,
         actor: Actor.Operator,
+        channel: RequestChannel,
         ip: String? = null,
-        viaCli: Boolean = false,
     ): BootstrappedServiceTenant =
         transaction.execute { dsl ->
             val subdomain = Subdomain.serviceTenant()
@@ -307,7 +318,7 @@ class TenancyService(
                     target,
                     contacts,
                     now,
-                    viaCli,
+                    channel.viaCli,
                 )
             submitRequest(dsl, request, actor, ip)
             request.approveAsBootstrap(actor.name, now)
@@ -614,37 +625,27 @@ class TenancyService(
     private fun TenantRequest.auditTarget() = AuditTarget.tenantRequest(id, tenantId)
 
     private fun TenantRequest.view(): TenantRequestView {
-        val view =
-            TenantRequestView(
-                id,
-                kind.name,
-                status.name,
-                author,
-                tenantId,
-                companyName = null,
-                customerRef = null,
-                subdomain = null,
-                contactDomain = null,
-                from = null,
-                to = null,
-                approvals.map { RequestApprovalView(it.operator, it.approvedAt) },
-                decidedBy,
-                decidedAt,
-                reason,
-                createdAt,
-            )
-        return when (val payload = payload) {
-            is Creation ->
-                view.copy(
-                    companyName = payload.companyName,
-                    customerRef = payload.customerRef,
-                    subdomain = payload.subdomain.value,
-                    contactDomain = payload.contact.domain,
-                    to = payload.target,
-                )
-            is EntitlementChange -> view.copy(from = payload.from, to = payload.to)
-            is Reinvite -> view.copy(contactDomain = payload.contact.domain)
-        }
+        val creation = payload as? Creation
+        val change = payload as? EntitlementChange
+        val contact = creation?.contact ?: (payload as? Reinvite)?.contact
+        return TenantRequestView(
+            id,
+            kind.name,
+            status.name,
+            author,
+            tenantId,
+            creation?.companyName,
+            creation?.customerRef,
+            creation?.subdomain?.value,
+            contact?.mask,
+            change?.from,
+            creation?.target ?: change?.to,
+            approvals.map { RequestApprovalView(it.operator, it.approvedAt) },
+            decidedBy,
+            decidedAt,
+            reason,
+            createdAt,
+        )
     }
 
     /** The publisher takes `tenant_id` from the context, and `ops` runs outside any tenant. */

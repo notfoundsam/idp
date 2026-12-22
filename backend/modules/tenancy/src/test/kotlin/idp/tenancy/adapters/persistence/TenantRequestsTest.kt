@@ -66,6 +66,7 @@ private class Requests {
         TARGET,
         cipher,
         createdAt,
+        viaCli = false,
     )
 
     fun reinvite(
@@ -82,6 +83,7 @@ private class Requests {
             Entitlements(Plan.FREE, setOf(Feature.GROUPS), mapOf(Limit.MAX_USERS to 10)),
             Entitlements(Plan.HUB, overrides = mapOf(Limit.MAX_USERS to 500)),
             NOW,
+            viaCli = false,
         )
 
     fun add(request: TenantRequest) = ops.execute { requests.add(it, request) }
@@ -177,7 +179,7 @@ class TenantRequestsTest :
             test("a decided creation leaves its subdomain to the next request") {
                 Requests().run {
                     val first = creation("acme").also(::add)
-                    decide(find(first.id).apply { cancel("alice", NOW) })
+                    decide(find(first.id).apply { cancel("alice", NOW, viaCli = false) })
 
                     add(creation("acme"))
 
@@ -292,7 +294,7 @@ class TenantRequestsTest :
                 Requests().run {
                     val request = reinvite(tenant()).also(::add)
                     val stale = find(request.id)
-                    decide(find(request.id).apply { cancel("alice", NOW) })
+                    decide(find(request.id).apply { cancel("alice", NOW, viaCli = false) })
 
                     shouldThrow<VersionConflictException> { decide(stale.apply { reject("bob", "no", NOW) }) }
 

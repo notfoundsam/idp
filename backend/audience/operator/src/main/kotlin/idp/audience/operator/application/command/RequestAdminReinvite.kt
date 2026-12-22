@@ -21,5 +21,5 @@ class RequestAdminReinviteHandler(
     override val messageType = RequestAdminReinvite::class
 
     override fun handle(message: RequestAdminReinvite): UUID =
-        tenancy.requestReinvite(message.tenantId, message.contact, operator(), operatorIp(), viaCli())
+        tenancy.requestReinvite(message.tenantId, message.contact, operator(), channel(), operatorIp())
 }

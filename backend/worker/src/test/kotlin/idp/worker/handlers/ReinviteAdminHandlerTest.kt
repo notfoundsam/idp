@@ -11,6 +11,7 @@ import idp.sharedkernel.security.UserStatus
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.testing.ReceivedMail
 import idp.sharedkernel.testing.TestMailpit
+import idp.tenancy.application.RequestChannel
 import idp.tenancy.application.TenancyEvents
 import idp.worker.WorkerApplication
 import idp.worker.WorkerEnvironment
@@ -93,7 +94,7 @@ class ReinviteAdminHandlerTest :
 
         /** Submitted by one operator and approved by another, which publishes the event under the request. */
         fun reinvite(tenant: TenantContext): UUID =
-            operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR).also { operator.approveRequest(it, APPROVER, 1) }
+            operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR, RequestChannel.API).also { operator.approveRequest(it, APPROVER, 1) }
 
         /** Re-invite requests of [tenant] that still hold a contact. */
         fun contacts(tenant: TenantContext): Int =
@@ -134,7 +135,7 @@ class ReinviteAdminHandlerTest :
         test("a pending request publishes nothing and keeps its contact") {
             val tenant = environment.tenant(context)
 
-            operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR)
+            operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR, RequestChannel.API)
 
             environment.jdbc.queryForObject(
                 "SELECT count(*) FROM platform.outbox WHERE tenant_id = ? AND event_type = ?",
@@ -239,7 +240,7 @@ class ReinviteAdminHandlerTest :
         test("an event that names another tenant than its request invites nobody and keeps the contact") {
             val tenant = environment.tenant(context)
             val other = environment.tenant(context)
-            val request = operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR)
+            val request = operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR, RequestChannel.API)
             environment.jdbc.update("UPDATE platform.tenant_requests SET status = 'APPROVED' WHERE id = ?", request)
             val event =
                 OutboxEvent(

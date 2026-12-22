@@ -19,8 +19,11 @@ data class GetRequest(
     override val transaction = TransactionScope.PLATFORM
 }
 
-/** What a request holds, without the address of its contact: operators see its domain alone. */
-data class RequestResponse(
+/**
+ * What a request holds, without the address of its contact: operators see its domain alone. Not a data class: the reason is what an
+ * operator wrote about a customer, and `toString` must not print it.
+ */
+class RequestResponse(
     val id: UUID,
     val kind: String,
     val status: String,
@@ -62,7 +65,7 @@ internal fun TenantRequestView.response(requiredApprovals: Int) =
         companyName,
         customerRef,
         subdomain,
-        contactDomain?.let { "***@$it" },
+        contactMask,
         from?.response(),
         to?.response(),
         approvals.map { ApprovalResponse(it.operator, it.approvedAt) },

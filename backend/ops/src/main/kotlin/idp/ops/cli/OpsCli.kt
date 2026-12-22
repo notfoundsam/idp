@@ -21,10 +21,7 @@ import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
 import idp.sharedkernel.crypto.KeyManagementException
-import idp.sharedkernel.domain.DomainRuleViolation
-import idp.sharedkernel.domain.NotFound
-import idp.sharedkernel.persistence.VersionConflictException
-import idp.sharedkernel.security.AccessDeniedException
+import idp.sharedkernel.domain.isRefusal
 import idp.sharedkernel.security.CallerIdentity
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.SecurityContext
@@ -90,7 +87,7 @@ private class BadArgument : RuntimeException()
 
 private fun choices(values: List<Enum<*>>) = values.joinToString("|", "<", ">") { it.name }
 
-private val ENTITLEMENT_OPTIONS = "[--$GRANT ${choices(Feature.entries)}]... [--$LIMIT ${choices(Limit.entries)}=<value>]..."
+private val ENTITLEMENT_OPTIONS = "[$OPTION$GRANT ${choices(Feature.entries)}]... [$OPTION$LIMIT ${choices(Limit.entries)}=<value>]..."
 
 /**
  * IAM admits whoever starts this container, so it works while the IdP is down.
@@ -110,7 +107,7 @@ class OpsCli(
         mapOf(
             "request-tenant" to
                 Operation(
-                    "<company> <contact> ${choices(Plan.entries)} [--$SUBDOMAIN <subdomain>] [--$CUSTOMER_REF <reference>] " +
+                    "<company> <contact> ${choices(Plan.entries)} [$OPTION$SUBDOMAIN <subdomain>] [$OPTION$CUSTOMER_REF <reference>] " +
                         ENTITLEMENT_OPTIONS,
                     3..3,
                     setOf(SUBDOMAIN, CUSTOMER_REF, GRANT, LIMIT),
@@ -264,10 +261,6 @@ class OpsCli(
         err.println("  $CLI_COMMAND $KMS_CHECK")
         return USAGE
     }
-
-    /** Exception texts can carry personal data, so the output names the type alone. */
-    private fun RuntimeException.isRefusal() =
-        this is DomainRuleViolation || this is NotFound || this is VersionConflictException || this is AccessDeniedException
 }
 
 fun runCli(
