@@ -44,11 +44,11 @@ interface RequestOptions {
 }
 
 /**
- * Until `ops` serves pages, any document of its origin will do for the ceremonies: the browser answers WebAuthn there, and the calls
- * go through the API with the cookies of the page. The functions run in the page, so each brings its own base64url.
+ * The ceremonies run in a page of `ops`, whose origin the browser answers WebAuthn for, and the calls go through the API with the
+ * cookies of the page. The functions run in the page, so each brings its own base64url.
  */
 async function onOps(page: Page) {
-  if (!page.url().startsWith(`${OPS}/`)) await page.goto(`${OPS}/api/environment`)
+  if (!page.url().startsWith(`${OPS}/`)) await page.goto(`${OPS}/`)
 }
 
 async function create(page: Page, options: CreationOptions): Promise<{ attestationObject: string; clientDataJson: string }> {

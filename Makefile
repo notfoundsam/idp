@@ -12,7 +12,7 @@ TERRAFORM_TESTED_MODULES := modules/alarms modules/app modules/cluster modules/d
   modules/release modules/static modules/telemetry modules/valkey
 TFLINT := docker compose run --rm tflint --config /repo/infra/terraform/.tflint.hcl
 
-.PHONY: install up up-observability stop clean cleanup dns-mapping setup-ssl smoke jars build test test-backend test-frontend test-deploy test-infra test-e2e load lint lint-backend lint-frontend lint-infra frontend-install web-release deploy-install check-registries sbom image-sbom vulnerabilities release-smoke smoke-sso
+.PHONY: install up up-observability stop clean cleanup dns-mapping setup-ssl smoke jars build test test-backend test-frontend test-deploy test-infra test-e2e load lint lint-backend lint-frontend lint-infra frontend-install ops-web web-release deploy-install check-registries sbom image-sbom vulnerabilities release-smoke smoke-sso
 
 install: dns-mapping setup-ssl frontend-install jars
 
@@ -45,12 +45,17 @@ setup-ssl:
 smoke:
 	./dev-tools/smoke.sh
 
-jars:
+jars: ops-web
 	$(GRADLE) bootJar
 
-build: frontend-install
+# The pages of ops, built in Docker into frontend/apps/ops/dist, which Gradle packs into ops.jar. A release passes -PrequireOpsWeb to
+# Gradle, so ops.jar never goes out without them.
+ops-web: frontend-install
+	docker compose run --rm --no-deps -e APP_VERSION=$(or $(APP_VERSION),dev) frontend corepack pnpm --filter @idp/ops build
+
+build: ops-web
 	$(GRADLE) assemble
-	$(FRONTEND) -r --if-present build
+	$(FRONTEND) -r --filter '!@idp/ops' --if-present build
 
 test: test-backend test-frontend test-deploy
 
@@ -63,10 +68,11 @@ test-frontend: frontend-install
 	docker compose run --rm frontend node --test '/app/infra/web/*.test.mjs'
 
 # The frontend of a release, built with its version into frontend/release for `release-assets.mjs stage`, as .github/workflows/deploy.yml does.
+# The pages of ops go into ops.jar instead, see ops-web.
 web-release: frontend-install
 	$(if $(APP_VERSION),,$(error APP_VERSION is required))
 	docker compose run --rm --no-deps -e APP_VERSION=$(APP_VERSION) -e WEB_OUT_DIR=/app/frontend/release frontend \
-	  corepack pnpm -r --filter '!e2e' --if-present build
+	  corepack pnpm -r --filter '!e2e' --filter '!@idp/ops' --if-present build
 
 # The release scripts against fakes of S3, ECS and the IdP, in the image of the frontend with the packages of infra/deploy alone,
 # and the check that the roots of staging and production stay alike.

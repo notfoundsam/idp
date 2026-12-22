@@ -55,6 +55,16 @@ describe('requests', () => {
     expect(header(nth(sent, 0), 'X-CSRF-Token')).toBeNull()
   })
 
+  test('a client of another audience names its own CSRF cookie and header', async () => {
+    const { client, sent } = recording(() => json(flow), {
+      cookies: () => '__Host-csrf=app; XSRF-TOKEN=ops',
+      csrf: { cookie: 'XSRF-TOKEN', header: 'X-XSRF-TOKEN' },
+    })
+    await client.submitPassword(flow.id, 'secret')
+    expect(header(nth(sent, 0), 'X-XSRF-TOKEN')).toBe('ops')
+    expect(header(nth(sent, 0), 'X-CSRF-Token')).toBeNull()
+  })
+
   test('a step sends its answer as JSON to the path of the flow', async () => {
     const { client, sent } = recording(() => json(flow))
     await client.submitTotp(flow.id, '123456')

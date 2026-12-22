@@ -16,7 +16,13 @@ export type StartFlowRequest = Schemas['StartFlowRequest']
 
 export const UPGRADE_REQUIRED = 426
 
-const CSRF_COOKIE = '__Host-csrf'
+/** The cookie that holds the CSRF token of a session, and the header a call that changes something echoes it in. */
+export interface Csrf {
+  cookie: string
+  header: string
+}
+
+const APP_CSRF: Csrf = { cookie: '__Host-csrf', header: 'X-CSRF-Token' }
 
 export class ApiError extends Error {
   constructor(
@@ -35,6 +41,7 @@ export interface ClientOptions {
   cookies?: () => string
   onAppVersion?: (version: string) => void
   onUpgradeRequired?: () => void
+  csrf?: Csrf
 }
 
 function cookie(cookies: string, name: string): string | null {
@@ -74,14 +81,15 @@ export interface Exchanged<T> {
 export function createTransport(options: ClientOptions) {
   const send = options.fetch ?? ((input, init) => globalThis.fetch(input, init))
   const cookies = options.cookies ?? (() => document.cookie)
+  const csrf = options.csrf ?? APP_CSRF
 
   async function exchange<T>(method: Method, path: string, body?: unknown, extra?: HeadersInit): Promise<Exchanged<T>> {
     const headers = new Headers(extra)
     headers.set('Accept', 'application/json')
     headers.set('X-Client-Version', options.version)
     if (method !== 'GET') {
-      const csrf = cookie(cookies(), CSRF_COOKIE)
-      if (csrf !== null) headers.set('X-CSRF-Token', csrf)
+      const token = cookie(cookies(), csrf.cookie)
+      if (token !== null) headers.set(csrf.header, token)
     }
     const init: RequestInit = { method, headers, credentials: 'same-origin', cache: 'no-store' }
     if (body instanceof FormData) {

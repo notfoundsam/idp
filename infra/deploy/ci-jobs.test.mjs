@@ -66,6 +66,14 @@ test('the files of the web server run the frontend, whose tests check them', () 
   assert.equal(jobsFor(['infra/web/nginx.conf.template']).frontend, true)
 })
 
+test('the headers and caching of the pages run the backend too, whose tests of ops compare its pages with them', () => {
+  for (const path of ['infra/web/security-headers.json', 'infra/web/spa-routes.json']) {
+    assert.equal(jobsFor([path]).backend, true, path)
+    assert.equal(jobsFor([path]).frontend, true, path)
+  }
+  assert.equal(jobsFor(['infra/web/nginx.conf.template']).backend, false)
+})
+
 test('the SP of the local environment runs the backend, whose interop test starts it', () => {
   assert.equal(jobsFor(['dev-tools/simplesamlphp/authsources.php']).backend, true)
 })

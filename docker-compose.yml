@@ -293,12 +293,15 @@ services:
       DB_PASSWORD: ops_runtime
       TENANTS_BASE_DOMAIN: ${IDP_DOMAIN:-idp.test}
       OPS_ENVIRONMENT_LABEL: local
+      # The pages that the frontend service rebuilds on every change, in place of those packed into ops.jar.
+      SPRING_WEB_RESOURCES_STATIC_LOCATIONS: file:/srv/ops-web/
       KMS_NEW_KEYS: hcvault
       PLATFORM_KEK_URI: hcvault://transit/platform-contacts
       OPENBAO_ADDRESS: http://openbao:8200
       OPENBAO_TOKEN: local-ops-token
     volumes:
       - ./backend/ops/build/libs/ops.jar:/app/service.jar:ro
+      - ./frontend/apps/ops/dist:/srv/ops-web:ro
     depends_on:
       <<: *java-depends-on
     ports:
@@ -390,11 +393,12 @@ services:
     command:
       - sh
       - -c
+      # The pages of ops ignore WEB_OUT_DIR and go into frontend/apps/ops/dist, which ops mounts, never into idp-web for nginx.
       - corepack pnpm install --frozen-lockfile && WEB_OUT_DIR=/srv/web exec corepack pnpm -r --parallel --if-present build:watch
     environment:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
     healthcheck:
-      test: ["CMD-SHELL", "test -f /srv/web/login/index.html && test -f /srv/web/console/index.html"]
+      test: ["CMD-SHELL", "test -f /srv/web/login/index.html && test -f /srv/web/console/index.html && test -f apps/ops/dist/index.html"]
       interval: 2s
       timeout: 2s
       retries: 90

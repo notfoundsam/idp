@@ -36,7 +36,9 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 - Comments: default to none. Write one only for a non-obvious why.
 - Name repository fields after what they store: `users`, not `userRepository`.
 - A text the pages show goes into the `en`, `ru` and `ja` dictionaries of `@idp/ui`, `login` or `console`, never into a template.
+  The internal UI `frontend/apps/ops` is the exception: it is English only and keeps its texts in its templates.
 - Frontend styles use the tokens of `@idp/ui/styles` in scoped CSS, never a `style` attribute. Of Reka UI only Dialog, AlertDialog and DropdownMenu are allowed, the others break the CSP (ADR-011).
+  Only `frontend/apps/ops` gives those tokens values of its own, in its `theme.css`, so it never looks like the console.
 
 ## Tests
 
@@ -51,7 +53,8 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 - Never run `terraform plan` or `apply`, the `aws` CLI or the workflows `Deploy` and `Rollback`. People apply environments as `infra/terraform/README.md` says. Check Terraform only with `make lint-infra` and `make test-infra`, which read no state and call no AWS API.
 - A module with tests goes into `TERRAFORM_TESTED_MODULES` of the `Makefile`. Its tests plan against `mock_provider "aws"`, which has no ephemeral resources, so generated secrets live in untested modules such as `modules/keys`.
 - `infra/deploy` is a pnpm project of its own, tested with `node:test` against the fakes of S3, ECS and the IdP. No test calls AWS.
-- A new route of the apps goes into `infra/web/spa-routes.json`, `spa-rewrite.js` and `nginx.conf.template` together.
+- A new route of the apps goes into `infra/web/spa-routes.json`, `spa-rewrite.js` and `nginx.conf.template` together. The pages of
+  `frontend/apps/ops` go into `ops.jar` instead (`make ops-web`), which serves them with the headers of `infra/web`.
 - A pull request runs only the CI jobs whose paths it changed, see `infra/deploy/ci-jobs.mjs`. A job that starts reading a path outside its folder, such as a backend test reading `infra/`, adds the path there with a test.
 
 ## Commands

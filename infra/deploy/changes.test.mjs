@@ -6,10 +6,18 @@ const both = { frontend: true, backend: true }
 const neither = { frontend: false, backend: false }
 
 test('a change of the frontend alone or of the backend alone releases that side', () => {
-  assert.deepEqual(classify(['frontend/apps/login/src/main.ts', 'frontend/pnpm-lock.yaml']), { frontend: true, backend: false })
+  assert.deepEqual(classify(['frontend/apps/login/src/main.ts', 'frontend/apps/console/src/App.vue']), { frontend: true, backend: false })
   assert.deepEqual(classify(['infra/web/content-types.mjs']), { frontend: true, backend: false })
   assert.deepEqual(classify(['backend/app/src/main/kotlin/idp/app/AppApplication.kt', 'backend/Dockerfile']), { frontend: false, backend: true })
   assert.deepEqual(classify(['backend/db/src/main/resources/db/tenant/V40__x.sql']), { frontend: false, backend: true })
+})
+
+test('the pages of ops go out in ops.jar, so they release the backend alone, and what they share with the other apps both', () => {
+  assert.deepEqual(classify(['frontend/apps/ops/src/App.vue', 'frontend/apps/ops/vite.config.ts']), { frontend: false, backend: true })
+  assert.deepEqual(classify(['frontend/packages/ui/src/components/Button.vue']), both)
+  assert.deepEqual(classify(['frontend/packages/api-client/src/ops.ts']), both)
+  assert.deepEqual(classify(['frontend/pnpm-lock.yaml']), both)
+  assert.deepEqual(classify(['frontend/apps/ops/src/App.test.ts']), neither)
 })
 
 test('tests, documents, Terraform, the local environment and the release scripts release nothing', () => {

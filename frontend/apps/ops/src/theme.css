@@ -1,0 +1,56 @@
+/*
+ * ops keeps the components of @idp/ui and gives their tokens values of its own: a teal accent on zinc greys and a denser layout, so
+ * an operator never takes it for the console of a tenant.
+ *
+ * Contrast ratios (WCAG 2.2: text 4.5:1, borders and controls 3:1):
+ *   text #18181b on #ffffff 17.72, on #fafafa 16.97, on #f4f4f5 16.12
+ *   text-muted #52525b on #ffffff 7.73, on #fafafa 7.40
+ *   text-subtle #71717a on #ffffff 4.83, on #fafafa 4.63; also the border of inputs
+ *   #ffffff on accent #0f766e 5.47, on accent-hover #115e59 7.58; accent as link text on #ffffff 5.47
+ *   accent-text #134e4a on #ccfbf1 8.89
+ *   #ffffff on the bar #18181b 17.72; #ffffff on the production banner #b91c1c 6.47
+ */
+:root {
+  --color-bg: #fafafa;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f4f4f5;
+  --color-text: #18181b;
+  --color-text-muted: #52525b;
+  --color-text-subtle: #71717a;
+  --color-border: #e4e4e7;
+  --color-border-strong: #71717a;
+  --color-track: #e4e4e7;
+  --color-overlay: rgb(24 24 27 / 0.5);
+
+  --color-accent: #0f766e;
+  --color-accent-hover: #115e59;
+  --color-accent-soft: #ccfbf1;
+  --color-accent-text: #134e4a;
+  --color-on-accent: #ffffff;
+
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 14px;
+  --space-6: 16px;
+  --space-8: 24px;
+  --space-10: 32px;
+  --space-12: 40px;
+
+  --radius-sm: 3px;
+  --radius-lg: 6px;
+
+  --shadow-sm: none;
+  --shadow-lg: 0 1px 2px rgb(24 24 27 / 0.08);
+
+  --text-xs: 0.6875rem;
+  --text-sm: 0.75rem;
+  --text-base: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.125rem;
+  --text-2xl: 1.375rem;
+  --leading: 1.4;
+  --leading-tight: 1.2;
+
+  --target-min: 32px;
+}

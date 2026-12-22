@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { host } from './support/domain'
 import { linkFromMail } from './support/mail'
-import { ENROLMENT_SUBJECT, enrolOperator, OPS, opsApi, opsLogin } from './support/ops'
+import { ENROLMENT_SUBJECT, OPS, opsApi } from './support/ops'
 import { virtualAuthenticator } from './support/passkey'
 import { expect, test } from './support/test'
 
@@ -9,29 +9,46 @@ import { expect, test } from './support/test'
 const OPERATOR = 'operator@ops.test'
 
 test.describe('the login of ops', () => {
-  test('an operator enrols a passkey of ops from the mailed link, logs in with it and out again', async ({ page, request }) => {
+  test('an operator enrols a passkey from the mailed link in the UI, logs in with it and out again', async ({ page, request }) => {
     const authenticator = await virtualAuthenticator(page)
     const link = await linkFromMail(request, { to: OPERATOR, subject: ENROLMENT_SUBJECT, path: '/enrol' })
     expect(link.startsWith(`${OPS}/enrol#token=`)).toBe(true)
 
-    await enrolOperator(page, request, OPERATOR)
+    await page.goto(link)
+    await expect(page.getByTestId('environment-banner')).toHaveText('Environment: local')
+    expect(page.url()).toBe(`${OPS}/enrol`)
+    await page.getByLabel('Name of the passkey').fill('Virtual authenticator')
+    await page.getByTestId('enrol').click()
+    await expect(page.getByTestId('enrolled')).toBeVisible()
     expect(await authenticator.passkeys()).toEqual([{ rpId: host('ops'), discoverable: true }])
-    const token = new URL(link).hash.replace(/^#token=/, '')
-    expect((await opsApi(page, 'POST', '/api/enrolment/options', { token })).status).toBe(422)
-    expect((await opsApi(page, 'GET', '/api/session')).status).toBe(401)
-    expect((await opsApi(page, 'GET', `/api/tenants/${randomUUID()}`)).status).toBe(401)
+    await page.getByTestId('to-login').click()
+    await expect(page.getByTestId('login')).toBeVisible()
+    expect(page.url()).toBe(`${OPS}/`)
 
-    const login = await opsLogin(page)
-    expect(login.status).toBe(200)
-    const operator = JSON.parse(login.body) as { id: string; displayName: string }
+    await page.goto(link)
+    await page.getByTestId('enrol').click()
+    await expect(page.getByTestId('enrol-problem')).toContainText('no longer works')
+    expect(await authenticator.passkeys()).toHaveLength(1)
+
+    await page.goto(`${OPS}/`)
+    await expect(page.getByTestId('environment-banner')).toHaveText('Environment: local')
+    await page.getByTestId('login').click()
+    await expect(page.getByTestId('operator')).toHaveText(OPERATOR)
+    const operator = JSON.parse((await opsApi(page, 'GET', '/api/session')).body) as { id: string; displayName: string }
     expect(operator.displayName).toBe(OPERATOR)
-    expect(JSON.parse((await opsApi(page, 'GET', '/api/session')).body)).toEqual(operator)
     expect((await opsApi(page, 'GET', `/api/tenants/${randomUUID()}`)).status).toBe(404)
 
-    expect((await opsApi(page, 'DELETE', '/api/session')).status).toBe(204)
+    await page.reload()
+    await expect(page.getByTestId('operator')).toHaveText(OPERATOR)
+
+    await page.getByTestId('logout').click()
+    await expect(page.getByTestId('login')).toBeVisible()
+    await expect(page.getByTestId('operator')).toHaveCount(0)
+    await expect(page.getByTestId('environment-banner')).toHaveText('Environment: local')
     expect((await opsApi(page, 'GET', '/api/session')).status).toBe(401)
     expect((await opsApi(page, 'GET', `/api/tenants/${randomUUID()}`)).status).toBe(401)
-    expect((await opsLogin(page)).status).toBe(200)
-    expect((await opsApi(page, 'GET', '/api/environment')).body).toBe('{"label":"local"}')
+
+    await page.getByTestId('login').click()
+    await expect(page.getByTestId('operator')).toHaveText(OPERATOR)
   })
 })

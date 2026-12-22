@@ -24,8 +24,9 @@ const NEITHER = [
   /^backend\/[^/]+\/src\/testFixtures\//,
   /^backend\/architecture-tests\//,
 ]
-const FRONTEND = [/^frontend\//, /^infra\/web\/content-types\.mjs$/]
-const BACKEND = [/^backend\//]
+// The pages of ops go into ops.jar, so they and what they are built from release the backend; S3 never gets them.
+const FRONTEND = [/^frontend\/(?!apps\/ops\/)/, /^infra\/web\/content-types\.mjs$/]
+const BACKEND = [/^backend\//, /^frontend\/apps\/ops\//, /^frontend\/packages\//, /^frontend\/pnpm-lock\.yaml$/]
 const BOTH = [/^contracts\//]
 
 const matches = (patterns, path) => patterns.some((it) => it.test(path))

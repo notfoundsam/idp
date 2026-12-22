@@ -14,6 +14,12 @@ spring:
   servlet:
     encoding:
       force-response: true
+  web:
+    resources:
+      # The pages of frontend/apps/ops, which Gradle packs into the jar. The local environment mounts them from the build instead.
+      static-locations: classpath:/static/
+      # OperatorPages maps them, with the fallback of a single-page app.
+      add-mappings: false
   autoconfigure:
     # Operators log in with a passkey alone, so Spring Boot must not create a user with a generated password.
     exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration

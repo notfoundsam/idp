@@ -21,7 +21,7 @@ class WebConfiguration {
     fun tlsGuard(environment: Environment) = TlsGuard(environment, serves = true)
 
     @Bean
-    fun securityHeadersFilter() = SecurityHeadersFilter()
+    fun securityHeadersFilter() = SecurityHeadersFilter(PAGE_POLICY)
 
     @Bean
     fun clientIpFilter(
