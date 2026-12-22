@@ -80,6 +80,11 @@ private val NOTHING_TO_FIND =
         "tenant_limit_overrides" to "names of limits and their numbers",
         "tenant_request_approvals" to "names of the operators who approved a request",
         "passkey_challenges" to "random challenges, which go to the browser in clear and are spent on use",
+        "operators" to "names and addresses of operators: staff address, not customer data",
+        "operator_changes" to "names and addresses of operators asked for: staff address, not customer data",
+        "operator_change_approvals" to "ids of the operators who approved a change",
+        "operator_passkeys" to "public keys of operator passkeys and their counters",
+        "operator_enrolments" to "hashes of enrolment tokens, which only the mailed link holds in clear",
     )
 
 /** Every table and Valkey after a journey through every kind of data the IdP keeps, searched for what the journey gave in clear. */

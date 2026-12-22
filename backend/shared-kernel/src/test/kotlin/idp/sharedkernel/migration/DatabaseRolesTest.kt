@@ -134,6 +134,13 @@ class DatabaseRolesTest :
             }
         }
 
+        test("a tenant role reaches no table of operators") {
+            Fixture().run {
+                listOf("operators", "operator_passkeys", "operator_enrolments", "operator_changes", "operator_change_approvals")
+                    .forEach { table -> denied { database.role("app_runtime").asRole(tenant.name, "SELECT * FROM platform.$table") } }
+            }
+        }
+
         test("app_runtime reads tenants but not applications") {
             Fixture().run {
                 val app = database.role("app_runtime")
