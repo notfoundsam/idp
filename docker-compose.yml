@@ -292,6 +292,7 @@ services:
       DB_USERNAME: ops_runtime
       DB_PASSWORD: ops_runtime
       TENANTS_BASE_DOMAIN: ${IDP_DOMAIN:-idp.test}
+      OPS_ENVIRONMENT_LABEL: local
       KMS_NEW_KEYS: hcvault
       PLATFORM_KEK_URI: hcvault://transit/platform-contacts
       OPENBAO_ADDRESS: http://openbao:8200
@@ -425,7 +426,6 @@ services:
       - acme.${IDP_DOMAIN:-idp.test}:host-gateway
       - globex.${IDP_DOMAIN:-idp.test}:host-gateway
       - ops.${IDP_DOMAIN:-idp.test}:host-gateway
-      - ops-sso.${IDP_DOMAIN:-idp.test}:host-gateway
       - mail.${IDP_DOMAIN:-idp.test}:host-gateway
       - sp.${IDP_DOMAIN:-idp.test}:host-gateway
     volumes:
@@ -509,7 +509,6 @@ volumes:
   idp-postgres:
   idp-openbao:
   idp-erasures:
-  idp-ops-metadata:
   idp-lgtm:
   idp-frontend-node-modules:
   idp-corepack-cache:

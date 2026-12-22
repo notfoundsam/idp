@@ -39,10 +39,7 @@ export function definitionOf(name, tag, environment = {}) {
     memory: '1024',
     runtimePlatform: { operatingSystemFamily: 'LINUX', cpuArchitecture: 'ARM64' },
     volumes: [{ name: 'run' }],
-    containerDefinitions: [
-      ...(name === 'ops' ? [{ ...container('idp-metadata', 'ops'), essential: false }] : []),
-      container(name === 'role-passwords' ? 'db-bootstrap' : name, IMAGES[name]),
-    ],
+    containerDefinitions: [container(name === 'role-passwords' ? 'db-bootstrap' : name, IMAGES[name])],
   }
 }
 

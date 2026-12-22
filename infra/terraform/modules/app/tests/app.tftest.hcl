@@ -23,14 +23,6 @@ override_data {
 }
 
 override_resource {
-  target          = aws_secretsmanager_secret.idp_metadata
-  override_during = plan
-  values = {
-    arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/ops/idp-metadata-Md5Xyz"
-  }
-}
-
-override_resource {
   target          = aws_lb_target_group.this["app"]
   override_during = plan
   values = {
@@ -47,10 +39,11 @@ override_resource {
 }
 
 variables {
-  name    = "idp-test"
-  profile = "prod"
-  domain  = "idp.example.com"
-  release = "1.4.0"
+  name        = "idp-test"
+  environment = "test"
+  profile     = "prod"
+  domain      = "idp.example.com"
+  release     = "1.4.0"
   repository_urls = {
     app      = "111111111111.dkr.ecr.eu-central-1.amazonaws.com/idp-test/app"
     worker   = "111111111111.dkr.ecr.eu-central-1.amazonaws.com/idp-test/worker"
@@ -339,7 +332,7 @@ run "task_definitions_run_the_profile_without_a_debugger" {
   assert {
     condition = alltrue([
       for definition in aws_ecs_task_definition.this :
-      contains([for variable in jsondecode(definition.container_definitions)[length(jsondecode(definition.container_definitions)) - 1].environment : variable.name], "SPRING_PROFILES_ACTIVE")
+      contains([for variable in jsondecode(definition.container_definitions)[0].environment : variable.name], "SPRING_PROFILES_ACTIVE")
     ])
     error_message = "A service runs without a profile."
   }
@@ -379,7 +372,7 @@ run "staging_runs_its_own_profile" {
   assert {
     condition = alltrue([
       for definition in aws_ecs_task_definition.this :
-      contains(jsondecode(definition.container_definitions)[length(jsondecode(definition.container_definitions)) - 1].environment, { name = "SPRING_PROFILES_ACTIVE", value = "staging" })
+      contains(jsondecode(definition.container_definitions)[0].environment, { name = "SPRING_PROFILES_ACTIVE", value = "staging" })
     ])
     error_message = "A task of staging runs another profile."
   }
@@ -435,7 +428,7 @@ run "each_task_gets_its_database_role_and_settings" {
   }
 
   assert {
-    condition     = jsondecode(aws_ecs_task_definition.this["cli"].container_definitions)[0].command == ["cli"] && !contains(keys(local.tasks.cli.environment), "IDP_METADATA_FILE")
+    condition     = jsondecode(aws_ecs_task_definition.this["cli"].container_definitions)[0].command == ["cli"]
     error_message = "The CLI task does not start the CLI of ops."
   }
 }
@@ -446,7 +439,7 @@ run "ops_and_the_cli_require_one_approval_by_default" {
   assert {
     condition = alltrue([
       for name in ["ops", "cli"] :
-      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[length(jsondecode(aws_ecs_task_definition.this[name].container_definitions)) - 1].environment, { name = "OPS_REQUIRED_APPROVALS", value = "1" })
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_REQUIRED_APPROVALS", value = "1" })
     ])
     error_message = "ops or the CLI does not require one approval when the root sets none."
   }
@@ -467,7 +460,7 @@ run "ops_and_the_cli_require_the_approvals_of_the_root" {
   assert {
     condition = alltrue([
       for name in ["ops", "cli"] :
-      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[length(jsondecode(aws_ecs_task_definition.this[name].container_definitions)) - 1].environment, { name = "OPS_REQUIRED_APPROVALS", value = "3" })
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_REQUIRED_APPROVALS", value = "3" })
     ])
     error_message = "ops or the CLI does not require the approvals that the root sets."
   }
@@ -511,25 +504,71 @@ run "a_fraction_of_an_approval_refused" {
   expect_failures = [var.ops_required_approvals]
 }
 
-run "ops_reads_the_metadata_that_a_first_container_writes" {
+run "ops_runs_alone_in_its_task_and_shows_the_name_of_the_environment" {
   command = plan
 
   assert {
-    condition = (
-      jsondecode(aws_ecs_task_definition.this["ops"].container_definitions)[0].name == "idp-metadata" &&
-      !jsondecode(aws_ecs_task_definition.this["ops"].container_definitions)[0].essential &&
-      jsondecode(aws_ecs_task_definition.this["ops"].container_definitions)[0].secrets == [{ name = "IDP_METADATA", valueFrom = aws_secretsmanager_secret.idp_metadata.arn }]
-    )
-    error_message = "No container writes the metadata of ops-sso from its secret."
+    condition = alltrue([
+      for definition in aws_ecs_task_definition.this : length(jsondecode(definition.container_definitions)) == 1
+    ])
+    error_message = "A task runs a container beside its service."
   }
 
   assert {
-    condition = (
-      jsondecode(aws_ecs_task_definition.this["ops"].container_definitions)[1].dependsOn == [{ containerName = "idp-metadata", condition = "SUCCESS" }] &&
-      local.tasks.ops.environment.IDP_METADATA_FILE == "/run/idp/idp-metadata.xml"
+    condition = contains(
+      jsondecode(aws_ecs_task_definition.this["ops"].container_definitions)[0].environment,
+      { name = "OPS_ENVIRONMENT_LABEL", value = "test" }
     )
-    error_message = "ops starts before its metadata exists."
+    error_message = "ops does not show the name of the environment in its banner."
   }
+
+  assert {
+    condition     = alltrue([for name in ["app", "worker", "cli", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_ENVIRONMENT_LABEL")])
+    error_message = "A task other than ops gets the banner of ops."
+  }
+
+  assert {
+    condition     = alltrue([for task in local.tasks : !contains(keys(task.environment), "IDP_METADATA_FILE")])
+    error_message = "A task still reads the SAML metadata of a service tenant."
+  }
+}
+
+run "the_root_cannot_override_the_name_of_the_environment_through_services" {
+  command = plan
+
+  variables {
+    services = {
+      app      = { environment = {}, secrets = {} }
+      worker   = { environment = {}, secrets = {} }
+      ops      = { environment = { OPS_ENVIRONMENT_LABEL = "production" }, secrets = {} }
+      migrator = { environment = {}, secrets = {} }
+    }
+  }
+
+  assert {
+    condition     = local.tasks.ops.environment.OPS_ENVIRONMENT_LABEL == "test"
+    error_message = "The environment of the root overrides the name of the environment."
+  }
+}
+
+run "an_empty_environment_name_refused" {
+  command = plan
+
+  variables {
+    environment = ""
+  }
+
+  expect_failures = [var.environment]
+}
+
+run "an_environment_name_with_spaces_refused" {
+  command = plan
+
+  variables {
+    environment = "Production EU"
+  }
+
+  expect_failures = [var.environment]
 }
 
 run "each_execution_role_reads_its_own_secrets" {
@@ -547,10 +586,9 @@ run "each_execution_role_reads_its_own_secrets" {
   assert {
     condition = one([for statement in data.aws_iam_policy_document.execution_secrets["ops"].statement : statement.resources if statement.effect == "Allow"]) == toset([
       "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/ops_runtime-Cc33Cc",
-      "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/ops/idp-metadata-Md5Xyz",
       "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/ops-Tl52Op",
     ])
-    error_message = "ops reads other secrets than its role, its TLS key and the metadata."
+    error_message = "ops reads other secrets than its role and its TLS key."
   }
 
   assert {

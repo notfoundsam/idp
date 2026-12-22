@@ -120,8 +120,3 @@ output "alarms" {
     trail_log_group = module.alarms.trail_log_group
   }
 }
-
-output "idp_metadata_secret_arn" {
-  description = "Secret that the operator fills with the SAML metadata of ops-sso before ops starts."
-  value       = module.app.idp_metadata_secret_arn
-}

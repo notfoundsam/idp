@@ -3,6 +3,16 @@ variable "name" {
   type        = string
 }
 
+variable "environment" {
+  description = "Name of the environment, such as staging, which ops shows in its banner as OPS_ENVIRONMENT_LABEL."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
+    error_message = "Lowercase letters, digits and hyphens, starting with a letter."
+  }
+}
+
 variable "profile" {
   description = "Spring profile of every task: prod, or staging, which also lets a load test set THROTTLE_ENABLED=false."
   type        = string

@@ -15,7 +15,10 @@ const described = (definition) => ({
 })
 
 test('a derived revision keeps the roles, the secrets and the size, and every container takes the new tag', () => {
-  const input = derive(described(definitionOf('ops', '1.0')), { imageTag: '2026.11.9.4', main: 'ops', tags: { release: '2026.11.9.4' } })
+  const ops = definitionOf('ops', '1.0')
+  const sidecar = { ...ops.containerDefinitions[0], name: 'sidecar', essential: false, secrets: [] }
+  const definition = { ...ops, containerDefinitions: [sidecar, ...ops.containerDefinitions] }
+  const input = derive(described(definition), { imageTag: '2026.11.9.4', main: 'ops', tags: { release: '2026.11.9.4' } })
 
   assert.deepEqual(Object.keys(input).sort(), [
     'containerDefinitions',
@@ -33,9 +36,10 @@ test('a derived revision keeps the roles, the secrets and the size, and every co
   assert.equal(input.taskRoleArn, 'arn:aws:iam::111111111111:role/idp-test-ops-task')
   assert.deepEqual(
     input.containerDefinitions.map((it) => it.image),
-    ['idp-metadata', 'ops'].map(() => '111111111111.dkr.ecr.eu-central-1.amazonaws.com/idp-test/ops:2026.11.9.4'),
+    ['sidecar', 'ops'].map(() => '111111111111.dkr.ecr.eu-central-1.amazonaws.com/idp-test/ops:2026.11.9.4'),
   )
-  assert.deepEqual(input.containerDefinitions[1].secrets, definitionOf('ops', '1.0').containerDefinitions[1].secrets)
+  assert.deepEqual(input.containerDefinitions[0].secrets, [])
+  assert.deepEqual(input.containerDefinitions[1].secrets, ops.containerDefinitions[0].secrets)
   assert.deepEqual(input.tags, [{ key: 'release', value: '2026.11.9.4' }])
 })
 

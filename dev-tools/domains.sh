@@ -5,7 +5,6 @@ DOMAINS=(
   "acme.$IDP_DOMAIN"
   "globex.$IDP_DOMAIN"
   "ops.$IDP_DOMAIN"
-  "ops-sso.$IDP_DOMAIN"
   "release-smoke.$IDP_DOMAIN"
   "mail.$IDP_DOMAIN"
   "sp.$IDP_DOMAIN"

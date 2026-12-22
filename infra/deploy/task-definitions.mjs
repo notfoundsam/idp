@@ -40,7 +40,7 @@ export function environmentOf(definition, name, variable) {
 
 export const tagsOf = (described) => Object.fromEntries((described.tags ?? []).map(({ key, value }) => [key, value]))
 
-// Every container runs an image of the release, the metadata container of ops too, so each one takes the new tag. Only the
+// Every container runs an image of the release, so each one takes the new tag. Only the
 // variables named here change, and only in the main container. ECS drops a variable whose value is empty, so an empty value
 // leaves the variable out and a value the described revision lacks is added.
 export function derive(definition, { imageTag, main, environment = {}, tags = {} }) {

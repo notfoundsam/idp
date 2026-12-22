@@ -26,8 +26,3 @@ output "execution_role_arns" {
   description = "Execution role of each task, which pulls its image and reads its secrets."
   value       = { for name, role in aws_iam_role.execution : name => role.arn }
 }
-
-output "idp_metadata_secret_arn" {
-  description = "Secret with the SAML metadata of ops-sso, which the operator writes before ops starts."
-  value       = aws_secretsmanager_secret.idp_metadata.arn
-}
