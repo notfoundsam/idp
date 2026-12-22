@@ -3,6 +3,7 @@ package idp.architecture
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import java.io.File
 
@@ -33,6 +34,10 @@ class BuildGraphTest :
             listOf("app", "worker", "ops").forEach { module ->
                 dependenciesOf(module) shouldContain ":modules:audit"
             }
+        }
+
+        "app does not build the operators context, which only ops and worker use" {
+            dependenciesOf("app") shouldNotContain ":modules:operators"
         }
 
         "contexts depend only along the graph" {

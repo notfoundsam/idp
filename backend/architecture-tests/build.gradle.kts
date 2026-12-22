@@ -3,6 +3,8 @@ dependencies {
     testImplementation(project(":worker"))
     testImplementation(project(":ops"))
     testImplementation(project(":migrator"))
+    // No deployable builds the context yet, and the rules check only what is on this classpath.
+    testImplementation(project(":modules:operators"))
     testImplementation(project(":shared-kernel"))
     testImplementation(platform(libs.spring.boot.bom))
     testImplementation(libs.archunit)
