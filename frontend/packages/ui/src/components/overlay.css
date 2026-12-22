@@ -1,0 +1,42 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  background: var(--color-overlay);
+}
+
+.sheet {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: var(--z-dialog);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-height: 90dvh;
+  padding: var(--space-4);
+  overflow-y: auto;
+  background: var(--color-surface);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-lg);
+}
+
+.sheet__actions {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-2);
+}
+
+@media (min-width: 640px) {
+  .sheet {
+    inset: 50% auto auto 50%;
+    width: min(var(--sheet-width, 32rem), calc(100vw - 2 * var(--space-6)));
+    padding: var(--space-6);
+    border-radius: var(--radius-lg);
+    transform: translate(-50%, -50%);
+  }
+
+  .sheet__actions {
+    flex-direction: row;
+    justify-content: flex-end;
+  }
+}

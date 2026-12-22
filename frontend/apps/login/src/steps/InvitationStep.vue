@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import { Button, NewPassword, useI18n } from '@idp/ui'
 import { ref } from 'vue'
+import { LOGIN_TEXTS } from '../i18n'
 import type { Login } from '../login'
-import { PASSWORD_LINK_REFUSED } from '../messages'
-import { NewPassword } from '@idp/ui'
 import ProblemMessage from './ProblemMessage.vue'
 
 const props = defineProps<{ login: Login }>()
 
+const { t } = useI18n(LOGIN_TEXTS)
 const password = ref('')
 
 function accept() {
@@ -15,10 +16,10 @@ function accept() {
 </script>
 
 <template>
-  <form data-step="INVITATION" @submit.prevent="accept">
-    <p>Choose a password to accept the invitation.</p>
+  <form data-step="INVITATION" class="auth-stack" @submit.prevent="accept">
+    <p>{{ t('invitation.intro') }}</p>
     <NewPassword v-model="password" />
-    <ProblemMessage :state="login.state" :rejected="PASSWORD_LINK_REFUSED" />
-    <button type="submit" :disabled="login.state.busy">Set password</button>
+    <ProblemMessage :state="login.state" :rejected="t('problem.passwordLinkRefused')" />
+    <Button type="submit" variant="primary" block :loading="login.state.busy">{{ t('newPassword.submit') }}</Button>
   </form>
 </template>

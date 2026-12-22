@@ -1,14 +1,18 @@
 import { qrModules } from '@idp/ui'
 import type { VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, test } from 'vitest'
-import { PASSWORD_REFUSED } from './messages'
-import { button, click, consoleAt, EMAIL, factorsWith, hasButton, refused, sessionsOf, settle } from './testing'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { consoleEn } from './i18n'
+import { bodyButton, button, chooseFrom, click, consoleAt, EMAIL, factorsWith, hasButton, inBody, refused, sessionsOf, settle, signOut } from './testing'
 
 let mounted: VueWrapper | null = null
 
-afterEach(() => {
+afterEach(async () => {
   mounted?.unmount()
   mounted = null
+  await new Promise((resolve) => setTimeout(resolve))
+  document.body.replaceChildren()
+  document.documentElement.lang = ''
+  document.title = ''
 })
 
 async function start(page: Awaited<ReturnType<typeof consoleAt>>) {
@@ -34,7 +38,7 @@ describe('every page', () => {
   test.each(['/', '/sessions'])('%s shows the account and a way to sign out', async (path) => {
     const wrapper = await start(await signedIn(path))
     expect(wrapper.get('[data-testid="account-email"]').text()).toBe(EMAIL)
-    expect(hasButton(wrapper, 'Sign out')).toBe(true)
+    expect(wrapper.get('button[aria-label="Account menu"]').attributes('aria-haspopup')).toBe('menu')
   })
 
   test('without a session the browser goes to the login once, however many requests are refused', async () => {
@@ -66,7 +70,7 @@ describe('the password', () => {
     const page = await signedIn()
     page.answer('changePassword', undefined)
     const wrapper = await start(page)
-    expect(wrapper.get('#password-rules').text()).toContain('15 or more is recommended')
+    expect(wrapper.get('#new-password-hint').text()).toContain('15 or more is recommended')
     expect(wrapper.get('#current-password').attributes('type')).toBe('password')
     expect(wrapper.get('#new-password').attributes('type')).toBe('password')
 
@@ -79,7 +83,7 @@ describe('the password', () => {
     expect(page.called('changePassword')[0]?.args).toEqual([
       { currentPassword: 'old password', newPassword: 'a new long password', endOtherSessions: true },
     ])
-    expect(wrapper.find('[data-testid="password-changed"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="password-changed"]').attributes('role')).toBe('status')
     expect((wrapper.get('#current-password').element as HTMLInputElement).value).toBe('')
     expect(page.called('getSessions').length).toBeGreaterThan(1)
   })
@@ -103,7 +107,7 @@ describe('the password', () => {
     await wrapper.get('#new-password').setValue('new password')
     await wrapper.get('form').trigger('submit')
     await settle()
-    expect(wrapper.get('[role="alert"]').text()).toBe(PASSWORD_REFUSED)
+    expect(wrapper.get('[role="alert"]').text()).toBe(consoleEn['problem.passwordRefused'])
     expect((wrapper.get('#new-password').element as HTMLInputElement).value).toBe('new password')
     expect(wrapper.find('[data-testid="password-changed"]').exists()).toBe(false)
   })
@@ -163,6 +167,9 @@ describe('TOTP', () => {
     expect(page.called('endOtherSessions')).toHaveLength(1)
     expect(wrapper.find('[data-testid="end-sessions-offer"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="notice"]').text()).toContain('other sessions are ended')
+    expect(wrapper.get('[data-testid="notice"]').attributes('role')).toBe('status')
+    await settle()
+    expect(wrapper.find('[data-testid="notice"]').exists()).toBe(true)
   })
 
   test('a login that is too old leads to a fresh one', async () => {
@@ -293,41 +300,121 @@ describe('recovery codes', () => {
 })
 
 describe('sessions', () => {
-  test('mark the current one, which ends only by signing out, and end one other by its id', async () => {
+  const endOthersDialog = () => document.querySelector('[role="alertdialog"]')
+
+  test('are listed with this browser marked, which ends only by signing out, and one other ends by its id from its menu', async () => {
     const page = await consoleAt('/sessions')
     page.answer('getSessions', sessionsOf('other'), sessionsOf())
     page.answer('endSession', undefined)
     const wrapper = await start(page)
+    expect(wrapper.get('h1').text()).toBe('Sessions')
+    expect(wrapper.get('table caption').text()).toBe('Signed-in browsers')
     const sessions = wrapper.findAll('[data-testid="session"]')
     expect(sessions.map((it) => it.attributes('data-current'))).toEqual(['true', 'false'])
     expect(sessions[0]?.text()).toContain('This browser')
+    expect(sessions[0]?.text()).toContain('192.0.2.1')
     expect(sessions[0]?.find('button').exists()).toBe(false)
     expect(sessions[1]?.text()).toContain('Browser other')
+    expect(sessions[1]?.text()).toContain('Unknown address')
 
-    await click(wrapper, 'End session')
+    await chooseFrom('Actions for Browser other', 'End session')
     expect(page.called('endSession')[0]?.args).toEqual(['other'])
     expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(1)
     expect(hasButton(wrapper, 'Sign out everywhere else')).toBe(false)
+    await vi.waitFor(() => expect(document.activeElement).toBe(wrapper.get('h1').element))
   })
 
-  test('the other ones end at once', async () => {
+  test('are cards on a phone, with the same marks and menus', async () => {
+    const page = await consoleAt('/sessions', { width: 390 })
+    page.answer('getSessions', sessionsOf('other'))
+    const wrapper = await start(page)
+    expect(wrapper.find('table').exists()).toBe(false)
+    const sessions = wrapper.findAll('li[data-testid="session"]')
+    expect(sessions.map((it) => it.attributes('data-current'))).toEqual(['true', 'false'])
+    expect(sessions[1]?.get('button[aria-haspopup="menu"]').attributes('aria-label')).toBe('Actions for Browser other')
+  })
+
+  test('the other ones end at once after a confirmation in the danger zone', async () => {
     const page = await consoleAt('/sessions')
     page.answer('getSessions', sessionsOf('one', 'two'), sessionsOf())
     page.answer('endOtherSessions', undefined)
     const wrapper = await start(page)
     expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(3)
+    expect(wrapper.text()).toContain('Danger zone')
+
     await click(wrapper, 'Sign out everywhere else')
+    expect(page.called('endOtherSessions')).toHaveLength(0)
+    expect(endOthersDialog()?.textContent).toContain('The 2 other browsers signed in to your account are signed out')
+
+    bodyButton('End the other sessions')?.click()
+    await settle()
     expect(page.called('endOtherSessions')).toHaveLength(1)
+    expect(endOthersDialog()).toBeNull()
     expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(1)
+    expect(hasButton(wrapper, 'Sign out everywhere else')).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(document.activeElement).toBe(wrapper.get('h1').element)
   })
 
-  test('ending them after an old login asks for a fresh one', async () => {
+  test('a session that signs in meanwhile keeps the danger zone, and the focus goes back to its button', async () => {
+    const page = await consoleAt('/sessions')
+    page.answer('getSessions', sessionsOf('one', 'two'), sessionsOf('three'))
+    page.answer('endOtherSessions', undefined)
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Sign out everywhere else')
+    bodyButton('End the other sessions')?.click()
+    await settle()
+    expect(page.called('endOtherSessions')).toHaveLength(1)
+    expect(endOthersDialog()).toBeNull()
+    expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(2)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(document.activeElement).toBe(button(wrapper, 'Sign out everywhere else').element)
+  })
+
+  test('cancelling the confirmation ends nothing', async () => {
+    const page = await consoleAt('/sessions')
+    page.answer('getSessions', sessionsOf('one'))
+    const wrapper = await start(page)
+    await click(wrapper, 'Sign out everywhere else')
+    expect(endOthersDialog()?.textContent).toContain('The other browser signed in to your account is signed out')
+    bodyButton('Cancel')?.click()
+    await settle()
+    expect(endOthersDialog()).toBeNull()
+    expect(page.called('endOtherSessions')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(2)
+  })
+
+  test('a failure to end the other ones is shown in the confirmation, which stays open, and keeps the sessions', async () => {
+    const page = await consoleAt('/sessions')
+    page.answer('getSessions', sessionsOf('one'))
+    page.answer('endOtherSessions', refused(403, 'reauthentication_required'))
+    const wrapper = await start(page)
+    await click(wrapper, 'Sign out everywhere else')
+    bodyButton('End the other sessions')?.click()
+    await settle()
+    expect(page.called('endOtherSessions')).toHaveLength(1)
+    const alert = endOthersDialog()?.querySelector('[role="alert"]')
+    expect(alert?.textContent).toContain('sign in again')
+    expect(alert?.querySelector('a')?.getAttribute('href')).toBe('/login/?reauthenticate')
+    expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(2)
+  })
+
+  test('ending one after an old login asks for a fresh one', async () => {
     const page = await signedIn('/sessions')
     page.answer('endSession', refused(403, 'reauthentication_required'))
     const wrapper = await start(page)
-    await click(wrapper, 'End session')
+    await chooseFrom('Actions for Browser other', 'End session')
     expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
     expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(2)
+  })
+
+  test('without other sessions offer no danger zone', async () => {
+    const page = await consoleAt('/sessions')
+    page.answer('getSessions', sessionsOf())
+    const wrapper = await start(page)
+    expect(wrapper.text()).not.toContain('Danger zone')
+    expect(inBody('button[aria-haspopup="menu"]').map((it) => it.getAttribute('aria-label'))).toEqual(['Account menu'])
   })
 })
 
@@ -340,7 +427,7 @@ describe('logout', () => {
     await click(wrapper, 'Get new recovery codes')
     expect(wrapper.text()).toContain('secret-code')
 
-    await click(wrapper, 'Sign out')
+    await signOut()
     expect(page.called('logout')).toHaveLength(1)
     expect(page.router.currentRoute.value.name).toBe('signed-out')
     expect(wrapper.get('[data-testid="signed-out"]').text()).toContain('You are signed out')
@@ -355,7 +442,7 @@ describe('logout', () => {
     const page = await signedIn('/sessions')
     page.answer('logout', new TypeError('Failed to fetch'), undefined)
     const wrapper = await start(page)
-    await click(wrapper, 'Sign out')
+    await signOut()
     expect(page.queries.getQueryCache().getAll()).toEqual([])
     expect(wrapper.get('[data-testid="signed-out-unconfirmed"]').text()).toContain('did not confirm')
     expect(wrapper.text()).not.toContain(EMAIL)
@@ -369,9 +456,83 @@ describe('logout', () => {
     const page = await signedIn('/')
     page.answer('logout', refused(403))
     const wrapper = await start(page)
-    await click(wrapper, 'Sign out')
+    await signOut()
     expect(wrapper.find('[data-testid="signed-out-unconfirmed"]').exists()).toBe(true)
     expect(page.queries.getQueryCache().getAll()).toEqual([])
+  })
+})
+
+describe('the language', () => {
+  test('is the first one of the browser that the console speaks, with <html lang>, and detecting it writes nothing', async () => {
+    const page = await signedIn('/', factorsWith(), { languages: ['ja-JP', 'en'] })
+    const wrapper = await start(page)
+    page.release.observe('1.1.0')
+    await settle()
+    expect(wrapper.get('[data-testid="update-banner"]').text()).toBe('新しいバージョンがあります。次のページに移動すると読み込まれます。')
+    expect(document.documentElement.lang).toBe('ja')
+    expect(page.browser.stored).toEqual(new Map())
+  })
+
+  test('is English in tests', async () => {
+    const page = await signedIn('/')
+    await start(page)
+    expect(document.documentElement.lang).toBe('en')
+    expect(page.i18n.locale.value).toBe('en')
+  })
+
+  test('names the tab in the language of the page and follows a pick', async () => {
+    document.title = ''
+    const page = await signedIn('/', factorsWith(), { languages: ['ru-RU'] })
+    await start(page)
+    expect(document.title).toBe('Ваш аккаунт')
+    await chooseFrom('Меню аккаунта', '日本語')
+    expect(document.title).toBe('アカウント')
+    await chooseFrom('アカウントメニュー', 'English')
+    expect(document.title).toBe(consoleEn['shell.title'])
+  })
+})
+
+describe('the account pages in another language', () => {
+  test('show the sign-in methods in Japanese, counts included, with the navigation and the menu', async () => {
+    const page = await signedIn('/', factorsWith({ totp: true, recoveryCodesLeft: 7 }), { languages: ['ja'] })
+    const wrapper = await start(page)
+    expect(wrapper.get('h1').text()).toBe('サインイン方法')
+    expect(wrapper.findAll('h2').map((it) => it.text())).toEqual(['パスワード', '認証アプリ', 'パスキー', 'リカバリーコード'])
+    expect(wrapper.get('[data-testid="totp-status"]').text()).toBe('認証アプリは設定済みです。')
+    expect(wrapper.get('[data-testid="recovery-codes-left"]').text()).toBe('リカバリーコードは残り 7 個です。')
+    expect(wrapper.get('label[for="current-password"]').text()).toBe('現在のパスワード')
+    expect(wrapper.get('nav').findAll('a').map((it) => it.text())).toEqual(['サインイン方法', 'セッション'])
+    expect(wrapper.find('button[aria-label="アカウントメニュー"]').exists()).toBe(true)
+  })
+
+  test('show the sessions in Japanese, with the dates in its format', async () => {
+    const page = await signedIn('/sessions', factorsWith(), { languages: ['ja'] })
+    const wrapper = await start(page)
+    expect(wrapper.get('h1').text()).toBe('セッション')
+    expect(wrapper.findAll('th').map((it) => it.text())).toEqual(['ブラウザー', 'アドレス', 'サインイン', '最終アクセス', '操作'])
+    const date = new Intl.DateTimeFormat('ja', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-11-03T08:00:00Z'))
+    expect(wrapper.get('[data-testid="session"][data-current="true"]').text()).toContain(date)
+    expect(wrapper.get('[data-testid="session"][data-current="true"]').text()).toContain('このブラウザー')
+    expect(wrapper.text()).toContain('危険な操作')
+  })
+
+  test('show a refusal in Russian, with the plural of the count', async () => {
+    const page = await signedIn('/', factorsWith({ totp: true, recoveryCodesLeft: 3 }), { languages: ['ru-RU'] })
+    page.answer('removeTotp', refused(422))
+    const wrapper = await start(page)
+    expect(wrapper.get('[data-testid="recovery-codes-left"]').text()).toBe('Осталось 3 кода восстановления.')
+    await click(wrapper, 'Удалить приложение-аутентификатор')
+    expect(wrapper.get('[role="alert"]').text()).toBe('Ваша организация требует такой способ входа. Сначала добавьте другой, затем удалите этот.')
+  })
+
+  test('change to the language picked in the account menu, which is kept', async () => {
+    const page = await signedIn('/')
+    const wrapper = await start(page)
+    await chooseFrom('Account menu', '日本語')
+    expect(wrapper.get('h1').text()).toBe('サインイン方法')
+    expect(document.documentElement.lang).toBe('ja')
+    expect(page.browser.stored).toEqual(new Map([['idp:locale', 'ja']]))
+    expect(page.called('logout')).toHaveLength(0)
   })
 })
 

@@ -16,6 +16,7 @@ import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -33,6 +34,7 @@ private const val ETAG = "ETag"
 private const val FEATURE_REQUIRED = "access.feature_required"
 private const val USER_LIMIT_REACHED = "user_limit_reached"
 private const val FREE_LIMIT = 100
+private const val SALES_CONTACT = "mailto:sales@acme.test"
 
 /** An admin action and the status it answers when the tenant may take it. */
 private class Action(
@@ -44,7 +46,7 @@ private class Action(
 class AdminEntitlementsApiTest :
     FunSpec({
         val environment = LoginEnvironment()
-        val application = environment.start("--idp.tenants.cache-ttl=0s")
+        val application = environment.start("--idp.tenants.cache-ttl=0s", "--idp.sales-contact=$SALES_CONTACT")
         val acme = environment.acme
         val federation = application.getBean(FederationService::class.java)
         acme.acting { federation.createIdentity(acme.host) }
@@ -219,7 +221,7 @@ class AdminEntitlementsApiTest :
         }
 
         test("are never reported without entitlements in the context, rather than reported as FREE") {
-            val handler = GetEntitlementsHandler(application.getBean(IdentityService::class.java))
+            val handler = GetEntitlementsHandler(application.getBean(IdentityService::class.java), SALES_CONTACT)
 
             shouldThrow<IllegalStateException> { acme.acting { handler.handle(GetEntitlements()) } }
         }
@@ -282,6 +284,22 @@ class AdminEntitlementsApiTest :
                 val (browser, _) = environment.signedIn(application, unique("reader"), role = UserRole.USER)
 
                 browser.get(ENTITLEMENTS).status shouldBe 403
+            }
+
+            test("every plan carries the configured sales contact") {
+                val (browser, _) = admin("sales-reader")
+
+                Plan.entries.forEach { plan ->
+                    environment.entitle(acme, plan)
+                    withClue(plan) { browser.get(ENTITLEMENTS).json().text("salesContact") shouldBe SALES_CONTACT }
+                }
+            }
+
+            test("a sales contact that is no https or mailto link stops the start") {
+                val refusal = shouldThrowAny { environment.start("--idp.sales-contact=http://acme.test/sales").close() }
+
+                generateSequence(refusal) { it.cause }.last().message shouldBe
+                    "idp.sales-contact must be an https: or mailto: link, or blank for none: http://acme.test/sales"
             }
         }
 

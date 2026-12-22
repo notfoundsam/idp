@@ -1236,7 +1236,7 @@ components:
     Entitlements:
       type: object
       additionalProperties: false
-      required: [plan, features, limits, usage]
+      required: [plan, features, limits, usage, salesContact]
       properties:
         plan:
           type: string
@@ -1264,6 +1264,9 @@ components:
               type: integer
               format: int64
               description: The invited and active users the tenant has, which may be over a limit lowered since
+        salesContact:
+          type: [string, "null"]
+          description: An https or mailto link to the sales team of the platform, null when none is configured
     Feature:
       type: string
       description: A feature of a plan, or one granted on top of it

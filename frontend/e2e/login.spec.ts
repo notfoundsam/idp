@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { host } from './support/domain'
 import {
@@ -7,12 +7,14 @@ import {
   ALICE,
   atConsole,
   BOB,
-  cspViolations,
   enterLogin,
   enterPassword,
   enterTotp,
+  expectLocalStorage,
+  fitsWidth,
   GLOBEX,
   INVITEE,
+  NARROW,
   newPassword,
   PASSKEY_USER,
   paste,
@@ -22,6 +24,7 @@ import {
 } from './support/login'
 import { linkFromMail, mailIds } from './support/mail'
 import { virtualAuthenticator } from './support/passkey'
+import { expect, test } from './support/test'
 import { totp } from './support/totp'
 
 const FLOW_URL = /\/login\/\?flow=([0-9a-f-]{36})$/
@@ -33,7 +36,6 @@ interface Whoami {
 
 test.describe('login through an SP', () => {
   test('a password and a TOTP code lead back to the SP, which receives the user', async ({ page }) => {
-    const violations = cspViolations(page)
     await page.goto(SP_WHOAMI)
     await expect(page).toHaveURL(new RegExp(`^${ACME}/login/\\?flow=[0-9a-f-]{36}$`))
 
@@ -49,7 +51,6 @@ test.describe('login through an SP', () => {
     const said = JSON.parse((await page.locator('body').innerText()).trim()) as Whoami
     expect(said.nameId).toBeTruthy()
     expect(Object.values(said.attributes ?? {}).flat()).toContain(ALICE.login)
-    expect(violations).toEqual([])
   })
 
   test('a user who is not assigned to the SP proves every factor and is still refused there', async ({ page }) => {
@@ -96,7 +97,7 @@ test.describe('the browser of a user', () => {
     const signedIn = await readableStorage(page)
 
     for (const stored of [midway, signedIn]) {
-      expect(stored.local).toEqual([])
+      expectLocalStorage(stored.local, null)
       expect(stored.session).toEqual([])
       expect(stored.databases).toEqual([])
       expect(stored.caches).toEqual([])
@@ -111,24 +112,76 @@ test.describe('the browser of a user', () => {
   })
 })
 
+test.describe('a phone of 360px', () => {
+  test('shows every page of the sign-in without sideways scrolling', async ({ page }) => {
+    await page.setViewportSize(NARROW)
+    await page.goto(`${ACME}/login/`)
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await fitsWidth(page)
+    await enterLogin(page, ALICE.login)
+    await enterPassword(page, ALICE.password)
+    await expect(page.getByLabel('Code from your authenticator app')).toBeVisible()
+    await fitsWidth(page)
+
+    await page.goto(`${ACME}/login/?flow=${randomUUID()}`)
+    await expect(page.getByTestId(/^flow-(expired|failed)$/)).toBeVisible()
+    await fitsWidth(page)
+
+    await page.goto(`${ACME}/login/forgot-password`)
+    await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
+    await fitsWidth(page)
+
+    await page.goto(`${ACME}/reset-password#token=${randomUUID()}`)
+    await expect(page.locator('#new-password-hint')).toBeVisible()
+    await fitsWidth(page)
+
+    await page.goto(`${ACME}/confirm-email#token=${randomUUID()}`)
+    await expect(page.getByRole('heading', { name: 'Confirm your new email address' })).toBeVisible()
+    await fitsWidth(page)
+
+    await page.goto(`${ACME}/invite`)
+    await expect(page.getByRole('alert')).toBeVisible()
+    await fitsWidth(page)
+  })
+})
+
+test.describe('the language of the login', () => {
+  test('follows the browser until the user picks one, which is the only thing stored and outlasts a reload', async ({ page }) => {
+    await page.goto(`${ACME}/login/`)
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)), null)
+
+    await page.getByLabel('Language').selectOption('ru')
+    await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+    expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)), 'ru')
+
+    await page.reload()
+    await expect(page.getByLabel('Почта')).toBeVisible()
+    await page.getByLabel('Язык').selectOption('en')
+    await expect(page.getByLabel('Email')).toBeVisible()
+  })
+})
+
 test.describe.serial('an invited user', () => {
   const firstPassword = newPassword()
   let secret = ''
 
   test('the link of the invitation sets the first password and works once', async ({ page, request }) => {
-    const violations = cspViolations(page)
+    await page.setViewportSize(NARROW)
     const link = await linkFromMail(request, { to: INVITEE, subject: 'You are invited', path: '/invite' })
     await page.goto(link)
     await expect(page.getByRole('heading', { name: 'Accept your invitation' })).toBeVisible()
     expect(page.url()).toBe(`${ACME}/invite`)
-    await expect(page.locator('#password-rules')).toContainText('15 or more is recommended')
+    await expect(page.locator('#new-password-hint')).toContainText('15 or more is recommended')
+    await fitsWidth(page)
     await expect(page.getByLabel('New password')).toHaveAttribute('type', 'password')
 
     await paste(page, 'New password', firstPassword)
     await page.getByRole('button', { name: 'Set password' }).click()
     await expect(page.getByRole('button', { name: 'Set up an authenticator app' })).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`^${ACME}/login/\\?flow=[0-9a-f-]{36}$`))
-    expect(violations).toEqual([])
 
     await page.goto(link)
     await page.getByLabel('New password').fill(newPassword())
@@ -137,14 +190,20 @@ test.describe.serial('an invited user', () => {
   })
 
   test('a direct login sets up the second factor the policy asks for and opens a session', async ({ page, context }) => {
+    await page.setViewportSize(NARROW)
     await page.goto(`${ACME}/login/`)
     await enterLogin(page, INVITEE)
+    await expect(page.getByTestId('flow-login')).toHaveText(INVITEE)
+    await fitsWidth(page)
     await enterPassword(page, firstPassword)
     await page.getByRole('button', { name: 'Set up an authenticator app' }).click()
+    await expect(page.getByTestId('qr-code')).toBeVisible()
+    await fitsWidth(page)
     secret = (await page.getByTestId('totp-secret').innerText()).replace(/\s/g, '')
     await page.getByLabel('Code from your authenticator app').fill(totp(secret))
     await page.getByRole('button', { name: 'Confirm' }).click()
     await expect(page.getByTestId('recovery-codes').locator('li').first()).toBeVisible()
+    await fitsWidth(page)
     expect(await sessionCookie(context)).toBeUndefined()
 
     await page.getByRole('button', { name: 'I have saved them' }).click()
@@ -165,7 +224,7 @@ test.describe.serial('an invited user', () => {
     const link = await linkFromMail(request, { to: INVITEE, subject: 'Reset your', path: '/reset-password', skip: earlier })
     await page.goto(link)
     expect(page.url()).toBe(`${ACME}/reset-password`)
-    await expect(page.locator('#password-rules')).toContainText('15 or more is recommended')
+    await expect(page.locator('#new-password-hint')).toContainText('15 or more is recommended')
     const changed = newPassword()
     await page.getByLabel('New password').fill(changed)
     await page.getByRole('button', { name: 'Set password' }).click()
@@ -188,9 +247,11 @@ test.describe('a user with a passkey', () => {
     request,
     context,
   }) => {
-    const violations = cspViolations(page)
+    await page.setViewportSize(NARROW)
     const authenticator = await virtualAuthenticator(page)
     const password = await acceptInvitation(page, request, PASSKEY_USER)
+    await expect(page.getByRole('button', { name: 'Register a passkey' })).toBeVisible()
+    await fitsWidth(page)
     await page.getByRole('button', { name: 'Register a passkey' }).click()
     await saveRecoveryCodes(page)
     await atConsole(page, PASSKEY_USER)
@@ -207,10 +268,10 @@ test.describe('a user with a passkey', () => {
     await enterLogin(page, PASSKEY_USER)
     await enterPassword(page, password)
     await expect(page.getByText('Confirm with your passkey.')).toBeVisible()
+    await fitsWidth(page)
     await page.getByRole('button', { name: 'Use passkey' }).click()
     await atConsole(page, PASSKEY_USER)
     expect(await sessionCookie(context)).toBeDefined()
-    expect(violations).toEqual([])
 
     await page.goto(`${GLOBEX}/login/`)
     await page.getByRole('button', { name: 'Sign in with a passkey' }).click()

@@ -7,6 +7,8 @@ import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.TenantContext
+import java.net.URI
+import java.net.URISyntaxException
 
 class GetEntitlements : Query<EntitlementsResponse>
 
@@ -16,10 +18,31 @@ data class EntitlementsResponse(
     val features: List<Feature>,
     val limits: Map<Limit, Long?>,
     val usage: Map<Limit, Long>,
+    val salesContact: String?,
 )
+
+/** The console puts the link into an href, so a scheme that runs script or leaves TLS stops the start instead. */
+fun salesContactOf(configured: String): String? {
+    if (configured.isBlank()) return null
+    val link =
+        try {
+            URI(configured)
+        } catch (_: URISyntaxException) {
+            null
+        }
+    val valid =
+        when (link?.scheme) {
+            "https" -> !link.host.isNullOrEmpty()
+            "mailto" -> !link.schemeSpecificPart.isNullOrBlank()
+            else -> false
+        }
+    require(valid) { "idp.sales-contact must be an https: or mailto: link, or blank for none: $configured" }
+    return configured
+}
 
 class GetEntitlementsHandler(
     private val identity: IdentityService,
+    private val salesContact: String?,
 ) : MessageHandler<GetEntitlements, EntitlementsResponse> {
     override val messageType = GetEntitlements::class
 
@@ -30,6 +53,7 @@ class GetEntitlementsHandler(
             entitlements.features,
             entitlements.limits,
             mapOf(Limit.MAX_USERS to identity.invitedOrActiveCount()),
+            salesContact,
         )
     }
 }

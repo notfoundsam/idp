@@ -1,4 +1,5 @@
 import { ApiError, Release, type Client, type Flow } from '@idp/api-client'
+import { createI18n } from '@idp/ui'
 import { reactive } from 'vue'
 import { createLogin } from './login'
 
@@ -31,6 +32,16 @@ export function scriptedClient() {
       },
   })
   return { client, answer, calls }
+}
+
+/** The i18n of production in English, with local storage of its own, so a language picked in one test does not reach the next. */
+export function testI18n(languages: readonly string[] = ['en-US']) {
+  const stored = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+  }
+  return Object.assign(createI18n({ languages, storage: () => storage }, { strict: true }), { stored })
 }
 
 export function fakeNavigation(search = '') {

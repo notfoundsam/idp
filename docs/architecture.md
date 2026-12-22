@@ -13,7 +13,7 @@ A map of the code: where things live and how a request moves through them. Decis
 | `backend/{app,ops,worker,migrator}` | Deployables, see below |
 | `backend/architecture-tests` | ArchUnit rules, the build graph and `tableOwners` |
 | `contracts/openapi` | `auth.yaml`, `account.yaml` and `admin.yaml` for `app`, `ops.yaml` for `ops` |
-| `frontend` | Apps `login` and `console`, packages `api-client` with types generated from `contracts/openapi` and `ui`, end-to-end tests in `e2e` |
+| `frontend` | Apps `login` and `console`, packages `api-client` with types generated from `contracts/openapi` and `ui` with the design system and the i18n, end-to-end tests in `e2e`, see [Frontend](#frontend) |
 | `infra/web` | Security headers of the static files in `security-headers.json`, their types in `content-types.mjs`, the local nginx config rendered from both, the CloudFront Function `spa-rewrite.js` and the routes it shares with nginx in `spa-routes.json` |
 | `infra/deploy` | Release scripts that `.github/workflows/deploy.yml` and `rollback.yml` call: the frontend files into S3 with their manifests in `release-assets.mjs`, their pruning in `prune-assets.mjs`, what goes out in `plan-release.mjs` and `changes.mjs`, images in `images.mjs`, revisions in `task-definitions.mjs`, one-off runs and rollouts in `release-tasks.mjs`, the rollback in `rollback.mjs`, the smoke test in `smoke-sso.mjs` and `saml.mjs`, the alarms after it in `alarms.mjs`, the checks of `docs/security/dependencies.md` in `registries.mjs`, `vulnerabilities.mjs` and `updates.mjs`, the jobs a pull request runs in `ci-jobs.mjs`, and the CodeQL gate of pull requests in `code-scanning.mjs`. A pnpm project of its own, see `docs/release.md` |
 | `infra/terraform` | AWS environments, see `infra/terraform/README.md` |
@@ -49,6 +49,16 @@ SAML endpoints (`SsoEndpoint`, `ResumeEndpoint`, `MetadataEndpoint`) skip the bu
 
 Handlers and jobs call services directly, without the bus.
 
+## Frontend
+
+- **Apps:** `login` shows the sign-in and the pages of mail links in `AuthCard`, on the `CardPage` of `@idp/ui` that the signed-out page of the console shares. `console` shows the account and admin pages in `AppShell`, with a sidebar from 1024px and a drawer below. Each imports `@idp/ui/styles` and its own `layout.css`, the classes its pages lay out with, once in `main.ts`, and a layout lives in the app that uses it.
+- **`@idp/ui`:** the design tokens as CSS custom properties in `src/styles/tokens.css`, the reset, focus ring and touch targets in `base.css`, the primitives `Button`, `Field`, `Banner`, `Badge`, `Section`, `PageHeader`, `Meter`, `DescriptionList`, `Logo`, `LanguageSwitcher` and `CardPage`, the overlays `Dialog`, `ConfirmDialog`, `Drawer`, `Menu` and `UserMenu`, which share `overlay.css` and `menu.css`, `DataList`, a table from 640px and cards below, and `TotpSetup`, the QR code and key of a new authenticator app. Components style themselves in scoped CSS with the tokens, which Vite extracts into static files, and carry no `style` attribute. The login build carries nothing that only the console uses.
+- **Reka UI:** only Dialog, AlertDialog and DropdownMenu, which style through the CSSOM. Select, Combobox, ScrollArea, Splitter and every part with a Viewport create `<style>` elements, which the CSP blocks, so ESLint refuses their import. A choice of a value is a native `<select>`, except the language in `UserMenu`, a radio group of DropdownMenu.
+- **i18n:** `createI18n` finds the language in `idp:locale`, then in the languages of the browser, else English, and `useI18n(dictionaries)` gives `t`, `n` and `d`. `@idp/ui`, `login` and `console` each have dictionaries `en`, `ru` and `ja` in `src/i18n`, typed from the English one, so a missing key or a wrong placeholder fails `vue-tsc`. Rich text is not supported: a text with a link is split into separate keys, never put through `v-html`. Only `LanguageSwitcher` and `UserMenu` write `idp:locale`.
+- **Hub:** `console/src/admin/hub` shows what the plan lacks. `HubBadge` marks a paid feature, `HubAction` stands in for a paid action and opens `HubExplanation` without calling the API, and `ReadOnlySettings` shows saved settings the plan may not change. The explanation names the sales contact of `GET /api/admin/entitlements`, and a mutation refused with `feature_required` or `user_limit_reached` opens it too. The Plan page, `admin/plan/PlanView.vue`, reached from the navigation and the plan badge of the top bar, lists the features the console has pages for (`SHOWN_FEATURES`), the users against their limit in a `Meter` and the sales contact.
+
+[ADR-011](adr/011-design-system-and-i18n.md) gives the reasons.
+
 ## Actors
 
 A `Principal` pairs an `Actor` with a role. Service methods that write audit records take the `Actor` explicitly: `User`, `Operator`, `System` for `worker` and `migrator`, or `Anonymous` for a failed login. In `ops` the API takes the operator from a SAML login at the service tenant `ops-sso`, named by the email in the NameID, and the operator CLI builds the principal from its caller's identity.
@@ -60,10 +70,12 @@ A `Principal` pairs an `Actor` with a role. Service methods that write audit rec
 - **Sensitive action:** a record through `AuditLog`.
 - **Security control:** its row in `docs/security/asvs-l2.md`.
 - **Work without a user:** a handler or job in `worker` that calls services.
+- **Text of the frontend:** a key in the `en`, `ru` and `ja` dictionaries of the package or app that shows it.
+- **Paid action in the console:** a `HubAction` in its place while the plan lacks the feature. A new `Feature` fails `vue-tsc` in `SHOWN` of `admin/entitlements.ts` until it is decided how the console shows it.
 
 ## Other documents
 
-- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements
+- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n
 - `docs/security/`: ASVS map, authorization, authentication, sessions, limits, input validation, data protection, crypto inventory, logging, communications, dependencies and runbooks
 - `docs/testing.md`: test layers, tools and fixtures
 - `docs/release.md`: releases and rollbacks of an environment

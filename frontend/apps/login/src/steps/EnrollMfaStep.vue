@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { grouped, otpauthUri, QrCode, registerPasskey } from '@idp/ui'
+import { Button, Field, registerPasskey, TotpSetup, useI18n } from '@idp/ui'
 import { computed, ref } from 'vue'
+import { LOGIN_TEXTS } from '../i18n'
 import type { Login } from '../login'
 import ProblemMessage from './ProblemMessage.vue'
 
@@ -10,7 +11,9 @@ const props = defineProps<{
   host: string
 }>()
 
+const { t } = useI18n(LOGIN_TEXTS)
 const factors = computed(() => props.login.state.flow?.factors ?? [])
+const passkeyOffered = computed(() => factors.value.includes('PASSKEY') && props.credentials !== null)
 const secret = ref<string | null>(null)
 const code = ref('')
 
@@ -35,19 +38,14 @@ async function passkey(credentials: CredentialsContainer) {
 </script>
 
 <template>
-  <section data-step="ENROLL_MFA">
-    <p>Your organisation asks for a second way to prove it is you. Set one up to go on.</p>
-    <form v-if="secret" @submit.prevent="confirmTotp">
-      <p>Scan this code with your authenticator app, type in the key, or open the link on this device.</p>
-      <QrCode :value="otpauthUri(secret, host, login.state.login)" label="QR code of the key for your authenticator app" />
-      <p>
-        <code data-testid="totp-secret">{{ grouped(secret) }}</code>
-      </p>
-      <p><a :href="otpauthUri(secret, host, login.state.login)">Open in an authenticator app</a></p>
-      <label for="totp">Code from your authenticator app</label>
-      <input
+  <section data-step="ENROLL_MFA" class="auth-stack">
+    <p>{{ t('enroll.intro') }}</p>
+    <form v-if="secret" class="auth-stack" @submit.prevent="confirmTotp">
+      <TotpSetup :secret="secret" :host="host" :account="login.state.login" />
+      <Field
         id="totp"
         v-model="code"
+        :label="t('totp.label')"
         name="totp"
         type="text"
         inputmode="numeric"
@@ -56,16 +54,30 @@ async function passkey(credentials: CredentialsContainer) {
         required
       />
       <ProblemMessage :state="login.state" />
-      <button type="submit" :disabled="login.state.busy">Confirm</button>
+      <Button type="submit" variant="primary" block :loading="login.state.busy">{{ t('enroll.confirm') }}</Button>
     </form>
     <template v-else>
       <ProblemMessage :state="login.state" />
-      <button v-if="factors.includes('PASSKEY') && credentials" type="button" :disabled="login.state.busy" @click="passkey(credentials)">
-        Register a passkey
-      </button>
-      <button v-if="factors.includes('TOTP')" type="button" :disabled="login.state.busy" @click="beginTotp">
-        Set up an authenticator app
-      </button>
+      <Button
+        v-if="passkeyOffered && credentials"
+        variant="primary"
+        block
+        :loading="login.state.busy"
+        @click="passkey(credentials)"
+      >
+        {{ t('enroll.passkey') }}
+      </Button>
+      <Button
+        v-if="factors.includes('TOTP')"
+        :variant="passkeyOffered ? 'secondary' : 'primary'"
+        block
+        :loading="!passkeyOffered && login.state.busy"
+        :disabled="login.state.busy"
+        @click="beginTotp"
+      >
+        {{ t('enroll.totp') }}
+      </Button>
     </template>
   </section>
 </template>
+

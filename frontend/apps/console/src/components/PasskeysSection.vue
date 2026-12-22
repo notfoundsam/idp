@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { Factors } from '@idp/api-client'
-import { registerPasskey } from '@idp/ui'
+import { Button, registerPasskey, Section, useI18n } from '@idp/ui'
+import { KeyRound } from '@lucide/vue'
 import { useConsole } from '../context'
-import { dateOf } from '../format'
-import { FACTOR_REQUIRED } from '../messages'
+import { CONSOLE_TEXTS } from '../i18n'
 import { FACTORS, useChange } from '../queries'
 import { useAccountStore } from '../store'
 import ProblemMessage from './ProblemMessage.vue'
@@ -13,6 +13,7 @@ const props = defineProps<{
   email: string | null
 }>()
 
+const { t, d } = useI18n(CONSOLE_TEXTS)
 const { client, browser } = useConsole()
 const store = useAccountStore()
 
@@ -29,29 +30,77 @@ const remove = useChange((id: string) => client.removePasskey(id), [FACTORS], ()
 </script>
 
 <template>
-  <section aria-labelledby="passkeys-heading">
-    <h2 id="passkeys-heading">Passkeys</h2>
-    <ul v-if="factors.passkeys.length > 0">
-      <li v-for="passkey in factors.passkeys" :key="passkey.id" data-testid="passkey">
-        <span>Added {{ dateOf(passkey.createdAt) }}</span>,
-        <span>{{ passkey.lastUsedAt ? `last used ${dateOf(passkey.lastUsedAt)}` : 'never used' }}</span>,
-        <span>{{ passkey.backedUp ? 'synced to your other devices' : 'kept on one device' }}</span>
-        <button
-          type="button"
+  <Section :title="t('passkeys.title')" :description="t('passkeys.description')">
+    <ul v-if="factors.passkeys.length > 0" class="passkeys" :aria-label="t('passkeys.list')">
+      <li v-for="passkey in factors.passkeys" :key="passkey.id" class="passkeys__item" data-testid="passkey">
+        <KeyRound class="passkeys__icon" :size="20" aria-hidden="true" />
+        <div class="passkeys__details">
+          <span class="passkeys__added">{{ t('passkeys.added', { date: d(passkey.createdAt) }) }}</span>
+          <span class="passkeys__meta">
+            <span>{{ passkey.lastUsedAt ? t('passkeys.lastUsed', { date: d(passkey.lastUsedAt) }) : t('passkeys.neverUsed') }}</span>
+            <span aria-hidden="true"> · </span>
+            <span>{{ passkey.backedUp ? t('passkeys.synced') : t('passkeys.oneDevice') }}</span>
+          </span>
+        </div>
+        <Button
           :disabled="remove.isPending.value"
-          :aria-label="`Remove the passkey added ${dateOf(passkey.createdAt)}`"
+          :aria-label="t('passkeys.removeLabel', { date: d(passkey.createdAt) })"
           @click="remove.mutate(passkey.id)"
         >
-          Remove
-        </button>
+          {{ t('passkeys.remove') }}
+        </Button>
       </li>
     </ul>
-    <p v-else data-testid="no-passkeys">No passkey is registered.</p>
-    <ProblemMessage :error="remove.error.value" :rejected="FACTOR_REQUIRED" />
+    <p v-else class="console-muted" data-testid="no-passkeys">{{ t('passkeys.none') }}</p>
+    <ProblemMessage :error="remove.error.value" :rejected="t('problem.factorRequired')" />
     <ProblemMessage :error="add.error.value" />
-    <button v-if="browser.credentials" type="button" :disabled="add.isPending.value" @click="add.mutate(browser.credentials)">
-      Add a passkey
-    </button>
-    <p v-else>This browser cannot create passkeys.</p>
-  </section>
+    <div v-if="browser.credentials" class="console-actions">
+      <Button variant="primary" :loading="add.isPending.value" @click="add.mutate(browser.credentials)">{{ t('passkeys.add') }}</Button>
+    </div>
+    <p v-else class="console-muted">{{ t('passkeys.unsupported') }}</p>
+  </Section>
 </template>
+
+<style scoped>
+.passkeys {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  list-style: none;
+}
+
+.passkeys__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.passkeys__item + .passkeys__item {
+  border-top: 1px solid var(--color-border);
+}
+
+.passkeys__icon {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.passkeys__details {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.passkeys__added {
+  font-weight: var(--weight-medium);
+}
+
+.passkeys__meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+</style>

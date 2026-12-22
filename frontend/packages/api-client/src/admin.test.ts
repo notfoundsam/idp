@@ -133,7 +133,7 @@ describe('the policy reset', () => {
 })
 
 describe('the entitlements', () => {
-  const FREE = { plan: 'FREE', features: [], limits: { MAX_USERS: 100 }, usage: { MAX_USERS: 7 } }
+  const FREE = { plan: 'FREE', features: [], limits: { MAX_USERS: 100 }, usage: { MAX_USERS: 7 }, salesContact: 'mailto:sales@idp.test' }
 
   test('are read as the server answers them', async () => {
     const { client, sent } = recording(() => json(FREE))

@@ -1,0 +1,10 @@
+/* Every step and page inside the card lays its form out with these. */
+.auth-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.auth-link {
+  text-align: center;
+}

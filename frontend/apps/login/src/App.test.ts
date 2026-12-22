@@ -1,20 +1,22 @@
-import { qrModules } from '@idp/ui'
+import { qrModules, UI_TEXTS, uiEn, type Locale } from '@idp/ui'
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, test, vi } from 'vitest'
 import App from './App.vue'
-import { LINK_REFUSED, PASSWORD_LINK_REFUSED } from './messages'
+import { LOGIN_TEXTS, loginEn, type LoginTexts } from './i18n'
 import type { Page } from './pages'
-import { FLOW_ID, flowAt, loginWith, refused } from './testing'
+import { FLOW_ID, flowAt, loginWith, refused, testI18n } from './testing'
 
 async function mounted(
   setup: ReturnType<typeof loginWith>,
   credentials: CredentialsContainer | null = null,
   page: Page = 'login',
   token: string | null = null,
+  i18n = testI18n(),
 ) {
   const reloadPage = vi.fn()
   const wrapper = mount(App, {
     props: { login: setup.login, release: setup.release, credentials, host: 'acme.idp.test', reloadPage, page, token },
+    global: { plugins: [i18n] },
   })
   await settled()
   return { wrapper, reloadPage }
@@ -133,7 +135,7 @@ describe('pages of mail links', () => {
     expect(field.attributes('type')).toBe('password')
     expect(field.attributes('autocomplete')).toBe('new-password')
     expect(field.attributes('minlength')).toBe('8')
-    expect(wrapper.get('#password-rules').text()).toContain('15 or more is recommended')
+    expect(wrapper.get('#new-password-hint').text()).toContain('15 or more is recommended')
   })
 
   test('an accepted invitation goes on to the step the policy asks for', async () => {
@@ -154,7 +156,7 @@ describe('pages of mail links', () => {
     const { wrapper } = await onPage(setup, 'invite', 'mail-token')
     await wrapper.get('#new-password').setValue('password')
     await submitted(wrapper)
-    expect(wrapper.get('[role="alert"]').text()).toBe(PASSWORD_LINK_REFUSED)
+    expect(wrapper.get('[role="alert"]').text()).toBe(loginEn['problem.passwordLinkRefused'])
     expect(wrapper.find('#new-password').exists()).toBe(true)
   })
 
@@ -169,7 +171,7 @@ describe('pages of mail links', () => {
     const setup = loginWith()
     setup.answer('confirmPasswordReset', null)
     const { wrapper } = await onPage(setup, 'reset-password', 'mail-token')
-    expect(wrapper.get('#password-rules').text()).toContain('15 or more')
+    expect(wrapper.get('#new-password-hint').text()).toContain('15 or more')
     await wrapper.get('#new-password').setValue('a new password of mine')
     await submitted(wrapper)
     expect(setup.calls).toEqual([{ operation: 'confirmPasswordReset', args: ['mail-token', 'a new password of mine'] }])
@@ -183,7 +185,7 @@ describe('pages of mail links', () => {
     const { wrapper } = await onPage(setup, 'reset-password', 'mail-token')
     await wrapper.get('#new-password').setValue('password')
     await submitted(wrapper)
-    expect(wrapper.get('[role="alert"]').text()).toBe(PASSWORD_LINK_REFUSED)
+    expect(wrapper.get('[role="alert"]').text()).toBe(loginEn['problem.passwordLinkRefused'])
     expect((wrapper.get('#new-password').element as HTMLInputElement).value).toBe('password')
     expect(wrapper.get('a').attributes('href')).toBe('/login/forgot-password')
   })
@@ -209,7 +211,7 @@ describe('pages of mail links', () => {
     setup.answer('confirmEmailChange', refused(422))
     const { wrapper } = await onPage(setup, 'confirm-email', 'mail-token')
     await submitted(wrapper)
-    expect(wrapper.get('[role="alert"]').text()).toBe(LINK_REFUSED)
+    expect(wrapper.get('[role="alert"]').text()).toBe(loginEn['problem.linkRefused'])
   })
 })
 
@@ -252,6 +254,28 @@ describe('forgotten passwords', () => {
   })
 })
 
+describe('the language', () => {
+  test('is the first one of the browser that the page speaks, with <html lang>, and detecting it writes nothing', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('PASSWORD'))
+    const i18n = testI18n(['de-DE', 'ru-RU'])
+    const { wrapper } = await mounted(setup, null, 'login', null, i18n)
+    setup.release.upgradeRequired()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="update-banner"] p').text()).toBe('Страница устарела. Перезагрузите её, чтобы продолжить.')
+    expect(document.documentElement.lang).toBe('ru')
+    expect(i18n.stored).toEqual(new Map())
+  })
+
+  test('is English in tests, for the shared answers too', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', refused(500))
+    const { wrapper } = await mounted(setup)
+    expect(document.documentElement.lang).toBe('en')
+    expect(wrapper.get('[role="alert"]').text()).toBe(uiEn['problem.unexpected'])
+  })
+})
+
 describe('releases on screen', () => {
   test('a new release shows a banner and keeps the form', async () => {
     const setup = loginWith()
@@ -283,5 +307,196 @@ describe('releases on screen', () => {
     setup.answer('startFlow', flowAt('PASSWORD'))
     const { wrapper } = await mounted(setup)
     expect(wrapper.find('[data-testid="update-banner"]').exists()).toBe(false)
+  })
+})
+
+interface Screen {
+  name: string
+  page: Page
+  token?: string
+  credentials?: boolean
+  flow?: ReturnType<typeof flowAt>
+  title: keyof LoginTexts
+  shows: keyof LoginTexts
+}
+
+const SCREENS: readonly Screen[] = [
+  { name: 'the first step', page: 'login', flow: flowAt('IDENTIFY'), credentials: true, title: 'title.signIn', shows: 'identify.passkey' },
+  { name: 'the password', page: 'login', flow: flowAt('PASSWORD'), title: 'title.signIn', shows: 'password.forgot' },
+  { name: 'a TOTP code', page: 'login', flow: flowAt('SECOND_FACTOR', ['TOTP', 'RECOVERY_CODE']), title: 'title.signIn', shows: 'secondFactor.insteadRecoveryCode' },
+  { name: 'a passkey', page: 'login', flow: flowAt('SECOND_FACTOR', ['PASSKEY']), credentials: true, title: 'title.signIn', shows: 'secondFactor.passkeyPrompt' },
+  { name: 'a second factor to set up', page: 'login', flow: flowAt('ENROLL_MFA', ['PASSKEY', 'TOTP']), credentials: true, title: 'title.signIn', shows: 'enroll.totp' },
+  { name: 'an invitation', page: 'invite', token: 'mail-token', title: 'title.invitation', shows: 'invitation.intro' },
+  { name: 'a forgotten password', page: 'forgot-password', title: 'title.forgotPassword', shows: 'forgot.back' },
+  { name: 'a reset link', page: 'reset-password', token: 'mail-token', title: 'title.resetPassword', shows: 'reset.newLink' },
+  { name: 'a new address', page: 'confirm-email', token: 'mail-token', title: 'title.confirmEmail', shows: 'confirmEmail.submit' },
+]
+
+describe.each<[Locale, string]>([
+  ['en', 'en-US'],
+  ['ru', 'ru-RU'],
+])('every screen in %s', (locale, language) => {
+  test.each(SCREENS.map((it) => [it.name, it] as const))('%s', async (_, screen) => {
+    const setup = loginWith()
+    if (screen.flow) setup.answer('startFlow', screen.flow)
+    const credentials = screen.credentials ? ({} as CredentialsContainer) : null
+    const { wrapper } = await mounted(setup, credentials, screen.page, screen.token ?? null, testI18n([language]))
+    expect(wrapper.get('h1').text()).toBe(LOGIN_TEXTS[locale][screen.title])
+    expect(document.title).toBe(LOGIN_TEXTS[locale][screen.title])
+    expect(wrapper.text()).toContain(LOGIN_TEXTS[locale][screen.shows])
+    expect(wrapper.get('[data-testid="auth-host"]').text()).toBe('acme.idp.test')
+    expect((wrapper.get('[data-testid="language-switcher"]').element as HTMLSelectElement).value).toBe(locale)
+  })
+})
+
+describe('one primary action', () => {
+  test.each(SCREENS.map((it) => [it.name, it] as const))('on %s', async (_, screen) => {
+    const setup = loginWith()
+    if (screen.flow) setup.answer('startFlow', screen.flow)
+    const credentials = screen.credentials ? ({} as CredentialsContainer) : null
+    const { wrapper } = await mounted(setup, credentials, screen.page, screen.token ?? null)
+    expect(wrapper.findAll('.button--primary')).toHaveLength(1)
+  })
+})
+
+describe('the state of the flow', () => {
+  test('loading is announced as a status', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('IDENTIFY'))
+    const wrapper = mount(App, {
+      props: { login: setup.login, release: setup.release, credentials: null, host: 'acme.idp.test', reloadPage: () => {} },
+      global: { plugins: [testI18n()] },
+    })
+    expect(wrapper.get('[role="status"]').text()).toBe(loginEn['flow.loading'])
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    await settled()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  })
+
+  test('an expired flow is an alert with the way back, and shows no form', async () => {
+    const setup = loginWith({ search: `?flow=${FLOW_ID}` })
+    setup.answer('getFlow', refused(410))
+    const { wrapper } = await mounted(setup)
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.attributes('data-testid')).toBe('flow-expired')
+    expect(alert.text()).toContain(loginEn['flow.expired'])
+    expect(alert.get('a').text()).toBe(loginEn['flow.restart'])
+    expect(wrapper.find('form').exists()).toBe(false)
+  })
+
+  test('an expired flow reads in Russian', async () => {
+    const setup = loginWith({ search: `?flow=${FLOW_ID}` })
+    setup.answer('getFlow', refused(410))
+    const { wrapper } = await mounted(setup, null, 'login', null, testI18n(['ru']))
+    expect(wrapper.get('[role="alert"]').text()).toContain(LOGIN_TEXTS.ru['flow.expired'])
+    expect(wrapper.get('[role="alert"] a').text()).toBe(LOGIN_TEXTS.ru['flow.restart'])
+  })
+
+  test('a flow that cannot start is an alert with the problem, and shows no form', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', new TypeError('Failed to fetch'))
+    const { wrapper } = await mounted(setup)
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.attributes('data-testid')).toBe('flow-failed')
+    expect(alert.text()).toBe(uiEn['problem.unreachable'])
+    expect(wrapper.find('form').exists()).toBe(false)
+  })
+
+  test('a failed flow reads in Russian', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', refused(500))
+    const { wrapper } = await mounted(setup, null, 'login', null, testI18n(['ru']))
+    expect(wrapper.get('[role="alert"]').text()).toBe(UI_TEXTS.ru['problem.unexpected'])
+  })
+
+  test('a refused answer keeps the step and shows the problem as an alert inside its form', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('PASSWORD'))
+    setup.answer('submitPassword', refused(429, 12))
+    const { wrapper } = await mounted(setup)
+    await wrapper.get('#password').setValue('wrong')
+    await submitted(wrapper)
+    expect(wrapper.get('form [role="alert"]').text()).toBe('Too many attempts. Try again in 12 seconds.')
+  })
+})
+
+describe('the account on later steps', () => {
+  test('the first step does not name it, the next ones show it read-only', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('IDENTIFY'))
+    setup.answer('submitLogin', flowAt('PASSWORD'))
+    setup.answer('submitPassword', flowAt('SECOND_FACTOR', ['TOTP']))
+    const { wrapper } = await mounted(setup)
+    expect(wrapper.find('[data-testid="flow-login"]').exists()).toBe(false)
+    await wrapper.get('#login').setValue(' alice@acme.test ')
+    await submitted(wrapper)
+    expect(wrapper.get('[data-testid="flow-login"]').text()).toBe('alice@acme.test')
+    expect(wrapper.find('input[readonly][hidden]').attributes('value')).toBe('alice@acme.test')
+    expect(wrapper.find('input:not([hidden])[name="username"]').exists()).toBe(false)
+    await wrapper.get('#password').setValue('secret')
+    await submitted(wrapper)
+    expect(wrapper.find('[data-step="SECOND_FACTOR"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="flow-login"]').text()).toBe('alice@acme.test')
+  })
+
+  test('offers no way to change it, since a new flow would lose the request of the application', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('IDENTIFY'))
+    setup.answer('submitLogin', flowAt('PASSWORD'))
+    const { wrapper } = await mounted(setup)
+    await wrapper.get('#login').setValue('alice@acme.test')
+    await submitted(wrapper)
+    expect(wrapper.findAll('a').map((it) => it.attributes('href'))).toEqual(['/login/forgot-password'])
+    expect(wrapper.findAll('button').map((it) => it.text())).toEqual([loginEn['password.submit']])
+  })
+
+  test('stays shown while the recovery codes are', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('IDENTIFY'))
+    setup.answer('submitLogin', flowAt('ENROLL_MFA', ['TOTP']))
+    setup.answer('beginTotpEnrollment', { secret: 'JBSWY3DPEHPK3PXP' })
+    setup.answer('confirmTotpEnrollment', { ...flowAt('COMPLETE'), recoveryCodes: ['aaaa-bbbb'] })
+    const { wrapper } = await mounted(setup)
+    await wrapper.get('#login').setValue('alice@acme.test')
+    await submitted(wrapper)
+    await wrapper.get('button').trigger('click')
+    await settled()
+    await wrapper.get('#totp').setValue('123456')
+    await submitted(wrapper)
+    expect(wrapper.find('[data-step="RECOVERY_CODES"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="flow-login"]').text()).toBe('alice@acme.test')
+  })
+
+  test('is not the address typed before a passkey, which picks the account itself', async () => {
+    const buffer = (...values: number[]) => new Uint8Array(values).buffer
+    const credentials = {
+      get: async () => ({
+        type: 'public-key',
+        rawId: buffer(1),
+        response: { userHandle: buffer(2), authenticatorData: buffer(3), clientDataJSON: buffer(4), signature: buffer(5) },
+      }),
+    } as unknown as CredentialsContainer
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('IDENTIFY'))
+    setup.answer('submitLogin', refused(429, 12))
+    setup.answer('beginPasskeyLogin', { challenge: 'AAAA', rpId: 'acme.idp.test', userVerification: 'required' })
+    setup.answer('submitPasskey', flowAt('ENROLL_MFA', ['TOTP']))
+    const { wrapper } = await mounted(setup, credentials)
+    await wrapper.get('#login').setValue('alice@acme.test')
+    await submitted(wrapper)
+    expect(wrapper.find('[data-step="IDENTIFY"]').exists()).toBe(true)
+
+    const passkey = wrapper.findAll('button').find((it) => it.text() === loginEn['identify.passkey'])
+    await passkey?.trigger('click')
+    await settled()
+    expect(wrapper.find('[data-step="ENROLL_MFA"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="flow-login"]').exists()).toBe(false)
+  })
+
+  test('is not shown after a reload, which forgets it, nor on the pages of mail links', async () => {
+    const reloaded = loginWith({ search: `?flow=${FLOW_ID}` })
+    reloaded.answer('getFlow', flowAt('PASSWORD'))
+    expect((await mounted(reloaded)).wrapper.find('[data-testid="flow-login"]').exists()).toBe(false)
+    expect((await onPage(loginWith(), 'forgot-password')).wrapper.find('[data-testid="flow-login"]').exists()).toBe(false)
   })
 })

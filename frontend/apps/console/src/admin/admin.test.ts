@@ -1,14 +1,32 @@
 import type { UserCard, VersionedPolicy } from '@idp/api-client'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test } from 'vitest'
-import { adminAt, button, click, consoleAt, hasButton, refused, sessionsOf, settle, type Operation } from '../testing'
-import { INVITATION_REFUSED, LAST_ADMIN, TIMEOUTS_REFUSED } from './admin'
+import {
+  adminAt,
+  bodyButton,
+  bodyGet,
+  click,
+  clickInBody,
+  consoleAt,
+  en,
+  factorsWith,
+  hasButton,
+  HUB,
+  inBody,
+  refused,
+  sessionsOf,
+  settle,
+  type Operation,
+} from '../testing'
+import { timeoutsRefused } from './admin'
 
 let mounted: VueWrapper | null = null
 
-afterEach(() => {
+afterEach(async () => {
   mounted?.unmount()
   mounted = null
+  await new Promise((resolve) => setTimeout(resolve))
+  document.body.replaceChildren()
 })
 
 const ADMIN_OPERATIONS: Operation[] = [
@@ -71,16 +89,27 @@ async function submit(wrapper: VueWrapper, form: string) {
 
 const notice = (wrapper: VueWrapper) => wrapper.get('[data-testid="admin-notice"]').text()
 
+const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]')
+
+async function openInvitation(wrapper: VueWrapper, email: string, role: string | null = null) {
+  await click(wrapper, 'Invite a user')
+  await bodyGet('#invite-email').setValue(email)
+  if (role !== null) await bodyGet('#invite-role').setValue(role)
+  await bodyGet('[data-testid="invite-form"]').trigger('submit')
+  await settle()
+}
+
 describe('the admin pages', () => {
   test('are offered to an admin from every page', async () => {
     const wrapper = await start(await adminAt('/sessions'))
     const links = wrapper.get('[data-testid="admin-nav"]').findAll('a')
     expect(links.map((it) => [it.text(), it.attributes('href')])).toEqual([
       ['Users', '/console/admin/users'],
-      ['Policy', '/console/admin/policy'],
       ['Services', '/console/admin/service-providers'],
       ['Signing keys', '/console/admin/signing-keys'],
+      ['Policy', '/console/admin/policy'],
       ['Journal', '/console/admin/audit'],
+      ['Plan', '/console/admin/plan'],
     ])
   })
 
@@ -132,6 +161,7 @@ describe('users', () => {
     expect(hit.text()).toContain('carol@acme.test')
     expect(hit.text()).toContain('Admin')
     expect(hit.text()).toContain('Blocked')
+    expect(hit.findAll('a')).toHaveLength(1)
     expect(hit.get('a').attributes('href')).toBe(`/console/admin/users/${ID}`)
 
     await wrapper.get('#search-email').setValue('carol@acme')
@@ -140,47 +170,110 @@ describe('users', () => {
     expect(wrapper.get('[data-testid="no-user"]').text()).toBe('No user has the address carol@acme.')
   })
 
+  test('are never listed: the page asks for nothing until an address is searched', async () => {
+    const page = await adminAt('/admin/users')
+    const wrapper = await start(page)
+    expect(page.called('searchUsers')).toHaveLength(0)
+    expect(wrapper.find('[data-testid="found-user"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="no-user"]').exists()).toBe(false)
+  })
+
+  test('a failed search says so, and finds nobody', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('searchUsers', refused(500))
+    const wrapper = await start(page)
+    await wrapper.get('#search-email').setValue('carol@acme.test')
+    await submit(wrapper, 'search-form')
+    expect(wrapper.get('[role="alert"]').text()).toContain('Something went wrong')
+    expect(wrapper.find('[data-testid="found-user"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="no-user"]').exists()).toBe(false)
+  })
+
+  test('the header names the page, counts the users and offers the invitation', async () => {
+    const wrapper = await start(await adminAt('/admin/users'))
+    expect(wrapper.get('h1').text()).toBe('Users')
+    const header = wrapper.get('.page-header')
+    expect(header.text()).toContain(en('users.description'))
+    expect(header.find('[data-testid="user-count"]').exists()).toBe(true)
+    expect(header.findAll('button').map((it) => it.text())).toEqual(['Invite a user'])
+  })
+
   test('an invitation leads to the card of the new user, which says the mail is on its way', async () => {
     const page = await adminAt('/admin/users')
     page.answer('inviteUser', { id: ID })
     page.answer('getUser', cardWith({ status: 'INVITED', role: 'TENANT_ADMIN' }))
     const wrapper = await start(page)
 
-    await wrapper.get('#invite-email').setValue('carol@acme.test')
-    await wrapper.get('#invite-role').setValue('TENANT_ADMIN')
-    await submit(wrapper, 'invite-form')
+    await openInvitation(wrapper, 'carol@acme.test', 'TENANT_ADMIN')
     expect(page.called('inviteUser')[0]?.args).toEqual([{ email: 'carol@acme.test', role: 'TENANT_ADMIN' }])
     expect(page.router.currentRoute.value.fullPath).toBe(`/admin/users/${ID}`)
     expect(notice(wrapper)).toBe('An invitation is on its way to carol@acme.test.')
     expect(wrapper.get('[data-testid="user-status"]').text()).toContain('Invited')
+    expect(dialog()).toBeNull()
   })
 
-  test('an invitation that is refused names why, and the form keeps the address', async () => {
+  test('an invitation that is refused names why, and the dialog keeps the address', async () => {
     const page = await adminAt('/admin/users')
     page.answer('inviteUser', refused(422))
     const wrapper = await start(page)
-    await wrapper.get('#invite-email').setValue('alice@acme.test')
-    await submit(wrapper, 'invite-form')
-    expect(wrapper.get('[role="alert"]').text()).toBe(INVITATION_REFUSED)
-    expect((wrapper.get('#invite-email').element as HTMLInputElement).value).toBe('alice@acme.test')
+    await openInvitation(wrapper, 'alice@acme.test')
+    expect(bodyGet('[data-testid="invite-form"] [role="alert"]').text()).toBe(en('refused.invitation'))
+    expect(bodyGet<HTMLInputElement>('#invite-email').element.value).toBe('alice@acme.test')
     expect(page.router.currentRoute.value.name).toBe('users')
   })
 
-  test('everyone is signed out only after a confirmation, the admin too', async () => {
+  test('the invitation dialog closes without inviting', async () => {
+    const page = await adminAt('/admin/users')
+    const wrapper = await start(page)
+    await click(wrapper, 'Invite a user')
+    expect(dialog()?.textContent).toContain(en('users.inviteDescription'))
+    inBody<HTMLButtonElement>('button[aria-label="Close"]')[0]?.click()
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(page.called('inviteUser')).toHaveLength(0)
+  })
+
+  test('everyone is signed out only after a confirmation in the danger zone, the admin too', async () => {
     const page = await adminAt('/admin/users')
     page.answer('endAllSessions', undefined)
     page.answer('logout', undefined)
     const wrapper = await start(page)
+    expect(wrapper.text()).toContain('Danger zone')
 
     await click(wrapper, 'Sign everyone out')
-    await click(wrapper, 'Cancel')
+    expect(dialog()?.textContent).toContain(en('users.endAllConsequence'))
+    await clickInBody('Cancel')
     expect(page.called('endAllSessions')).toHaveLength(0)
 
     await click(wrapper, 'Sign everyone out')
-    await click(wrapper, 'Sign everyone out now')
+    await clickInBody('Sign everyone out now')
     expect(page.called('endAllSessions')).toHaveLength(1)
     expect(page.called('logout')).toHaveLength(1)
     expect(page.router.currentRoute.value.name).toBe('signed-out')
+  })
+
+  test('a failure to sign everyone out is shown in the confirmation, and signs nobody out', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('endAllSessions', refused(403, 'reauthentication_required'))
+    const wrapper = await start(page)
+    await click(wrapper, 'Sign everyone out')
+    await clickInBody('Sign everyone out now')
+    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/login/?reauthenticate')
+    expect(page.called('logout')).toHaveLength(0)
+    expect(page.router.currentRoute.value.name).toBe('users')
+  })
+
+  test('are shown in the language of the page', async () => {
+    const page = await consoleAt('/admin/users', { languages: ['ru'] })
+    page.answer('getSessions', { ...sessionsOf(), role: 'TENANT_ADMIN' })
+    page.answer('getFactors', factorsWith())
+    page.answer('getEntitlements', HUB)
+    const wrapper = await start(page)
+    expect(wrapper.get('h1').text()).toBe('Пользователи')
+    expect(wrapper.text()).toContain('Найти пользователя')
+    expect(wrapper.text()).toContain('Опасная зона')
+    expect(hasButton(wrapper, 'Пригласить пользователя')).toBe(true)
+    expect(wrapper.get('[data-testid="user-count"]').text()).toContain('12, без ограничений')
   })
 })
 
@@ -202,8 +295,10 @@ describe('the card of a user', () => {
     const wrapper = await start(page)
     expect(page.called('getUser')[0]?.args).toEqual([ID])
     expect(wrapper.get('[data-testid="user-email"]').text()).toBe('carol@acme.test')
+    expect(wrapper.get('h1').text()).toBe('carol@acme.test')
     expect(wrapper.text()).toContain('Carol')
     expect(wrapper.get('[data-testid="user-role"]').text()).toBe('User')
+    expect(wrapper.get('[data-testid="user-status"]').text()).toBe('Active')
     expect(wrapper.get('[data-testid="service-provider"]').text()).toContain('Wiki')
     expect(wrapper.get('[data-testid="service-provider"] a').attributes('href')).toBe('/console/admin/service-providers/sp')
     expect(wrapper.get('[data-testid="user-journal"]').attributes('href')).toBe(
@@ -215,6 +310,24 @@ describe('the card of a user', () => {
     expect(events[1]).not.toContain(ID)
     expect(events[2]).toContain('user.invited by the system')
     expect(hasButton(wrapper, 'Send the invitation again')).toBe(false)
+    expect(wrapper.findAll('section h2').map((it) => it.text())).toEqual([
+      'Profile',
+      'Role',
+      'Sessions',
+      'Lost factors',
+      'Services',
+      'Recent events',
+      'Danger zone',
+    ])
+  })
+
+  test('without a name, services or events says so', async () => {
+    const page = await adminAt(`/admin/users/${ID}`)
+    page.answer('getUser', cardWith())
+    const wrapper = await start(page)
+    expect(wrapper.text()).toContain('Not given')
+    expect(wrapper.get('[data-testid="no-service-providers"]').text()).toBe(en('user.noServices'))
+    expect(wrapper.text()).toContain(en('user.noEvents'))
   })
 
   test('shows markup in a name or the name of a service as text', async () => {
@@ -236,9 +349,10 @@ describe('the card of a user', () => {
     page.answer('getUser', refused(404))
     const wrapper = await start(page)
     expect(wrapper.get('[data-testid="no-such-user"]').text()).toContain('no such user')
+    expect(wrapper.find('[data-testid="user-email"]').exists()).toBe(false)
   })
 
-  test('blocks an active user and unblocks a blocked one, reading the card anew after each', async () => {
+  test('blocks an active user after a confirmation, unblocks a blocked one, and reads the card anew after each', async () => {
     const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith(), cardWith({ status: 'BLOCKED' }), cardWith())
     page.answer('blockUser', undefined)
@@ -247,41 +361,73 @@ describe('the card of a user', () => {
 
     expect(hasButton(wrapper, 'Unblock')).toBe(false)
     await click(wrapper, 'Block')
+    expect(dialog()?.textContent).toContain('Block carol@acme.test?')
+    await clickInBody('Cancel')
+    expect(page.called('blockUser')).toHaveLength(0)
+
+    await click(wrapper, 'Block')
+    await clickInBody('Block user')
     expect(page.called('blockUser')[0]?.args).toEqual([ID])
+    expect(dialog()).toBeNull()
     expect(wrapper.get('[data-testid="user-status"]').text()).toBe('Blocked')
     expect(notice(wrapper)).toContain('blocked, and their sessions are ended')
+    expect(hasButton(wrapper, 'Block')).toBe(false)
 
     await click(wrapper, 'Unblock')
     expect(page.called('unblockUser')[0]?.args).toEqual([ID])
     expect(wrapper.get('[data-testid="user-status"]').text()).toBe('Active')
   })
 
-  test('the role changes, and the last admin is not made a user', async () => {
+  test('a refused block is shown in the confirmation, which stays open', async () => {
+    const page = await adminAt(`/admin/users/${ID}`)
+    page.answer('getUser', cardWith())
+    page.answer('blockUser', refused(422))
+    const wrapper = await start(page)
+    await click(wrapper, 'Block')
+    await clickInBody('Block user')
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent?.trim()).toBe(en('refused.block'))
+    expect(wrapper.get('[data-testid="user-status"]').text()).toBe('Active')
+  })
+
+  test('an invited user can be neither blocked nor unblocked, only erased', async () => {
+    const page = await adminAt(`/admin/users/${ID}`)
+    page.answer('getUser', cardWith({ status: 'INVITED' }))
+    const wrapper = await start(page)
+    expect(hasButton(wrapper, 'Block')).toBe(false)
+    expect(hasButton(wrapper, 'Unblock')).toBe(false)
+    expect(hasButton(wrapper, 'Erase user')).toBe(true)
+  })
+
+  test('makes a user an admin, and the last admin is not made a user', async () => {
     const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith(), cardWith({ role: 'TENANT_ADMIN' }))
     page.answer('changeRole', undefined, refused(422))
     const wrapper = await start(page)
-    expect(button(wrapper, 'Change role').element.disabled).toBe(true)
+    expect(wrapper.find('[data-testid="hub-action"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="demotion-note"]').exists()).toBe(false)
 
-    await wrapper.get('#user-role-choice').setValue('TENANT_ADMIN')
-    await submit(wrapper, 'role-form')
+    await click(wrapper, 'Make admin')
     expect(page.called('changeRole')[0]?.args).toEqual([ID, 'TENANT_ADMIN'])
     expect(wrapper.get('[data-testid="user-role"]').text()).toBe('Admin')
+    expect(notice(wrapper)).toBe(en('notice.roleChanged'))
 
-    await wrapper.get('#user-role-choice').setValue('USER')
-    await submit(wrapper, 'role-form')
-    expect(wrapper.get('[role="alert"]').text()).toBe(LAST_ADMIN)
+    await click(wrapper, 'Take the admin role away')
+    expect(page.called('changeRole')[1]?.args).toEqual([ID, 'USER'])
+    expect(wrapper.get('[data-testid="role-form"] [role="alert"]').text()).toBe(en('refused.lastAdmin'))
     expect(wrapper.get('[data-testid="user-role"]').text()).toBe('Admin')
   })
 
   test('an invitation is sent again only to a user who has not accepted one', async () => {
     const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith({ status: 'INVITED' }))
-    page.answer('resendInvitation', undefined)
+    page.answer('resendInvitation', undefined, refused(422))
     const wrapper = await start(page)
     await click(wrapper, 'Send the invitation again')
     expect(page.called('resendInvitation')[0]?.args).toEqual([ID])
     expect(notice(wrapper)).toContain('A new invitation is on its way')
+
+    await click(wrapper, 'Send the invitation again')
+    expect(wrapper.get('[role="alert"]').text()).toBe(en('refused.alreadyAccepted'))
   })
 
   test('the sessions of the user end', async () => {
@@ -301,45 +447,67 @@ describe('the card of a user', () => {
     const wrapper = await start(page)
 
     await click(wrapper, 'Reset MFA')
-    expect(wrapper.get('[data-testid="confirmation"]').text()).toContain('carol@acme.test')
-    await click(wrapper, 'Cancel')
+    expect(dialog()?.textContent).toContain('carol@acme.test')
+    await clickInBody('Cancel')
     expect(page.called('resetMfa')).toHaveLength(0)
 
     await click(wrapper, 'Reset MFA')
-    await click(wrapper, 'Remove their factors')
-    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    await clickInBody('Remove their factors')
+    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/login/?reauthenticate')
 
-    await click(wrapper, 'Reset MFA')
-    await click(wrapper, 'Remove their factors')
+    await clickInBody('Remove their factors')
     expect(page.called('resetMfa').map((it) => it.args)).toEqual([[ID], [ID]])
+    expect(dialog()).toBeNull()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(notice(wrapper)).toContain('set up new ones at their next sign-in')
   })
 
-  test('erasing asks first, then leads back to the users with a notice', async () => {
+  test('erasing asks first in the danger zone, then leads back to the users with a notice', async () => {
     const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith())
     page.answer('eraseUser', undefined)
     const wrapper = await start(page)
 
     await click(wrapper, 'Erase user')
+    expect(dialog()?.textContent).toContain('Erase carol@acme.test for good?')
+    expect(dialog()?.textContent).toContain(en('user.eraseConsequence'))
+    expect(dialog()?.textContent).not.toContain(en('user.eraseDescription'))
+    await clickInBody('Cancel')
+    expect(dialog()).toBeNull()
     expect(page.called('eraseUser')).toHaveLength(0)
-    await click(wrapper, 'Erase for good')
+
+    await click(wrapper, 'Erase user')
+    await clickInBody('Erase for good')
     expect(page.called('eraseUser')[0]?.args).toEqual([ID])
     expect(page.router.currentRoute.value.name).toBe('users')
     expect(notice(wrapper)).toBe('carol@acme.test is erased.')
     expect(page.queries.getQueryCache().findAll({ queryKey: ['admin', 'users', ID] })).toEqual([])
   })
 
-  test('the last admin is not erased', async () => {
+  test('the last admin is not erased, which the confirmation says', async () => {
     const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith({ role: 'TENANT_ADMIN' }))
     page.answer('eraseUser', refused(422))
     const wrapper = await start(page)
     await click(wrapper, 'Erase user')
-    await click(wrapper, 'Erase for good')
-    expect(wrapper.get('[role="alert"]').text()).toBe(LAST_ADMIN)
+    await clickInBody('Erase for good')
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent?.trim()).toBe(en('refused.lastAdmin'))
+    expect(bodyButton('Erase for good')?.disabled).toBe(false)
     expect(page.router.currentRoute.value.name).toBe('user')
+    expect(wrapper.get('[data-testid="user-email"]').text()).toBe('carol@acme.test')
+  })
+
+  test('is shown in the language of the page', async () => {
+    const page = await consoleAt(`/admin/users/${ID}`, { languages: ['ja'] })
+    page.answer('getSessions', { ...sessionsOf(), role: 'TENANT_ADMIN' })
+    page.answer('getFactors', factorsWith())
+    page.answer('getEntitlements', HUB)
+    page.answer('getUser', cardWith({ status: 'BLOCKED' }))
+    const wrapper = await start(page)
+    expect(wrapper.get('[data-testid="user-status"]').text()).toBe('ブロック中')
+    expect(wrapper.text()).toContain('危険な操作')
+    expect(hasButton(wrapper, 'ブロックを解除')).toBe(true)
+    expect(hasButton(wrapper, 'ユーザーを削除')).toBe(true)
   })
 })
 
@@ -356,6 +524,11 @@ describe('the policy', () => {
     expect(field(wrapper, 'input[name="passkey-required"]').checked).toBe(false)
     expect(field(wrapper, '#idle-minutes').value).toBe('30')
     expect(field(wrapper, '#absolute-minutes').value).toBe('720')
+    expect(wrapper.get('label[for="idle-minutes"]').text()).toBe('Idle timeout, minutes')
+    expect(wrapper.get(`#${field(wrapper, '#idle-minutes').getAttribute('aria-describedby')}`).text()).toBe('From 5 to 60 minutes.')
+    expect(wrapper.get(`#${field(wrapper, '#absolute-minutes').getAttribute('aria-describedby')}`).text()).toBe(
+      'From the idle timeout to 1440 minutes.',
+    )
 
     await wrapper.get('input[name="mfa-for-users"]').setValue(false)
     await wrapper.get('#idle-minutes').setValue('15')
@@ -404,7 +577,7 @@ describe('the policy', () => {
     const wrapper = await start(page)
     await wrapper.get('#absolute-minutes').setValue('10')
     await submit(wrapper, 'policy-form')
-    expect(wrapper.get('[role="alert"]').text()).toBe(TIMEOUTS_REFUSED)
+    expect(wrapper.get('[role="alert"]').text()).toBe(timeoutsRefused(en))
     expect(field(wrapper, '#absolute-minutes').value).toBe('10')
   })
 
@@ -415,5 +588,22 @@ describe('the policy', () => {
     const wrapper = await start(page)
     await submit(wrapper, 'policy-form')
     expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+  })
+})
+
+describe('the policy in Japanese', () => {
+  test('names the settings, the bounds and the actions in the language', async () => {
+    const page = await consoleAt('/admin/policy', { languages: ['ja'] })
+    page.answer('getSessions', { ...sessionsOf(), role: 'TENANT_ADMIN' })
+    page.answer('getFactors', factorsWith())
+    page.answer('getEntitlements', HUB)
+    page.answer('getPolicy', policyOf('"3"'))
+    const wrapper = await start(page)
+    expect(wrapper.get('h1').text()).toBe('ポリシー')
+    expect(wrapper.get('label[for="idle-minutes"]').text()).toBe('アイドルタイムアウト（分）')
+    expect(wrapper.text()).toContain('5〜60 分。')
+    expect(wrapper.text()).toContain('アイドルタイムアウトから 1440 分まで。')
+    expect(hasButton(wrapper, 'ポリシーを保存')).toBe(true)
+    expect(hasButton(wrapper, '既定値にリセット')).toBe(true)
   })
 })

@@ -1,21 +1,24 @@
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { host } from './support/domain'
 import {
   ACCOUNT_USER,
   acceptInvitation,
   ACME,
   CONSOLE,
-  cspViolations,
   enterLogin,
   enterPassword,
   enterRecoveryCode,
   enterTotp,
+  expectLocalStorage,
+  fitsWidth,
+  NARROW,
   newPassword,
   sentToLogin,
   sessionCookie,
   signIn,
 } from './support/login'
 import { virtualAuthenticator } from './support/passkey'
+import { expect, test } from './support/test'
 import { totp } from './support/totp'
 
 const SECOND_BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) e2e-second-browser'
@@ -29,8 +32,14 @@ async function shownCodes(page: Page): Promise<string[]> {
   return shown.map((it) => it.trim())
 }
 
+/** Signing out sits in the account menu, beside the language. */
+async function chooseSignOut(page: Page) {
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Sign out' }).click()
+}
+
 async function signOut(page: Page) {
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await chooseSignOut(page)
   await expect(page.getByTestId('signed-out')).toBeVisible()
 }
 
@@ -41,7 +50,6 @@ test.describe.serial('the account of a user', () => {
   let codes: string[] = []
 
   test('manages the password, the TOTP, passkeys and recovery codes', async ({ page, request, context }) => {
-    const violations = cspViolations(page)
     const authenticator = await virtualAuthenticator(page)
     const first = await acceptInvitation(page, request, ACCOUNT_USER)
     await page.getByRole('button', { name: 'Set up an authenticator app' }).click()
@@ -53,7 +61,7 @@ test.describe.serial('the account of a user', () => {
     await expect(page.getByTestId('account-email')).toHaveText(ACCOUNT_USER)
     await expect(page.getByTestId('totp-status')).toHaveText('An authenticator app is set up.')
 
-    await expect(page.locator('#password-rules')).toContainText('15 or more is recommended')
+    await expect(page.locator('#new-password-hint')).toContainText('15 or more is recommended')
     await expect(page.getByLabel('Current password')).toHaveAttribute('type', 'password')
     await expect(page.getByLabel('New password')).toHaveAttribute('type', 'password')
     await page.getByLabel('Current password').fill(newPassword())
@@ -102,10 +110,9 @@ test.describe.serial('the account of a user', () => {
     expect(codes.length).toBeGreaterThanOrEqual(5)
     await expect(page.getByTestId('recovery-codes-left')).toHaveText(`${codes.length} recovery codes left.`)
 
-    const stored = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage) }))
-    expect(stored.local).toEqual([])
+    const stored = await page.evaluate(() => ({ local: Object.entries(localStorage), session: Object.keys(sessionStorage) }))
+    expectLocalStorage(stored.local, null)
     expect(stored.session.filter((key) => key !== 'idp:reloaded-at')).toEqual([])
-    expect(violations).toEqual([])
 
     await signOut(page)
     expect(await sessionCookie(context)).toBeUndefined()
@@ -123,10 +130,11 @@ test.describe.serial('the account of a user', () => {
     const current = page.locator('[data-testid="session"][data-current="true"]')
     await expect(current).toHaveCount(1)
     await expect(current).toContainText('This browser')
-    await expect(current.getByRole('button', { name: 'End session' })).toHaveCount(0)
+    await expect(current.getByRole('button')).toHaveCount(0)
     const theOther = page.getByTestId('session').filter({ hasText: SECOND_BROWSER })
     await expect(theOther).toHaveCount(1)
-    await theOther.getByRole('button', { name: 'End session' }).click()
+    await theOther.getByRole('button', { name: `Actions for ${SECOND_BROWSER}` }).click()
+    await page.getByRole('menuitem', { name: 'End session' }).click()
     await expect(theOther).toHaveCount(0)
 
     await sentToLogin(second)
@@ -134,6 +142,10 @@ test.describe.serial('the account of a user', () => {
     await page.reload()
     await expect(theOther).toHaveCount(1)
     await page.getByRole('button', { name: 'Sign out everywhere else' }).click()
+    const confirmation = page.getByRole('alertdialog', { name: 'Sign out everywhere else?' })
+    await expect(confirmation).toContainText('The other browser signed in to your account is signed out')
+    await confirmation.getByRole('button', { name: 'End the other sessions' }).click()
+    await expect(confirmation).toHaveCount(0)
     await expect(page.getByTestId('session')).toHaveCount(1)
     await expect(current).toHaveCount(1)
 
@@ -163,15 +175,38 @@ test.describe.serial('the account of a user', () => {
     for (const path of ['', 'sessions']) {
       await page.goto(`${CONSOLE}${path}`)
       await expect(page.getByTestId('account-email')).toHaveText(ACCOUNT_USER)
-      await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible()
     }
+    await page.goto(CONSOLE)
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await page.getByRole('menuitemradio', { name: '日本語' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('サインイン方法')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+    expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)), 'ja')
+    await page.getByRole('button', { name: 'アカウントメニュー' }).click()
+    await page.getByRole('menuitemradio', { name: 'English' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign-in methods')
+
+    await page.setViewportSize(NARROW)
+    await expect(page.getByRole('button', { name: 'Open the navigation' })).toBeVisible()
+    await expect(page.getByRole('navigation')).toHaveCount(0)
+    await fitsWidth(page)
+    await page.getByRole('button', { name: 'Open the navigation' }).click()
+    const drawer = page.getByRole('dialog', { name: 'Navigation' })
+    await drawer.getByRole('link', { name: 'Sessions' }).click()
+    await expect(drawer).toHaveCount(0)
+    await expect(page).toHaveURL(`${CONSOLE}sessions`)
+    await expect(page.getByTestId('session').first()).toBeVisible()
+    await fitsWidth(page)
+    await page.setViewportSize({ width: 1280, height: 720 })
+
     await page.goto(CONSOLE)
     await expect(page.getByTestId('totp-status')).toBeVisible()
     await page.getByRole('link', { name: 'Sessions' }).click()
     await expect(page.getByTestId('session').first()).toBeVisible()
 
     await page.route('**/api/account/logout', (route) => route.abort('internetdisconnected'))
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await chooseSignOut(page)
     await expect(page.getByTestId('signed-out-unconfirmed')).toContainText('did not confirm')
     await expect(page.getByText(ACCOUNT_USER)).toHaveCount(0)
 

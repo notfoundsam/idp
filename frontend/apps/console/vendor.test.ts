@@ -14,13 +14,20 @@ interface Chunk {
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 
-/** Stands in for a change of the app alone: texts in modules of the entry and of a lazy page. */
+/** Stands in for a change of the app alone: a text in a module of the entry and a key in a module only the admin pages load. */
+const EDITS: readonly (readonly [file: string, from: string, to: string])[] = [
+  ['/src/context.ts', 'The console is not provided', 'The console is missing'],
+  ['/src/admin/admin.ts', 'signing-keys', 'signing-key-list'],
+]
+const edited = new Set<string>()
 const editedApp: Plugin = {
   name: 'edited-app',
   transform(code, id) {
-    if (id.endsWith('/src/context.ts')) return code.replace('The console is not provided', 'The console is missing')
-    if (id.endsWith('/src/messages.ts')) return code.replace('Something went wrong. Try again.', 'Something failed. Try again.')
-    return null
+    const edit = EDITS.find(([file]) => id.endsWith(file))
+    if (edit === undefined) return null
+    const changed = code.replace(edit[1], edit[2])
+    if (changed !== code) edited.add(edit[0])
+    return changed
   },
 }
 
@@ -61,12 +68,17 @@ describe('the vendor chunk', { timeout: 120_000 }, () => {
 
   test('keeps its hash when only the app changes, so browsers keep it cached across such a release', async () => {
     const before = await chunks()
-    const edited = await chunks({ plugins: [editedApp] })
+    const changed = await chunks({ plugins: [editedApp] })
     const released = await chunks({ version: '1.1.0' })
 
-    expect(vendorOf(edited).fileName).toBe(vendorOf(before).fileName)
+    expect(edited).toEqual(new Set(EDITS.map(([file]) => file)))
+    expect(vendorOf(changed).fileName).toBe(vendorOf(before).fileName)
     expect(vendorOf(released).fileName).toBe(vendorOf(before).fileName)
-    expect(appFiles(edited)).not.toEqual(appFiles(before))
+    expect(appFiles(changed)).not.toEqual(appFiles(before))
     expect(appFiles(released)).not.toEqual(appFiles(before))
+
+    const lazy = before.find((it) => it.moduleIds?.some((id) => id.endsWith('/src/admin/admin.ts')))
+    expect(lazy?.isEntry).toBe(false)
+    expect(appFiles(changed)).not.toContain(lazy?.fileName)
   })
 })

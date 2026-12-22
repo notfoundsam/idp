@@ -30,6 +30,7 @@ import idp.audience.admin.application.query.GetUserCardHandler
 import idp.audience.admin.application.query.ListServiceProvidersHandler
 import idp.audience.admin.application.query.ListSigningKeysHandler
 import idp.audience.admin.application.query.ReadJournalHandler
+import idp.audience.admin.application.query.salesContactOf
 import idp.audience.admin.web.AdminAuditController
 import idp.audience.admin.web.AdminEntitlementsController
 import idp.audience.admin.web.AdminPolicyController
@@ -44,6 +45,7 @@ import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
 import idp.sharedkernel.security.SecurityConfig
 import idp.sharedkernel.throttle.ThrottleConfig
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 
@@ -153,7 +155,10 @@ class AdminConfiguration {
     fun readJournalHandler(audit: AuditService) = ReadJournalHandler(audit)
 
     @Bean
-    fun getEntitlementsHandler(identity: IdentityService) = GetEntitlementsHandler(identity)
+    fun getEntitlementsHandler(
+        identity: IdentityService,
+        @Value("\${idp.sales-contact}") salesContact: String,
+    ) = GetEntitlementsHandler(identity, salesContactOf(salesContact))
 
     @Bean
     fun adminAuditController(queries: QueryBus) = AdminAuditController(queries)

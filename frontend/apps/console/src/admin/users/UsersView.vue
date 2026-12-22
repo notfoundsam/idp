@@ -1,24 +1,29 @@
 <script setup lang="ts">
-import type { FoundUser, Role } from '@idp/api-client'
+import { lacksFeature, reachedUserLimit, type FoundUser, type Role } from '@idp/api-client'
+import { Banner, Button, ConfirmDialog, Dialog, Field, Meter, PageHeader, Section, useI18n } from '@idp/ui'
+import { ChevronRight } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
+import { CONSOLE_TEXTS } from '../../i18n'
 import { useLogout } from '../../logout'
-import { USERS_FULL } from '../../messages'
-import { IN_HUB, INVITATION_REFUSED, isFull, ROLES, roleOf, statusOf, userCountOf } from '../admin'
-import ConfirmAction from '../ConfirmAction.vue'
+import { isFull, ROLES, roleOf } from '../admin'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
-import HubBanner from '../HubBanner.vue'
-import { useAdminStore } from '../store'
+import HubAction from '../hub/HubAction.vue'
+import { noticeText, useAdminStore } from '../store'
+import UserMarks from './UserMarks.vue'
 
 const { admin } = useConsole()
+const { t } = useI18n(CONSOLE_TEXTS)
 const router = useRouter()
 const store = useAdminStore()
 const queries = useQueryClient()
 const entitlements = useEntitlements()
 const managesUsers = useFeature('CONSOLE_USERS')
+const full = computed(() => entitlements.data.value !== undefined && isFull(entitlements.data.value))
+const limitText = computed(() => (entitlements.data.value ? t(`users.limit.${entitlements.data.value.plan}` as const) : ''))
 const { logout } = useLogout()
 const notice = ref(store.take())
 
@@ -37,75 +42,197 @@ function find() {
   search.mutate(wanted.value.trim())
 }
 
+const inviting = ref(false)
 const invitee = ref('')
 const role = ref<Role>('USER')
 const invite = useMutation({
   mutationFn: () => admin.inviteUser({ email: invitee.value.trim(), role: role.value }),
   onSuccess: async (invited) => {
-    store.notice = `An invitation is on its way to ${invitee.value.trim()}.`
+    store.notice = { key: 'notice.invited', name: invitee.value.trim() }
     void queries.invalidateQueries({ queryKey: ENTITLEMENTS })
     await router.push({ name: 'user', params: { id: invited.id } })
   },
 })
 
-/** The session of this page ends too, so the page signs out the way the button at the top does. */
+/**
+ * A refusal for the plan or the limit opens its explanation, which takes the place of the form, so the page keeps the reason: the
+ * banner of the limit once the count is read anew, or the refusal itself.
+ */
+watch(
+  () => store.refusal,
+  (refusal) => {
+    if (refusal !== null) inviting.value = false
+  },
+)
+const refused = computed(() => {
+  const error = invite.error.value
+  return lacksFeature(error) || (reachedUserLimit(error) && !full.value) ? error : null
+})
+
+watch(inviting, (open) => {
+  if (!open) return
+  invite.reset()
+  invitee.value = ''
+  role.value = 'USER'
+})
+
+/** The session of this page ends too, so the page signs out the way the account menu does. */
 const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess: () => logout() })
 </script>
 
 <template>
-  <h1>Users</h1>
-  <p v-if="notice" role="status" data-testid="admin-notice">{{ notice }}</p>
-  <template v-if="entitlements.data.value">
-    <p data-testid="user-count">{{ userCountOf(entitlements.data.value) }}, invited and active. Blocked users do not count.</p>
-    <p v-if="isFull(entitlements.data.value)" role="status" data-testid="user-limit">{{ USERS_FULL }}</p>
-  </template>
-
-  <section aria-labelledby="search-heading">
-    <h2 id="search-heading">Find a user</h2>
-    <p>Only the whole address finds a user, in any case. The organisation is never listed in full.</p>
-    <form data-testid="search-form" @submit.prevent="find">
-      <label for="search-email">Email address</label>
-      <input id="search-email" v-model="wanted" name="search-email" type="email" autocomplete="off" required />
-      <button type="submit" :disabled="search.isPending.value">Find</button>
-    </form>
-    <ProblemMessage :error="search.error.value" />
-    <template v-if="found">
-      <ul v-if="found.users.length > 0">
-        <li v-for="user in found.users" :key="user.id" data-testid="found-user">
-          <RouterLink :to="{ name: 'user', params: { id: user.id } }">{{ found.email }}</RouterLink>,
-          <span>{{ roleOf(user.role) }}</span>,
-          <span>{{ statusOf(user.status) }}</span>
-        </li>
-      </ul>
-      <p v-else data-testid="no-user">No user has the address {{ found.email }}.</p>
+  <PageHeader :title="t('nav.users')" :description="t('users.description')">
+    <template v-if="entitlements.data.value" #meta>
+      <div class="users-usage">
+        <Meter
+          :label="t('plan.users')"
+          :used="entitlements.data.value.usage.MAX_USERS"
+          :limit="entitlements.data.value.limits.MAX_USERS"
+          data-testid="user-count"
+        />
+        <p class="console-muted users-usage__hint">{{ t('plan.usersHint') }}</p>
+      </div>
     </template>
-  </section>
+    <template v-if="entitlements.data.value" #actions>
+      <HubAction v-if="!managesUsers" :label="t('users.invite')" reason="CONSOLE_USERS" variant="primary" />
+      <HubAction v-else-if="full" :label="t('users.invite')" reason="user-limit" variant="primary" />
+      <Dialog v-else v-model:open="inviting" :title="t('users.invite')" :description="t('users.inviteDescription')">
+        <template #trigger>
+          <Button variant="primary">{{ t('users.invite') }}</Button>
+        </template>
+        <form class="console-form" data-testid="invite-form" @submit.prevent="invite.mutate(undefined)">
+          <Field
+            id="invite-email"
+            v-model="invitee"
+            :label="t('users.inviteEmail')"
+            name="invite-email"
+            type="email"
+            autocomplete="off"
+            required
+          />
+          <Field id="invite-role" :label="t('users.inviteRole')">
+            <template #default="{ control }">
+              <select v-bind="control" v-model="role" name="invite-role">
+                <option v-for="option in ROLES" :key="option" :value="option">{{ roleOf(t, option) }}</option>
+              </select>
+            </template>
+          </Field>
+          <ProblemMessage :error="invite.error.value" :rejected="t('refused.invitation')" />
+          <div class="console-actions">
+            <Button type="submit" variant="primary" :loading="invite.isPending.value">{{ t('users.inviteSubmit') }}</Button>
+          </div>
+        </form>
+      </Dialog>
+    </template>
+  </PageHeader>
 
-  <section aria-labelledby="invite-heading">
-    <h2 id="invite-heading">Invite a user</h2>
-    <form v-if="managesUsers" data-testid="invite-form" @submit.prevent="invite.mutate(undefined)">
-      <label for="invite-email">Email of the new user</label>
-      <input id="invite-email" v-model="invitee" name="invite-email" type="email" autocomplete="off" required />
-      <label for="invite-role">Role</label>
-      <select id="invite-role" v-model="role" name="invite-role">
-        <option v-for="option in ROLES" :key="option" :value="option">{{ roleOf(option) }}</option>
-      </select>
-      <ProblemMessage :error="invite.error.value" :rejected="INVITATION_REFUSED" />
-      <button type="submit" :disabled="invite.isPending.value">Invite</button>
-    </form>
-    <HubBanner v-else :what="IN_HUB.CONSOLE_USERS" />
-  </section>
+  <div class="console-stack">
+    <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
+    <Banner v-if="full" variant="warning" data-testid="user-limit">{{ limitText }}</Banner>
+    <ProblemMessage v-if="!inviting" :error="refused" />
 
-  <section aria-labelledby="everyone-heading">
-    <h2 id="everyone-heading">Everyone's sessions</h2>
-    <p>If an account of your organisation may be in the wrong hands, sign everyone out. You are signed out too.</p>
-    <ProblemMessage :error="endAll.error.value" />
-    <ConfirmAction
-      label="Sign everyone out"
-      question="Sign out every user of your organisation, you too?"
-      confirm="Sign everyone out now"
-      :busy="endAll.isPending.value"
-      @confirmed="endAll.mutate(undefined)"
-    />
-  </section>
+    <Section :title="t('users.findTitle')" :description="t('users.findDescription')">
+      <form class="console-form users-search" data-testid="search-form" @submit.prevent="find">
+        <Field id="search-email" v-model="wanted" :label="t('users.searchEmail')" name="search-email" type="email" autocomplete="off" required />
+        <div class="console-actions">
+          <Button type="submit" variant="primary" :loading="search.isPending.value">{{ t('users.find') }}</Button>
+        </div>
+      </form>
+      <ProblemMessage :error="search.error.value" />
+      <template v-if="found">
+        <ul v-if="found.users.length > 0" class="users-found">
+          <li v-for="user in found.users" :key="user.id" data-testid="found-user">
+            <RouterLink class="found-user" :to="{ name: 'user', params: { id: user.id } }">
+              <span class="found-user__text">
+                <span class="found-user__email">{{ found.email }}</span>
+                <UserMarks :role="user.role" :status="user.status" />
+              </span>
+              <ChevronRight class="found-user__go" :size="20" aria-hidden="true" />
+            </RouterLink>
+          </li>
+        </ul>
+        <p v-else class="console-muted" data-testid="no-user">{{ t('users.noUser', { email: found.email }) }}</p>
+      </template>
+    </Section>
+
+    <Section :title="t('page.dangerZone')" danger>
+      <p class="console-muted">{{ t('users.endAllDescription') }}</p>
+      <div class="console-actions">
+        <ConfirmDialog
+          :title="t('users.endAllTitle')"
+          :confirm-label="t('users.endAllConfirm')"
+          :action="() => endAll.mutateAsync(undefined)"
+          danger
+        >
+          <template #trigger>
+            <Button variant="danger">{{ t('users.endAll') }}</Button>
+          </template>
+          <p>{{ t('users.endAllConsequence') }}</p>
+          <template #error="{ error }">
+            <ProblemMessage :error="error" />
+          </template>
+        </ConfirmDialog>
+      </div>
+    </Section>
+  </div>
 </template>
+
+<style scoped>
+.users-usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 24rem;
+}
+
+.users-usage__hint {
+  font-size: var(--text-sm);
+}
+
+.users-search {
+  max-width: 28rem;
+}
+
+.users-found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.found-user {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--target-min);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-decoration: none;
+}
+
+.found-user:hover {
+  border-color: var(--color-accent);
+  background: var(--color-surface-muted);
+}
+
+.found-user__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.found-user__email {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.found-user__go {
+  flex: none;
+  color: var(--color-text-muted);
+}
+</style>

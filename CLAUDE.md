@@ -34,6 +34,8 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 - ADRs state the decision, then its rationale once.
 - Comments: default to none. Write one only for a non-obvious why.
 - Name repository fields after what they store: `users`, not `userRepository`.
+- A text the pages show goes into the `en`, `ru` and `ja` dictionaries of `@idp/ui`, `login` or `console`, never into a template.
+- Frontend styles use the tokens of `@idp/ui/styles` in scoped CSS, never a `style` attribute. Of Reka UI only Dialog, AlertDialog and DropdownMenu are allowed, the others break the CSP (ADR-011).
 
 ## Tests
 

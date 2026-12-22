@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type { AuditEntry, AuditTargetType } from '@idp/api-client'
+import { Banner, Button, DataList, Field, PageHeader, Section, useI18n, type DataColumn } from '@idp/ui'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
-import { dateOf } from '../../format'
+import { CONSOLE_TEXTS } from '../../i18n'
 import { actorOf, hasStatus, journalOf, TARGET_TYPES, targetOf, targetTypeOf, useJournal } from '../admin'
 
 const route = useRoute()
+const { t, d } = useI18n(CONSOLE_TEXTS)
 const router = useRouter()
 const target = computed(() => targetOf(route.query.targetType, route.query.targetId))
 const journal = useJournal(target)
@@ -30,79 +32,131 @@ async function filter() {
 }
 
 const detailsOf = (entry: AuditEntry) => Object.entries(entry.details ?? {}).map(([key, value]) => `${key}: ${value}`)
+
+const columns = computed<DataColumn<AuditEntry>[]>(() => [
+  { key: 'time', label: t('journal.time'), value: (it) => d(it.occurredAt) },
+  { key: 'action', label: t('journal.action') },
+  { key: 'actor', label: t('journal.by') },
+  { key: 'target', label: t('journal.target') },
+  { key: 'ip', label: t('journal.address') },
+  { key: 'details', label: t('journal.details') },
+])
 </script>
 
 <template>
-  <h1>Journal</h1>
-  <p>What happened in your organisation, the newest first, with the address of whoever acted.</p>
-
-  <form data-testid="target-form" @submit.prevent="filter">
-    <label for="target-type">Target</label>
-    <select id="target-type" v-model="wantedType" name="target-type">
-      <option v-for="option in TARGET_TYPES" :key="option" :value="option">{{ targetTypeOf(option) }}</option>
-    </select>
-    <label for="target-id">ID of the target</label>
-    <input id="target-id" v-model="wantedId" name="target-id" type="text" autocomplete="off" required />
-    <button type="submit">Show only this target</button>
-  </form>
-  <p v-if="target" data-testid="audit-filter">
-    Only the records about {{ targetTypeOf(target.type).toLowerCase() }} <code>{{ target.id }}</code>.
-    <RouterLink :to="{ name: 'audit' }">Show every record</RouterLink>
-  </p>
-
-  <p v-if="hasStatus(journal.error.value, 400)" role="alert" data-testid="audit-refused">That is not the ID of a target.</p>
-  <ProblemMessage v-else :error="journal.error.value" />
-  <p v-if="journal.isPending.value && !journal.error.value" role="status">Loading…</p>
-  <template v-if="journal.data.value">
-    <table v-if="entries.length > 0">
-      <thead>
-        <tr>
-          <th scope="col">Time</th>
-          <th scope="col">Action</th>
-          <th scope="col">By</th>
-          <th scope="col">Target</th>
-          <th scope="col">Address</th>
-          <th scope="col">Details</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="entry in entries" :key="entry.id" data-testid="audit-entry">
-          <td>{{ dateOf(entry.occurredAt) }}</td>
-          <td><code data-testid="audit-action">{{ entry.action }}</code></td>
-          <td>
-            <RouterLink v-if="entry.actorType === 'USER' && entry.actorId" :to="{ name: 'user', params: { id: entry.actorId } }">
-              {{ actorOf(entry) }}
-            </RouterLink>
-            <template v-else>{{ actorOf(entry) }}</template>
-          </td>
-          <td>
-            <template v-if="entry.targetType && entry.targetId">
-              {{ targetTypeOf(entry.targetType) }}
-              <RouterLink :to="journalOf({ type: entry.targetType, id: entry.targetId })" data-testid="audit-target">
-                <code>{{ entry.targetId }}</code>
-              </RouterLink>
+  <PageHeader :title="t('nav.audit')" :description="t('journal.description')" />
+  <div class="console-stack">
+    <Section :title="t('journal.filter')">
+      <form class="journal-filter" data-testid="target-form" @submit.prevent="filter">
+        <div class="journal-filter__field">
+          <Field id="target-type" :label="t('journal.target')">
+            <template #default="{ control }">
+              <select v-bind="control" v-model="wantedType" name="target-type">
+                <option v-for="option in TARGET_TYPES" :key="option" :value="option">{{ targetTypeOf(t, option) }}</option>
+              </select>
             </template>
-            <template v-else>None</template>
-          </td>
-          <template v-if="entry.details === null">
-            <td colspan="2" data-testid="audit-erased">Removed with the data of the user who acted</td>
+          </Field>
+        </div>
+        <div class="journal-filter__field">
+          <Field id="target-id" v-model="wantedId" :label="t('journal.targetId')" name="target-id" type="text" autocomplete="off" required />
+        </div>
+        <div class="console-actions">
+          <Button type="submit">{{ t('journal.show') }}</Button>
+        </div>
+      </form>
+    </Section>
+
+    <Section :title="t('journal.records')">
+      <div class="console-form">
+        <Banner v-if="target" data-testid="audit-filter">
+          {{ t('journal.only') }} {{ targetTypeOf(t, target.type) }} <code class="journal-id">{{ target.id }}</code>
+          <template #actions>
+            <RouterLink :to="{ name: 'audit' }">{{ t('journal.showAll') }}</RouterLink>
           </template>
-          <template v-else>
-            <td data-testid="audit-ip">{{ entry.ip ?? 'None' }}</td>
-            <td data-testid="audit-details">
-              <ul v-if="detailsOf(entry).length > 0">
-                <li v-for="detail in detailsOf(entry)" :key="detail">{{ detail }}</li>
-              </ul>
-              <template v-else>None</template>
-            </td>
-          </template>
-        </tr>
-      </tbody>
-    </table>
-    <p v-else data-testid="no-audit-entries">No records.</p>
-    <button v-if="journal.hasNextPage.value" type="button" :disabled="journal.isFetchingNextPage.value" @click="journal.fetchNextPage()">
-      Show older records
-    </button>
-    <p v-else-if="entries.length > 0" data-testid="audit-end">These are all the records.</p>
-  </template>
+        </Banner>
+
+        <Banner v-if="hasStatus(journal.error.value, 400)" variant="danger" data-testid="audit-refused">{{ t('journal.refused') }}</Banner>
+        <ProblemMessage v-else :error="journal.error.value" />
+        <p v-if="journal.isPending.value && !journal.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
+
+        <template v-if="journal.data.value">
+          <DataList
+            :label="t('journal.records')"
+            :columns="columns"
+            :rows="entries"
+            :row-key="(it) => it.id"
+            row-test-id="audit-entry"
+            :empty-title="t('journal.empty')"
+            empty-test-id="no-audit-entries"
+          >
+            <template #cell-action="{ row }">
+              <code data-testid="audit-action">{{ row.action }}</code>
+            </template>
+            <template #cell-actor="{ row }">
+              <RouterLink v-if="row.actorType === 'USER' && row.actorId" :to="{ name: 'user', params: { id: row.actorId } }">
+                {{ actorOf(t, row) }}
+              </RouterLink>
+              <template v-else>{{ actorOf(t, row) }}</template>
+            </template>
+            <template #cell-target="{ row }">
+              <template v-if="row.targetType && row.targetId">
+                {{ targetTypeOf(t, row.targetType) }}
+                <RouterLink :to="journalOf({ type: row.targetType, id: row.targetId })" data-testid="audit-target">
+                  <code class="journal-id">{{ row.targetId }}</code>
+                </RouterLink>
+              </template>
+              <template v-else>{{ t('journal.none') }}</template>
+            </template>
+            <template #cell-ip="{ row }">
+              <span v-if="row.details === null" data-testid="audit-erased">{{ t('journal.erased') }}</span>
+              <span v-else data-testid="audit-ip">{{ row.ip ?? t('journal.none') }}</span>
+            </template>
+            <template #cell-details="{ row }">
+              <template v-if="row.details === null">{{ t('journal.removed') }}</template>
+              <div v-else data-testid="audit-details">
+                <ul v-if="detailsOf(row).length > 0" class="journal-details">
+                  <li v-for="detail in detailsOf(row)" :key="detail">{{ detail }}</li>
+                </ul>
+                <template v-else>{{ t('journal.none') }}</template>
+              </div>
+            </template>
+          </DataList>
+          <div v-if="journal.hasNextPage.value" class="console-actions">
+            <Button :loading="journal.isFetchingNextPage.value" @click="journal.fetchNextPage()">{{ t('journal.older') }}</Button>
+          </div>
+          <p v-else-if="entries.length > 0" class="console-muted" data-testid="audit-end">{{ t('journal.end') }}</p>
+        </template>
+      </div>
+    </Section>
+  </div>
 </template>
+
+<style scoped>
+.journal-filter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.journal-id {
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.journal-details {
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 640px) {
+  .journal-filter {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-end;
+  }
+
+  .journal-filter__field {
+    flex: 1 1 12rem;
+  }
+}
+</style>

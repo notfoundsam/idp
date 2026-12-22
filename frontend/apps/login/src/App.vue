@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { Release } from '@idp/api-client'
-import { UpdateBanner } from '@idp/ui'
-import { defineAsyncComponent, onMounted } from 'vue'
+import { Banner, UI_TEXTS, UpdateBanner, useI18n } from '@idp/ui'
+import { computed, defineAsyncComponent, onMounted, watchEffect } from 'vue'
+import AuthCard from './AuthCard.vue'
+import { LOGIN_TEXTS } from './i18n'
 import type { Login } from './login'
-import { messageOf } from './messages'
-import type { Page } from './pages'
+import { LOGIN_PATH, type Page } from './pages'
+import { messageOf } from './problems'
 
 const props = defineProps<{
   login: Login
@@ -26,9 +28,41 @@ const ForgotPassword = defineAsyncComponent(() => import('./views/ForgotPassword
 const ResetPassword = defineAsyncComponent(() => import('./views/ResetPassword.vue'))
 const ConfirmEmail = defineAsyncComponent(() => import('./views/ConfirmEmail.vue'))
 
+const ui = useI18n(UI_TEXTS).t
+const { t } = useI18n(LOGIN_TEXTS)
 const page = props.page ?? 'login'
 const token = props.token ?? null
 const state = props.login.state
+
+function titleOf(): string {
+  switch (page) {
+    case 'forgot-password':
+      return t('title.forgotPassword')
+    case 'reset-password':
+      return t('title.resetPassword')
+    case 'confirm-email':
+      return t('title.confirmEmail')
+    case 'invite':
+      return state.phase === 'invitation' ? t('title.invitation') : t('title.signIn')
+    case 'login':
+      return t('title.signIn')
+  }
+}
+
+const title = computed(() => titleOf())
+
+/**
+ * The first step asks for the login, so only the steps after it name the account. The flow does not tell it, so after a reload, a
+ * passkey or an invitation no step names it.
+ */
+const identity = computed(() => {
+  if (state.phase === 'recovery-codes') return state.login
+  return state.phase === 'step' && state.flow?.step !== 'IDENTIFY' ? state.login : null
+})
+
+watchEffect(() => {
+  document.title = title.value
+})
 
 onMounted(async () => {
   if (page === 'invite') props.login.beginInvitation(token)
@@ -37,14 +71,13 @@ onMounted(async () => {
 </script>
 
 <template>
-  <main>
+  <AuthCard :host="host" :title="title" :identity="identity">
     <UpdateBanner :release="release" :reload-page="reloadPage" />
     <ForgotPassword v-if="page === 'forgot-password'" :client="login.client" />
     <ResetPassword v-else-if="page === 'reset-password'" :client="login.client" :token="token" />
     <ConfirmEmail v-else-if="page === 'confirm-email'" :client="login.client" :token="token" />
     <template v-else>
-      <h1>{{ page === 'invite' && state.phase === 'invitation' ? 'Accept your invitation' : 'Sign in' }}</h1>
-      <p v-if="state.phase === 'loading' || state.phase === 'leaving'" role="status">Loading…</p>
+      <Banner v-if="state.phase === 'loading' || state.phase === 'leaving'">{{ t('flow.loading') }}</Banner>
       <InvitationStep v-else-if="state.phase === 'invitation'" :login="login" />
       <template v-else-if="state.phase === 'step' && state.flow">
         <IdentifyStep v-if="state.flow.step === 'IDENTIFY'" :login="login" :credentials="credentials" />
@@ -53,13 +86,18 @@ onMounted(async () => {
         <EnrollMfaStep v-else-if="state.flow.step === 'ENROLL_MFA'" :login="login" :credentials="credentials" :host="host" />
       </template>
       <RecoveryCodes v-else-if="state.phase === 'recovery-codes'" :login="login" />
-      <section v-else-if="state.phase === 'expired'">
-        <p role="alert">This sign-in has expired. Go back to the application you came from, or start again here.</p>
-        <a href="/login/">Start again</a>
-      </section>
-      <p v-else-if="state.phase === 'failed'" role="alert">
-        {{ messageOf(state.problem ?? 'unexpected', state.retryAfter) }}
-      </p>
+      <Banner v-else-if="state.phase === 'expired'" variant="danger" data-testid="flow-expired">
+        {{ t('flow.expired') }}
+        <template #actions>
+          <a :href="LOGIN_PATH">{{ t('flow.restart') }}</a>
+        </template>
+      </Banner>
+      <Banner v-else-if="state.phase === 'failed'" variant="danger" data-testid="flow-failed">
+        {{ messageOf(t, ui, state.problem ?? 'unexpected', state.retryAfter) }}
+      </Banner>
     </template>
-  </main>
+    <template v-if="page === 'forgot-password'" #links>
+      <a :href="LOGIN_PATH">{{ t('forgot.back') }}</a>
+    </template>
+  </AuthCard>
 </template>

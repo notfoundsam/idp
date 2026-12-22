@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { Button, Field, useI18n } from '@idp/ui'
 import { ref } from 'vue'
+import { LOGIN_TEXTS } from '../i18n'
 import type { Login } from '../login'
 import { FORGOT_PASSWORD_PATH } from '../pages'
 import ProblemMessage from './ProblemMessage.vue'
 
 const props = defineProps<{ login: Login }>()
 
+const { t } = useI18n(LOGIN_TEXTS)
 const password = ref('')
 
 function next() {
@@ -15,12 +18,19 @@ function next() {
 </script>
 
 <template>
-  <form data-step="PASSWORD" @submit.prevent="next">
+  <form data-step="PASSWORD" class="auth-stack" @submit.prevent="next">
     <input v-if="login.state.login" type="text" name="username" autocomplete="username" :value="login.state.login" hidden readonly />
-    <label for="password">Password</label>
-    <input id="password" v-model="password" name="password" type="password" autocomplete="current-password" required />
+    <Field
+      id="password"
+      v-model="password"
+      :label="t('password.label')"
+      name="password"
+      type="password"
+      autocomplete="current-password"
+      required
+    />
     <ProblemMessage :state="login.state" />
-    <button type="submit" :disabled="login.state.busy">Sign in</button>
+    <Button type="submit" variant="primary" block :loading="login.state.busy">{{ t('password.submit') }}</Button>
   </form>
-  <p><a :href="FORGOT_PASSWORD_PATH">Forgot your password?</a></p>
+  <p class="auth-link"><a :href="FORGOT_PASSWORD_PATH">{{ t('password.forgot') }}</a></p>
 </template>

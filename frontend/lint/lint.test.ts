@@ -31,6 +31,32 @@ describe('the lint refuses', () => {
     expect(await problems('<template><p v-html="text"></p></template>', 'apps/login/src/LintFixture.vue')).toContain('vue/no-v-html')
   })
 
+  test('a static inline style, which the CSP of the pages blocks', async () => {
+    expect(await problems('<template><p style="color: red">text</p></template>', 'apps/login/src/LintFixture.vue')).toContain(
+      'vue/no-static-inline-styles',
+    )
+  })
+
+  test.each([
+    ['a part that creates <style> elements', "import { SelectViewport } from 'reka-ui'\nexport const part = SelectViewport"],
+    ['every part at once', "import * as Reka from 'reka-ui'\nexport const parts = Reka"],
+    ['a part from a path of the package', "import { ScrollAreaViewport } from 'reka-ui/dist/ScrollArea'\nexport const part = ScrollAreaViewport"],
+  ])('%s of Reka UI, which the CSP of the pages blocks', async (_, code) => {
+    expect(await problems(code, 'packages/ui/src/fixture.ts')).toContain('no-restricted-imports')
+  })
+
+  test('a part of Reka UI imported in a component, which the CSP of the pages blocks', async () => {
+    const code = "<script setup lang=\"ts\">\nimport { SelectViewport } from 'reka-ui'\n</script>\n<template><SelectViewport /></template>"
+    expect(await problems(code, 'packages/ui/src/LintFixture.vue')).toContain('no-restricted-imports')
+  })
+
+  test.each([
+    ['test', "import { test } from '@playwright/test'\ntest('a page', () => {})"],
+    ['expect', "import { expect } from '@playwright/test'\nexport const check = expect"],
+  ])('%s of Playwright itself in a spec, which would skip the fixture of the CSP', async (_, code) => {
+    expect(await problems(code, 'e2e/fixture.spec.ts')).toContain('no-restricted-imports')
+  })
+
   test('loose equality in a component', async () => {
     const code = '<script setup lang="ts">\nconst a: unknown = 1\nexport const same = a == 1\n</script>\n<template><p /></template>'
     expect(await problems(code, 'apps/login/src/LintFixture.vue')).toContain('eqeqeq')
@@ -44,6 +70,21 @@ describe('the lint accepts', () => {
 
   test('text bound in a template', async () => {
     expect(await problems('<template><p>{{ text }}</p></template>', 'apps/login/src/LintFixture.vue')).toEqual([])
+  })
+
+  test('a style bound to a value, which the CSSOM sets past the CSP', async () => {
+    const code = '<script setup lang="ts">\nconst width = 1\n</script>\n<template><p :style="{ width: `${width}px` }">text</p></template>'
+    expect(await problems(code, 'apps/login/src/LintFixture.vue')).toEqual([])
+  })
+
+  test('the parts of Reka UI that style through the CSSOM alone', async () => {
+    const code = "import { AlertDialogRoot, DialogContent, DropdownMenuItem } from 'reka-ui'\nexport const parts = [AlertDialogRoot, DialogContent, DropdownMenuItem]"
+    expect(await problems(code, 'packages/ui/src/fixture.ts')).toEqual([])
+  })
+
+  test('the types of Playwright and its test in the support of the specs', async () => {
+    expect(await problems("import type { Page } from '@playwright/test'\nexport const page = (it: Page) => it", 'e2e/fixture.spec.ts')).toEqual([])
+    expect(await problems("import { test } from '@playwright/test'\nexport const base = test", 'e2e/support/fixture.ts')).toEqual([])
   })
 
   test('generated code, which it does not read', async () => {

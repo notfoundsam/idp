@@ -1,5 +1,7 @@
+import '@idp/ui/styles'
+import './layout.css'
 import { browserPage, createClient, createReloader, Release, reloadOnChunkError } from '@idp/api-client'
-import { passkeysSupported } from '@idp/ui'
+import { createI18n, passkeysSupported } from '@idp/ui'
 import { createApp, reactive } from 'vue'
 import App from './App.vue'
 import { browserNavigation, createLogin } from './login'
@@ -24,4 +26,6 @@ createApp(App, {
   reloadPage: () => window.location.reload(),
   page: pageAt(window.location.pathname),
   token,
-}).mount('#app')
+})
+  .use(createI18n({ languages: window.navigator.languages, storage: () => window.localStorage }))
+  .mount('#app')

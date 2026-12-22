@@ -1,9 +1,11 @@
 import { ApiError, lacksFeature, reachedUserLimit, type AccountClient, type AdminClient, type Release } from '@idp/api-client'
+import { createI18n, MATCH_MEDIA } from '@idp/ui'
 import { MutationCache, QueryCache, QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
 import { createApp, type App, type Plugin } from 'vue'
 import { createRouter, type RouterHistory } from 'vue-router'
 import { ENTITLEMENTS } from './admin/entitlements'
+import { useAdminStore } from './admin/store'
 import ConsoleApp from './App.vue'
 import { CONSOLE, LOGIN_PATH, type Browser } from './context'
 import { resettable } from './store'
@@ -14,6 +16,8 @@ export interface ConsoleDependencies {
   release: Release
   browser: Browser
   history: RouterHistory
+  /** Tests want a key that no dictionary has to throw. */
+  strictTexts?: boolean
 }
 
 /** The pages share the layout with the logout, except the one that follows a logout. */
@@ -45,6 +49,7 @@ export const routes = [
           },
           { path: 'signing-keys', name: 'signing-keys', component: () => import('./admin/service-providers/SigningKeysView.vue') },
           { path: 'audit', name: 'audit', component: () => import('./admin/audit/AuditView.vue') },
+          { path: 'plan', name: 'plan', component: () => import('./admin/plan/PlanView.vue') },
         ],
       },
     ],
@@ -53,7 +58,7 @@ export const routes = [
   { path: '/:rest(.*)*', redirect: '/' },
 ]
 
-export function createConsole({ client, admin, release, browser, history }: ConsoleDependencies) {
+export function createConsole({ client, admin, release, browser, history, strictTexts }: ConsoleDependencies) {
   // The page sends several requests at once; a second navigation to the login would abort the first.
   let leaving = false
   const signIn = (error: unknown) => {
@@ -61,19 +66,26 @@ export function createConsole({ client, admin, release, browser, history }: Cons
     leaving = true
     browser.assign(LOGIN_PATH)
   }
+  const pinia = createPinia()
   /** The plan or the count of users changed since the page read them, so the page reads them anew and hides what is gone. */
   const onError = (error: unknown) => {
     signIn(error)
     if (lacksFeature(error) || reachedUserLimit(error)) void queries.invalidateQueries({ queryKey: ENTITLEMENTS })
   }
+  /** A change the plan refused also tells the admin why; the read anew above stays the only one. */
+  const onChangeError = (error: unknown) => {
+    onError(error)
+    if (lacksFeature(error)) useAdminStore(pinia).refusal = 'feature-required'
+    else if (reachedUserLimit(error)) useAdminStore(pinia).refusal = 'user-limit'
+  }
   const queries = new QueryClient({
     queryCache: new QueryCache({ onError }),
-    mutationCache: new MutationCache({ onError }),
+    mutationCache: new MutationCache({ onError: onChangeError }),
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  const pinia = createPinia()
   const resetStores = resettable(pinia)
   const router = createRouter({ history, routes })
+  const i18n = createI18n(browser, { strict: strictTexts })
 
   // A new release loads on the next page with a full navigation, so a form being filled in is never lost.
   router.beforeEach((to, from) => {
@@ -84,13 +96,15 @@ export function createConsole({ client, admin, release, browser, history }: Cons
 
   const plugin: Plugin = {
     install(app: App) {
+      app.use(i18n)
       app.use(pinia)
       app.use(router)
       app.use(VueQueryPlugin, { queryClient: queries })
       app.provide(CONSOLE, { client, admin, release, browser, resetStores })
+      app.provide(MATCH_MEDIA, browser.matchMedia)
     },
   }
-  return { plugin, router, queries, pinia }
+  return { plugin, router, queries, pinia, i18n }
 }
 
 export function createConsoleApp(dependencies: ConsoleDependencies) {

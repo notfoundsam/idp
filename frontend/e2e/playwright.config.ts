@@ -19,6 +19,9 @@ const spki = createHash('sha256').update(served.publicKey.export({ type: 'spki',
  */
 const tenantHosts = `MAP *.${DOMAIN} ${host('acme')}`
 
+/** The specs of the project `mobile`, a phone with a touch screen. They hold invitations that work once, so `chromium` skips them. */
+const PHONE_SPECS = ['mobile.spec.ts', 'languages.spec.ts']
+
 export default defineConfig({
   testDir: '.',
   testMatch: '*.spec.ts',
@@ -29,7 +32,15 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     trace: 'retain-on-failure',
+    locale: 'en-US',
     launchOptions: { args: [`--ignore-certificate-errors-spki-list=${spki}`, `--host-resolver-rules=${tenantHosts}`] },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: PHONE_SPECS },
+    {
+      name: 'mobile',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
+      testMatch: PHONE_SPECS,
+    },
+  ],
 })

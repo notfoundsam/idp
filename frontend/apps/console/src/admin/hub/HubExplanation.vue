@@ -1,0 +1,63 @@
+<script setup lang="ts">
+import { Dialog, useI18n } from '@idp/ui'
+import { computed } from 'vue'
+import { CONSOLE_TEXTS } from '../../i18n'
+import { salesLinkOf, useEntitlements, type Explanation } from '../entitlements'
+import HubBadge from './HubBadge.vue'
+import SalesLink from './SalesLink.vue'
+
+const props = defineProps<{ reason: Explanation }>()
+const open = defineModel<boolean>('open', { default: false })
+defineSlots<{ trigger?: () => unknown }>()
+
+const { t } = useI18n(CONSOLE_TEXTS)
+const entitlements = useEntitlements()
+const plan = computed(() => entitlements.data.value?.plan)
+const sales = computed(() => salesLinkOf(entitlements.data.value?.salesContact))
+
+const title = computed(() => {
+  switch (props.reason) {
+    case 'user-limit':
+      return t('hub.limitTitle')
+    case 'feature-required':
+      return t('hub.available')
+    default:
+      return t(`hub.name.${props.reason}` as const)
+  }
+})
+
+/** On HUB the limit is one the operator set for the organisation, so Hub itself is no way out there, only sales if there is a contact. */
+const texts = computed(() => {
+  switch (props.reason) {
+    case 'user-limit':
+      if (plan.value === undefined) return [t('problem.usersFull')]
+      return plan.value === 'HUB' && sales.value !== null ? [t('hub.limit.HUB'), t('hub.raiseLimit')] : [t(`hub.limit.${plan.value}` as const)]
+    case 'feature-required':
+      return [t('hub.refused')]
+    default:
+      return [t(`hub.feature.${props.reason}` as const), t('hub.partOf')]
+  }
+})
+</script>
+
+<template>
+  <Dialog v-model:open="open" :title="title">
+    <template v-if="$slots.trigger" #trigger><slot name="trigger" /></template>
+    <div class="hub-explanation" data-testid="hub-explanation">
+      <HubBadge v-if="reason !== 'user-limit'" />
+      <p v-for="text in texts" :key="text">{{ text }}</p>
+    </div>
+    <template v-if="sales" #actions>
+      <SalesLink :href="sales" button />
+    </template>
+  </Dialog>
+</template>
+
+<style scoped>
+.hub-explanation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+</style>

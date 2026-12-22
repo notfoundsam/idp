@@ -22,3 +22,37 @@ export function useFeature(feature: Feature) {
   const entitlements = useEntitlements()
   return computed(() => entitlements.data.value?.features.includes(feature) ?? false)
 }
+
+/**
+ * Whether the console has pages for each feature of the API; those without are not built yet, so nothing shows them. A new feature
+ * fails vue-tsc here until someone decides how to show it.
+ */
+const SHOWN = {
+  CONSOLE_USERS: true,
+  CUSTOM_POLICY: true,
+  CUSTOM_APPS: true,
+  GROUPS: false,
+  OUTBOUND_SCIM: false,
+  DIRECTORY_IMPORT: false,
+} as const satisfies { readonly [F in Feature]: boolean }
+
+export type ShownFeature = { [F in Feature]: (typeof SHOWN)[F] extends true ? F : never }[Feature]
+
+const isShown = (feature: Feature): feature is ShownFeature => SHOWN[feature]
+
+export const SHOWN_FEATURES: readonly ShownFeature[] = (Object.keys(SHOWN) as Feature[]).filter(isShown)
+
+/**
+ * What an admin is told instead of an action: a paid feature, the user limit, or a refusal for the plan. The API names the feature it
+ * refused, but the client keeps only the code of an error, so a refusal reads the same for every feature.
+ */
+export type Explanation = ShownFeature | 'user-limit' | 'feature-required'
+
+/**
+ * The API lets only `https:` and `mailto:` through, and the page checks again before putting the contact into an `href`, where a
+ * `javascript:` link would run.
+ */
+export function salesLinkOf(contact: string | null | undefined): string | null {
+  if (contact === null || contact === undefined) return null
+  return contact.startsWith('https://') || contact.startsWith('mailto:') ? contact : null
+}

@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { host } from './domain'
 import { linkFromMail } from './mail'
@@ -23,6 +23,36 @@ export const SP_ADMIN = 'services@acme.test'
 /** Admins of `globex`, which stays on FREE over its user limit, invited anew like the ones of `acme`. */
 export const FREE_ADMIN = 'admin@globex.test'
 export const FREE_SECOND_ADMIN = 'deputy@globex.test'
+/** Admins of `acme` and `globex` for the project `mobile`, a user of `acme` who picks languages, and an admin of `acme` for axe. */
+export const MOBILE_ADMIN = 'mobile@acme.test'
+export const MOBILE_FREE_ADMIN = 'mobile@globex.test'
+export const LANGUAGE_USER = 'language@acme.test'
+export const AXE_ADMIN = 'axe@acme.test'
+
+/**
+ * The one key the pages keep in local storage is the language a user picked, `en`, `ru` or `ja`, see V14.3.3. Detecting the language
+ * writes nothing, so without a pick local storage stays empty.
+ */
+export function expectLocalStorage(entries: [string, string][], picked: 'en' | 'ru' | 'ja' | null) {
+  expect(entries).toEqual(picked === null ? [] : [['idp:locale', picked]])
+}
+
+/** The narrowest phone the pages support. */
+export const NARROW = { width: 360, height: 760 }
+
+/**
+ * Nothing on the page is wider than its viewport, so a phone needs no sideways scrolling. A dialog is fixed to the viewport and
+ * never widens the page, so [dialog] names one that must fit as well.
+ */
+export async function fitsWidth(page: Page, dialog?: Locator) {
+  const widths = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: window.innerWidth }))
+  expect(widths.content).toBeLessThanOrEqual(widths.viewport)
+  if (dialog === undefined) return
+  const box = await dialog.boundingBox()
+  expect(box).not.toBeNull()
+  expect(box?.x).toBeGreaterThanOrEqual(0)
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(widths.viewport)
+}
 
 /** Hex has none of the words the password policy refuses, such as parts of the address or the product name. */
 export const newPassword = () => randomBytes(16).toString('hex')
@@ -105,15 +135,6 @@ export async function paste(page: Page, label: string, text: string) {
   await expect(field).toHaveValue(text)
 }
 
-/** Collects what the CSP blocks, so a test can tell that a page worked within it. */
-export function cspViolations(page: Page): string[] {
-  const violations: string[] = []
-  page.on('console', (message) => {
-    if (message.text().includes('Content Security Policy')) violations.push(message.text())
-  })
-  return violations
-}
-
 export async function enterLogin(page: Page, login: string) {
   await page.getByLabel('Email').fill(login)
   await page.getByRole('button', { name: 'Next' }).click()
@@ -131,16 +152,22 @@ export async function enterRecoveryCode(page: Page, code: string) {
   await page.getByRole('button', { name: 'Verify' }).click()
 }
 
+/** The texts of the TOTP step, which a test of another language passes in its words. */
+export interface TotpTexts {
+  code: string
+  verify: string
+}
+
 /**
  * A code counts once, so a code that an earlier run spent in the same 30 seconds is refused. Then the test waits for the next
  * window, which costs one of the free failures.
  */
-export async function enterTotp(page: Page, secret: string) {
+export async function enterTotp(page: Page, secret: string, texts: TotpTexts = { code: 'Code from your authenticator app', verify: 'Verify' }) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    await page.getByLabel('Code from your authenticator app').fill(totp(secret))
+    await page.getByLabel(texts.code).fill(totp(secret))
     const [response] = await Promise.all([
       page.waitForResponse((it) => it.url().endsWith('/totp') && it.request().method() === 'POST'),
-      page.getByRole('button', { name: 'Verify' }).click(),
+      page.getByRole('button', { name: texts.verify }).click(),
     ])
     if (response.ok()) return
     expect(response.status()).toBe(422)

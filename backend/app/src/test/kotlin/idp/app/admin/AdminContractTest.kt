@@ -5,6 +5,7 @@ import idp.app.login.LoginEnvironment
 import idp.app.login.MultipartForm
 import idp.app.login.Reply
 import idp.app.login.text
+import idp.audience.admin.application.query.EntitlementsResponse
 import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.sharedkernel.audit.Actor
@@ -15,11 +16,14 @@ import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.testing.OpenApiContract
 import idp.sharedkernel.testing.asMap
 import idp.sharedkernel.testing.mappedOperations
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
 import java.io.File
 import java.util.UUID
 
@@ -268,13 +272,30 @@ class AdminContractTest :
             try {
                 listOf(Plan.HUB, Plan.FREE).forEach { plan ->
                     environment.entitle(environment.acme, plan)
-                    browser.get(ENTITLEMENTS).conforms(GET, ENTITLEMENTS).status shouldBe 200
+                    val reply = browser.get(ENTITLEMENTS).conforms(GET, ENTITLEMENTS)
+                    reply.status shouldBe 200
+                    withClue("$plan without a sales contact") { reply.json().get("salesContact").isNull shouldBe true }
                 }
                 ordinary.get(ENTITLEMENTS).conforms(GET, ENTITLEMENTS).status shouldBe 403
                 Browser(application).get(ENTITLEMENTS).conforms(GET, ENTITLEMENTS).status shouldBe 401
             } finally {
                 environment.entitle(environment.acme, Plan.HUB)
             }
+        }
+
+        test("the entitlements with a sales contact conform") {
+            val entitlements =
+                EntitlementsResponse(
+                    Plan.FREE,
+                    emptyList(),
+                    mapOf(Limit.MAX_USERS to 100L),
+                    mapOf(Limit.MAX_USERS to 1L),
+                    "mailto:sales@acme.test",
+                )
+            val body = application.getBean(JsonMapper::class.java).valueToTree<JsonNode>(entitlements)
+
+            contract.shouldMatch(body, contract.responseSchema(GET, ENTITLEMENTS, 200).shouldNotBeNull())
+            body.get("salesContact").asString() shouldBe "mailto:sales@acme.test"
         }
 
         test("the plans and limits of the contract are those of the code") {

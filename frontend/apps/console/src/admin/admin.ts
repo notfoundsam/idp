@@ -10,9 +10,11 @@ import {
   type UserEvent,
   type UserStatus,
 } from '@idp/api-client'
+import type { BadgeVariant } from '@idp/ui'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch, type Ref } from 'vue'
 import { useConsole } from '../context'
+import type { ConsoleTranslate } from '../i18n'
 
 export const ROLES: readonly Role[] = ['USER', 'TENANT_ADMIN']
 
@@ -33,30 +35,30 @@ export const MAX_METADATA_BYTES = MAX_METADATA_KIB * 1024
 export const IDLE_MINUTES = { min: 5, max: 60 } as const
 export const ABSOLUTE_MAX_MINUTES = 24 * 60
 
-export function roleOf(role: Role): string {
-  return role === 'TENANT_ADMIN' ? 'Admin' : 'User'
-}
+export const roleOf = (t: ConsoleTranslate, role: Role) => t(`role.${role}` as const)
 
-export function statusOf(status: UserStatus): string {
+export const statusOf = (t: ConsoleTranslate, status: UserStatus) => t(`status.${status}` as const)
+
+export function statusBadgeOf(status: UserStatus): BadgeVariant {
   switch (status) {
     case 'INVITED':
-      return 'Invited, has not accepted yet'
+      return 'accent'
     case 'ACTIVE':
-      return 'Active'
+      return 'success'
     case 'BLOCKED':
-      return 'Blocked'
+      return 'danger'
   }
 }
 
 /** The card names the user who acted only by ID, so the user themselves is told apart from someone else. */
-export function actorOf(event: Pick<UserEvent, 'actorType' | 'actorId'>, user: string | null = null): string {
+export function actorOf(t: ConsoleTranslate, event: Pick<UserEvent, 'actorType' | 'actorId'>, user: string | null = null): string {
   switch (event.actorType) {
     case 'SYSTEM':
-      return 'the system'
     case 'ANONYMOUS':
-      return 'someone not signed in'
+      return t(`actor.${event.actorType}` as const)
     case 'USER':
-      return event.actorId === user ? 'the user' : `the user ${event.actorId ?? 'unknown'}`
+      if (event.actorId === null) return t('actor.unknownUser')
+      return event.actorId === user ? t('actor.self') : t('actor.user', { id: event.actorId })
   }
 }
 
@@ -66,48 +68,15 @@ export const SIGNATURE_ALGORITHMS: readonly SpSettings['signatureAlgorithm'][] =
 export const ATTRIBUTES: readonly SamlAttribute[] = ['EMAIL', 'DISPLAY_NAME', 'PHONE']
 export const TARGET_TYPES: readonly AuditTargetType[] = ['USER', 'SERVICE_PROVIDER', 'SIGNING_KEY', 'TENANT']
 
-export function nameIdFormatOf(format: SpSettings['nameIdFormat']): string {
-  return format === 'PERSISTENT' ? 'Persistent, means nothing outside this service' : 'Email address'
-}
+export const nameIdFormatOf = (t: ConsoleTranslate, format: SpSettings['nameIdFormat']) => t(`nameId.${format}` as const)
 
-export function signedPartOf(part: SpSettings['signedPart']): string {
-  switch (part) {
-    case 'ASSERTION':
-      return 'The assertion'
-    case 'RESPONSE':
-      return 'The whole response'
-    case 'BOTH':
-      return 'Both'
-  }
-}
+export const signedPartOf = (t: ConsoleTranslate, part: SpSettings['signedPart']) => t(`signedPart.${part}` as const)
 
-export function signatureAlgorithmOf(algorithm: SpSettings['signatureAlgorithm']): string {
-  return algorithm === 'RSA_PSS_SHA256' ? 'RSA-PSS with SHA-256' : 'RSA with SHA-256, only for a service that verifies nothing else'
-}
+export const signatureAlgorithmOf = (t: ConsoleTranslate, algorithm: SpSettings['signatureAlgorithm']) => t(`algorithm.${algorithm}` as const)
 
-export function attributeOf(attribute: SamlAttribute): string {
-  switch (attribute) {
-    case 'EMAIL':
-      return 'Email address'
-    case 'DISPLAY_NAME':
-      return 'Display name'
-    case 'PHONE':
-      return 'Phone number'
-  }
-}
+export const attributeOf = (t: ConsoleTranslate, attribute: SamlAttribute) => t(`attribute.${attribute}` as const)
 
-export function targetTypeOf(type: AuditTargetType): string {
-  switch (type) {
-    case 'USER':
-      return 'User'
-    case 'SERVICE_PROVIDER':
-      return 'Service'
-    case 'SIGNING_KEY':
-      return 'Signing key'
-    case 'TENANT':
-      return 'Organisation'
-  }
-}
+export const targetTypeOf = (t: ConsoleTranslate, type: AuditTargetType) => t(`target.${type}` as const)
 
 /** A target in the query of the journal page, which a link from a card or a record sets. Half of one is no target. */
 export function targetOf(type: unknown, id: unknown): AuditTarget | undefined {
@@ -119,36 +88,13 @@ export const journalOf = (target: AuditTarget) => ({ name: 'audit', query: { tar
 
 export const hasStatus = (error: unknown, status: number) => error instanceof ApiError && error.status === status
 
-/** Invited and active users count towards the limit, blocked ones do not. */
-export function userCountOf({ limits, usage }: Entitlements): string {
-  const users = usage.MAX_USERS === 1 && limits.MAX_USERS === null ? 'user' : 'users'
-  return limits.MAX_USERS === null ? `${usage.MAX_USERS} ${users}` : `${usage.MAX_USERS} of ${limits.MAX_USERS} ${users}`
-}
-
 export const isFull = ({ limits, usage }: Entitlements) => limits.MAX_USERS !== null && usage.MAX_USERS >= limits.MAX_USERS
 
-/** What each paid part of the console does, as the banner names it where the plan lacks it. */
-export const IN_HUB = {
-  CONSOLE_USERS: 'Inviting users, making them admins and assigning them to services here.',
-  CUSTOM_POLICY: 'Choosing the sign-in and session policy.',
-  CUSTOM_APPS: 'Connecting your own services and changing their settings.',
-} as const
+/** The minutes as the field takes them, without the separators of thousands that a number in the text would get. */
+export const timeoutsRefused = (t: ConsoleTranslate) =>
+  t('refused.timeouts', { min: IDLE_MINUTES.min, max: IDLE_MINUTES.max, absolute: String(ABSOLUTE_MAX_MINUTES), hours: ABSOLUTE_MAX_MINUTES / 60 })
 
-export const LAST_ADMIN = 'This is the last admin who can act, and the organisation would be left without one.'
-export const INVITATION_REFUSED = 'The address is not valid, or a user of your organisation already has it.'
-export const ALREADY_ACCEPTED = 'The user has already accepted an invitation.'
-export const BLOCK_REFUSED = 'The user is not active, or is the last admin who can act.'
-export const UNBLOCK_REFUSED = 'The user is not blocked.'
-export const TIMEOUTS_REFUSED =
-  `The idle timeout is from ${IDLE_MINUTES.min} to ${IDLE_MINUTES.max} minutes, and the session lifetime from the idle timeout to ` +
-  `${ABSOLUTE_MAX_MINUTES} minutes, that is ${ABSOLUTE_MAX_MINUTES / 60} hours.`
-export const METADATA_REFUSED =
-  'The file is not valid SAML metadata of one service with https endpoints, or the name is empty or over 200 characters.'
-export const METADATA_TOO_LARGE = `The file is over ${MAX_METADATA_KIB} KiB, the largest metadata accepted.`
-export const ENTITY_ID_TAKEN = 'A service with the EntityID of this file is connected already.'
-export const USER_GONE = 'A user of the selection no longer exists, so nobody was assigned. Leave them out and try again.'
-export const ROTATION_IN_PROGRESS = 'A rotation is in progress already. The page now shows it.'
-export const NO_ROTATION = 'No rotation is in progress. The page now shows the keys as they are.'
+export const metadataTooLarge = (t: ConsoleTranslate) => t('refused.metadataTooLarge', { kib: MAX_METADATA_KIB })
 
 export function useUserCard(id: Ref<string>) {
   const { admin } = useConsole()

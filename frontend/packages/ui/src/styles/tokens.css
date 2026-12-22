@@ -1,0 +1,117 @@
+/*
+ * Contrast ratios (WCAG 2.2: text 4.5:1, borders and controls 3:1):
+ *   text #0f172a on #ffffff 17.85, on #f1f5f9 16.30
+ *   text-muted #475569 on #ffffff 7.58, on #f8fafc 7.24, on #f1f5f9 6.92
+ *   text-subtle #64748b on #ffffff 4.76, on #f8fafc 4.55; also the border of inputs
+ *   #ffffff on accent #4f46e5 6.29, on accent-hover #4338ca 7.90; accent as link text on #ffffff 6.29
+ *   #ffffff on danger #dc2626 4.83, on danger-hover #b91c1c 6.47
+ *   success #166534 on #f0fdf4 6.81; warning #92400e on #fffbeb 6.84; danger #b91c1c on #fef2f2 5.91
+ *   info #1d4ed8 on #eff6ff 6.16; hub #6b21a8 on #faf5ff 8.13, on #f3e8ff 7.39; accent-text #3730a3 on #e0e7ff 8.06
+ *   meter bars: warning #d97706 on #ffffff 3.19, danger #dc2626 4.83, accent #4f46e5 6.29
+ */
+:root {
+  --color-gray-0: #ffffff;
+  --color-gray-50: #f8fafc;
+  --color-gray-100: #f1f5f9;
+  --color-gray-200: #e2e8f0;
+  --color-gray-300: #cbd5e1;
+  --color-gray-500: #64748b;
+  --color-gray-600: #475569;
+  --color-gray-900: #0f172a;
+
+  --color-bg: var(--color-gray-50);
+  --color-surface: var(--color-gray-0);
+  --color-surface-muted: var(--color-gray-100);
+  --color-text: var(--color-gray-900);
+  --color-text-muted: var(--color-gray-600);
+  --color-text-subtle: var(--color-gray-500);
+  --color-border: var(--color-gray-200);
+  --color-border-strong: var(--color-gray-500);
+  --color-track: var(--color-gray-200);
+  --color-overlay: rgb(15 23 42 / 0.5);
+
+  --color-accent: #4f46e5;
+  --color-accent-hover: #4338ca;
+  --color-accent-soft: #e0e7ff;
+  --color-accent-text: #3730a3;
+  --color-on-accent: #ffffff;
+
+  --color-success: #166534;
+  --color-success-soft: #f0fdf4;
+  --color-success-border: #bbf7d0;
+  --color-warning: #92400e;
+  --color-warning-soft: #fffbeb;
+  --color-warning-border: #fde68a;
+  --color-warning-bar: #d97706;
+  --color-danger: #b91c1c;
+  --color-danger-strong: #dc2626;
+  --color-danger-soft: #fef2f2;
+  --color-danger-border: #fecaca;
+  --color-info: #1d4ed8;
+  --color-info-soft: #eff6ff;
+  --color-info-border: #bfdbfe;
+
+  /* Only for Hub badges and hub banners, so a paid feature never looks like a warning or an action. */
+  --color-hub: #6b21a8;
+  --color-hub-soft: #faf5ff;
+  --color-hub-badge: #f3e8ff;
+  --color-hub-border: #e9d5ff;
+
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  --radius-sm: 6px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+  --marker-width: 3px;
+
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.08);
+  --shadow-lg: 0 4px 6px rgb(15 23 42 / 0.05), 0 12px 32px rgb(15 23 42 / 0.12);
+
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --leading: 1.5;
+  --leading-tight: 1.25;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-bold: 600;
+
+  --focus-ring: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-accent);
+  --target-min: 44px;
+  --duration: 150ms;
+
+  --z-bar: 20;
+  --z-menu: 30;
+  --z-overlay: 40;
+  --z-dialog: 50;
+}
+
+/* Japanese needs its own fonts, more room between lines and the strict rules of where a line may break; it has no italics. */
+:lang(ja) {
+  --font-sans: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Noto Sans JP', Meiryo, sans-serif;
+  --leading: 1.75;
+  --leading-tight: 1.5;
+  font-family: var(--font-sans);
+  line-break: strict;
+}
+
+:lang(ja) em,
+:lang(ja) i,
+:lang(ja) cite,
+:lang(ja) address {
+  font-style: normal;
+}

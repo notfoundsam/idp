@@ -1,6 +1,7 @@
-import { expect, test, type Response } from '@playwright/test'
+import type { Response } from '@playwright/test'
 import { ACME, ALICE, BOB, enterLogin, enterPassword } from './support/login'
 import { deployWhileOpen, navigationType, openedBeforeRelease, pageLoads, PREVIOUS_VERSION } from './support/release'
+import { expect, test } from './support/test'
 
 const FLOW_URL = new RegExp(`^${ACME}/login/\\?flow=[0-9a-f-]{36}$`)
 

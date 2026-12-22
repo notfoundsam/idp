@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { Factors } from '@idp/api-client'
-import { grouped, otpauthUri, QrCode } from '@idp/ui'
+import { Button, Field, Section, TotpSetup, useI18n } from '@idp/ui'
+import { CircleCheck } from '@lucide/vue'
 import { ref } from 'vue'
 import { useConsole } from '../context'
-import { CODE_REFUSED, FACTOR_REQUIRED } from '../messages'
+import { CONSOLE_TEXTS } from '../i18n'
 import { FACTORS, useChange } from '../queries'
 import { useAccountStore } from '../store'
 import ProblemMessage from './ProblemMessage.vue'
@@ -13,6 +14,7 @@ defineProps<{
   email: string | null
 }>()
 
+const { t } = useI18n(CONSOLE_TEXTS)
 const { client, browser } = useConsole()
 const store = useAccountStore()
 const secret = ref<string | null>(null)
@@ -35,24 +37,23 @@ function cancel() {
 </script>
 
 <template>
-  <section aria-labelledby="totp-heading">
-    <h2 id="totp-heading">Authenticator app</h2>
+  <Section :title="t('totp.title')" :description="t('totp.description')">
     <template v-if="factors.totp">
-      <p data-testid="totp-status">An authenticator app is set up.</p>
-      <ProblemMessage :error="remove.error.value" :rejected="FACTOR_REQUIRED" />
-      <button type="button" :disabled="remove.isPending.value" @click="remove.mutate(undefined)">Remove authenticator app</button>
-    </template>
-    <form v-else-if="secret" data-testid="totp-form" @submit.prevent="confirm.mutate(code.trim())">
-      <p>Scan this code with your authenticator app, type in the key, or open the link on this device.</p>
-      <QrCode :value="otpauthUri(secret, browser.host, email)" label="QR code of the key for your authenticator app" />
-      <p>
-        <code data-testid="totp-secret">{{ grouped(secret) }}</code>
+      <p class="factor-status">
+        <CircleCheck class="factor-status__on" :size="20" aria-hidden="true" />
+        <span data-testid="totp-status">{{ t('totp.on') }}</span>
       </p>
-      <p><a :href="otpauthUri(secret, browser.host, email)">Open in an authenticator app</a></p>
-      <label for="totp">Code from your authenticator app</label>
-      <input
+      <ProblemMessage :error="remove.error.value" :rejected="t('problem.factorRequired')" />
+      <div class="console-actions">
+        <Button :loading="remove.isPending.value" @click="remove.mutate(undefined)">{{ t('totp.remove') }}</Button>
+      </div>
+    </template>
+    <form v-else-if="secret" class="console-form totp-form" data-testid="totp-form" @submit.prevent="confirm.mutate(code.trim())">
+      <TotpSetup :secret="secret" :host="browser.host" :account="email" />
+      <Field
         id="totp"
         v-model="code"
+        :label="t('totp.code')"
         name="totp"
         type="text"
         inputmode="numeric"
@@ -60,14 +61,35 @@ function cancel() {
         pattern="[0-9 ]*"
         required
       />
-      <ProblemMessage :error="confirm.error.value" :rejected="CODE_REFUSED" />
-      <button type="submit" :disabled="confirm.isPending.value">Confirm</button>
-      <button type="button" @click="cancel">Cancel</button>
+      <ProblemMessage :error="confirm.error.value" :rejected="t('problem.codeRefused')" />
+      <div class="console-actions">
+        <Button type="submit" variant="primary" :loading="confirm.isPending.value">{{ t('totp.confirm') }}</Button>
+        <Button variant="ghost" :disabled="confirm.isPending.value" @click="cancel">{{ t('totp.cancel') }}</Button>
+      </div>
     </form>
     <template v-else>
-      <p data-testid="totp-status">No authenticator app is set up.</p>
+      <p class="factor-status console-muted" data-testid="totp-status">{{ t('totp.off') }}</p>
       <ProblemMessage :error="begin.error.value" />
-      <button type="button" :disabled="begin.isPending.value" @click="begin.mutate(undefined)">Set up an authenticator app</button>
+      <div class="console-actions">
+        <Button variant="primary" :loading="begin.isPending.value" @click="begin.mutate(undefined)">{{ t('totp.setUp') }}</Button>
+      </div>
     </template>
-  </section>
+  </Section>
 </template>
+
+<style scoped>
+.factor-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.factor-status__on {
+  flex: none;
+  color: var(--color-success);
+}
+
+.totp-form {
+  max-width: 28rem;
+}
+</style>

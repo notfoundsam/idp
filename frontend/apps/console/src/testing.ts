@@ -1,10 +1,23 @@
 import { ApiError, Release, type AccountClient, type AdminClient, type Entitlements, type Factors, type Sessions } from '@idp/api-client'
-import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
+import { createI18n, translator, type Locale, type MatchMedia, type MediaQuery } from '@idp/ui'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { vi } from 'vitest'
-import { reactive } from 'vue'
+import { reactive, type Component } from 'vue'
 import { createMemoryHistory } from 'vue-router'
+import { ENTITLEMENTS } from './admin/entitlements'
 import App from './App.vue'
 import { createConsole } from './console'
+import { CONSOLE_TEXTS } from './i18n'
+
+/** The texts of the console in [locale], as a page in that language shows them. */
+export function textsIn(locale: Locale) {
+  return translator(createI18n({ languages: [locale], storage: () => ({ getItem: () => null, setItem: () => undefined }) }), CONSOLE_TEXTS).t
+}
+
+export const en = textsIn('en')
+
+/** A link that would run a script, joined so that lint lets the tests name it. */
+export const SCRIPT_URL = ['java', 'script:alert(1)'].join('')
 
 export const refused = (status: number, error: string | null = null) => new ApiError(status, null, error)
 
@@ -64,12 +77,56 @@ export function scriptedClient() {
   return { client, answer, calls, called }
 }
 
-export async function consoleAt(path: string, options: { credentials?: CredentialsContainer | null; version?: string } = {}) {
+/** Local storage of a test, empty for each console, so a language picked in one test does not reach the next. */
+const storageOf = (stored: Map<string, string>) => ({
+  getItem: (key: string) => stored.get(key) ?? null,
+  setItem: (key: string, value: string) => void stored.set(key, value),
+})
+
+/** A viewport whose width a test sets and changes; it answers the `min-width` queries of the pages. */
+export function viewport(width: number) {
+  const queries = new Set<{ min: number; listeners: Set<(event: MediaQueryListEvent) => void> }>()
+  const matchMedia: MatchMedia = (query) => {
+    const min = Number(/\(min-width: (\d+)px\)/.exec(query)?.[1] ?? '0')
+    const listeners = new Set<(event: MediaQueryListEvent) => void>()
+    queries.add({ min, listeners })
+    return {
+      get matches() {
+        return width >= min
+      },
+      addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+    } as MediaQuery
+  }
+  function resize(to: number) {
+    const before = width
+    width = to
+    for (const { min, listeners } of queries) {
+      if (before >= min === to >= min) continue
+      for (const listener of listeners) listener({ matches: to >= min } as MediaQueryListEvent)
+    }
+  }
+  return { matchMedia, resize }
+}
+
+/** A phone, below the breakpoint from which the navigation stays beside the page. */
+export const PHONE = 390
+
+export async function consoleAt(
+  path: string,
+  options: { credentials?: CredentialsContainer | null; version?: string; languages?: readonly string[]; width?: number } = {},
+) {
   const scripted = scriptedClient()
+  const screen = viewport(options.width ?? 1280)
   const release = reactive(new Release(options.version ?? '1.0.0'))
+  const stored = new Map<string, string>()
   const browser = {
     host: 'acme.idp.test',
+    languages: options.languages ?? ['en-US'],
+    stored,
+    storage: () => storageOf(stored),
     credentials: options.credentials ?? null,
+    matchMedia: screen.matchMedia,
     assigned: [] as string[],
     reloads: 0,
     assign(url: string) {
@@ -80,12 +137,13 @@ export async function consoleAt(path: string, options: { credentials?: Credentia
     },
   }
   const history = createMemoryHistory('/console/')
-  const built = createConsole({ client: scripted.client, admin: scripted.client, release, browser, history })
+  const built = createConsole({ client: scripted.client, admin: scripted.client, release, browser, history, strictTexts: true })
   return {
     ...scripted,
     ...built,
     release,
     browser,
+    resize: screen.resize,
     async start() {
       await built.router.push(path)
       const wrapper = mount(App, { global: { plugins: [built.plugin] }, attachTo: document.body })
@@ -100,9 +158,10 @@ export const HUB: Entitlements = {
   features: ['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', 'GROUPS', 'OUTBOUND_SCIM', 'DIRECTORY_IMPORT'],
   limits: { MAX_USERS: null },
   usage: { MAX_USERS: 12 },
+  salesContact: null,
 }
 
-export const FREE: Entitlements = { plan: 'FREE', features: [], limits: { MAX_USERS: 100 }, usage: { MAX_USERS: 12 } }
+export const FREE: Entitlements = { plan: 'FREE', features: [], limits: { MAX_USERS: 100 }, usage: { MAX_USERS: 12 }, salesContact: null }
 
 /** The console of an admin, whose layout reads the sessions and the first page the factors, and whose admin pages the entitlements. */
 export async function adminAt(path: string, ...entitlements: Entitlements[]) {
@@ -111,6 +170,16 @@ export async function adminAt(path: string, ...entitlements: Entitlements[]) {
   page.answer('getFactors', factorsWith())
   page.answer('getEntitlements', ...(entitlements.length > 0 ? entitlements : [HUB]))
   return page
+}
+
+/** A component of the admin pages alone, over [entitlements] as if a page had read them; over none, their read fails. */
+export async function alone(component: Component, entitlements: Entitlements | null, options: { props?: object; slots?: object } = {}) {
+  const page = await consoleAt('/')
+  if (entitlements === null) page.answer('getEntitlements', refused(503))
+  else page.queries.setQueryData(ENTITLEMENTS, entitlements)
+  const wrapper = mount(component, { ...options, global: { plugins: [page.plugin] }, attachTo: document.body })
+  await settle()
+  return { ...page, wrapper }
 }
 
 export async function submit(wrapper: VueWrapper, form: string) {
@@ -130,6 +199,44 @@ export async function click(wrapper: VueWrapper, name: string) {
   await button(wrapper, name).trigger('click')
   await settle()
 }
+
+const press = (target: Element | null | undefined, key: string) =>
+  target?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+
+/** The menus and dialogs render outside the app, at the end of the body. */
+export const inBody = <E extends Element = HTMLElement>(selector: string) => [...document.body.querySelectorAll<E>(selector)]
+
+export const bodyButton = (name: string) => inBody<HTMLButtonElement>('button').find((it) => it.textContent?.trim() === name)
+
+/** An element of an open dialog, which renders at the end of the body, to fill in or submit as in the app. */
+export function bodyGet<E extends Element = HTMLElement>(selector: string): DOMWrapper<E> {
+  const found = document.body.querySelector<E>(selector)
+  if (found === null) throw new Error(`No ${selector} in ${document.body.textContent}`)
+  return new DOMWrapper(found)
+}
+
+export async function clickInBody(name: string) {
+  const found = bodyButton(name)
+  if (found === undefined) throw new Error(`No button "${name}" in ${document.body.textContent}`)
+  found.click()
+  await settle()
+}
+
+/** Opens the menu that [label] names from the keyboard and picks the item [item], as a user would. */
+export async function chooseFrom(label: string, item: string) {
+  const trigger = inBody<HTMLButtonElement>(`button[aria-label="${label}"]`)[0]
+  if (trigger === undefined) throw new Error(`No menu "${label}" in ${document.body.textContent}`)
+  trigger.focus()
+  press(trigger, 'Enter')
+  await flushPromises()
+  const found = inBody('[role="menuitem"], [role="menuitemradio"]').find((it) => it.textContent?.trim() === item)
+  if (found === undefined) throw new Error(`No item "${item}" in the menu "${label}"`)
+  found.focus()
+  press(found, 'Enter')
+  await settle()
+}
+
+export const signOut = () => chooseFrom('Account menu', 'Sign out')
 
 /** Lazy pages and queries resolve over several ticks. */
 export async function settle() {

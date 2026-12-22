@@ -13,6 +13,7 @@
     { "uri": "/login/assets", "file": "/login/index.html", "cache": "pages" },
     { "uri": "/console/", "file": "/console/index.html", "cache": "pages" },
     { "uri": "/console/admin/users/0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41", "file": "/console/index.html", "cache": "pages" },
+    { "uri": "/console/admin/plan", "file": "/console/index.html", "cache": "pages" },
     { "uri": "/console/signed-out", "file": "/console/index.html", "cache": "pages" },
     { "uri": "/invite", "file": "/login/index.html", "cache": "pages" },
     { "uri": "/reset-password", "file": "/login/index.html", "cache": "pages" },

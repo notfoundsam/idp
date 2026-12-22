@@ -1,41 +1,42 @@
 <script setup lang="ts">
 import { PRECONDITION_FAILED, type Role, type SpSettings, type UserStatus, type VersionedServiceProvider } from '@idp/api-client'
+import { Banner, Button, ConfirmDialog, DescriptionList, Field, PageHeader, Section, useI18n } from '@idp/ui'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, reactive, ref, toRef } from 'vue'
 import { useRouter } from 'vue-router'
+import BackLink from '../../components/BackLink.vue'
+import DangerRow from '../../components/DangerRow.vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
-import { dateOf } from '../../format'
+import { CONSOLE_TEXTS } from '../../i18n'
 import { useChange } from '../../queries'
 import {
   assignedUsersKey,
   ATTRIBUTES,
   attributeOf,
   hasStatus,
-  IN_HUB,
   journalOf,
   MAX_USERS_PER_CALL,
   NAME_ID_FORMATS,
   nameIdFormatOf,
-  roleOf,
   SERVICE_PROVIDERS,
   SIGNATURE_ALGORITHMS,
   signatureAlgorithmOf,
   SIGNED_PARTS,
   signedPartOf,
-  statusOf,
   useAssignedUsers,
-  USER_GONE,
   USERS,
   useServiceProvider,
   useVersionedForm,
 } from '../admin'
-import ConfirmAction from '../ConfirmAction.vue'
-import { useFeature } from '../entitlements'
-import HubBanner from '../HubBanner.vue'
-import { useAdminStore } from '../store'
+import { useEntitlements, useFeature } from '../entitlements'
+import HubAction from '../hub/HubAction.vue'
+import ReadOnlySettings, { type ReadOnlySetting } from '../hub/ReadOnlySettings.vue'
+import { noticeText, useAdminStore, type AdminNotice } from '../store'
+import UserMarks from '../users/UserMarks.vue'
 
 const props = defineProps<{ id: string }>()
+const { t, d } = useI18n(CONSOLE_TEXTS)
 
 const { admin } = useConsole()
 const router = useRouter()
@@ -44,8 +45,9 @@ const queries = useQueryClient()
 const id = toRef(props, 'id')
 const provider = useServiceProvider(id)
 const assigned = useAssignedUsers(id)
-const notice = ref(store.take())
+const notice = ref<AdminNotice | null>(store.take())
 const current = computed(() => provider.data.value?.serviceProvider)
+const entitlements = useEntitlements()
 const configurable = useFeature('CUSTOM_APPS')
 const assignable = useFeature('CONSOLE_USERS')
 
@@ -72,6 +74,22 @@ function submitSettings() {
   submit()
 }
 
+/**
+ * The settings as saved, for a plan without `CUSTOM_APPS` or one not read: they stay in effect, and there is no free way back to the
+ * defaults.
+ */
+const savedSettings = computed<ReadOnlySetting[]>(() => {
+  const settings = current.value?.settings
+  if (settings === undefined) return []
+  const attributes = ATTRIBUTES.filter((it) => settings.attributes.includes(it)).map((it) => attributeOf(t, it))
+  return [
+    { label: t('service.nameId'), value: nameIdFormatOf(t, settings.nameIdFormat) },
+    { label: t('service.signedPart'), value: signedPartOf(t, settings.signedPart) },
+    { label: t('service.algorithm'), value: signatureAlgorithmOf(t, settings.signatureAlgorithm) },
+    { label: t('service.attributes'), value: attributes.length > 0 ? attributes.join(', ') : t('service.noAttributes') },
+  ]
+})
+
 const usersOfProvider = () => [assignedUsersKey(props.id), USERS]
 
 const revoking = ref<string[]>([])
@@ -79,7 +97,7 @@ const revoke = useChange(
   (ids: string[]) => admin.unassignUsers(props.id, ids),
   usersOfProvider,
   () => {
-    notice.value = `${countOf(revoking.value.length)} can no longer sign in to it. A session already open at the service lasts as the service decides.`
+    notice.value = { key: 'notice.revoked', count: revoking.value.length }
     revoking.value = []
   },
 )
@@ -120,14 +138,10 @@ const assign = useChange(
   (ids: string[]) => admin.assignUsers(props.id, ids),
   usersOfProvider,
   () => {
-    notice.value = `${countOf(picked.value.length)} can sign in to it now.`
+    notice.value = { key: 'notice.assigned', count: picked.value.length }
     picked.value = []
   },
 )
-
-function countOf(users: number): string {
-  return users === 1 ? '1 user' : `${users} users`
-}
 
 function act<V>(action: { mutate: (variables: V) => void }, variables: V) {
   notice.value = null
@@ -136,141 +150,258 @@ function act<V>(action: { mutate: (variables: V) => void }, variables: V) {
 
 /** The card leaves the cache, so going back to it shows that the service is gone rather than what it was. */
 const remove = useChange(() => admin.removeServiceProvider(props.id), [], async () => {
-  store.notice = `${current.value?.name ?? 'The service'} is removed. Its users can no longer sign in to it.`
+  store.notice = { key: 'notice.removed', name: current.value?.name ?? props.id }
   await router.push({ name: 'service-providers' })
   queries.removeQueries({ queryKey: [...SERVICE_PROVIDERS, props.id] })
   await Promise.all([SERVICE_PROVIDERS, USERS].map((queryKey) => queries.invalidateQueries({ queryKey })))
 })
+
+function confirmRemoval() {
+  notice.value = null
+  return remove.mutateAsync(undefined)
+}
 </script>
 
 <template>
-  <RouterLink :to="{ name: 'service-providers' }">Back to services</RouterLink>
-  <p v-if="provider.isPending.value && !provider.error.value" role="status">Loading…</p>
-  <p v-if="hasStatus(provider.error.value, 404)" role="alert" data-testid="no-such-service-provider">
-    There is no such service. It may have been removed.
-  </p>
+  <BackLink :to="{ name: 'service-providers' }">{{ t('service.back') }}</BackLink>
+  <p v-if="provider.isPending.value && !provider.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
+  <Banner v-if="hasStatus(provider.error.value, 404)" variant="danger" data-testid="no-such-service-provider">{{ t('service.missing') }}</Banner>
   <ProblemMessage v-else :error="provider.error.value" />
   <template v-if="current">
-    <h1 data-testid="sp-name">{{ current.name }}</h1>
-    <p v-if="notice" role="status" data-testid="admin-notice">{{ notice }}</p>
-    <dl>
-      <dt>EntityID</dt>
-      <dd data-testid="sp-entity-id">{{ current.entityId }}</dd>
-      <dt>Signs its requests</dt>
-      <dd data-testid="sp-requests-signed">{{ current.authnRequestsSigned ? 'Yes, so an unsigned one is refused' : 'No' }}</dd>
-      <dt>Where responses go</dt>
-      <dd>
-        <ul>
-          <li v-for="endpoint in current.acs" :key="endpoint.index" data-testid="sp-acs">
-            {{ endpoint.url }}<template v-if="endpoint.isDefault"> (default)</template>
-          </li>
-        </ul>
-      </dd>
-      <dt>Certificates of its requests</dt>
-      <dd>
-        <ul v-if="current.signingCertificates.length > 0">
-          <li v-for="certificate in current.signingCertificates" :key="certificate.sha256Fingerprint" data-testid="sp-certificate">
-            <code>{{ certificate.sha256Fingerprint }}</code>, valid until {{ dateOf(certificate.notAfter) }}
-          </li>
-        </ul>
-        <span v-else>None in its metadata</span>
-      </dd>
-    </dl>
-    <RouterLink :to="journalOf({ type: 'SERVICE_PROVIDER', id: current.id })" data-testid="sp-journal">Journal of this service</RouterLink>
+    <PageHeader :title="current.name" data-testid="sp-name" />
+    <div class="console-stack">
+      <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
 
-    <section aria-labelledby="settings-heading">
-      <h2 id="settings-heading">Settings</h2>
-      <HubBanner v-if="!configurable" :what="IN_HUB.CUSTOM_APPS">The settings below stay in effect as they were saved.</HubBanner>
-      <form v-if="version !== null" data-testid="settings-form" @submit.prevent="submitSettings">
-        <fieldset :disabled="!configurable">
-          <label for="sp-name-id">NameID</label>
-          <select id="sp-name-id" v-model="form.nameIdFormat" name="name-id">
-            <option v-for="option in NAME_ID_FORMATS" :key="option" :value="option">{{ nameIdFormatOf(option) }}</option>
-          </select>
-          <label for="sp-signed-part">Signed part</label>
-          <select id="sp-signed-part" v-model="form.signedPart" name="signed-part">
-            <option v-for="option in SIGNED_PARTS" :key="option" :value="option">{{ signedPartOf(option) }}</option>
-          </select>
-          <label for="sp-algorithm">Signature algorithm</label>
-          <select id="sp-algorithm" v-model="form.signatureAlgorithm" name="algorithm">
-            <option v-for="option in SIGNATURE_ALGORITHMS" :key="option" :value="option">{{ signatureAlgorithmOf(option) }}</option>
-          </select>
-          <fieldset>
-            <legend>Attributes the service receives</legend>
-            <label v-for="attribute in ATTRIBUTES" :key="attribute">
+      <Section :title="t('service.details')">
+        <DescriptionList>
+          <div>
+            <dt>{{ t('services.entityId') }}</dt>
+            <dd data-testid="sp-entity-id">{{ current.entityId }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('service.requestsSigned') }}</dt>
+            <dd data-testid="sp-requests-signed">{{ current.authnRequestsSigned ? t('service.requestsSignedYes') : t('service.requestsSignedNo') }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('service.acs') }}</dt>
+            <dd>
+              <ul class="service-values">
+                <li v-for="endpoint in current.acs" :key="endpoint.index" data-testid="sp-acs">
+                  {{ endpoint.isDefault ? t('service.acsDefault', { url: endpoint.url }) : endpoint.url }}
+                </li>
+              </ul>
+            </dd>
+          </div>
+          <div>
+            <dt>{{ t('service.certificates') }}</dt>
+            <dd>
+              <ul v-if="current.signingCertificates.length > 0" class="service-values">
+                <li v-for="certificate in current.signingCertificates" :key="certificate.sha256Fingerprint" data-testid="sp-certificate">
+                  <code>{{ certificate.sha256Fingerprint }}</code>
+                  <span class="console-muted">{{ t('service.validUntil', { date: d(certificate.notAfter) }) }}</span>
+                </li>
+              </ul>
+              <span v-else>{{ t('service.noCertificates') }}</span>
+            </dd>
+          </div>
+        </DescriptionList>
+        <RouterLink :to="journalOf({ type: 'SERVICE_PROVIDER', id: current.id })" data-testid="sp-journal">{{ t('services.journal') }}</RouterLink>
+      </Section>
+
+      <Section :title="t('service.settings')" :description="t('service.settingsDescription')">
+        <form v-if="configurable && version !== null" class="console-form service-settings" data-testid="settings-form" @submit.prevent="submitSettings">
+          <Field id="sp-name-id" :label="t('service.nameId')">
+            <template #default="{ control }">
+              <select v-bind="control" v-model="form.nameIdFormat" name="name-id">
+                <option v-for="option in NAME_ID_FORMATS" :key="option" :value="option">{{ nameIdFormatOf(t, option) }}</option>
+              </select>
+            </template>
+          </Field>
+          <Field id="sp-signed-part" :label="t('service.signedPart')">
+            <template #default="{ control }">
+              <select v-bind="control" v-model="form.signedPart" name="signed-part">
+                <option v-for="option in SIGNED_PARTS" :key="option" :value="option">{{ signedPartOf(t, option) }}</option>
+              </select>
+            </template>
+          </Field>
+          <Field id="sp-algorithm" :label="t('service.algorithm')">
+            <template #default="{ control }">
+              <select v-bind="control" v-model="form.signatureAlgorithm" name="algorithm">
+                <option v-for="option in SIGNATURE_ALGORITHMS" :key="option" :value="option">{{ signatureAlgorithmOf(t, option) }}</option>
+              </select>
+            </template>
+          </Field>
+          <fieldset class="service-attributes">
+            <legend class="service-attributes__legend">{{ t('service.attributes') }}</legend>
+            <label v-for="attribute in ATTRIBUTES" :key="attribute" class="service-check">
               <input v-model="form.attributes" type="checkbox" name="attributes" :value="attribute" />
-              {{ attributeOf(attribute) }}
+              {{ attributeOf(t, attribute) }}
             </label>
           </fieldset>
-        </fieldset>
-        <template v-if="configurable">
-          <div v-if="hasStatus(save.error.value, PRECONDITION_FAILED)" role="alert" data-testid="settings-conflict">
-            <p>Someone else saved the settings of this service after you opened them. Load their version, then make your change again.</p>
-            <button type="button" :disabled="provider.isFetching.value" @click="reload">Load the current settings</button>
-          </div>
+          <Banner v-if="hasStatus(save.error.value, PRECONDITION_FAILED)" variant="danger" data-testid="settings-conflict">
+            {{ t('service.conflict') }}
+            <template #actions>
+              <Button :disabled="provider.isFetching.value" @click="reload">{{ t('service.loadCurrent') }}</Button>
+            </template>
+          </Banner>
           <ProblemMessage v-else :error="save.error.value" />
-          <p v-if="saved" role="status" data-testid="settings-saved">The settings are saved.</p>
-          <button type="submit" :disabled="save.isPending.value">Save settings</button>
-        </template>
-      </form>
-    </section>
-
-    <section aria-labelledby="assigned-heading">
-      <h2 id="assigned-heading">Users who sign in to it</h2>
-      <ProblemMessage :error="assigned.error.value" />
-      <template v-if="assigned.data.value">
-        <form v-if="assigned.data.value.length > 0" data-testid="revoke-form" @submit.prevent="act(revoke, revoking)">
-          <ul>
-            <li v-for="user in assigned.data.value" :key="user.id" data-testid="assigned-user">
-              <input :id="`revoke-${user.id}`" v-model="revoking" type="checkbox" name="revoke" :value="user.id" />
-              <label :for="`revoke-${user.id}`">User {{ user.id }}</label>,
-              <span>{{ roleOf(user.role) }}</span>,
-              <span>{{ statusOf(user.status) }}</span>
-              <RouterLink :to="{ name: 'user', params: { id: user.id } }">Card</RouterLink>
-            </li>
-          </ul>
-          <ProblemMessage :error="revoke.error.value" />
-          <button type="submit" :disabled="revoke.isPending.value || revoking.length === 0">Revoke selected</button>
+          <Banner v-if="saved" variant="success" data-testid="settings-saved">{{ t('service.saved') }}</Banner>
+          <div class="console-actions">
+            <Button type="submit" variant="primary" :loading="save.isPending.value">{{ t('service.save') }}</Button>
+          </div>
         </form>
-        <p v-else data-testid="no-assigned-users">Nobody is assigned, so nobody signs in to it.</p>
-      </template>
-    </section>
+        <ReadOnlySettings v-else-if="!configurable" :feature="entitlements.data.value ? 'CUSTOM_APPS' : null" :settings="savedSettings">
+          <p class="console-muted" data-testid="free-actions-note">{{ t('service.freeActions') }}</p>
+        </ReadOnlySettings>
+      </Section>
 
-    <HubBanner v-if="!assignable" :what="IN_HUB.CONSOLE_USERS">Revoking the users above stays available on every plan.</HubBanner>
-    <section v-else aria-labelledby="assign-heading">
-      <h2 id="assign-heading">Assign users</h2>
-      <p>Find each user by the whole address and add them to the selection, then assign everyone selected at once.</p>
-      <form data-testid="pick-form" @submit.prevent="find">
-        <label for="pick-email">Email address of a user</label>
-        <input id="pick-email" v-model="wanted" name="pick-email" type="email" autocomplete="off" required />
-        <button type="submit" :disabled="search.isPending.value || picked.length >= MAX_USERS_PER_CALL">Add</button>
-      </form>
-      <ProblemMessage :error="search.error.value" />
-      <p v-if="notFound !== null" data-testid="pick-no-user">No user has the address {{ notFound }}.</p>
-      <template v-if="picked.length > 0">
-        <ul>
-          <li v-for="user in picked" :key="user.id" data-testid="picked-user">
-            <span>{{ user.email }}</span>, <span>{{ roleOf(user.role) }}</span>, <span>{{ statusOf(user.status) }}</span>
-            <button type="button" @click="leaveOut(user.id)">Leave out</button>
-          </li>
-        </ul>
-        <p v-if="hasStatus(assign.error.value, 404)" role="alert">{{ USER_GONE }}</p>
-        <ProblemMessage v-else :error="assign.error.value" />
-        <button type="button" :disabled="assign.isPending.value" @click="act(assign, picked.map((it) => it.id))">Assign selected</button>
-      </template>
-    </section>
+      <Section :title="t('service.users')" :description="t('service.usersDescription')">
+        <ProblemMessage :error="assigned.error.value" />
+        <template v-if="assigned.data.value">
+          <form v-if="assigned.data.value.length > 0" class="console-form" data-testid="revoke-form" @submit.prevent="act(revoke, revoking)">
+            <ul class="service-users">
+              <li v-for="user in assigned.data.value" :key="user.id" class="service-user" data-testid="assigned-user">
+                <input :id="`revoke-${user.id}`" v-model="revoking" type="checkbox" name="revoke" :value="user.id" />
+                <span class="service-user__text">
+                  <label :for="`revoke-${user.id}`" class="service-user__id">{{ t('service.user', { id: user.id }) }}</label>
+                  <UserMarks :role="user.role" :status="user.status">
+                    <RouterLink :to="{ name: 'user', params: { id: user.id } }">{{ t('service.card') }}</RouterLink>
+                  </UserMarks>
+                </span>
+              </li>
+            </ul>
+            <ProblemMessage :error="revoke.error.value" />
+            <div class="console-actions">
+              <Button type="submit" :loading="revoke.isPending.value" :disabled="revoking.length === 0">{{ t('service.revoke') }}</Button>
+            </div>
+          </form>
+          <p v-else class="console-muted" data-testid="no-assigned-users">{{ t('service.nobody') }}</p>
+        </template>
+      </Section>
 
-    <section aria-labelledby="remove-heading">
-      <h2 id="remove-heading">Remove</h2>
-      <p>Removing the service removes every assignment to it, so its users can no longer sign in to it.</p>
-      <ProblemMessage :error="remove.error.value" />
-      <ConfirmAction
-        label="Remove service"
-        :question="`Remove ${current.name}? Its users can no longer sign in to it.`"
-        confirm="Remove for good"
-        :busy="remove.isPending.value"
-        @confirmed="act(remove, undefined)"
-      />
-    </section>
+      <Section v-if="entitlements.data.value" :title="t('service.assign')" :description="t('service.assignDescription')">
+        <template v-if="assignable">
+          <form class="console-form service-pick" data-testid="pick-form" @submit.prevent="find">
+            <Field id="pick-email" v-model="wanted" :label="t('service.pickEmail')" name="pick-email" type="email" autocomplete="off" required />
+            <div class="console-actions">
+              <Button type="submit" :loading="search.isPending.value" :disabled="picked.length >= MAX_USERS_PER_CALL">{{ t('service.add') }}</Button>
+            </div>
+          </form>
+          <ProblemMessage :error="search.error.value" />
+          <p v-if="notFound !== null" class="console-muted" data-testid="pick-no-user">{{ t('users.noUser', { email: notFound }) }}</p>
+          <template v-if="picked.length > 0">
+            <ul class="service-users">
+              <li v-for="user in picked" :key="user.id" class="service-user" data-testid="picked-user">
+                <span class="service-user__text">
+                  <span class="service-user__id">{{ user.email }}</span>
+                  <UserMarks :role="user.role" :status="user.status" />
+                </span>
+                <Button @click="leaveOut(user.id)">{{ t('service.leaveOut') }}</Button>
+              </li>
+            </ul>
+            <Banner v-if="hasStatus(assign.error.value, 404)" variant="danger">{{ t('refused.userGone') }}</Banner>
+            <ProblemMessage v-else :error="assign.error.value" />
+            <div class="console-actions">
+              <Button variant="primary" :loading="assign.isPending.value" @click="act(assign, picked.map((it) => it.id))">
+                {{ t('service.assignSelected') }}
+              </Button>
+            </div>
+          </template>
+        </template>
+        <div v-else class="console-actions">
+          <HubAction :label="t('service.assign')" reason="CONSOLE_USERS" />
+        </div>
+      </Section>
+
+      <Section :title="t('page.dangerZone')" danger>
+        <DangerRow :description="t('service.removeDescription')">
+          <ConfirmDialog
+            :title="t('services.removeTitle', { name: current.name })"
+            :confirm-label="t('services.removeConfirm')"
+            :action="confirmRemoval"
+            danger
+          >
+            <template #trigger>
+              <Button variant="danger">{{ t('services.remove') }}</Button>
+            </template>
+            <p>{{ t('services.removeConsequence') }}</p>
+            <template #error="{ error }">
+              <ProblemMessage :error="error" />
+            </template>
+          </ConfirmDialog>
+        </DangerRow>
+      </Section>
+    </div>
   </template>
 </template>
+
+<style scoped>
+.service-values {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+
+.service-values li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.service-settings,
+.service-pick {
+  max-width: 32rem;
+}
+
+.service-attributes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+}
+
+.service-attributes__legend {
+  margin-bottom: var(--space-2);
+  font-weight: var(--weight-medium);
+}
+
+.service-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+}
+
+.service-users {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.service-user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.service-user__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.service-user__id {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+</style>

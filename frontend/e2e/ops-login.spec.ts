@@ -1,9 +1,10 @@
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { host } from './support/domain'
-import { acceptInvitation, cspViolations, enterLogin, enterPassword, sessionCookie } from './support/login'
+import { acceptInvitation, enterLogin, enterPassword, sessionCookie } from './support/login'
 import { OPS, OPS_LOGIN, OPS_SSO, registerPasskey } from './support/ops'
 import { virtualAuthenticator } from './support/passkey'
+import { expect, test } from './support/test'
 
 /** The first operator, whom the seed assigns to `ops`, and another admin of the service tenant, whom nobody assigns. */
 const OPERATOR = 'operator@ops-sso.test'
@@ -18,7 +19,6 @@ async function opsSession(page: Page): Promise<'signed-in' | 'anonymous'> {
 
 test.describe('the login of ops', () => {
   test('the first operator registers a passkey and signs in to ops with it', async ({ page, request, context }) => {
-    const violations = cspViolations(page)
     const authenticator = await virtualAuthenticator(page)
     const password = await acceptInvitation(page, request, OPERATOR)
     await registerPasskey(page)
@@ -40,7 +40,6 @@ test.describe('the login of ops', () => {
     await page.getByRole('button', { name: 'Use passkey' }).click()
     await page.waitForURL(`${OPS}/`)
     expect(await opsSession(page)).toBe('signed-in')
-    expect(violations).toEqual([])
   })
 
   test('an admin of the service tenant who is not assigned to ops proves a passkey and is still refused', async ({

@@ -40,6 +40,8 @@ idp:
   admin:
     # The largest metadata file of 128 KiB with the name and the framing of the form. A larger file within it is refused by the importer.
     max-upload-size: 160KB
+  # An https: or mailto: link the console offers for a feature the plan lacks, none when blank.
+  sales-contact: ${SALES_CONTACT:}
   client-ip:
     trusted-header: ${CLIENT_IP_HEADER:}
   kms:

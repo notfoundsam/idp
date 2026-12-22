@@ -1,12 +1,44 @@
 import { defineStore } from 'pinia'
+import type { ConsoleTranslate } from '../i18n'
+import type { Explanation } from './entitlements'
 
-/** What an admin is told on the page a change leads to, such as the users after an erasure. The page takes it once. */
+type PlainNotice =
+  | 'notice.resent'
+  | 'notice.roleChanged'
+  | 'notice.blocked'
+  | 'notice.unblocked'
+  | 'notice.userSessionsEnded'
+  | 'notice.mfaReset'
+  | 'notice.rotationStarted'
+  | 'notice.rotationCompleted'
+
+type NamedNotice = 'notice.invited' | 'notice.erased' | 'notice.connected' | 'notice.removed'
+
+type CountedNotice = 'notice.assigned' | 'notice.revoked'
+
+/** What a change tells the admin, kept as a key with its values, so that it shows in the language of the page. */
+export type AdminNotice =
+  | { readonly key: PlainNotice }
+  | { readonly key: NamedNotice; readonly name: string }
+  | { readonly key: CountedNotice; readonly count: number }
+
+export function noticeText(t: ConsoleTranslate, notice: AdminNotice): string {
+  if ('name' in notice) return t(notice.key, { name: notice.name })
+  if ('count' in notice) return t(notice.key, { count: notice.count })
+  return t(notice.key)
+}
+
+/**
+ * What an admin is told on the page a change leads to, such as the users after an erasure; the page takes it once. And the
+ * explanation of a change the plan refused, which the admin pages show until it is closed.
+ */
 export const useAdminStore = defineStore('admin', {
   state: () => ({
-    notice: null as string | null,
+    notice: null as AdminNotice | null,
+    refusal: null as Explanation | null,
   }),
   actions: {
-    take(): string | null {
+    take(): AdminNotice | null {
       const notice = this.notice
       this.notice = null
       return notice

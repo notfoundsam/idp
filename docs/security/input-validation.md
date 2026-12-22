@@ -29,6 +29,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Subdomain | Application | A DNS label in lower case, not punycode, not reserved (`Subdomain`) | `422` |
 | Plan, feature, limit | Operator API (`/api/tenants/{id}/plan`, `.../features/{feature}`, `.../limits/{limit}`) and CLI | One of the values the contract lists, in upper case | `400`, a usage error of the CLI |
 | Limit override | `PUT /api/tenants/{id}/limits/{limit}`, `cli limit` | A whole number of at least 0 (`Tenant.overrideLimit`, and a CHECK of the table) | `400` for no number, `422` for a negative one |
+| Sales contact | `idp.sales-contact` (`SALES_CONTACT`) of `app` | Blank for none, else an `https:` link with a host or a `mailto:` link with an address, schemes in lower case, not trimmed (`salesContactOf`) | `app` does not start |
 | Company name | Application | Any text within the body limit. Only the operator enters it, behind VPN and IAM | |
 | SAML messages | `/saml/*` | See [limits.md](limits.md) and `AuthnRequestValidator`: one value per parameter, size, age, issuer, signature and ACS of a registered SP | Error page or SAML error at the ACS |
 
