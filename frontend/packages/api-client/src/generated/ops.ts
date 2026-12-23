@@ -883,7 +883,7 @@ export interface components {
                 "application/json": components["schemas"]["ReauthenticationRequired"];
             };
         };
-        /** @description Someone changed the same change first, so the action can be repeated; another change of the operator waits; an operator or a waiting change holds the email or the display name; or what the change asks for no longer applies, as when its operator was removed or the name was taken in between, so it has to be rejected or cancelled */
+        /** @description Someone changed the same change first, or a concurrent change of the operators got in the way, so the action can be repeated; another change of the operator waits; an operator or a waiting change holds the email or the display name; or what the change asks for no longer applies, as when its operator was removed or the name was taken in between, so it has to be rejected or cancelled */
         OperatorConflict: {
             headers: {
                 [name: string]: unknown;

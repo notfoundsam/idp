@@ -30,7 +30,10 @@ import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
+private const val WAIT_SECONDS = 30L
 private const val PASSKEYS = "/api/me/passkeys"
 private const val CHANGES = "/api/operator-changes"
 private const val NEWCOMER = "newcomer@platform.example"
@@ -207,6 +210,46 @@ class OperatorOpsApiTest :
                 client.post("$PASSKEYS/options").status shouldBe 403
             }
 
+            test("removing a passkey while the sessions of its operator end answers 401, removes nothing and keeps no session") {
+                val client = signedIn()
+                val added = idOf(client.addPasskey(OperatorPasskey()))
+                forget()
+
+                environment.whileSessionsEnd(client.operator) { client.delete("$PASSKEYS/$added") }.status shouldBe 401
+
+                sql.queryForObject(
+                    "SELECT count(*) FROM platform.operator_passkeys WHERE operator_id = ?",
+                    Int::class.java,
+                    client.operator,
+                ) shouldBe 2
+                client.get("/api/session").status shouldBe 401
+                actions() shouldNotContain "operator.passkey_removed"
+            }
+
+            test("adding a passkey while the sessions of its operator end answers 401 and stores nothing") {
+                val client = signedIn()
+                val options = client.post("$PASSKEYS/options")
+                options.status shouldBe 200
+                forget()
+
+                environment
+                    .whileSessionsEnd(client.operator) { client.post(PASSKEYS, OperatorPasskey().addition(options.json())) }
+                    .status shouldBe 401
+
+                sql.queryForObject(
+                    "SELECT count(*) FROM platform.operator_passkeys WHERE operator_id = ?",
+                    Int::class.java,
+                    client.operator,
+                ) shouldBe 1
+                actions() shouldNotContain "operator.passkey_added"
+            }
+
+            test("the options of a passkey are not handed out once the session ended while they waited") {
+                val client = signedIn()
+
+                environment.whileSessionsEnd(client.operator) { client.post("$PASSKEYS/options") }.status shouldBe 401
+            }
+
             test("the last passkey stays, and a passkey of another operator or none answers 404") {
                 val client = signedIn()
                 val other = signedIn()
@@ -319,6 +362,31 @@ class OperatorOpsApiTest :
                 operatorJson(author, target.operator).get("status").asString() shouldBe "REMOVED"
                 changeJson(author, id).get("operatorName").asString() shouldBe "$name (removed)"
                 actions() shouldContain "operator.removed"
+            }
+
+            test("final approvals that re-enrol each other's approver at once: one applies, the other answers 409 and stores nothing") {
+                val author = signedIn()
+                val ada = signedIn()
+                val bob = signedIn()
+                val reenrolAda = idOf(target(author, "REENROL", ada.operator))
+                val reenrolBob = idOf(target(author, "REENROL", bob.operator))
+
+                val calls =
+                    environment.whileShared(bob.operator) {
+                        val byAda = CompletableFuture.supplyAsync { ada.post("$CHANGES/$reenrolBob/approve") }
+                        environment.awaitLockWaits(1)
+                        val byBob = CompletableFuture.supplyAsync { bob.post("$CHANGES/$reenrolAda/approve") }
+                        environment.awaitLockWaits(2) { byAda.isDone || byBob.isDone }
+                        listOf(byAda, byBob)
+                    }
+                val answers = calls.map { it.get(WAIT_SECONDS, TimeUnit.SECONDS).status }
+
+                answers.sorted() shouldBe listOf(204, 409)
+                val lost = if (answers.first() == 409) reenrolBob else reenrolAda
+                changeJson(author, lost).run {
+                    get("status").asString() shouldBe "PENDING"
+                    get("approvals").isEmpty shouldBe true
+                }
             }
 
             test("neither the author nor the target approves or rejects") {

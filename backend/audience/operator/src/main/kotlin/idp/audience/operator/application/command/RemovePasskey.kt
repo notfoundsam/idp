@@ -22,5 +22,8 @@ class RemovePasskeyHandler(
 ) : MessageHandler<RemovePasskey, Instant> {
     override val messageType = RemovePasskey::class
 
-    override fun handle(message: RemovePasskey): Instant = operators.removePasskey(operatorId(), message.id, operatorIp())
+    override fun handle(message: RemovePasskey): Instant {
+        operators.holdCallerSession(exclusive = true)
+        return operators.removePasskey(operatorId(), message.id, operatorIp())
+    }
 }

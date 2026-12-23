@@ -21,7 +21,10 @@ class BeginPasskeyAdditionHandler(
 ) : MessageHandler<BeginPasskeyAddition, OperatorRegistrationOptions> {
     override val messageType = BeginPasskeyAddition::class
 
-    override fun handle(message: BeginPasskeyAddition): OperatorRegistrationOptions = operators.passkeyOptions(operatorId())
+    override fun handle(message: BeginPasskeyAddition): OperatorRegistrationOptions {
+        operators.holdCallerSession()
+        return operators.passkeyOptions(operatorId())
+    }
 }
 
 /** A stolen session alone must not add a way in that outlives it. [host] is the relying party, as in [FinishOperatorLogin]. */
@@ -40,6 +43,8 @@ class AddPasskeyHandler(
 ) : MessageHandler<AddPasskey, UUID> {
     override val messageType = AddPasskey::class
 
-    override fun handle(message: AddPasskey): UUID =
-        operators.addPasskey(operatorId(), message.attestation, message.challenge, message.host, message.label, operatorIp())
+    override fun handle(message: AddPasskey): UUID {
+        operators.holdCallerSession(exclusive = true)
+        return operators.addPasskey(operatorId(), message.attestation, message.challenge, message.host, message.label, operatorIp())
+    }
 }

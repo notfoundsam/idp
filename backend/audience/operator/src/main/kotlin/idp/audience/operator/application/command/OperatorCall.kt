@@ -16,12 +16,13 @@ internal fun operator(): Actor.Operator = checkNotNull(SecurityContext.currentOr
 internal fun operatorId(): UUID = UUID.fromString(operator().name)
 
 /**
- * For an approval: the session must still be live inside the command's transaction, which then holds the operator's row, since the
- * check before the command ran in a transaction of its own. A session that ended meanwhile is refused as if it had no principal.
+ * For an approval or a change of the caller's own passkeys: the session must still be live inside the command's transaction, which
+ * then holds the operator's row, since the check before the command ran in a transaction of its own. A session that ended meanwhile
+ * is refused as if it had no principal. A command that changes the operator's row holds it [exclusive]ly.
  */
-internal fun OperatorsService.holdCallerSession() {
+internal fun OperatorsService.holdCallerSession(exclusive: Boolean = false) {
     val validFrom = checkNotNull(checkNotNull(SecurityContext.currentOrNull()).validFrom)
-    if (!holdSession(operatorId(), validFrom)) throw AccessDeniedException(authenticated = false)
+    if (!holdSession(operatorId(), validFrom, exclusive)) throw AccessDeniedException(authenticated = false)
 }
 
 /** Empty in the CLI, which has no request. */

@@ -179,12 +179,42 @@ class OpsEnvironment {
             answer.get(WAIT_SECONDS, TimeUnit.SECONDS)
         }
 
-    private fun waitingForLock(): Boolean =
+    /** Runs [block] while a transaction of its own holds the row of [operator] FOR SHARE, as an approval by that operator does. */
+    fun <T> whileShared(
+        operator: UUID,
+        block: () -> T,
+    ): T =
+        owner.connection.use { held ->
+            held.autoCommit = false
+            held.prepareStatement("SELECT id FROM platform.operators WHERE id = ? FOR SHARE").use {
+                it.setObject(1, operator)
+                it.executeQuery().close()
+            }
+            try {
+                block()
+            } finally {
+                held.commit()
+            }
+        }
+
+    /** Waits until [count] sessions wait for a lock, or [done] holds. Fails if neither happens in time. */
+    fun awaitLockWaits(
+        count: Int,
+        done: () -> Boolean = { false },
+    ) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
+        while (lockWaits() < count && !done() && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS)
+        check(lockWaits() >= count || done()) { "Fewer than $count sessions ever waited for a lock" }
+    }
+
+    private fun waitingForLock(): Boolean = lockWaits() > 0
+
+    private fun lockWaits(): Int =
         sql.queryForObject(
-            "SELECT exists (SELECT FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid " +
-                "WHERE NOT l.granted AND a.datname = current_database())",
-            Boolean::class.java,
-        ) == true
+            "SELECT count(DISTINCT l.pid) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid " +
+                "WHERE NOT l.granted AND a.datname = current_database()",
+            Int::class.java,
+        ) ?: 0
 
     fun audit(): List<Map<String, Any?>> = sql.queryForList("SELECT * FROM platform.operator_audit ORDER BY occurred_at, id")
 

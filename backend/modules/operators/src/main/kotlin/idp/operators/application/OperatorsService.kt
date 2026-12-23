@@ -207,13 +207,19 @@ class OperatorsService(
     ): Boolean = transaction.execute { dsl -> operators.find(dsl, operatorId)?.acceptsSessionFrom(authenticatedAt) ?: false }
 
     /**
-     * [sessionValid] again, inside the caller's transaction, holding the operator's row until it ends. An approval asks it before it
-     * reads the clock, so it never lands between a re-enrolment, a removal or a removed passkey of its operator and their commit.
+     * [sessionValid] again, inside the caller's transaction, holding the operator's row until it ends. A command asks it before it
+     * reads the clock, so it never lands between a re-enrolment, a removal or a removed passkey of its operator and their commit. One
+     * that goes on to change the row holds it [exclusive]ly: two that share it first would each wait for the other to let go.
      */
     fun holdSession(
         operatorId: UUID,
         validFrom: Instant,
-    ): Boolean = transaction.execute { dsl -> operators.share(dsl, operatorId)?.acceptsSessionFrom(validFrom) ?: false }
+        exclusive: Boolean = false,
+    ): Boolean =
+        transaction.execute { dsl ->
+            val operator = if (exclusive) operators.lock(dsl, operatorId) else operators.share(dsl, operatorId)
+            operator?.acceptsSessionFrom(validFrom) ?: false
+        }
 
     fun passkeyOptions(operatorId: UUID): OperatorRegistrationOptions =
         transaction.execute { dsl ->
