@@ -88,18 +88,17 @@ internal class Operators {
 
     fun countActive(dsl: DSLContext): Int = dsl.fetchCount(OPERATORS, OPERATORS.STATUS.eq(OperatorStatus.ACTIVE.name))
 
-    /** Which of [ids] name an active operator. */
-    fun activeAmong(
+    /** The `sessions_valid_after` of each of [ids] that names an active operator. */
+    fun sessionsValidAfterOfActive(
         dsl: DSLContext,
         ids: Collection<UUID>,
-    ): Set<UUID> =
+    ): Map<UUID, Instant> =
         dsl
-            .select(OPERATORS.ID)
+            .select(OPERATORS.ID, OPERATORS.SESSIONS_VALID_AFTER)
             .from(OPERATORS)
             .where(OPERATORS.ID.`in`(ids), OPERATORS.STATUS.eq(OperatorStatus.ACTIVE.name))
-            .fetchSet(OPERATORS.ID)
-            .filterNotNull()
-            .toSet()
+            .fetch()
+            .associate { (id, validAfter) -> checkNotNull(id) to checkNotNull(validAfter).toInstant() }
 
     fun countLiveInvitations(
         dsl: DSLContext,

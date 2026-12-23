@@ -41,7 +41,7 @@ enum class OperatorChangeStatus {
     CANCELLED,
 }
 
-/** Whether an approval added a row, and whether the change now applies. */
+/** Whether an approval added or renewed its row, and whether the change now applies. */
 internal enum class ApprovalOutcome(
     val added: Boolean,
     val applies: Boolean,
@@ -91,27 +91,32 @@ internal class OperatorChange(
 
     /**
      * A change that holds [required] approvals with this one applies, and the caller applies it in the same transaction. Only an
-     * approval for which [counts] holds is one of them, so an approver removed or re-enrolled since no longer counts. A repeated
-     * approval is refused unless the change already holds enough.
+     * approval for which [counts] holds is one of them, so the caller can void the approvals of an operator re-enrolled or removed
+     * since. An approver whose earlier approval went void approves again, and the new approval takes the place of the old one, last.
+     * A repeated approval is refused unless the change already holds enough.
      */
     fun approve(
         operatorId: UUID,
         required: Int,
         now: Instant,
-        counts: (UUID) -> Boolean,
+        counts: (ChangeApproval) -> Boolean,
     ): ApprovalOutcome {
         require(required >= 1) { "A change needs at least one approval" }
         ensureDecidable(operatorId, "approve")
-        val repeated = approved.any { it.operatorId == operatorId }
-        if (!repeated) approved += ChangeApproval(operatorId, now)
-        val counted = counted { it == operatorId || counts(it) }
+        val earlier = approved.find { it.operatorId == operatorId }
+        val repeated = earlier != null && counts(earlier)
+        if (!repeated) {
+            approved.remove(earlier)
+            approved += ChangeApproval(operatorId, now)
+        }
+        val counted = counted { it.operatorId == operatorId || counts(it) }
         if (repeated && counted < required) throw ForbiddenOperatorChange("$operatorId already approved change $id")
         if (counted < required) return ApprovalOutcome.ADDED
         decide(OperatorChangeStatus.APPROVED, operatorId, now)
         return if (repeated) ApprovalOutcome.REPEAT_APPLIES else ApprovalOutcome.ADDED_AND_APPLIES
     }
 
-    fun counted(counts: (UUID) -> Boolean): Int = approved.count { counts(it.operatorId) }
+    fun counted(counts: (ChangeApproval) -> Boolean): Int = approved.count(counts)
 
     /** The target may not reject either: it could otherwise keep its own removal off forever. */
     fun reject(

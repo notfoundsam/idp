@@ -15,8 +15,8 @@ data class ApproveRequest(
 }
 
 /**
- * [requiredApprovals] is the setting of now, so lowering it lets the next approval apply a request that waits. Only approvals by
- * operators still active count, as for an operator change: one by an operator removed or re-enrolled since is void.
+ * [requiredApprovals] is the setting of now, so lowering it lets the next approval apply a request that waits. An approval counts as
+ * for an operator change: one made before its operator was re-enrolled or removed or removed a passkey stays void.
  */
 class ApproveRequestHandler(
     private val tenancy: TenancyService,
@@ -26,5 +26,5 @@ class ApproveRequestHandler(
     override val messageType = ApproveRequest::class
 
     override fun handle(message: ApproveRequest) =
-        tenancy.approveRequest(message.id, operator(), requiredApprovals, operatorIp(), operators.directory()::isActive)
+        tenancy.approveRequest(message.id, operator(), requiredApprovals, operatorIp(), operators.directory()::counts)
 }

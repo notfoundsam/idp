@@ -474,6 +474,35 @@ class OpsApiTest :
                 }
             }
 
+            test("an approval made before its operator was re-enrolled stays void once it enrolled again, and it approves anew") {
+                val leaving = two.signedIn(strictPort)
+                val id = author.submit()
+                leaving.approve(id)
+                two.reenrol(leaving.operator)
+                val returning = OpsClient(strictPort)
+                returning.enrol(two.anotherLink(leaving.operator)).status shouldBe 204
+                returning.login().status shouldBe 200
+
+                author
+                    .get("/api/requests/$id")
+                    .json()
+                    .get("approvals")
+                    .isEmpty shouldBe true
+                first.approve(id)
+                author
+                    .get("/api/requests/$id")
+                    .json()
+                    .get("status")
+                    .asString() shouldBe "PENDING"
+                returning.approve(id)
+
+                author.get("/api/requests/$id").json().run {
+                    get("status").asString() shouldBe "APPROVED"
+                    get("approvals").values().map { it.get("operator").asString() } shouldBe
+                        listOf(first.operator, returning.operator).map(UUID::toString)
+                }
+            }
+
             test("an operator change asks for two operators other than its author and its target") {
                 val id =
                     author

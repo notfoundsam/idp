@@ -15,7 +15,7 @@ private val TARGET: UUID = UUID.randomUUID()
 private val FIRST: UUID = UUID.randomUUID()
 private val SECOND: UUID = UUID.randomUUID()
 
-private val ALL: (UUID) -> Boolean = { true }
+private val ALL: (ChangeApproval) -> Boolean = { true }
 
 private fun removal() = OperatorChange.remove(AUTHOR, TARGET, NOW)
 
@@ -98,7 +98,7 @@ class OperatorChangeTest :
 
             test("counts only approvals that still count, so a void one leaves the change short") {
                 val change = removal().apply { approve(FIRST, 2, NOW, ALL) }
-                val firstLeft: (UUID) -> Boolean = { it != FIRST }
+                val firstLeft: (ChangeApproval) -> Boolean = { it.operatorId != FIRST }
 
                 change.approve(SECOND, 2, LATER, firstLeft) shouldBe ApprovalOutcome.ADDED
 
@@ -116,8 +116,20 @@ class OperatorChangeTest :
             test("refuses a repeated approval while void ones leave the change short") {
                 val change = removal().apply { approve(FIRST, 3, NOW, ALL) }.apply { approve(SECOND, 3, NOW, ALL) }
 
-                shouldThrow<ForbiddenOperatorChange> { change.approve(SECOND, 2, LATER) { it != FIRST } }
+                shouldThrow<ForbiddenOperatorChange> { change.approve(SECOND, 2, LATER) { it.operatorId != FIRST } }
                 change.status shouldBe OperatorChangeStatus.PENDING
+            }
+
+            test("lets an approver whose approval went void approve again, in place of the old approval") {
+                val change = removal().apply { approve(FIRST, 3, NOW, ALL) }.apply { approve(SECOND, 3, NOW, ALL) }
+                val voidBefore: (ChangeApproval) -> Boolean = { it.approvedAt.isAfter(NOW) }
+
+                change.approve(FIRST, 2, LATER, voidBefore) shouldBe ApprovalOutcome.ADDED
+
+                change.approvals shouldContainExactly listOf(ChangeApproval(SECOND, NOW), ChangeApproval(FIRST, LATER))
+                change.counted(voidBefore) shouldBe 1
+                change.status shouldBe OperatorChangeStatus.PENDING
+                shouldThrow<ForbiddenOperatorChange> { change.approve(FIRST, 2, LATER, voidBefore) }
             }
 
             test("needs at least one approval") {

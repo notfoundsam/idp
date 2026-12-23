@@ -166,6 +166,8 @@ class OperatorTablesMigrationTest :
 
                     ops.query("SELECT status || ' ' || version FROM platform.operator_changes") shouldBe "REJECTED 1"
                     ops.query("SELECT approved_by FROM platform.operator_change_approvals") shouldBe "bob"
+                    ops.update("UPDATE platform.operator_change_approvals SET approved_at = now() + interval '1 minute'")
+                    ops.query("SELECT count(*) FROM platform.operator_change_approvals WHERE approved_at > now()") shouldBe "1"
                     listOf(
                         "kind = 'REMOVE'",
                         "target_operator_id = gen_random_uuid()",

@@ -83,13 +83,18 @@ private class Board {
     fun active(name: String): UUID =
         invited(name).also { id ->
             sql.update("UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL WHERE id = ?", id)
+            addPasskey(id)
+        }
+
+    fun addPasskey(operator: UUID): UUID =
+        UUID.randomUUID().also { id ->
             sql.update(
                 """
                 INSERT INTO platform.operator_passkeys (id, operator_id, credential_id, attested_data, sign_count, backup_eligible, backed_up)
                 VALUES (?, ?, ?, ?, 0, false, false)
                 """,
-                UUID.randomUUID(),
                 id,
+                operator,
                 UUID.randomUUID().toString().toByteArray(),
                 byteArrayOf(1),
             )
@@ -567,17 +572,39 @@ class OperatorChangesTest :
                 }
             }
 
-            test("an approval counts again once its re-enrolled operator enrolled again") {
+            test("an approval stays void once its re-enrolled operator enrolled again, and that operator approves anew") {
                 Board().run {
                     val (author, approver, other) = approvers("ada", "bob", "carol")
-                    val id = changes.submitRemove(active("dave"), author.actor)
+                    val target = active("dave")
+                    val id = changes.submitRemove(target, author.actor)
                     changes.approveChange(id, approver.actor, requiredApprovals = 2)
                     changes.breakGlassReenrol(approver, CLI, requiredApprovals = 10)
                     activate(approver)
 
                     changes.approveChange(id, other.actor, requiredApprovals = 2)
 
-                    changes.change(id).shouldNotBeNull().status shouldBe "APPROVED"
+                    changes.change(id).shouldNotBeNull().status shouldBe "PENDING"
+                    records("operator_change.approved").last().details["approvals"] shouldBe "1"
+                    changes.approveChange(id, approver.actor, requiredApprovals = 2)
+                    changes.change(id).shouldNotBeNull().run {
+                        status shouldBe "APPROVED"
+                        approvals.map { it.operatorId } shouldContainExactly listOf(other, approver)
+                    }
+                    status(target) shouldBe "REMOVED"
+                }
+            }
+
+            test("an approval made before its operator removed a passkey is void") {
+                Board().run {
+                    val (author, approver, other) = approvers("ada", "bob", "carol")
+                    val id = changes.submitRemove(active("dave"), author.actor)
+                    changes.approveChange(id, approver.actor, requiredApprovals = 2)
+                    ops.removePasskey(approver, addPasskey(approver))
+
+                    changes.approveChange(id, other.actor, requiredApprovals = 2)
+
+                    changes.change(id).shouldNotBeNull().status shouldBe "PENDING"
+                    records("operator_change.approved").last().details["approvals"] shouldBe "1"
                 }
             }
 

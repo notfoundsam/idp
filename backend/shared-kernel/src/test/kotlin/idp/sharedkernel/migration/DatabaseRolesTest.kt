@@ -269,6 +269,9 @@ class DatabaseRolesTest :
                     ops.query("SELECT contact_domain FROM platform.tenant_requests WHERE id = '$id'") shouldBe "acme.com"
                     ops.query("SELECT via_cli FROM platform.tenant_requests WHERE id = '$id'") shouldBe "f"
                     ops.query("SELECT operator FROM platform.tenant_request_approvals") shouldBe "bob@ops.test"
+                    ops.update("UPDATE platform.tenant_request_approvals SET approved_at = now() + interval '1 minute'")
+                    ops.query("SELECT count(*) FROM platform.tenant_request_approvals WHERE approved_at > now()") shouldBe "1"
+                    denied { ops.update("UPDATE platform.tenant_request_approvals SET operator = 'mallory'") }
                     denied { ops.query("SELECT contact_ciphertext FROM platform.tenant_requests") }
                     denied { ops.query("SELECT * FROM platform.tenant_requests") }
                 }

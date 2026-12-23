@@ -53,7 +53,7 @@ internal fun OperatorChangeView.response(
     targetOperatorId?.let { operators.nameOf(it.toString()) },
     displayName,
     email,
-    operators.counted(status, approvals) { it.operatorId.toString() }.map {
+    operators.counted(status, approvals, { it.operatorId.toString() }, { it.approvedAt }).map {
         ApprovalResponse(it.operatorId.toString(), operators.nameOf(it.operatorId.toString()), it.approvedAt)
     },
     requiredApprovals,

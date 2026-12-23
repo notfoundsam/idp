@@ -2,6 +2,7 @@ package idp.audience.operator.application.query
 
 import idp.operators.application.OperatorView
 import idp.operators.application.OperatorsService
+import java.time.Instant
 
 private const val ACTIVE = "ACTIVE"
 private const val REMOVED = "REMOVED"
@@ -18,15 +19,22 @@ internal class OperatorDirectory(
 
     fun nameOf(id: String): String? = byId[id]?.let { if (it.status == REMOVED) "${it.displayName} (removed)" else it.displayName }
 
-    /** Only an active operator's approval counts. */
-    fun isActive(id: String): Boolean = byId[id]?.status == ACTIVE
+    /**
+     * An approval counts while its operator is active and made it after its sessions last ended, so one made before a re-enrolment, a
+     * removal or a removed passkey stays void.
+     */
+    fun counts(
+        id: String,
+        approvedAt: Instant,
+    ): Boolean = byId[id]?.let { it.status == ACTIVE && approvedAt.isAfter(it.sessionsValidAfter) } == true
 
     /** While a request or change waits, the approvals that count; once decided, every approval it got. */
     fun <T> counted(
         status: String,
         approvals: List<T>,
         operator: (T) -> String,
-    ): List<T> = if (status == PENDING) approvals.filter { isActive(operator(it)) } else approvals
+        approvedAt: (T) -> Instant,
+    ): List<T> = if (status == PENDING) approvals.filter { counts(operator(it), approvedAt(it)) } else approvals
 }
 
 internal fun OperatorsService.directory() = OperatorDirectory(operators())

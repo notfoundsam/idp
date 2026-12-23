@@ -76,7 +76,7 @@ internal fun TenantRequestView.response(
     contactMask,
     from?.response(),
     to?.response(),
-    operators.counted(status, approvals) { it.operator }.map {
+    operators.counted(status, approvals, { it.operator }, { it.approvedAt }).map {
         ApprovalResponse(it.operator, operators.nameOf(it.operator), it.approvedAt)
     },
     requiredApprovals,

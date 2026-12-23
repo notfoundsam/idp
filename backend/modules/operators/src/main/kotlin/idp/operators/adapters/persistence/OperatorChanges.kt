@@ -73,7 +73,7 @@ internal class OperatorChanges {
     }
 
     /**
-     * Stores the change's newest approval. The version moves first, so of two operators approving at once the second fails before its
+     * Stores the change's newest approval, in place of a void earlier one by the same operator. The version moves first, so of two operators approving at once the second fails before its
      * approval is stored.
      */
     fun addApproval(
@@ -86,6 +86,9 @@ internal class OperatorChanges {
             .insertInto(OPERATOR_CHANGE_APPROVALS)
             .set(OPERATOR_CHANGE_APPROVALS.CHANGE_ID, change.id)
             .set(OPERATOR_CHANGE_APPROVALS.APPROVED_BY, approval.operatorId.toString())
+            .set(OPERATOR_CHANGE_APPROVALS.APPROVED_AT, approval.approvedAt.atOffset(ZoneOffset.UTC))
+            .onConflict(OPERATOR_CHANGE_APPROVALS.CHANGE_ID, OPERATOR_CHANGE_APPROVALS.APPROVED_BY)
+            .doUpdate()
             .set(OPERATOR_CHANGE_APPROVALS.APPROVED_AT, approval.approvedAt.atOffset(ZoneOffset.UTC))
             .execute()
     }

@@ -88,7 +88,7 @@ class LoggedInOperator(
     val authenticatedAt: Instant,
 )
 
-/** The address is shown in full, as in [OperatorChangeView]. */
+/** The address is shown in full, as in [OperatorChangeView]. An approval made until [sessionsValidAfter] no longer counts. */
 class OperatorView(
     val id: UUID,
     val displayName: String,
@@ -97,6 +97,7 @@ class OperatorView(
     val invitedUntil: Instant?,
     val addedVia: String,
     val createdAt: Instant,
+    val sessionsValidAfter: Instant,
 )
 
 class OperatorPasskeyView(
@@ -235,10 +236,18 @@ class OperatorsService(
     /** Every operator, removed ones included, the oldest first. */
     fun operators(): List<OperatorView> =
         transaction.execute { dsl ->
-            operators
-                .list(
-                    dsl,
-                ).map { OperatorView(it.id, it.displayName, it.email, it.status.name, it.invitedUntil, it.addedVia.name, it.createdAt) }
+            operators.list(dsl).map {
+                OperatorView(
+                    it.id,
+                    it.displayName,
+                    it.email,
+                    it.status.name,
+                    it.invitedUntil,
+                    it.addedVia.name,
+                    it.createdAt,
+                    it.sessionsValidAfter,
+                )
+            }
         }
 
     /** The oldest first. */

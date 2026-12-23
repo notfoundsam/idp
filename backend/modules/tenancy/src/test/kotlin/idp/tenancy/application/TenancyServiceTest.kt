@@ -48,6 +48,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import java.security.SecureRandom
 import java.sql.Timestamp
 import java.time.Duration
+import java.time.Instant
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -511,7 +512,7 @@ class TenancyServiceTest :
                 Platform().run {
                     val id = requestCreation()
                     ops.approveRequest(id, BOB, 2)
-                    val bobLeft: (String) -> Boolean = { it != "bob" }
+                    val bobLeft: (String, Instant) -> Boolean = { operator, _ -> operator != "bob" }
 
                     ops.approveRequest(id, CAROL, 2, counts = bobLeft)
 
@@ -519,6 +520,25 @@ class TenancyServiceTest :
                     count("tenants") shouldBe 0
                     audit.changes.last().details["approvals"] shouldBe "1"
                     ops.approveRequest(id, Actor.Operator("dave"), 2, counts = bobLeft)
+                    requestOf(id).status shouldBe "APPROVED"
+                }
+            }
+
+            test("an operator whose approval went void approves again, which renews the stored approval") {
+                Platform().run {
+                    val id = requestCreation()
+                    ops.approveRequest(id, BOB, 2)
+                    val voidUntil = requestOf(id).approvals.single().approvedAt
+                    val bobReenrolled: (String, Instant) -> Boolean = { _, approvedAt -> approvedAt.isAfter(voidUntil) }
+                    clock.offset = Duration.ofMinutes(1)
+
+                    ops.approveRequest(id, BOB, 2, counts = bobReenrolled)
+
+                    requestOf(id).run {
+                        status shouldBe "PENDING"
+                        approvals.single().approvedAt.isAfter(voidUntil) shouldBe true
+                    }
+                    ops.approveRequest(id, CAROL, 2, counts = bobReenrolled)
                     requestOf(id).status shouldBe "APPROVED"
                 }
             }

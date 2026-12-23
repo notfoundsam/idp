@@ -108,7 +108,7 @@ internal class Reinvite(
     override val kind get() = RequestKind.REINVITE
 }
 
-/** Whether an approval added a row, and whether the request now applies. */
+/** Whether an approval added or renewed its row, and whether the request now applies. */
 internal enum class ApprovalOutcome(
     val added: Boolean,
     val applies: Boolean,
@@ -161,28 +161,33 @@ internal class TenantRequest(
 
     /**
      * A request that holds [required] approvals with this one applies, and the caller applies it in the same transaction. Only an
-     * approval for which [counts] holds is one of them, so the caller can void the approvals of an operator who left. A repeated
-     * approval is refused unless the request already holds enough.
+     * approval for which [counts] holds is one of them, so the caller can void the approvals of an operator who left or was
+     * re-enrolled. An operator whose earlier approval went void approves again, and the new approval takes the place of the old one,
+     * last. A repeated approval is refused unless the request already holds enough.
      */
     fun approve(
         operator: String,
         required: Int,
         now: Instant,
-        counts: (String) -> Boolean = { true },
+        counts: (Approval) -> Boolean = { true },
     ): ApprovalOutcome {
         require(required >= 1) { "A request needs at least one approval" }
         ensureDecidable(operator, "approve")
         val name = operator.lowercase()
-        val repeated = approved.any { it.operator == name }
-        if (!repeated) approved += Approval(name, now)
-        val counted = counted { it == name || counts(it) }
+        val earlier = approved.find { it.operator == name }
+        val repeated = earlier != null && counts(earlier)
+        if (!repeated) {
+            approved.remove(earlier)
+            approved += Approval(name, now)
+        }
+        val counted = counted { it.operator == name || counts(it) }
         if (repeated && counted < required) throw ForbiddenRequestChange("$operator already approved request $id")
         if (counted < required) return ApprovalOutcome.ADDED
         decide(RequestStatus.APPROVED, operator, now)
         return if (repeated) ApprovalOutcome.REPEAT_APPLIES else ApprovalOutcome.ADDED_AND_APPLIES
     }
 
-    fun counted(counts: (String) -> Boolean): Int = approved.count { counts(it.operator) }
+    fun counted(counts: (Approval) -> Boolean): Int = approved.count(counts)
 
     fun reject(
         operator: String,

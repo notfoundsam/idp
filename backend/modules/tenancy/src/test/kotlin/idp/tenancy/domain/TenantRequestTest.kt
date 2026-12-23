@@ -298,7 +298,7 @@ class TenantRequestTest :
                 val request = pending()
                 request.approve("bob", required = 2, NOW)
                 request.approve("carol", required = 3, NOW)
-                val bobLeft: (String) -> Boolean = { it != "bob" }
+                val bobLeft: (Approval) -> Boolean = { it.operator != "bob" }
 
                 request.approve("Dave", required = 3, LATER, bobLeft) shouldBe ApprovalOutcome.ADDED
                 request.counted(bobLeft) shouldBe 2
@@ -310,9 +310,23 @@ class TenantRequestTest :
                 request.approve("bob", required = 2, NOW)
                 request.approve("carol", required = 3, NOW)
 
-                shouldThrow<ForbiddenRequestChange> { request.approve("carol", required = 2, LATER) { it != "bob" } }
+                shouldThrow<ForbiddenRequestChange> { request.approve("carol", required = 2, LATER) { it.operator != "bob" } }
 
                 request.status shouldBe RequestStatus.PENDING
+            }
+
+            test("an operator whose approval went void approves again, and the new approval takes the place of the old one") {
+                val request = pending()
+                request.approve("bob", required = 3, NOW)
+                request.approve("carol", required = 3, NOW)
+                val voidBefore: (Approval) -> Boolean = { it.approvedAt.isAfter(NOW) }
+
+                request.approve("Bob", required = 2, LATER, voidBefore) shouldBe ApprovalOutcome.ADDED
+
+                request.approvals shouldContainExactly listOf(Approval("carol", NOW), Approval("bob", LATER))
+                request.counted(voidBefore) shouldBe 1
+                request.status shouldBe RequestStatus.PENDING
+                shouldThrow<ForbiddenRequestChange> { request.approve("bob", required = 2, LATER, voidBefore) }
             }
 
             listOf(0, -1).forEach { required ->

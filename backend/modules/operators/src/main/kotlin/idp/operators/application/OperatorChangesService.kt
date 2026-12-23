@@ -5,6 +5,7 @@ import idp.operators.adapters.persistence.OperatorEnrolments
 import idp.operators.adapters.persistence.OperatorPasskeys
 import idp.operators.adapters.persistence.Operators
 import idp.operators.domain.AddedVia
+import idp.operators.domain.ChangeApproval
 import idp.operators.domain.ForbiddenOperatorChange
 import idp.operators.domain.InvalidOperatorChange
 import idp.operators.domain.Operator
@@ -128,8 +129,9 @@ class OperatorChangesService(
 
     /**
      * The [requiredApprovals]-th approval applies the change in the same transaction, so a change never holds enough approvals without
-     * its effect. Only approvals by operators still active count, so one by an operator removed or re-enrolled since is void. Each
-     * approval moves the version, so of two operators approving at once one fails and tries again.
+     * its effect. An approval counts only while its operator is active and made it after `sessions_valid_after`, so one made before
+     * a re-enrolment, a removal or a removed passkey stays void, even once the operator enrols again, and that operator may approve
+     * anew. Each approval moves the version, so of two operators approving at once one fails and tries again.
      */
     fun approveChange(
         id: UUID,
@@ -140,13 +142,14 @@ class OperatorChangesService(
         transaction.execute { dsl ->
             val approver = actingOperator(dsl, actor)
             val change = findChange(dsl, id)
-            val active = operators.activeAmong(dsl, change.approvals.map { it.operatorId }) + approver
-            val outcome = change.approve(approver, requiredApprovals, clock.stored(), active::contains)
+            val validAfter = operators.sessionsValidAfterOfActive(dsl, change.approvals.map { it.operatorId })
+            val counts = { approval: ChangeApproval -> validAfter[approval.operatorId]?.let(approval.approvedAt::isAfter) == true }
+            val outcome = change.approve(approver, requiredApprovals, clock.stored(), counts)
             if (outcome.added) changes.addApproval(dsl, change) else changes.saveDecision(dsl, change)
             val details =
                 mapOf(
                     KIND to change.kind.name,
-                    "approvals" to change.counted(active::contains).toString(),
+                    "approvals" to change.counted { it.operatorId == approver || counts(it) }.toString(),
                     "required" to requiredApprovals.toString(),
                 )
             audit.recordChange(AuditRecord(actorOf(approver), CHANGE_APPROVED, AuditTarget.operatorChange(change.id), ip, details))
