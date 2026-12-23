@@ -28,7 +28,8 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 - Every sensitive action writes through `AuditLog` and has a test for it.
 - A new command of `admin` or `account` implements `RequiresFreshAuthentication`, or goes into `withoutFreshAuthentication` of `ArchitectureRules` with its reason.
 - A new message of `admin` carries `@RequiresFeature(Feature.X)`, or goes into `freeAdminMessages` of `ArchitectureRules` with its reason.
-- A new `operator` command that changes what a tenant holds or who administers it goes through a tenant request (ADR-012), and one that changes who is an operator through an operator change. Only `Operator` holds `tenants.approve` and `operators.approve`, never `OperatorCli`, which adds or re-enrols an operator only by the break-glass.
+- A new `operator` command that changes what a tenant holds or who administers it goes through a tenant request (ADR-012), and one that changes who is an operator through an operator change. Only `Operator` holds `tenants.approve`, `operators.approve`, `tenants.veto` and `operators.veto`, never `OperatorCli`, which adds or re-enrols an operator or makes one an approver only by the break-glass.
+- A new `operator` command that submits or approves calls `ensureWorkingHours()` first and goes into `workingHoursCommands` of `ArchitectureRules`, any other goes into `anyHourOperatorCommands` with its reason.
 - A change that adds, removes or weakens a security control updates its row in `docs/security/asvs-l2.md`. Find the row by requirement number with `grep -n`, the file is too long to read whole.
 - A control proven only against AWS Emulator or a mocked AWS provider is `Staging` in `asvs-l2.md`, never `Done`, and its row names the check that remains.
 - Docs, code, issues and commits never link to or copy `docs/plans/`: the repository is public and the plans are not.
@@ -45,7 +46,7 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 - Database tests start from `TestDatabase.migrated()`, a clone of a template migrated once per test JVM. `TestDatabase.create()` gives an empty database and is only for tests of the migrations themselves.
 - `database.tenantSchema()` hands out a migrated tenant schema from a pool, and the test adds its `platform.tenants` row. Every clone hands out the same ids, so nothing outside Postgres may be keyed by a pooled tenant: give OpenBao keys random names, and give a tenant a random id when Valkey counts limits for it.
 - Under load the Docker VM can stall for seconds, and its clock then lags the host. A test that sets a time with SQL `now()` and checks it in the JVM depends on two clocks, so it sets such times from the test's clock.
-- `./gradlew check` fails when line coverage of `shared-kernel`, `identity`, `authentication`, `federation` or an audience drops below 80%. Cover the line with a test, never exclude it.
+- `./gradlew check` fails when line coverage of `shared-kernel`, `identity`, `authentication`, `federation`, `operators` or an audience drops below 80%. Cover the line with a test, never exclude it.
 - A new tool or kind of test updates `docs/testing.md`.
 
 ## Infrastructure
