@@ -17,8 +17,8 @@ data class GetOperatorChange(
 }
 
 /**
- * What a change asks for, with the display name beside each operator id. Not a data class: the reason is what an operator wrote about
- * a colleague, and `toString` must not print it.
+ * What a change asks for, with the display name beside each operator id. Not a data class: the reasons of a rejection and a veto are
+ * what an operator wrote about a colleague, and `toString` must not print them.
  */
 class OperatorChangeResponse(
     val id: UUID,
@@ -39,6 +39,10 @@ class OperatorChangeResponse(
     val createdAt: Instant,
     val effectiveAt: Instant?,
     val failure: String?,
+    val vetoedBy: UUID?,
+    val vetoedByName: String?,
+    val vetoedAt: Instant?,
+    val vetoReason: String?,
 )
 
 /** [required] is the setting of now, not of the decision, which a grant of the approver flag may raise. */
@@ -66,6 +70,10 @@ internal fun OperatorChangeView.response(
     createdAt,
     effectiveAt,
     failure,
+    vetoedBy,
+    vetoedBy?.let { operators.nameOf(it.toString()) },
+    vetoedAt,
+    vetoReason,
 )
 
 class GetOperatorChangeHandler(

@@ -8,6 +8,7 @@ import idp.audience.operator.application.command.OperatorChangeKind
 import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RemovePasskey
 import idp.audience.operator.application.command.SubmitOperatorChange
+import idp.audience.operator.application.command.VetoOperatorChange
 import idp.audience.operator.application.query.GetOperatorChange
 import idp.audience.operator.application.query.ListOperatorChanges
 import idp.audience.operator.application.query.ListOperators
@@ -50,6 +51,11 @@ class RejectOperatorChangeBody(
     val reason: String,
 )
 
+/** Not a data class: the reason is what an operator wrote about a colleague. */
+class VetoBody(
+    val reason: String,
+)
+
 data class PasskeyListResponse(
     val passkeys: List<PasskeyResponse>,
 )
@@ -72,7 +78,7 @@ data class OperatorChangeListResponse(
 
 /**
  * The passkeys of the operator of the session, and who the operators are. Every change of who is an operator waits here for the
- * approvals of operators other than its author and its target.
+ * approvals of operators other than its author and its target, and a scheduled one for its time, unless an operator vetoes it.
  */
 @RestController
 @RequestMapping("/api")
@@ -143,6 +149,13 @@ class OperatorOpsController(
         @PathVariable id: UUID,
         @RequestBody body: RejectOperatorChangeBody,
     ) = commands.dispatch(RejectOperatorChange(id, body.reason))
+
+    @PostMapping("/operator-changes/{id}/veto")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun veto(
+        @PathVariable id: UUID,
+        @RequestBody body: VetoBody,
+    ) = commands.dispatch(VetoOperatorChange(id, body.reason))
 
     @PostMapping("/operator-changes/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)

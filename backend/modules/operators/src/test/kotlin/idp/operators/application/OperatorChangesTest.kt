@@ -8,6 +8,7 @@ import idp.operators.domain.InvalidOperator
 import idp.operators.domain.InvalidOperatorChange
 import idp.operators.domain.Operator
 import idp.operators.domain.OperatorChangeNotDue
+import idp.operators.domain.OperatorChangeNotScheduled
 import idp.operators.domain.OperatorNameTaken
 import idp.operators.domain.PendingOperatorChangeExists
 import idp.operators.domain.StaleOperatorChange
@@ -128,22 +129,6 @@ private class Board {
         column: String,
         id: UUID,
     ): Any? = sql.queryForObject("SELECT $column FROM platform.operator_changes WHERE id = ?", Any::class.java, id)
-
-    /** As a veto of task 6 would leave the change, written directly. */
-    fun vetoDirectly(
-        id: UUID,
-        by: UUID,
-    ) {
-        sql.update(
-            """
-            UPDATE platform.operator_changes
-            SET status = 'VETOED', vetoed_by = ?, vetoed_at = now(), veto_reason = 'not now', version = version + 1
-            WHERE id = ?
-            """,
-            "$by",
-            id,
-        )
-    }
 
     /** The service of a `worker` whose clock stands at [instant]. */
     fun applierAt(instant: Instant) =
@@ -1028,7 +1013,7 @@ class OperatorChangesTest :
                     val id = changes.submitRemove(target, author.actor)
                     changes.approveChange(id, approver.actor, 1, OPEN)
                     val version = scheduledVersion(id).shouldNotBeNull()
-                    vetoDirectly(id, author)
+                    changes.vetoChange(id, "not now", author.actor)
 
                     applier.applyScheduled(id, version, 1, OPEN) shouldBe ScheduledChangeOutcome.SKIPPED
 
@@ -1170,7 +1155,7 @@ class OperatorChangesTest :
                                 }
                             val apply = CompletableFuture.supplyAsync { applier.applyScheduled(id, version, 1, OPEN) }
                             sql.awaitLockWaits(1) shouldBe true
-                            val veto = CompletableFuture.runAsync { vetoDirectly(id, author) }
+                            val veto = CompletableFuture.runAsync { changes.vetoChange(id, "not now", author.actor) }
                             sql.awaitLockWaits(2) shouldBe true
                             removal.commit()
                             veto.get(WAIT_SECONDS, TimeUnit.SECONDS)
@@ -1629,6 +1614,250 @@ class OperatorChangesTest :
                             ),
                         )
                     changes.submitAdd("Grace", "grace@ops.test", author.actor).shouldNotBeNull()
+                }
+            }
+        }
+
+        context("vetoing") {
+            test("any active operator but the target vetoes a scheduled change, the reason kept in the change alone") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val other = active("carol", approver = false)
+                    val targets = listOf("dave", "erin", "frank").map { active(it, approver = false) }
+                    val ids = targets.map { changes.submitRemove(it, author.actor) }
+                    ids.forEach { changes.approveChange(it, approver.actor, 1, OPEN) }
+                    val before = clock.instant().truncatedTo(ChronoUnit.MICROS)
+
+                    ids.zip(listOf(author, approver, other)).forEach { (id, by) -> changes.vetoChange(id, " not now ", by.actor, IP) }
+
+                    ids.zip(listOf(author, approver, other)).forEach { (id, by) ->
+                        changes.change(id).shouldNotBeNull().run {
+                            status shouldBe "VETOED"
+                            vetoedBy shouldBe by
+                            (vetoedAt.shouldNotBeNull() >= before) shouldBe true
+                            vetoReason shouldBe "not now"
+                            decidedBy shouldBe approver
+                            effectiveAt.shouldNotBeNull()
+                        }
+                        changeColumn("version", id) shouldBe 2L
+                    }
+                    records("operator_change.vetoed") shouldContainExactly
+                        ids.zip(listOf(author, approver, other)).map { (id, by) ->
+                            AuditRecord(by.actor, "operator_change.vetoed", AuditTarget.operatorChange(id), IP, mapOf("kind" to "REMOVE"))
+                        }
+                    targets.forEach { status(it) shouldBe "ACTIVE" }
+                }
+            }
+
+            test("a vetoed change stays as it is: worker skips it and nobody approves, rejects or cancels it") {
+                Board().run {
+                    val (author, approver, other) = approvers("ada", "bob", "carol")
+                    val target = active("dave")
+                    val id = changes.submitReenrol(target, author.actor)
+                    changes.approveChange(id, approver.actor, 1, OPEN)
+                    val version = scheduledVersion(id).shouldNotBeNull()
+                    changes.vetoChange(id, "not now", other.actor)
+
+                    applier.applyScheduled(id, version, 1, OPEN) shouldBe ScheduledChangeOutcome.SKIPPED
+                    applier.applyScheduled(id, version + 1, 1, OPEN) shouldBe ScheduledChangeOutcome.SKIPPED
+                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, other.actor, 1, OPEN) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.rejectChange(id, "no", other.actor) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.cancelChange(id, author.actor) }
+
+                    changes.change(id).shouldNotBeNull().status shouldBe "VETOED"
+                    passkeys(target) shouldBe 1
+                    records("operator.reenrolled").shouldBeEmpty()
+                    records("operator_change.applied").shouldBeEmpty()
+                    events().shouldBeEmpty()
+                }
+            }
+
+            test("is refused to the target, a name of the CLI, an invited, removed or unknown operator") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val target = active("carol")
+                    val id = changes.submitRemove(target, author.actor)
+                    changes.approveChange(id, approver.actor, 1, OPEN)
+                    val invited = invited("dave")
+                    val removed = active("erin").also(::removeDirectly)
+
+                    shouldThrow<ForbiddenOperatorChange> { changes.vetoChange(id, "keep me", target.actor) }.message shouldBe
+                        "The target of change $id cannot veto it"
+                    listOf(CLI, invited.actor, removed.actor, UUID.randomUUID().actor).forEach { actor ->
+                        shouldThrow<ForbiddenOperatorChange> { changes.vetoChange(id, "no", actor) }.message shouldBe
+                            "Only an active operator acts on operator changes"
+                    }
+
+                    changes.change(id).shouldNotBeNull().status shouldBe "SCHEDULED"
+                    changeColumn("version", id) shouldBe 1L
+                    records("operator_change.vetoed").shouldBeEmpty()
+                }
+            }
+
+            test("is a conflict unless the change is scheduled: pending, applied, failed, rejected or vetoed already") {
+                Board().run {
+                    val (author, approver, other) = approvers("ada", "bob", "carol")
+                    val pending = changes.submitRemove(active("dave"), author.actor)
+                    val applied = changes.submitRemove(active("erin"), author.actor).also { changes.approveChange(it, approver.actor, 1) }
+                    val failed =
+                        active("frank").let { target ->
+                            changes.submitRemove(target, author.actor).also {
+                                changes.approveChange(it, approver.actor, 1, OPEN)
+                                removeDirectly(target)
+                                applyDue(it, 1) shouldBe ScheduledChangeOutcome.FAILED
+                            }
+                        }
+                    val rejected = changes.submitRemove(active("grace"), author.actor).also { changes.rejectChange(it, "no", other.actor) }
+                    val vetoed =
+                        changes.submitRemove(active("heidi"), author.actor).also {
+                            changes.approveChange(it, approver.actor, 1, OPEN)
+                            changes.vetoChange(it, "no", other.actor)
+                        }
+
+                    mapOf(pending to "PENDING", applied to "APPROVED", failed to "FAILED", rejected to "REJECTED", vetoed to "VETOED")
+                        .forEach { (id, status) ->
+                            shouldThrow<OperatorChangeNotScheduled> { changes.vetoChange(id, "no", author.actor) }.message shouldBe
+                                "Change $id is $status, not scheduled"
+                            changes.change(id).shouldNotBeNull().status shouldBe status
+                        }
+                    shouldThrow<OperatorChangeNotFound> { changes.vetoChange(UUID.randomUUID(), "no", author.actor) }
+                    records("operator_change.vetoed") shouldHaveSize 1
+                }
+            }
+
+            test("needs a reason of 1 to 500 characters, and writes nothing without one") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val id = changes.submitRemove(active("carol"), author.actor)
+                    changes.approveChange(id, approver.actor, 1, OPEN)
+
+                    listOf("", "   ", "x".repeat(501)).forEach { reason ->
+                        shouldThrow<InvalidOperatorChange> { changes.vetoChange(id, reason, author.actor) }
+                    }
+                    changes.change(id).shouldNotBeNull().status shouldBe "SCHEDULED"
+                    records("operator_change.vetoed").shouldBeEmpty()
+
+                    changes.vetoChange(id, "x".repeat(500), author.actor)
+                    changes.change(id).shouldNotBeNull().vetoReason shouldBe "x".repeat(500)
+                }
+            }
+
+            test("is allowed past the change's time while worker has not applied it") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val target = active("carol")
+                    val (ops, _) = delayed(Duration.ofHours(24))
+                    val id = ops.submitRemove(target, author.actor)
+                    ops.approveChange(id, approver.actor, 1, OPEN)
+                    clock.offset = Duration.ofDays(3)
+
+                    ops.vetoChange(id, "the outbox gave up", author.actor)
+
+                    changes.change(id).shouldNotBeNull().status shouldBe "VETOED"
+                    status(target) shouldBe "ACTIVE"
+                }
+            }
+
+            test("frees the target, the email and display name of an addition and the place of a grant") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val target = active("carol", approver = false)
+                    val add = changes.submitAdd("Grace", "grace@ops.test", author.actor)
+                    val remove = changes.submitRemove(target, author.actor)
+                    val grant = changes.submitGrantApprover(active("dave", approver = false), author.actor, OPEN)
+                    listOf(add, remove, grant).forEach { changes.approveChange(it, approver.actor, 1, OPEN) }
+                    shouldThrow<OperatorNameTaken> { changes.submitAdd("Grace", "other@ops.test", author.actor) }
+                    shouldThrow<PendingOperatorChangeExists> { changes.submitGrantApprover(target, author.actor, OPEN) }
+                    shouldThrow<PendingApproverGrantExists> {
+                        changes.submitGrantApprover(active("erin", approver = false), author.actor, OPEN)
+                    }
+
+                    listOf(add, remove, grant).forEach { changes.vetoChange(it, "not now", author.actor) }
+
+                    changes.submitAdd("Grace", "grace@ops.test", author.actor).shouldNotBeNull()
+                    changes.submitGrantApprover(target, author.actor, OPEN).shouldNotBeNull()
+                }
+            }
+
+            test("a veto that waits for an apply finds the change applied and is refused") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val target = active("carol")
+                    val id = changes.submitRemove(target, author.actor)
+                    changes.approveChange(id, approver.actor, 1, OPEN)
+                    val version = scheduledVersion(id).shouldNotBeNull()
+
+                    val (outcome, veto) =
+                        database.owner().connection.use { holder ->
+                            holder.autoCommit = false
+                            holder.prepareStatement("SELECT id FROM platform.operators WHERE id = ? FOR SHARE").use {
+                                it.setObject(1, target)
+                                it.executeQuery().close()
+                            }
+                            val apply = CompletableFuture.supplyAsync { applier.applyScheduled(id, version, 1, OPEN) }
+                            sql.awaitLockWaits(1) shouldBe true
+                            val veto = CompletableFuture.supplyAsync { runCatching { changes.vetoChange(id, "not now", author.actor) } }
+                            sql.awaitLockWaits(2) shouldBe true
+                            holder.commit()
+                            apply.get(WAIT_SECONDS, TimeUnit.SECONDS) to veto.get(WAIT_SECONDS, TimeUnit.SECONDS)
+                        }
+
+                    outcome shouldBe ScheduledChangeOutcome.APPLIED
+                    veto.exceptionOrNull().shouldBeInstanceOf<OperatorChangeNotScheduled>()
+                    status(target) shouldBe "REMOVED"
+                    changes.change(id).shouldNotBeNull().run {
+                        status shouldBe "APPROVED"
+                        vetoedBy.shouldBeNull()
+                    }
+                    records("operator_change.vetoed").shouldBeEmpty()
+                }
+            }
+
+            test("an apply that waits for a veto finds the change vetoed and does nothing") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val target = active("carol")
+                    val id = changes.submitRemove(target, author.actor)
+                    changes.approveChange(id, approver.actor, 1, OPEN)
+                    val version = scheduledVersion(id).shouldNotBeNull()
+                    var applying: CompletableFuture<ScheduledChangeOutcome>? = null
+                    audit.onChange = {
+                        audit.onChange = {}
+                        applying = CompletableFuture.supplyAsync { applier.applyScheduled(id, version, 1, OPEN) }
+                        sql.awaitLockWaits(1) shouldBe true
+                    }
+
+                    changes.vetoChange(id, "not now", author.actor)
+
+                    applying.shouldNotBeNull().get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe ScheduledChangeOutcome.SKIPPED
+                    status(target) shouldBe "ACTIVE"
+                    changes.change(id).shouldNotBeNull().status shouldBe "VETOED"
+                    records("operator.removed").shouldBeEmpty()
+                    records("operator_change.applied").shouldBeEmpty()
+                    records("operator_change.failed").shouldBeEmpty()
+                }
+            }
+
+            test("the target is refused before it waits for an apply that holds the change and waits for the target") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val target = active("carol")
+                    val id = changes.submitRemove(target, author.actor)
+                    changes.approveChange(id, approver.actor, 1, OPEN)
+                    val version = scheduledVersion(id).shouldNotBeNull()
+
+                    val outcome =
+                        transaction
+                            .execute { dsl ->
+                                Operators().share(dsl, target)
+                                val apply = CompletableFuture.supplyAsync { applier.applyScheduled(id, version, 1, OPEN) }
+                                sql.awaitLockWaits(1) shouldBe true
+                                shouldThrow<ForbiddenOperatorChange> { changes.vetoChange(id, "keep me", target.actor) }
+                                apply
+                            }.get(WAIT_SECONDS, TimeUnit.SECONDS)
+
+                    outcome shouldBe ScheduledChangeOutcome.APPLIED
+                    status(target) shouldBe "REMOVED"
                 }
             }
         }

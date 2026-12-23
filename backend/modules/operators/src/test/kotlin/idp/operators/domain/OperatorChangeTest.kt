@@ -235,6 +235,57 @@ class OperatorChangeTest :
             }
         }
 
+        context("vetoing") {
+            fun scheduled() = removal().apply { approve(FIRST, 1, NOW, DELAY, ALL) }
+
+            test("stops a scheduled change with the trimmed reason, by its author or an approver alike, keeping the decision") {
+                listOf(AUTHOR, FIRST, SECOND).forEach { operator ->
+                    val change = scheduled()
+
+                    change.veto(operator, " not now ", LATER)
+
+                    change.status shouldBe OperatorChangeStatus.VETOED
+                    change.vetoedBy shouldBe operator
+                    change.vetoedAt shouldBe LATER
+                    change.vetoReason shouldBe "not now"
+                    change.decidedBy shouldBe FIRST
+                    change.decidedAt shouldBe NOW
+                    change.effectiveAt shouldBe NOW.plus(DELAY)
+                }
+            }
+
+            test("is refused to the target, which could keep its own removal off") {
+                val change = scheduled()
+
+                shouldThrow<ForbiddenOperatorChange> { change.veto(TARGET, "no", LATER) }.message shouldBe
+                    "The target of change ${change.id} cannot veto it"
+                change.status shouldBe OperatorChangeStatus.SCHEDULED
+            }
+
+            test("is a conflict unless the change is scheduled, and a vetoed change is applied, failed or vetoed no more") {
+                val pending = removal()
+                shouldThrow<OperatorChangeNotScheduled> { pending.veto(SECOND, "no", LATER) }.message shouldBe
+                    "Change ${pending.id} is PENDING, not scheduled"
+                shouldThrow<OperatorChangeNotScheduled> { scheduled().apply { applied() }.veto(SECOND, "no", LATER) }
+                shouldThrow<OperatorChangeNotScheduled> { scheduled().apply { fail("gone") }.veto(SECOND, "no", LATER) }
+                shouldThrow<OperatorChangeNotScheduled> { removal().apply { reject(FIRST, "no", NOW) }.veto(SECOND, "no", LATER) }
+
+                val vetoed = scheduled().apply { veto(SECOND, "no", LATER) }
+                shouldThrow<OperatorChangeNotScheduled> { vetoed.veto(AUTHOR, "again", LATER) }
+                shouldThrow<ForbiddenOperatorChange> { vetoed.applied() }
+                shouldThrow<ForbiddenOperatorChange> { vetoed.fail("late") }
+                shouldThrow<ForbiddenOperatorChange> { vetoed.ensureDue(LATER.plus(DELAY)) }
+                vetoed.vetoedBy shouldBe SECOND
+            }
+
+            test("needs a reason of 1 to 500 characters") {
+                shouldThrow<InvalidOperatorChange> { scheduled().veto(SECOND, "", LATER) }
+                shouldThrow<InvalidOperatorChange> { scheduled().veto(SECOND, "  ", LATER) }
+                shouldThrow<InvalidOperatorChange> { scheduled().veto(SECOND, "x".repeat(501), LATER) }
+                scheduled().apply { veto(SECOND, " ${"x".repeat(500)} ", LATER) }.vetoReason shouldBe "x".repeat(500)
+            }
+        }
+
         context("cancelling") {
             test("is for the author alone") {
                 val change = removal()

@@ -14,6 +14,7 @@ import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RemovePasskey
 import idp.audience.operator.application.command.SubmitOperatorChange
+import idp.audience.operator.application.command.VetoOperatorChange
 import idp.audience.operator.application.query.GetOperatorChange
 import idp.audience.operator.application.query.ListOperatorChanges
 import idp.audience.operator.application.query.ListOperators
@@ -71,6 +72,7 @@ private val operatorGrants =
         Grant(CancelOperatorChange::class, "operators.request", operator = true, cli = false),
         Grant(ApproveOperatorChange::class, "operators.approve", operator = true, cli = false),
         Grant(RejectOperatorChange::class, "operators.approve", operator = true, cli = false),
+        Grant(VetoOperatorChange::class, "operators.veto", operator = true, cli = false),
         Grant(BreakGlassAddOperator::class, "operators.break_glass", operator = false, cli = true),
         Grant(BreakGlassReenrolOperator::class, "operators.break_glass", operator = false, cli = true),
         Grant(BreakGlassGrantApprover::class, "operators.break_glass", operator = false, cli = true),
@@ -188,7 +190,7 @@ class OpsBusTest :
             }
         }
 
-        test("the role of the CLI never submits, cancels, approves or rejects an operator change, and each refusal is recorded") {
+        test("the role of the CLI never submits, cancels, approves, rejects or vetoes an operator change, and each refusal is recorded") {
             val cli = Principal(Actor.Operator("cli"), OperatorSecurityConfig.OPERATOR_CLI)
             val unknown = UUID.randomUUID()
 
@@ -197,13 +199,14 @@ class OpsBusTest :
                 CancelOperatorChange(unknown),
                 ApproveOperatorChange(unknown),
                 RejectOperatorChange(unknown, "no"),
+                VetoOperatorChange(unknown, "no"),
             ).forEach { message ->
                 val failure = shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(message) } }
                 failure.authenticated shouldBe true
             }
 
             sql.queryForList("SELECT actor, action FROM platform.operator_audit").map { it["actor"] to it["action"] } shouldBe
-                List(4) { "cli" to "access.denied" }
+                List(5) { "cli" to "access.denied" }
             sql.queryForObject("SELECT count(*) FROM platform.operator_changes", Int::class.java) shouldBe 0
         }
 

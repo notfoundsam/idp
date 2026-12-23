@@ -87,6 +87,7 @@ class OpsContractTest :
             contract.requestSchema("POST", "/api/operator-changes")["properties"].asMap().keys shouldBe
                 setOf("kind", "displayName", "email", "operatorId")
             contract.requestSchema("POST", "/api/operator-changes/{id}/reject")["properties"].asMap().keys shouldBe setOf("reason")
+            contract.requestSchema("POST", "/api/operator-changes/{id}/veto")["properties"].asMap().keys shouldBe setOf("reason")
             contract.queryParameters("GET", "/api/operator-changes") shouldBe setOf("status")
             contract.schema("OperatorChangeKind")["enum"] shouldBe OperatorChangeKind.entries.map { it.name }
             contract.schema("OperatorStatus")["enum"] shouldBe listOf("INVITED", "ACTIVE", "REMOVED")
@@ -177,10 +178,25 @@ class OpsContractTest :
             other.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 204
             other.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 422
             api.get("$changes/$id").conforms("GET", change).status shouldBe 200
+            val veto = "$change/veto"
+            bystander.post("$changes/$id/veto", "{}").conforms("POST", veto).status shouldBe 400
+            bystander.post("$changes/$id/veto", """{"reason":" "}""").conforms("POST", veto).status shouldBe 422
+            bystander.post("$changes/$id/veto", """{"reason":"not yet"}""").conforms("POST", veto).status shouldBe 204
+            bystander.post("$changes/$id/veto", """{"reason":"not yet"}""").conforms("POST", veto).status shouldBe 409
+            bystander.post("$changes/${UUID.randomUUID()}/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 404
+            bystander.post("$changes/nonsense/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 400
+            api
+                .get("$changes/$id")
+                .conforms("GET", change)
+                .json()
+                .get("status")
+                .asString() shouldBe "VETOED"
+            api.get("$changes?status=VETOED").conforms("GET", changes).status shouldBe 200
 
             val target = environment.signedIn(port)
             val removal = idOf(api.post(changes, """{"kind":"REMOVE","operatorId":"${target.operator}"}""").conforms("POST", changes))
             val reenrol = idOf(other.post(changes, """{"kind":"REENROL","operatorId":"${api.operator}"}""").conforms("POST", changes))
+            target.post("$changes/$removal/veto", """{"reason":"keep me"}""").conforms("POST", "$change/veto").status shouldBe 422
             other.post("$changes/$removal/reject", "{}").conforms("POST", "$change/reject").status shouldBe 400
             other.post("$changes/$removal/reject", """{"reason":" "}""").conforms("POST", "$change/reject").status shouldBe 422
             other.post("$changes/$removal/reject", """{"reason":"no"}""").conforms("POST", "$change/reject").status shouldBe 204

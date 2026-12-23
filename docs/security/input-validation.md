@@ -35,7 +35,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Email of an operator | Operator change `ADD`, break-glass of the CLI | Trimmed and lowercased, at most 254 characters, one `@` with no whitespace and no unprintable character (`Operator.email`) | `422`, a refusal of the CLI |
 | Kind of an operator change | `POST /api/operator-changes` | `ADD`, `REENROL` or `REMOVE`, with the display name and email of an `ADD` or the operator of the others (`OperatorChangeIncomplete`) | `400` for another kind, `422` for missing fields |
 | Enrolment token | `POST /api/enrolment/options`, `POST /api/enrolment` | Any string, looked up by its SHA-256, and only while unspent, unexpired and its operator still invited | `422` alike for every case (`EnrolmentNotValid`), recorded as `operator.enrolment_refused` |
-| Reason of a rejected operator change | `POST /api/operator-changes/{id}/reject` | 1 to 500 characters after trimming (`OperatorChange`) | `422` |
+| Reason of a rejected or vetoed operator change | `POST /api/operator-changes/{id}/reject`, `POST /api/operator-changes/{id}/veto` | 1 to 500 characters after trimming (`OperatorChange`) | `422` |
 | SAML messages | `/saml/*` | See [limits.md](limits.md) and `AuthnRequestValidator`: one value per parameter, size, age, issuer, signature and ACS of a registered SP | Error page or SAML error at the ACS |
 
 ## Combinations

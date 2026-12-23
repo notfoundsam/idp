@@ -4,6 +4,7 @@ import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.OperatorChangeKind
 import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.SubmitOperatorChange
+import idp.audience.operator.application.command.VetoOperatorChange
 import idp.audience.operator.application.query.ListOperators
 import idp.audience.operator.application.query.ListPasskeys
 import idp.audience.operator.application.query.OperatorChangeResponse
@@ -19,6 +20,7 @@ import idp.sharedkernel.security.SecurityContext
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldBeIn
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
@@ -31,6 +33,9 @@ import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
 
 private const val WAIT_SECONDS = 30L
 private const val PASSKEYS = "/api/me/passkeys"
@@ -515,6 +520,108 @@ class OperatorOpsApiTest :
                 environment.audit().toString() shouldNotContain "not on the team"
             }
 
+            test("any operator but the target vetoes a scheduled change, which then never applies and frees its target") {
+                val author = signedIn()
+                val approver = signedIn()
+                val bystanderName = "Bystander ${UUID.randomUUID()}"
+                val bystander = environment.signedIn(port, displayName = bystanderName, approver = false)
+                val target = signedIn()
+                val id = idOf(target(author, "REMOVE", target.operator))
+                approver.post("$CHANGES/$id/approve").status shouldBe 204
+                val version = sql.queryForObject("SELECT version FROM platform.operator_changes WHERE id = ?", Long::class.java, id)!!
+                forget()
+
+                target.post("$CHANGES/$id/veto", """{"reason":"keep me"}""").status shouldBe 422
+                bystander.post("$CHANGES/$id/veto", "{}").status shouldBe 400
+                bystander.post("$CHANGES/$id/veto", """{"reason":" "}""").status shouldBe 422
+                bystander.post("$CHANGES/$id/veto", """{"reason":"${"x".repeat(501)}"}""").status shouldBe 422
+                changeJson(author, id).get("status").asString() shouldBe "SCHEDULED"
+                bystander.post("$CHANGES/$id/veto", """{"reason":"not without a talk"}""").status shouldBe 204
+
+                changeJson(author, id).run {
+                    get("status").asString() shouldBe "VETOED"
+                    get("vetoedBy").asString() shouldBe bystander.operator.toString()
+                    get("vetoedByName").asString() shouldBe bystanderName
+                    get("vetoedAt").isNull shouldBe false
+                    get("vetoReason").asString() shouldBe "not without a talk"
+                    get("decidedBy").asString() shouldBe approver.operator.toString()
+                }
+                environment.deliverDue(id, version) shouldBe ScheduledChangeOutcome.SKIPPED
+                target.get("/api/session").status shouldBe 200
+                operatorJson(author, target.operator).get("status").asString() shouldBe "ACTIVE"
+                environment.audit().map { it["action"] to it["actor"] } shouldContainExactly
+                    listOf("operator_change.vetoed" to bystander.operator.toString())
+                environment.audit().toString() shouldNotContain "not without a talk"
+                author.post("$CHANGES/$id/veto", """{"reason":"again"}""").status shouldBe 409
+                approver.post("$CHANGES/$id/approve").status shouldBe 422
+                approver.post("$CHANGES/$id/reject", """{"reason":"late"}""").status shouldBe 422
+                idOf(target(author, "REMOVE", target.operator))
+            }
+
+            test("a veto of a pending change, of an applied one or of an unknown one is refused") {
+                val author = signedIn()
+                val approver = signedIn()
+                val pending = idOf(add(author))
+                val applied = idOf(add(author))
+                approver.post("$CHANGES/$applied/approve").status shouldBe 204
+                environment.applyDue(applied) shouldBe ScheduledChangeOutcome.APPLIED
+                forget()
+
+                approver.post("$CHANGES/$pending/veto", """{"reason":"no"}""").status shouldBe 409
+                approver.post("$CHANGES/$applied/veto", """{"reason":"too late"}""").status shouldBe 409
+                approver.post("$CHANGES/${UUID.randomUUID()}/veto", """{"reason":"no"}""").status shouldBe 404
+
+                changeJson(author, pending).get("status").asString() shouldBe "PENDING"
+                changeJson(author, applied).get("status").asString() shouldBe "APPROVED"
+                environment.audit().shouldBeEmpty()
+            }
+
+            test("a removed operator vetoes nothing: its session ended") {
+                val author = signedIn()
+                val approver = signedIn()
+                val removed = signedIn()
+                val id = idOf(add(author))
+                approver.post("$CHANGES/$id/approve").status shouldBe 204
+                environment.removeDirectly(removed.operator)
+
+                removed.post("$CHANGES/$id/veto", """{"reason":"no"}""").status shouldBe 401
+
+                changeJson(author, id).get("status").asString() shouldBe "SCHEDULED"
+                actions() shouldNotContain "operator_change.vetoed"
+            }
+
+            test("a veto and the apply at the same moment: one of the two wins, never both") {
+                repeat(3) {
+                    val author = signedIn()
+                    val approver = signedIn()
+                    val target = signedIn()
+                    val id = idOf(target(author, "REMOVE", target.operator))
+                    approver.post("$CHANGES/$id/approve").status shouldBe 204
+                    val version = sql.queryForObject("SELECT version FROM platform.operator_changes WHERE id = ?", Long::class.java, id)!!
+                    environment.clock.offset += Duration.ofSeconds(2)
+                    val start = CyclicBarrier(2)
+
+                    val veto =
+                        CompletableFuture.supplyAsync {
+                            start.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                            author.post("$CHANGES/$id/veto", """{"reason":"not now"}""").status
+                        }
+                    val apply =
+                        CompletableFuture.supplyAsync {
+                            start.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                            environment.deliverDue(id, version)
+                        }
+                    val outcome =
+                        veto.get(WAIT_SECONDS, TimeUnit.SECONDS) to
+                            apply.get(WAIT_SECONDS, TimeUnit.SECONDS)
+
+                    outcome shouldBeIn listOf(204 to ScheduledChangeOutcome.SKIPPED, 409 to ScheduledChangeOutcome.APPLIED)
+                    val status = changeJson(author, id).get("status").asString()
+                    val removed = operatorJson(author, target.operator).get("status").asString() == "REMOVED"
+                    (status to removed) shouldBe if (outcome.first == 204) ("VETOED" to false) else ("APPROVED" to true)
+                }
+            }
+
             test("a second change of the same operator, or of a name held, answers 409") {
                 val author = signedIn()
                 val target = signedIn("Held Name")
@@ -713,13 +820,14 @@ class OperatorOpsApiTest :
                         anonymous.post("$CHANGES/$unknown/approve"),
                         anonymous.post("$CHANGES/$unknown/reject", """{"reason":"no"}"""),
                         anonymous.post("$CHANGES/$unknown/cancel"),
+                        anonymous.post("$CHANGES/$unknown/veto", """{"reason":"no"}"""),
                     )
 
-                answers.map { it.status } shouldBe List(11) { 401 }
-                environment.audit().map { it["actor"] } shouldBe List(11) { "anonymous" }
+                answers.map { it.status } shouldBe List(12) { 401 }
+                environment.audit().map { it["actor"] } shouldBe List(12) { "anonymous" }
             }
 
-            test("neither a rejection nor a change read back prints the reason") {
+            test("neither a rejection, a veto nor a change read back prints the reason") {
                 val now = Instant.now()
                 val rejected =
                     OperatorChangeResponse(
@@ -739,12 +847,18 @@ class OperatorOpsApiTest :
                         now,
                         "secret reason",
                         now,
+                        now,
                         null,
+                        UUID.randomUUID(),
                         null,
+                        now,
+                        "secret veto",
                     )
 
                 RejectOperatorChange(UUID.randomUUID(), "secret reason").toString() shouldNotContain "secret reason"
+                VetoOperatorChange(UUID.randomUUID(), "secret veto").toString() shouldNotContain "secret veto"
                 rejected.toString() shouldNotContain "secret reason"
+                rejected.toString() shouldNotContain "secret veto"
             }
         }
     })

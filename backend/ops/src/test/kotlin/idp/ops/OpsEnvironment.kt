@@ -213,6 +213,12 @@ class OpsEnvironment {
         return worker.applyScheduled(id, version, requiredApprovals, grants)
     }
 
+    /** What `worker` does with an event that asks it to apply change [id] at [version], whatever became of the change since. */
+    fun deliverDue(
+        id: UUID,
+        version: Long,
+    ): ScheduledChangeOutcome = worker.applyScheduled(id, version, 1, ApproverGrants(5, Duration.ofDays(30)))
+
     /** An approver unless [approver] says otherwise, so the operators of a test approve what the others submit. */
     fun invite(
         email: String,

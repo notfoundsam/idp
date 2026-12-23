@@ -11,6 +11,7 @@ import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestAdminReinvite
 import idp.audience.operator.application.command.SubmitOperatorChange
+import idp.audience.operator.application.command.VetoOperatorChange
 import idp.ops.APPROVER_EMAIL
 import idp.ops.CONTACT
 import idp.ops.OpsApplication
@@ -730,6 +731,7 @@ class OpsCliTest :
                     ApproveOperatorChange(UUID.randomUUID()),
                     RejectOperatorChange(UUID.randomUUID(), "no"),
                     CancelOperatorChange(UUID.randomUUID()),
+                    VetoOperatorChange(UUID.randomUUID(), "no"),
                 ).forEach { message ->
                     shouldThrow<AccessDeniedException> { SecurityContext.with(cliPrincipal) { ownCommands.dispatch(message) } }
                 }
@@ -742,7 +744,7 @@ class OpsCliTest :
                     SecurityContext.with(apiPrincipal) { ownCommands.dispatch(BreakGlassGrantApprover(operator)) }
                 }
 
-                own.audit().map { it["action"] } shouldBe List(7) { "access.denied" }
+                own.audit().map { it["action"] } shouldBe List(8) { "access.denied" }
                 own.sql.queryForObject("SELECT count(*) FROM platform.operator_changes", Int::class.java) shouldBe 0
             }
         }

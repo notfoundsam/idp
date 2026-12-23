@@ -43,6 +43,12 @@ class OperatorChangeNotDue(
     effectiveAt: Instant,
 ) : Conflict("Change $id takes effect at $effectiveAt")
 
+/** Only a scheduled change is vetoed: a pending one is rejected or cancelled, and a decided one is over. */
+class OperatorChangeNotScheduled(
+    id: UUID,
+    status: OperatorChangeStatus,
+) : Conflict("Change $id is $status, not scheduled")
+
 /** At the time of the apply, too few of the change's approvals still count. */
 class TooFewApprovals(
     id: UUID,
@@ -102,6 +108,9 @@ internal class OperatorChange(
     val version: Long,
     effectiveAt: Instant? = null,
     failure: String? = null,
+    vetoedBy: UUID? = null,
+    vetoedAt: Instant? = null,
+    vetoReason: String? = null,
 ) {
     var status = status
         private set
@@ -114,6 +123,12 @@ internal class OperatorChange(
     var effectiveAt = effectiveAt
         private set
     var failure = failure
+        private set
+    var vetoedBy = vetoedBy
+        private set
+    var vetoedAt = vetoedAt
+        private set
+    var vetoReason = vetoReason
         private set
     private val approved = approvals.toMutableList()
     val approvals: List<ChangeApproval> get() = approved.toList()
@@ -167,6 +182,25 @@ internal class OperatorChange(
         failure = why
     }
 
+    /**
+     * Any operator but the target stops a scheduled change before it applies, the author and its approvers included, and the change is
+     * final: its author submits it again. The target may not, or it would keep its own removal off forever. Who decided it and when
+     * stays as the last approval left it.
+     */
+    fun veto(
+        operatorId: UUID,
+        reason: String,
+        now: Instant,
+    ) {
+        if (operatorId == targetOperatorId) throw ForbiddenOperatorChange("The target of change $id cannot veto it")
+        if (status != OperatorChangeStatus.SCHEDULED) throw OperatorChangeNotScheduled(id, status)
+        val trimmed = validReason(reason)
+        status = OperatorChangeStatus.VETOED
+        vetoedBy = operatorId
+        vetoedAt = now
+        vetoReason = trimmed
+    }
+
     fun counted(counts: (ChangeApproval) -> Boolean): Int = approved.count(counts)
 
     /**
@@ -192,10 +226,7 @@ internal class OperatorChange(
         now: Instant,
     ) {
         ensureDecidable(operatorId, "reject")
-        val trimmed = reason.trim()
-        if (trimmed.isEmpty() || trimmed.length > MAX_REASON_LENGTH) {
-            throw InvalidOperatorChange("A reason needs 1 to $MAX_REASON_LENGTH characters")
-        }
+        val trimmed = validReason(reason)
         decide(OperatorChangeStatus.REJECTED, operatorId, now)
         this.reason = trimmed
     }
@@ -207,6 +238,14 @@ internal class OperatorChange(
         ensurePending()
         if (operatorId != author) throw ForbiddenOperatorChange("Only the author cancels change $id")
         decide(OperatorChangeStatus.CANCELLED, operatorId, now)
+    }
+
+    private fun validReason(reason: String): String {
+        val trimmed = reason.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_REASON_LENGTH) {
+            throw InvalidOperatorChange("A reason needs 1 to $MAX_REASON_LENGTH characters")
+        }
+        return trimmed
     }
 
     private fun ensureDecidable(

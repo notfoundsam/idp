@@ -199,7 +199,7 @@ class OpsWorkingHoursTest :
                 }
         }
 
-        test("rejecting, cancelling, suspending, passkeys and logging in work outside the window") {
+        test("rejecting, cancelling, vetoing, suspending, passkeys and logging in work outside the window") {
             environment.moveTo(tokyo(7, DayOfWeek.MONDAY, "11:00"))
             val author = environment.signedIn(port)
             val approver = environment.signedIn(port)
@@ -222,6 +222,13 @@ class OpsWorkingHoursTest :
                         .get("id")
                         .asString(),
                 )
+            val scheduled =
+                author
+                    .post(CHANGE_PATH, addition())
+                    .json()
+                    .get("id")
+                    .asString()
+            approver.post("$CHANGE_PATH/$scheduled/approve").status shouldBe 204
             environment.moveTo(tokyo(7, DayOfWeek.MONDAY, "15:30"))
             author.login().status shouldBe 200
             val late = environment.signedIn(port)
@@ -230,6 +237,13 @@ class OpsWorkingHoursTest :
             late.post("/api/requests/$other/reject", """{"reason":"no"}""").status shouldBe 204
             late.post("$CHANGE_PATH/$change/reject", """{"reason":"no"}""").status shouldBe 204
             author.post("$CHANGE_PATH/$own/cancel").status shouldBe 204
+            late
+                .post(
+                    "$CHANGE_PATH/$scheduled/veto",
+                    """{"reason":"not after hours"}""",
+                ).conforms("POST", "$CHANGE_PATH/{id}/veto")
+                .status shouldBe
+                204
             late.post("/api/tenants/$tenant/suspend").status shouldBe 204
             late.post("/api/me/passkeys/options").status shouldBe 200
             late.get("/api/requests").status shouldBe 200

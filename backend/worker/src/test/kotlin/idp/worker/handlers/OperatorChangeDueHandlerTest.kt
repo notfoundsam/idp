@@ -18,6 +18,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Duration
 import java.util.UUID
@@ -145,15 +146,7 @@ class OperatorChangeDueHandlerTest :
             ChangeBoard().run {
                 val author = approver("ada")
                 val (id, target) = scheduledRemoval(author, approver("bob"))
-                jdbc.update(
-                    """
-                    UPDATE platform.operator_changes
-                    SET status = 'VETOED', vetoed_by = ?, vetoed_at = now(), veto_reason = 'not now', version = version + 1
-                    WHERE id = ?
-                    """,
-                    "$author",
-                    id,
-                )
+                ops.vetoChange(id, "not now", Actor.Operator("$author"))
                 due()
 
                 dispatch() shouldBe 1
@@ -162,6 +155,9 @@ class OperatorChangeDueHandlerTest :
                 change(id)["status"] shouldBe "VETOED"
                 operatorStatus(target) shouldBe "ACTIVE"
                 journal("operator_change.applied").shouldBeEmpty()
+                journal("operator_change.failed").shouldBeEmpty()
+                journal("operator_change.vetoed").map { it["actor"] } shouldContainExactly listOf("$author")
+                journal("operator_change.vetoed").single()["details"].toString() shouldNotContain "not now"
             }
         }
 
@@ -199,9 +195,10 @@ class OperatorChangeDueHandlerTest :
             }
         }
 
-        test("an event the outbox gave up on leaves the change scheduled") {
+        test("an event the outbox gave up on leaves the change scheduled until an operator vetoes it, past its time too") {
             ChangeBoard(maxAttempts = 1).run {
-                val (id, target) = scheduledRemoval(approver("ada"), approver("bob"))
+                val author = approver("ada")
+                val (id, target) = scheduledRemoval(author, approver("bob"))
                 redeliver()
 
                 dispatch() shouldBe 1
@@ -209,6 +206,10 @@ class OperatorChangeDueHandlerTest :
                 event()["status"] shouldBe "DEAD"
                 change(id)["status"] shouldBe "SCHEDULED"
                 operatorStatus(target) shouldBe "ACTIVE"
+                due()
+                ops.vetoChange(id, "stuck", Actor.Operator("$author"))
+                change(id)["status"] shouldBe "VETOED"
+                ops.submitRemove(target, Actor.Operator("$author"))
             }
         }
     })

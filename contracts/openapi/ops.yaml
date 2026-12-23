@@ -355,7 +355,7 @@ paths:
       summary: Reject a pending operator change
       description: >-
         Neither the author nor the target rejects. The reason stays in the change and never goes into the journal. A scheduled
-        change is no longer pending.
+        change is no longer pending: it is vetoed instead.
       requestBody:
         required: true
         content:
@@ -375,6 +375,38 @@ paths:
           description: No such change
         "409":
           $ref: "#/components/responses/OperatorConflict"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
+  /api/operator-changes/{id}/veto:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: vetoOperatorChange
+      summary: Stop a scheduled operator change before it takes effect
+      description: >-
+        Any active operator but the target vetoes a `SCHEDULED` change at any hour, the author and its approvers included, until
+        `worker` applies it. The change becomes `VETOED` for good, and its author submits it again if it is still wanted; its
+        target, email and display name are free again. The reason stays in the change and never goes into the journal. Of a veto
+        and the apply at the same moment only the first wins.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VetoBody"
+      responses:
+        "204":
+          description: Vetoed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such change
+        "409":
+          $ref: "#/components/responses/NotScheduled"
         "422":
           $ref: "#/components/responses/OperatorRuleViolated"
   /api/operator-changes/{id}/cancel:
@@ -775,6 +807,10 @@ components:
         repeated; another change of the operator or another `GRANT_APPROVER` waits; an operator or
         a waiting change holds the email or the display name; or what the change asks for no longer applies, as when its operator
         was removed, the name was taken or the operator became an approver in between, so it has to be rejected or cancelled
+    NotScheduled:
+      description: >-
+        The change is not scheduled: it still waits for approvals, took effect, failed, or was vetoed first; or someone changed the
+        same change first
     OperatorChangeConflict:
       description: >-
         As `OperatorConflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next
@@ -789,8 +825,9 @@ components:
               - $ref: "#/components/schemas/ApproverCooldownError"
     OperatorRuleViolated:
       description: >-
-        The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, an operator
-        approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid
+        The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, the target
+        vetoes, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a
+        field is invalid
     OperatorChangeRefused:
       description: >-
         The action breaks a rule, with no body: the caller is not an active operator, the author or the target approves, an operator
@@ -871,7 +908,7 @@ components:
       additionalProperties: false
       description: >-
         The window in which operators submit and approve tenant requests and operator changes, from the UI and the CLI alike.
-        Rejecting, cancelling and the break-glass work at any hour
+        Rejecting, cancelling, vetoing and the break-glass work at any hour
       required: [zone, start, end, days, openNow, nextOpening]
       properties:
         zone:
@@ -1177,6 +1214,10 @@ components:
         - createdAt
         - effectiveAt
         - failure
+        - vetoedBy
+        - vetoedByName
+        - vetoedAt
+        - vetoReason
       properties:
         id:
           type: string
@@ -1235,6 +1276,18 @@ components:
         failure:
           type: [string, "null"]
           description: Why a `FAILED` change no longer applied at its time
+        vetoedBy:
+          type: [string, "null"]
+          format: uuid
+          description: The operator who vetoed a `VETOED` change
+        vetoedByName:
+          type: [string, "null"]
+        vetoedAt:
+          type: [string, "null"]
+          format: date-time
+        vetoReason:
+          type: [string, "null"]
+          description: Why the change was vetoed
     TenantRequestBody:
       type: object
       additionalProperties: false
@@ -1287,6 +1340,15 @@ components:
           format: email
           maxLength: 254
     RejectRequestBody:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    VetoBody:
       type: object
       additionalProperties: false
       required: [reason]

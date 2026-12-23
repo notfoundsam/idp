@@ -184,6 +184,24 @@ internal class OperatorChanges {
         )
     }
 
+    /** A veto leaves the decision as the last approval wrote it. The reason stays here alone. */
+    fun saveVeto(
+        dsl: DSLContext,
+        change: OperatorChange,
+    ) {
+        versioned.execute(
+            dsl,
+            change.id,
+            change.version,
+            mapOf(
+                OPERATOR_CHANGES.STATUS to change.status.name,
+                OPERATOR_CHANGES.VETOED_BY to change.vetoedBy?.toString(),
+                OPERATOR_CHANGES.VETOED_AT to change.vetoedAt?.atOffset(ZoneOffset.UTC),
+                OPERATOR_CHANGES.VETO_REASON to change.vetoReason,
+            ),
+        )
+    }
+
     private fun select(
         dsl: DSLContext,
         condition: Condition,
@@ -213,6 +231,9 @@ internal class OperatorChanges {
             row.version!!,
             row.effectiveAt?.toInstant(),
             row.failure,
+            row.vetoedBy?.let(UUID::fromString),
+            row.vetoedAt?.toInstant(),
+            row.vetoReason,
         )
     }
 }

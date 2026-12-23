@@ -261,9 +261,31 @@ export interface paths {
         put?: never;
         /**
          * Reject a pending operator change
-         * @description Neither the author nor the target rejects. The reason stays in the change and never goes into the journal. A scheduled change is no longer pending.
+         * @description Neither the author nor the target rejects. The reason stays in the change and never goes into the journal. A scheduled change is no longer pending: it is vetoed instead.
          */
         post: operations["rejectOperatorChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operator-changes/{id}/veto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a scheduled operator change before it takes effect
+         * @description Any active operator but the target vetoes a `SCHEDULED` change at any hour, the author and its approvers included, until `worker` applies it. The change becomes `VETOED` for good, and its author submits it again if it is still wanted; its target, email and display name are free again. The reason stays in the change and never goes into the journal. Of a veto and the apply at the same moment only the first wins.
+         */
+        post: operations["vetoOperatorChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -560,7 +582,7 @@ export interface components {
             displayName: string;
             workingHours: components["schemas"]["WorkingHours"];
         };
-        /** @description The window in which operators submit and approve tenant requests and operator changes, from the UI and the CLI alike. Rejecting, cancelling and the break-glass work at any hour */
+        /** @description The window in which operators submit and approve tenant requests and operator changes, from the UI and the CLI alike. Rejecting, cancelling, vetoing and the break-glass work at any hour */
         WorkingHours: {
             /** @description The time zone of the window, such as Europe/Berlin */
             zone: string;
@@ -757,6 +779,16 @@ export interface components {
             effectiveAt: string | null;
             /** @description Why a `FAILED` change no longer applied at its time */
             failure: string | null;
+            /**
+             * Format: uuid
+             * @description The operator who vetoed a `VETOED` change
+             */
+            vetoedBy: string | null;
+            vetoedByName: string | null;
+            /** Format: date-time */
+            vetoedAt: string | null;
+            /** @description Why the change was vetoed */
+            vetoReason: string | null;
         };
         TenantRequestBody: {
             companyName: string;
@@ -783,6 +815,9 @@ export interface components {
             contact: string;
         };
         RejectRequestBody: {
+            reason: string;
+        };
+        VetoBody: {
             reason: string;
         };
         RequestCreated: {
@@ -962,6 +997,13 @@ export interface components {
             };
             content?: never;
         };
+        /** @description The change is not scheduled: it still waits for approvals, took effect, failed, or was vetoed first; or someone changed the same change first */
+        NotScheduled: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
         /** @description As `OperatorConflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in the body; or a `GRANT_APPROVER` would pass the cap of approvers, with `approver_cap_reached`; or the last grant that applied is younger than the cooldown of approvers, with `approver_cooldown` and the earliest moment of the next grant */
         OperatorChangeConflict: {
             headers: {
@@ -971,7 +1013,7 @@ export interface components {
                 "application/json": components["schemas"]["OutsideWorkingHoursError"] | components["schemas"]["ApproverCapReachedError"] | components["schemas"]["ApproverCooldownError"];
             };
         };
-        /** @description The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid */
+        /** @description The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, the target vetoes, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid */
         OperatorRuleViolated: {
             headers: {
                 [name: string]: unknown;
@@ -1487,6 +1529,42 @@ export interface operations {
                 content?: never;
             };
             409: components["responses"]["OperatorConflict"];
+            422: components["responses"]["OperatorRuleViolated"];
+        };
+    };
+    vetoOperatorChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VetoBody"];
+            };
+        };
+        responses: {
+            /** @description Vetoed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such change */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["NotScheduled"];
             422: components["responses"]["OperatorRuleViolated"];
         };
     };

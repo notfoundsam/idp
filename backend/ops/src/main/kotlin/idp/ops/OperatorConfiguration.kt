@@ -26,6 +26,7 @@ import idp.audience.operator.application.command.ResumeTenantHandler
 import idp.audience.operator.application.command.SubmitOperatorChangeHandler
 import idp.audience.operator.application.command.SubmitTenantRequestHandler
 import idp.audience.operator.application.command.SuspendTenantHandler
+import idp.audience.operator.application.command.VetoOperatorChangeHandler
 import idp.audience.operator.application.query.GetOperatorChangeHandler
 import idp.audience.operator.application.query.GetRequestHandler
 import idp.audience.operator.application.query.GetTenantHandler
@@ -285,6 +286,12 @@ class OperatorConfiguration(
         changes: OperatorChangesService,
         operators: OperatorsService,
     ) = RejectOperatorChangeHandler(changes, operators)
+
+    @Bean
+    fun vetoOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = VetoOperatorChangeHandler(changes, operators)
 
     @Bean
     fun cancelOperatorChangeHandler(

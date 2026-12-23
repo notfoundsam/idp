@@ -48,6 +48,7 @@ private const val CHANGE_CANCELLED = "operator_change.cancelled"
 private const val CHANGE_APPLIED = "operator_change.applied"
 private const val CHANGE_SCHEDULED = "operator_change.scheduled"
 private const val CHANGE_FAILED = "operator_change.failed"
+private const val CHANGE_VETOED = "operator_change.vetoed"
 private const val KIND = "kind"
 private const val NAME_HELD = "an operator holds the email or display name"
 private val APPLIED_BY_WORKER = mapOf("applied_by" to "worker")
@@ -88,7 +89,7 @@ enum class ScheduledChangeOutcome {
 /**
  * The address is shown in full, so approvers see where the enrolment link of an added operator goes. [approversToAgree] is how many
  * approvers the change needs whatever the setting, as [OperatorChangesService.approveChange] counts them now. A scheduled change takes
- * effect at [effectiveAt], and a failed one says why in [failure].
+ * effect at [effectiveAt], a failed one says why in [failure], and a vetoed one who stopped it and why.
  */
 class OperatorChangeView(
     val id: UUID,
@@ -106,6 +107,9 @@ class OperatorChangeView(
     private val approversToAgree: Int,
     val effectiveAt: Instant? = null,
     val failure: String? = null,
+    val vetoedBy: UUID? = null,
+    val vetoedAt: Instant? = null,
+    val vetoReason: String? = null,
 ) {
     /** What the change needs now under a setting of [required] approvals. */
     fun requiredApprovals(required: Int): Int = maxOf(required, approversToAgree)
@@ -279,6 +283,30 @@ class OperatorChangesService(
         ip: String? = null,
     ) = decide(id, actor, ip, CHANGE_REJECTED) { operatorId, now -> reject(operatorId, reason, now) }
 
+    /**
+     * Any active operator but the target stops a scheduled change, at any hour, until `worker` applies it. The change's row is held, so
+     * of a veto and an apply one waits for the other and only the first wins: an apply that comes second finds the change no longer
+     * scheduled at its version and does nothing, and a veto that comes second is refused. The target is refused before the row is
+     * held: its session holds its own row, which an apply that holds the change waits for. The reason stays in the change, never in the
+     * journal.
+     */
+    fun vetoChange(
+        id: UUID,
+        reason: String,
+        actor: Actor.Operator,
+        ip: String? = null,
+    ) {
+        transaction.execute { dsl ->
+            val operatorId = actingOperator(dsl, actor)
+            if (findChange(dsl, id).targetOperatorId == operatorId) throw ForbiddenOperatorChange("The target of change $id cannot veto it")
+            val change = changes.lock(dsl, id) ?: throw OperatorChangeNotFound(id)
+            change.veto(operatorId, reason, clock.stored())
+            changes.saveVeto(dsl, change)
+            val details = mapOf(KIND to change.kind.name)
+            audit.recordChange(AuditRecord(actorOf(operatorId), CHANGE_VETOED, AuditTarget.operatorChange(id), ip, details))
+        }
+    }
+
     fun cancelChange(
         id: UUID,
         actor: Actor.Operator,
@@ -374,8 +402,8 @@ class OperatorChangesService(
     }
 
     /**
-     * Only an operator who can log in submits, approves, rejects or cancels, so a name of the CLI never counts as one. Its row stays
-     * held, so it is still active when the transaction commits.
+     * Only an operator who can log in submits, approves, rejects, cancels or vetoes, so a name of the CLI never counts as one. Its row
+     * stays held, so it is still active when the transaction commits.
      */
     private fun actingOperator(
         dsl: DSLContext,
@@ -711,5 +739,8 @@ class OperatorChangesService(
             approversToAgree(activeApprovers),
             effectiveAt,
             failure,
+            vetoedBy,
+            vetoedAt,
+            vetoReason,
         )
 }

@@ -61,6 +61,7 @@ export function createOpsClient(options: ClientOptions) {
     getOperatorChange: (id: string) => call<OpsOperatorChange>('GET', change(id)),
     approveOperatorChange: (id: string) => call<undefined>('POST', change(id, '/approve')),
     rejectOperatorChange: (id: string, reason: string) => call<undefined>('POST', change(id, '/reject'), { reason }),
+    vetoOperatorChange: (id: string, reason: string) => call<undefined>('POST', change(id, '/veto'), { reason }),
     cancelOperatorChange: (id: string) => call<undefined>('POST', change(id, '/cancel')),
 
     requestTenant: (body: OpsTenantRequestBody) => call<OpsCreated>('POST', '/api/requests/tenants', body),
