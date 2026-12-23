@@ -11,6 +11,8 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Record
 import org.jooq.impl.DSL
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -29,7 +31,10 @@ private val APPROVALS =
 internal class OperatorChanges {
     private val versioned = VersionedUpdate(OPERATOR_CHANGES, OPERATOR_CHANGES.ID, OPERATOR_CHANGES.VERSION)
 
-    /** False when a partial unique index refuses it: a pending change of the same target, address or display name exists. */
+    /**
+     * False when a partial unique index refuses it: a pending change of the same target, address or display name exists, or another
+     * grant of the approver flag waits.
+     */
     fun add(
         dsl: DSLContext,
         change: OperatorChange,
@@ -71,6 +76,43 @@ internal class OperatorChanges {
             else -> select(dsl, OPERATOR_CHANGES.ID.`in`(decided))
         }
     }
+
+    fun hasPending(
+        dsl: DSLContext,
+        operatorId: UUID,
+    ): Boolean =
+        dsl.fetchExists(
+            OPERATOR_CHANGES,
+            OPERATOR_CHANGES.TARGET_OPERATOR_ID.eq(operatorId),
+            OPERATOR_CHANGES.STATUS.eq(OperatorChangeStatus.PENDING.name),
+        )
+
+    /** Waiting grants other than [except], which the cap of approvers counts as approvers already. */
+    fun countPendingGrants(
+        dsl: DSLContext,
+        except: UUID?,
+    ): Int =
+        dsl.fetchCount(
+            OPERATOR_CHANGES,
+            OPERATOR_CHANGES.KIND.eq(OperatorChangeKind.GRANT_APPROVER.name),
+            OPERATOR_CHANGES.STATUS.eq(OperatorChangeStatus.PENDING.name),
+            except?.let { OPERATOR_CHANGES.ID.ne(it) } ?: DSL.noCondition(),
+        )
+
+    /** When the newest grant other than [except] applied, from which the cooldown of approvers counts. */
+    fun lastGrantApplied(
+        dsl: DSLContext,
+        except: UUID?,
+    ): Instant? =
+        dsl
+            .select(DSL.max(OPERATOR_CHANGES.DECIDED_AT))
+            .from(OPERATOR_CHANGES)
+            .where(
+                OPERATOR_CHANGES.KIND.eq(OperatorChangeKind.GRANT_APPROVER.name),
+                OPERATOR_CHANGES.STATUS.eq(OperatorChangeStatus.APPROVED.name),
+                except?.let { OPERATOR_CHANGES.ID.ne(it) } ?: DSL.noCondition(),
+            ).fetchOne(0, OffsetDateTime::class.java)
+            ?.toInstant()
 
     /**
      * Stores the change's newest approval, in place of a void earlier one by the same operator. The version moves first, so of two

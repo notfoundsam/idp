@@ -35,6 +35,8 @@ import java.util.UUID
 private const val ADDED = "operator.added"
 private const val REENROLLED = "operator.reenrolled"
 private const val REMOVED = "operator.removed"
+private const val APPROVER_GRANTED = "operator.approver_granted"
+private const val APPROVER_REVOKED = "operator.approver_revoked"
 private const val BREAK_GLASS_ADDED = "operator.break_glass_added"
 private const val BREAK_GLASS_REENROLLED = "operator.break_glass_reenrolled"
 private const val BREAK_GLASS_APPROVER_GRANTED = "operator.break_glass_approver_granted"
@@ -69,7 +71,10 @@ data class OperatorChangeApprovalView(
     val approvedAt: Instant,
 )
 
-/** The address is shown in full, so approvers see where the enrolment link of an added operator goes. */
+/**
+ * The address is shown in full, so approvers see where the enrolment link of an added operator goes. [approversToAgree] is how many
+ * approvers the change needs whatever the setting, as [OperatorChangesService.approveChange] counts them now.
+ */
 class OperatorChangeView(
     val id: UUID,
     val kind: String,
@@ -83,7 +88,11 @@ class OperatorChangeView(
     val decidedAt: Instant?,
     val reason: String?,
     val createdAt: Instant,
-)
+    private val approversToAgree: Int,
+) {
+    /** What the change needs now under a setting of [required] approvals. */
+    fun requiredApprovals(required: Int): Int = maxOf(required, approversToAgree)
+}
 
 /**
  * Who is an operator changes by an operator change, approved by active approvers other than its author and its target, or by the
@@ -138,35 +147,69 @@ class OperatorChangesService(
         }
 
     /**
+     * Only an active operator becomes an approver, while the cap of [grants] leaves room for it, the pending grant included, and the
+     * last grant applied is older than the cooldown. One grant waits at a time.
+     */
+    fun submitGrantApprover(
+        operatorId: UUID,
+        actor: Actor.Operator,
+        grants: ApproverGrants,
+        ip: String? = null,
+    ): UUID =
+        transaction.execute { dsl ->
+            val author = actingOperator(dsl, actor)
+            val target = targetable(dsl, operatorId, lock = false)
+            if (target.status != OperatorStatus.ACTIVE) throw ForbiddenOperatorChange("Only an active operator becomes an approver")
+            if (target.approver) throw ForbiddenOperatorChange("Operator $operatorId is an approver already")
+            val now = clock.stored()
+            ensureRoomForApprover(dsl, grants, except = null)
+            ensureCooledDown(dsl, grants, now, except = null)
+            submit(dsl, OperatorChange.grantApprover(author, operatorId, now), ip)
+        }
+
+    fun submitRevokeApprover(
+        operatorId: UUID,
+        actor: Actor.Operator,
+        ip: String? = null,
+    ): UUID =
+        transaction.execute { dsl ->
+            val author = actingOperator(dsl, actor)
+            if (!targetable(dsl, operatorId, lock = false).approver) throw ForbiddenOperatorChange("Operator $operatorId is no approver")
+            submit(dsl, OperatorChange.revokeApprover(author, operatorId, clock.stored()), ip)
+        }
+
+    /**
      * The [requiredApprovals]-th approval applies the change in the same transaction, so a change never holds enough approvals without
      * its effect. Only an active approver approves. An approval counts only while its operator is an active approver and made it after
      * `sessions_valid_after` and `approver_since`, so one made before a re-enrolment, a removal, a removed passkey or a lost flag stays
      * void, even once the operator enrols again, and that operator may approve anew. Each approval moves the version, so of two
      * operators approving at once one fails and tries again. The approver's row is held before the approval reads the clock, and a
      * re-enrolment or removal reads it only once it holds the target's row, so an approval is always older than the end of sessions
-     * that voids it.
+     * that voids it. A grant of the flag needs every other active approver as they are now, and [grants] still leaving room for it.
      */
     fun approveChange(
         id: UUID,
         actor: Actor.Operator,
         requiredApprovals: Int,
+        grants: ApproverGrants,
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
             val approver = approvingOperator(dsl, actor, id, ip)
             val change = findChange(dsl, id)
+            val required = change.requiredApprovals(requiredApprovals, operators.activeApprovers(dsl))
             val approvers = operators.findAll(dsl, change.approvals.map { it.operatorId })
             val counts = { approval: ChangeApproval -> approvers[approval.operatorId]?.countsApprovalAt(approval.approvedAt) == true }
-            val outcome = change.approve(approver, requiredApprovals, clock.stored(), counts)
+            val outcome = change.approve(approver, required, clock.stored(), counts)
             if (outcome.added) changes.addApproval(dsl, change) else changes.saveDecision(dsl, change)
             val details =
                 mapOf(
                     KIND to change.kind.name,
                     "approvals" to change.counted { it.operatorId == approver || counts(it) }.toString(),
-                    "required" to requiredApprovals.toString(),
+                    "required" to required.toString(),
                 )
             audit.recordChange(AuditRecord(actorOf(approver), CHANGE_APPROVED, AuditTarget.operatorChange(change.id), ip, details))
-            if (outcome.applies) apply(dsl, change, approver, ip)
+            if (outcome.applies) apply(dsl, change, approver, grants, ip)
         }
     }
 
@@ -184,7 +227,7 @@ class OperatorChangesService(
         ip: String? = null,
     ) = decide(id, actor, ip, CHANGE_CANCELLED) { operatorId, now -> cancel(operatorId, now) }
 
-    fun change(id: UUID): OperatorChangeView? = transaction.execute { dsl -> changes.find(dsl, id) }?.view()
+    fun change(id: UUID): OperatorChangeView? = transaction.execute { dsl -> changes.find(dsl, id)?.view(operators.activeApprovers(dsl)) }
 
     /** The newest first, up to the cap of the list, which never leaves out a pending change. */
     fun changes(status: String?): List<OperatorChangeView> {
@@ -192,7 +235,10 @@ class OperatorChangesService(
             status?.let { name ->
                 OperatorChangeStatus.entries.find { it.name == name } ?: throw InvalidOperatorChange("No change status '$name'")
             }
-        return transaction.execute { dsl -> changes.list(dsl, wanted) }.map { it.view() }
+        return transaction.execute { dsl ->
+            val approvers = operators.activeApprovers(dsl)
+            changes.list(dsl, wanted).map { it.view(approvers) }
+        }
     }
 
     /**
@@ -323,14 +369,23 @@ class OperatorChangesService(
         return operator
     }
 
-    /** The partial unique indexes keep one pending change per target, and one per address and display name of an added operator. */
+    /**
+     * The partial unique indexes keep one pending change per target, one per address and display name of an added operator, and one
+     * grant of the flag. The change that got in the way has committed once the insert gives way, so it is read here.
+     */
     private fun submit(
         dsl: DSLContext,
         change: OperatorChange,
         ip: String?,
     ): UUID {
         if (!changes.add(dsl, change)) {
-            throw change.targetOperatorId?.let(::PendingOperatorChangeExists) ?: OperatorNameTaken()
+            val target = change.targetOperatorId
+            throw when {
+                target != null && changes.hasPending(dsl, target) -> PendingOperatorChangeExists(target)
+                change.kind == OperatorChangeKind.GRANT_APPROVER -> PendingApproverGrantExists()
+                target != null -> PendingOperatorChangeExists(target)
+                else -> OperatorNameTaken()
+            }
         }
         val details = mapOf(KIND to change.kind.name) + targetDetails(change)
         audit.recordChange(AuditRecord(actorOf(change.author), CHANGE_SUBMITTED, AuditTarget.operatorChange(change.id), ip, details))
@@ -358,6 +413,7 @@ class OperatorChangesService(
         dsl: DSLContext,
         change: OperatorChange,
         approver: UUID,
+        grants: ApproverGrants,
         ip: String?,
     ) {
         val origin = mapOf("change_id" to change.id.toString(), "author" to change.author.toString())
@@ -380,13 +436,20 @@ class OperatorChangesService(
                     publishEnrolment(dsl, operator.id, operator.version)
                     operator.id to ADDED
                 }
-                OperatorChangeKind.REENROL -> stillTargetable(dsl, change).also { reenrol(dsl, it) } to REENROLLED
+                OperatorChangeKind.REENROL -> stillTargetable(dsl, change).id.also { reenrol(dsl, it) } to REENROLLED
                 OperatorChangeKind.REMOVE -> {
-                    val target = stillTargetable(dsl, change)
+                    val target = stillTargetable(dsl, change).id
                     passkeys.deleteOf(dsl, target)
                     enrolments.deleteOf(dsl, target)
                     operators.remove(dsl, target, clock.stored())
                     target to REMOVED
+                }
+                OperatorChangeKind.GRANT_APPROVER -> grantApprover(dsl, change, grants) to APPROVER_GRANTED
+                OperatorChangeKind.REVOKE_APPROVER -> {
+                    val target = stillTargetable(dsl, change)
+                    if (!target.approver) throw StaleOperatorChange(change.id, "the operator is no approver")
+                    operators.revokeApprover(dsl, target.id)
+                    target.id to APPROVER_REVOKED
                 }
             }
         audit.recordChange(AuditRecord(actorOf(approver), action, AuditTarget.operator(operatorId), ip, origin))
@@ -397,11 +460,51 @@ class OperatorChangesService(
     private fun stillTargetable(
         dsl: DSLContext,
         change: OperatorChange,
-    ): UUID {
-        val target = checkNotNull(change.targetOperatorId)
-        val operator = operators.lock(dsl, target)
+    ): Operator {
+        val operator = operators.lock(dsl, checkNotNull(change.targetOperatorId))
         if (operator == null || operator.status == OperatorStatus.REMOVED) throw StaleOperatorChange(change.id, "the operator is removed")
-        return target
+        return operator
+    }
+
+    /**
+     * The target's row is held before the advisory lock, in the order of [breakGlassGrantApprover], so the cap counts no grant of the
+     * break-glass that commits meanwhile. `approver_since` is the moment of the grant, so only approvals made after it count.
+     */
+    private fun grantApprover(
+        dsl: DSLContext,
+        change: OperatorChange,
+        grants: ApproverGrants,
+    ): UUID {
+        val target = stillTargetable(dsl, change)
+        if (target.status != OperatorStatus.ACTIVE) throw StaleOperatorChange(change.id, "the operator is not active")
+        if (target.approver) throw StaleOperatorChange(change.id, "the operator is an approver already")
+        operators.lockBreakGlass(dsl)
+        val now = clock.stored()
+        ensureRoomForApprover(dsl, grants, except = change.id)
+        ensureCooledDown(dsl, grants, now, except = change.id)
+        operators.grantApprover(dsl, target.id, now)
+        return target.id
+    }
+
+    /** Every approver who is not removed counts, and every grant that waits besides [except], as each would become one. */
+    private fun ensureRoomForApprover(
+        dsl: DSLContext,
+        grants: ApproverGrants,
+        except: UUID?,
+    ) {
+        if (operators.countApprovers(dsl) + changes.countPendingGrants(dsl, except) >= grants.maxApprovers) {
+            throw ApproverCapReached(grants.maxApprovers)
+        }
+    }
+
+    private fun ensureCooledDown(
+        dsl: DSLContext,
+        grants: ApproverGrants,
+        now: Instant,
+        except: UUID?,
+    ) {
+        val earliest = changes.lastGrantApplied(dsl, except)?.plus(grants.cooldown) ?: return
+        if (now < earliest) throw ApproverCooldown(earliest)
     }
 
     /**
@@ -439,7 +542,7 @@ class OperatorChangesService(
 
     private fun targetDetails(change: OperatorChange) = change.targetOperatorId?.let { mapOf("operator" to it.toString()) }.orEmpty()
 
-    private fun OperatorChange.view() =
+    private fun OperatorChange.view(activeApprovers: Set<UUID>) =
         OperatorChangeView(
             id,
             kind.name,
@@ -453,5 +556,6 @@ class OperatorChangesService(
             decidedAt,
             reason,
             createdAt,
+            approversToAgree(activeApprovers),
         )
 }

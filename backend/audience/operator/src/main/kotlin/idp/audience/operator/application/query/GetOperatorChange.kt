@@ -39,9 +39,9 @@ class OperatorChangeResponse(
     val createdAt: Instant,
 )
 
-/** [requiredApprovals] is the setting of now, not of the decision. */
+/** [required] is the setting of now, not of the decision, which a grant of the approver flag may raise. */
 internal fun OperatorChangeView.response(
-    requiredApprovals: Int,
+    required: Int,
     operators: OperatorDirectory,
 ) = OperatorChangeResponse(
     id,
@@ -56,7 +56,7 @@ internal fun OperatorChangeView.response(
     operators.counted(status, approvals, { it.operatorId.toString() }, { it.approvedAt }).map {
         ApprovalResponse(it.operatorId.toString(), operators.nameOf(it.operatorId.toString()), it.approvedAt)
     },
-    requiredApprovals,
+    requiredApprovals(required),
     decidedBy,
     decidedBy?.let { operators.nameOf(it.toString()) },
     decidedAt,

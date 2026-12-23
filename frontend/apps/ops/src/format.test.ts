@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { changeSubjectOf, requestSubjectOf } from './format'
+import { changeKindOf, changeSubjectOf, requestSubjectOf } from './format'
 import { changeOf, requestOf, TENANT_ID } from './testing'
 
 describe('the subject', () => {
@@ -15,5 +15,12 @@ describe('the subject', () => {
     expect(changeSubjectOf(changeOf({ operatorId: 'o1', operatorName: 'Olga', displayName: null }))).toBe('Olga')
     expect(changeSubjectOf(changeOf({ operatorId: 'o1', displayName: null }))).toBe('o1')
     expect(changeSubjectOf(changeOf({ displayName: null }))).toBe('—')
+  })
+})
+
+describe('the kind of a change', () => {
+  test('names the changes of approvers too', () => {
+    expect(changeKindOf('GRANT_APPROVER')).toBe('Make approver')
+    expect(changeKindOf('REVOKE_APPROVER')).toBe('Revoke approver')
   })
 })

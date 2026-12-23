@@ -1,6 +1,8 @@
 package idp.audience.operator.web
 
 import idp.audience.operator.application.OutsideWorkingHours
+import idp.operators.application.ApproverCapReached
+import idp.operators.application.ApproverCooldown
 import idp.operators.application.ApproverRequired
 import idp.operators.application.OperatorEmailDomainRefused
 import org.springframework.core.Ordered
@@ -27,4 +29,14 @@ class OperatorFailureAdvice {
         ResponseEntity
             .status(HttpStatus.CONFLICT)
             .body(mapOf("error" to "outside_working_hours", "nextOpening" to failure.nextOpening.toString()))
+
+    @ExceptionHandler
+    fun approverCapReached(failure: ApproverCapReached): ResponseEntity<Map<String, String>> =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(mapOf("error" to "approver_cap_reached"))
+
+    @ExceptionHandler
+    fun approverCooldown(failure: ApproverCooldown): ResponseEntity<Map<String, String>> =
+        ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(mapOf("error" to "approver_cooldown", "earliest" to failure.earliest.toString()))
 }

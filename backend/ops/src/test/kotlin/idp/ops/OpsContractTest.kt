@@ -145,6 +145,11 @@ class OpsContractTest :
             val id = idOf(api.post(changes, add).conforms("POST", changes))
             api.post(changes, add).conforms("POST", changes).status shouldBe 409
             api.post(changes, """{"kind":"ADD"}""").conforms("POST", changes).status shouldBe 422
+            api.post(changes, """{"kind":"GRANT_APPROVER"}""").conforms("POST", changes).status shouldBe 422
+            api
+                .post(changes, """{"kind":"REVOKE_APPROVER","operatorId":"${bystander.operator}"}""")
+                .conforms("POST", changes)
+                .status shouldBe 422
             api
                 .post(changes, """{"kind":"ADD","displayName":"Outsider","email":"outsider@other.example"}""")
                 .conforms("POST", changes)

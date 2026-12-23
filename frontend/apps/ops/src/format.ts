@@ -40,6 +40,8 @@ const CHANGE_KINDS = new Map<OpsOperatorChange['kind'], string>([
   ['ADD', 'Add operator'],
   ['REENROL', 'Re-enrol operator'],
   ['REMOVE', 'Remove operator'],
+  ['GRANT_APPROVER', 'Make approver'],
+  ['REVOKE_APPROVER', 'Revoke approver'],
 ])
 
 export const changeKindOf = (kind: OpsOperatorChange['kind']) => CHANGE_KINDS.get(kind) ?? kind

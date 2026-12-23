@@ -276,6 +276,17 @@ variable "ops_max_approvers" {
   }
 }
 
+variable "ops_approver_grant_cooldown" {
+  description = "How long after an operator change made someone an approver the next one may join, an ISO-8601 duration of days, hours, minutes and seconds such as P30D. OPS_APPROVER_GRANT_COOLDOWN of ops, the CLI and worker."
+  type        = string
+  default     = "P30D"
+
+  validation {
+    condition     = can(regex("^P([0-9]+D)?(T([0-9]+H)?([0-9]+M)?([0-9]+S)?)?$", var.ops_approver_grant_cooldown)) && !contains(["P", "PT"], var.ops_approver_grant_cooldown) && !endswith(var.ops_approver_grant_cooldown, "T")
+    error_message = "An ISO-8601 duration of whole days, hours, minutes and seconds, such as P30D or PT12H."
+  }
+}
+
 variable "ops_operator_email_domains" {
   description = "Domains an operator's email may be in, matched exactly, so a subdomain needs an entry of its own. OPS_OPERATOR_EMAIL_DOMAINS of ops, the CLI and worker."
   type        = list(string)

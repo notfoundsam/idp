@@ -34,6 +34,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -46,6 +47,18 @@ private const val WAIT_SECONDS = 30L
 private val CLI = Actor.Operator("arn:aws:sts::123456789012:assumed-role/idp-cli/0123456789abcdef")
 private val INVITATION: Duration = Duration.ofHours(72)
 private val DOMAINS = OperatorEmailDomains(listOf("ops.test"))
+
+/** Room for any number of approvers at any time, so only a test of the cap or the cooldown meets them. */
+private val OPEN = ApproverGrants(Int.MAX_VALUE, Duration.ZERO)
+private val MONTH: Duration = Duration.ofDays(30)
+
+/** An approval under settings that never refuse a grant. */
+private fun OperatorChangesService.approveChange(
+    id: UUID,
+    actor: Actor.Operator,
+    requiredApprovals: Int,
+    ip: String? = null,
+) = approveChange(id, actor, requiredApprovals, OPEN, ip)
 
 private class HookedAudit : AuditLog {
     val changes = CopyOnWriteArrayList<AuditRecord>()
@@ -185,6 +198,12 @@ private class Board {
     /** The service of a task whose `idp.ops.operator-email-domains` holds [domains]. */
     fun changesAllowing(vararg domains: String) =
         OperatorChangesService(transaction, audit, OutboxPublisher(clock), OperatorEmailDomains(domains.toList()), clock)
+
+    /** The service of a task whose clock stands at [instant], so a test reaches the edge of the cooldown to the microsecond. */
+    fun changesAt(instant: Instant) =
+        OperatorChangesService(transaction, audit, OutboxPublisher(clock), DOMAINS, java.time.Clock.fixed(instant, ZoneOffset.UTC))
+
+    fun isApprover(id: UUID): Boolean = approverSince(id) != null
 
     fun count(table: String): Int = sql.queryForObject("SELECT count(*) FROM platform.$table", Int::class.java)!!
 
@@ -800,6 +819,356 @@ class OperatorChangesTest :
 
                     shouldThrow<OperatorChangeNotFound> { changes.approveChange(unknown, active("ada").actor, 1) }.message shouldBe
                         "No operator change $unknown"
+                }
+            }
+        }
+
+        context("approver changes") {
+            test("a grant makes an active operator an approver from its last approval on, without ending its sessions, and records it") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val target = active("carol", approver = false)
+                    val sessionsValidAfter = timestamp("sessions_valid_after", target)
+                    clock.offset = Duration.ofMinutes(1)
+
+                    val id = changes.submitGrantApprover(target, author.actor, OPEN, IP)
+                    changes.change(id).shouldNotBeNull().run {
+                        kind shouldBe "GRANT_APPROVER"
+                        targetOperatorId shouldBe target
+                        requiredApprovals(1) shouldBe 1
+                    }
+                    isApprover(target) shouldBe false
+                    changes.approveChange(id, approver.actor, requiredApprovals = 1, IP)
+
+                    val change = changes.change(id).shouldNotBeNull()
+                    change.status shouldBe "APPROVED"
+                    approverSince(target).shouldNotBeNull().isBefore(change.decidedAt) shouldBe false
+                    timestamp("sessions_valid_after", target) shouldBe sessionsValidAfter
+                    ops.countsApproval("$target", clock.instant().plusSeconds(1)) shouldBe true
+                    records("operator_change.submitted").single().details shouldBe
+                        mapOf("kind" to "GRANT_APPROVER", "operator" to "$target")
+                    records("operator.approver_granted") shouldContainExactly
+                        listOf(
+                            AuditRecord(
+                                approver.actor,
+                                "operator.approver_granted",
+                                AuditTarget.operator(target),
+                                IP,
+                                mapOf("change_id" to "$id", "author" to "$author"),
+                            ),
+                        )
+                    records("operator_change.applied").single().details shouldBe mapOf("kind" to "GRANT_APPROVER", "operator" to "$target")
+                    events().shouldBeEmpty()
+                }
+            }
+
+            test("a grant needs every active approver but its author, with 3, 4 and 5 approvers alike") {
+                listOf(3, 4, 5).forEach { size ->
+                    Board().run {
+                        val all = approvers(*Array(size) { "approver$it" })
+                        val author = all.first()
+                        val others = all.drop(1)
+                        val target = active("target", approver = false)
+                        val id = changes.submitGrantApprover(target, author.actor, OPEN)
+
+                        others.dropLast(1).forEach { changes.approveChange(id, it.actor, requiredApprovals = 1) }
+                        changes.change(id).shouldNotBeNull().run {
+                            status shouldBe "PENDING"
+                            requiredApprovals(1) shouldBe size - 1
+                        }
+                        isApprover(target) shouldBe false
+                        changes.approveChange(id, others.last().actor, requiredApprovals = 1)
+
+                        changes.change(id).shouldNotBeNull().status shouldBe "APPROVED"
+                        isApprover(target) shouldBe true
+                        records("operator_change.approved").map { it.details["required"] }.toSet() shouldBe setOf("${size - 1}")
+                    }
+                }
+            }
+
+            test("an approver who stays away blocks a grant until it is no longer active, and an invited approver is not waited for") {
+                Board().run {
+                    val (author, bob, carol, absent) = approvers("ada", "bob", "carol", "dave")
+                    invited("erin").also(::makeApprover)
+                    val target = active("frank", approver = false)
+                    val id = changes.submitGrantApprover(target, author.actor, OPEN)
+
+                    changes.approveChange(id, bob.actor, requiredApprovals = 1)
+                    changes.approveChange(id, carol.actor, requiredApprovals = 1)
+                    changes.change(id).shouldNotBeNull().run {
+                        status shouldBe "PENDING"
+                        requiredApprovals(1) shouldBe 3
+                    }
+                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, carol.actor, requiredApprovals = 1) }
+
+                    removeDirectly(absent)
+                    changes.change(id).shouldNotBeNull().requiredApprovals(1) shouldBe 2
+                    changes.approveChange(id, carol.actor, requiredApprovals = 1)
+
+                    changes.change(id).shouldNotBeNull().status shouldBe "APPROVED"
+                    isApprover(target) shouldBe true
+                }
+            }
+
+            test("a grant never needs fewer approvals than the setting") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val target = active("carol", approver = false)
+                    val id = changes.submitGrantApprover(target, author.actor, OPEN)
+
+                    changes.change(id).shouldNotBeNull().requiredApprovals(3) shouldBe 3
+                    changes.approveChange(id, approver.actor, requiredApprovals = 3)
+
+                    changes.change(id).shouldNotBeNull().status shouldBe "PENDING"
+                    records("operator_change.approved").single().details["required"] shouldBe "3"
+                }
+            }
+
+            test("a revocation, a re-enrolment and a removal of an approver need N alone, however many approvers stay away") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob", "carol", "dave")
+                    val (revoked, reenrolled, removed) = approvers("erin", "frank", "grace")
+                    val sessionsValidAfter = timestamp("sessions_valid_after", revoked)
+                    clock.offset = Duration.ofMinutes(1)
+
+                    val revocation = changes.submitRevokeApprover(revoked, author.actor, IP)
+                    val reenrolment = changes.submitReenrol(reenrolled, author.actor)
+                    val removal = changes.submitRemove(removed, author.actor)
+                    listOf(revocation, reenrolment, removal).forEach { id ->
+                        changes.change(id).shouldNotBeNull().requiredApprovals(1) shouldBe 1
+                        changes.approveChange(id, approver.actor, requiredApprovals = 1, IP)
+                        changes.change(id).shouldNotBeNull().status shouldBe "APPROVED"
+                    }
+
+                    isApprover(revoked) shouldBe false
+                    status(revoked) shouldBe "ACTIVE"
+                    timestamp("sessions_valid_after", revoked) shouldBe sessionsValidAfter
+                    ops.countsApproval("$revoked", clock.instant().minusSeconds(1)) shouldBe false
+                    isApprover(reenrolled) shouldBe true
+                    isApprover(removed) shouldBe false
+                    records("operator.approver_revoked") shouldContainExactly
+                        listOf(
+                            AuditRecord(
+                                approver.actor,
+                                "operator.approver_revoked",
+                                AuditTarget.operator(revoked),
+                                IP,
+                                mapOf("change_id" to "$revocation", "author" to "$author"),
+                            ),
+                        )
+                }
+            }
+
+            test("a revoked approver's approval no longer counts, and one granted again approves anew") {
+                Board().run {
+                    val (author, first, second) = approvers("ada", "bob", "carol")
+                    val waiting = changes.submitAdd("Grace", "grace@ops.test", author.actor)
+                    changes.approveChange(waiting, first.actor, requiredApprovals = 2)
+                    clock.offset = Duration.ofMinutes(1)
+
+                    changes.approveChange(changes.submitRevokeApprover(first, author.actor), second.actor, requiredApprovals = 1)
+                    changes.breakGlassGrantApprover(first, CLI, requiredApprovals = 2, maxApprovers = 5)
+                    changes.approveChange(waiting, second.actor, requiredApprovals = 2)
+
+                    changes.change(waiting).shouldNotBeNull().status shouldBe "PENDING"
+                    clock.offset = Duration.ofMinutes(2)
+                    changes.approveChange(waiting, first.actor, requiredApprovals = 2)
+                    changes.change(waiting).shouldNotBeNull().status shouldBe "APPROVED"
+                }
+            }
+
+            test(
+                "a grant is for an active operator who is no approver, a revocation for an approver, neither for a removed or unknown one",
+            ) {
+                Board().run {
+                    val author = active("ada")
+                    val approver = active("bob")
+                    val invited = invited("carol")
+                    val operator = active("dave", approver = false)
+                    val removed = invited("erin").also(::removeDirectly)
+
+                    shouldThrow<ForbiddenOperatorChange> { changes.submitGrantApprover(invited, author.actor, OPEN) }.message shouldBe
+                        "Only an active operator becomes an approver"
+                    shouldThrow<ForbiddenOperatorChange> { changes.submitGrantApprover(approver, author.actor, OPEN) }.message shouldBe
+                        "Operator $approver is an approver already"
+                    shouldThrow<ForbiddenOperatorChange> { changes.submitRevokeApprover(operator, author.actor) }.message shouldBe
+                        "Operator $operator is no approver"
+                    shouldThrow<ForbiddenOperatorChange> { changes.submitGrantApprover(removed, author.actor, OPEN) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.submitRevokeApprover(removed, author.actor) }
+                    shouldThrow<OperatorNotFound> { changes.submitGrantApprover(UUID.randomUUID(), author.actor, OPEN) }
+                    shouldThrow<OperatorNotFound> { changes.submitRevokeApprover(UUID.randomUUID(), author.actor) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.submitGrantApprover(operator, CLI, OPEN) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.submitRevokeApprover(approver, CLI) }
+                    count("operator_changes") shouldBe 0
+                    records("operator_change.submitted").shouldBeEmpty()
+                }
+            }
+
+            test("one grant waits at a time, beside one change per target") {
+                Board().run {
+                    val author = active("ada")
+                    val (carol, dave, erin) = listOf("carol", "dave", "erin").map { active(it, approver = false) }
+                    val first = changes.submitGrantApprover(carol, author.actor, OPEN)
+
+                    shouldThrow<PendingApproverGrantExists> { changes.submitGrantApprover(dave, author.actor, OPEN) }
+                    shouldThrow<PendingOperatorChangeExists> { changes.submitRemove(carol, author.actor) }
+                    changes.submitRemove(erin, author.actor)
+                    shouldThrow<PendingOperatorChangeExists> { changes.submitGrantApprover(erin, author.actor, OPEN) }
+                    changes.cancelChange(first, author.actor)
+                    changes.submitGrantApprover(dave, author.actor, OPEN)
+                    count("operator_changes") shouldBe 3
+                }
+            }
+
+            test("two concurrent grants leave one") {
+                Board().run {
+                    val author = active("ada")
+                    val bob = active("bob", approver = false)
+                    val carol = active("carol", approver = false)
+                    holdUntilBothRecorded()
+
+                    val outcomes =
+                        race(
+                            { changes.submitGrantApprover(bob, author.actor, OPEN) },
+                            { changes.submitGrantApprover(carol, author.actor, OPEN) },
+                        )
+
+                    outcomes.count { it.isSuccess } shouldBe 1
+                    outcomes.mapNotNull { it.exceptionOrNull() }.single().shouldBeInstanceOf<PendingApproverGrantExists>()
+                }
+            }
+
+            test("the cap counts every approver not removed, an invited one too, and the grant that waits") {
+                Board().run {
+                    val author = active("ada")
+                    val invitedApprover = invited("bob").also(::makeApprover)
+                    val carol = active("carol", approver = false)
+                    val dave = active("dave", approver = false)
+                    val capped = ApproverGrants(3, Duration.ZERO)
+
+                    changes.submitGrantApprover(carol, author.actor, capped)
+                    shouldThrow<ApproverCapReached> { changes.submitGrantApprover(dave, author.actor, capped) }.message shouldBe
+                        "3 operators are approvers already, as many as idp.ops.max-approvers allows"
+                    removeDirectly(invitedApprover)
+                    shouldThrow<PendingApproverGrantExists> { changes.submitGrantApprover(dave, author.actor, capped) }
+                    count("operator_changes") shouldBe 1
+                }
+            }
+
+            test("the cap is checked again by the last approval, which rolls back") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val target = active("carol", approver = false)
+                    val id = changes.submitGrantApprover(target, author.actor, ApproverGrants(3, Duration.ZERO))
+                    invited("dave").also(::makeApprover)
+
+                    shouldThrow<ApproverCapReached> {
+                        changes.approveChange(id, approver.actor, requiredApprovals = 1, ApproverGrants(3, Duration.ZERO))
+                    }
+
+                    changes.change(id).shouldNotBeNull().run {
+                        status shouldBe "PENDING"
+                        approvals.shouldBeEmpty()
+                    }
+                    isApprover(target) shouldBe false
+                    records("operator.approver_granted").shouldBeEmpty()
+                    changes.approveChange(id, approver.actor, requiredApprovals = 1, ApproverGrants(4, Duration.ZERO))
+                    isApprover(target) shouldBe true
+                }
+            }
+
+            test("a new approver follows the last grant of a change only once the cooldown ran out, to the microsecond") {
+                Board().run {
+                    val (author, bob) = approvers("ada", "bob")
+                    val (carol, dave) = listOf("carol", "dave").map { active(it, approver = false) }
+                    val start = clock.instant().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.MICROS)
+                    val grants = ApproverGrants(10, MONTH)
+                    changesAt(start).run { approveChange(submitGrantApprover(carol, author.actor, grants), bob.actor, 1, grants) }
+                    val earliest = start.plus(MONTH)
+
+                    shouldThrow<ApproverCooldown> {
+                        changesAt(earliest.minusNanos(1_000)).submitGrantApprover(dave, author.actor, grants)
+                    }.earliest shouldBe earliest
+                    count("operator_changes") shouldBe 1
+
+                    val id = changesAt(earliest).submitGrantApprover(dave, author.actor, grants)
+                    changesAt(earliest).run {
+                        approveChange(id, bob.actor, 1, grants)
+                        approveChange(id, carol.actor, 1, grants)
+                    }
+                    isApprover(dave) shouldBe true
+                }
+            }
+
+            test("the cooldown is checked again by the last approval, under the setting of the approving task") {
+                Board().run {
+                    val (author, bob) = approvers("ada", "bob")
+                    val (carol, dave) = listOf("carol", "dave").map { active(it, approver = false) }
+                    val start = clock.instant().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.MICROS)
+                    changesAt(start).run { approveChange(submitGrantApprover(carol, author.actor, OPEN), bob.actor, 1, OPEN) }
+                    val later = changesAt(start.plus(Duration.ofDays(2)))
+                    val id = later.submitGrantApprover(dave, author.actor, ApproverGrants(10, Duration.ofDays(1)))
+                    later.approveChange(id, bob.actor, 1, OPEN)
+
+                    shouldThrow<ApproverCooldown> { later.approveChange(id, carol.actor, 1, ApproverGrants(10, MONTH)) }.earliest shouldBe
+                        start.plus(MONTH)
+
+                    changes.change(id).shouldNotBeNull().run {
+                        status shouldBe "PENDING"
+                        approvals.map { it.operatorId } shouldContainExactly listOf(bob)
+                    }
+                    isApprover(dave) shouldBe false
+                }
+            }
+
+            test("the cooldown counts neither a grant of the break-glass nor one that never applied") {
+                Board().run {
+                    val author = active("ada")
+                    val (carol, dave, erin) = listOf("carol", "dave", "erin").map { active(it, approver = false) }
+                    val grants = ApproverGrants(10, MONTH)
+                    changes.breakGlassGrantApprover(carol, CLI, requiredApprovals = 5, maxApprovers = 10)
+                    changes.cancelChange(changes.submitGrantApprover(dave, author.actor, grants), author.actor)
+
+                    changes.submitGrantApprover(erin, author.actor, grants)
+
+                    count("operator_changes") shouldBe 2
+                }
+            }
+
+            test(
+                "a grant whose target left, was re-enrolled or became an approver meanwhile is stale, as a revocation of one who lost the flag",
+            ) {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val (carol, dave, erin) = listOf("carol", "dave", "erin").map { active(it, approver = false) }
+
+                    val left = changes.submitGrantApprover(erin, author.actor, OPEN)
+                    removeDirectly(erin)
+                    shouldThrow<StaleOperatorChange> { changes.approveChange(left, approver.actor, 1) }.message shouldContain "removed"
+                    changes.cancelChange(left, author.actor)
+
+                    val reinvited = changes.submitGrantApprover(dave, author.actor, OPEN)
+                    sql.update(
+                        "UPDATE platform.operators SET status = 'INVITED', invited_until = ? WHERE id = ?",
+                        Timestamp.from(clock.instant().plus(INVITATION)),
+                        dave,
+                    )
+                    shouldThrow<StaleOperatorChange> { changes.approveChange(reinvited, approver.actor, 1) }.message shouldContain
+                        "not active"
+                    changes.cancelChange(reinvited, author.actor)
+
+                    val frank = active("frank")
+                    val revocation = changes.submitRevokeApprover(frank, author.actor)
+                    sql.update("UPDATE platform.operators SET approver = false, approver_since = NULL WHERE id = ?", frank)
+                    shouldThrow<StaleOperatorChange> { changes.approveChange(revocation, approver.actor, 1) }.message shouldContain
+                        "no approver"
+
+                    val granted = changes.submitGrantApprover(carol, author.actor, OPEN)
+                    changes.breakGlassGrantApprover(carol, CLI, requiredApprovals = 5, maxApprovers = 10)
+                    shouldThrow<StaleOperatorChange> { changes.approveChange(granted, approver.actor, 1) }.message shouldContain
+                        "an approver already"
+                    records("operator.approver_granted").shouldBeEmpty()
+                    records("operator.approver_revoked").shouldBeEmpty()
                 }
             }
         }

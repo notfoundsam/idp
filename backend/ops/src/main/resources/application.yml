@@ -38,6 +38,9 @@ idp:
     required-approvals: ${OPS_REQUIRED_APPROVALS:1}
     # The most operators who are approvers at once, invited ones included. At least required-approvals + 1, or ops does not start.
     max-approvers: ${OPS_MAX_APPROVERS:5}
+    # How long after an operator change made someone an approver the next one may join, so a colluding quorum cannot fill the set
+    # at once. The break-glass grant does not count. An ISO-8601 duration, not negative.
+    approver-grant-cooldown: ${OPS_APPROVER_GRANT_COOLDOWN:P30D}
     # The name of the environment on the banner of every page, so an operator never takes production for staging. Required outside
     # the local profile, which falls back to `local`.
     environment-label: ${OPS_ENVIRONMENT_LABEL:}

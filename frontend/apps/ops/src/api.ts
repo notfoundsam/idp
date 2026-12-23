@@ -110,6 +110,12 @@ export function problemOf(error: unknown, action: Action): string {
   if (error.status === 409 && error.error === 'outside_working_hours') {
     return 'ops takes requests and approvals only inside the working hours. Try again once they open.'
   }
+  if (error.status === 409 && error.error === 'approver_cap_reached') {
+    return 'ops has as many approvers as it allows, a waiting one included. Revoke an approver first.'
+  }
+  if (error.status === 409 && error.error === 'approver_cooldown') {
+    return 'A new approver joined too recently. ops takes the next one only once the waiting time since the last one ran out.'
+  }
   if (error.status === 422) return BROKEN_RULE.get(action) ?? 'ops refused this.'
   if (error.status === 401) return 'The session ended. Try again.'
   if (error.status === 409) return 'Someone changed this first, or it no longer applies. Reload the page and look again.'

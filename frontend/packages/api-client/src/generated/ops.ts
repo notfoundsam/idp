@@ -198,7 +198,7 @@ export interface paths {
         put?: never;
         /**
          * Ask to add an operator, re-enrol one who lost their passkeys, or remove one
-         * @description Nothing changes until the last approval by operators other than the author and the target. An added or re-enrolled operator then gets an enrolment link by email, valid for 72 hours, so the author never sees it. A re-enrolment or a removal takes the passkeys of the operator and ends its sessions. One change waits per operator, and one per email or display name to add.
+         * @description Nothing changes until the last approval by approvers other than the author and the target. An added or re-enrolled operator then gets an enrolment link by email, valid for 72 hours, so the author never sees it. A re-enrolment or a removal takes the passkeys of the operator and ends its sessions. `GRANT_APPROVER` makes an active operator an approver, within the cap of approvers of `ops`, which counts every approver not removed and the grant that waits, and only once the cooldown since the last grant that applied ran out. `REVOKE_APPROVER` takes the flag and keeps the operator logged in. One change waits per operator, one per email or display name to add, and one `GRANT_APPROVER` at a time.
          */
         post: operations["submitOperatorChange"];
         delete?: never;
@@ -239,7 +239,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a waiting operator change
-         * @description Each approver but the author and the target approves once, as for a tenant request. An approval counts while its operator is an active approver who approved after becoming one. The approval that reaches the number the `ops` setting asks for now applies the change at once. Of two operators approving at the same moment one gets 409 and tries again.
+         * @description Each approver but the author and the target approves once, as for a tenant request. An approval counts while its operator is an active approver who approved after becoming one. The approval that reaches the number the change needs now applies the change at once; a `GRANT_APPROVER` checks the cap and the cooldown of approvers again. Of two operators approving at the same moment one gets 409 and tries again.
          */
         post: operations["approveOperatorChange"];
         delete?: never;
@@ -616,6 +616,16 @@ export interface components {
             /** Format: date-time */
             nextOpening: string;
         };
+        ApproverCapReachedError: {
+            /** @enum {string} */
+            error: "approver_cap_reached";
+        };
+        ApproverCooldownError: {
+            /** @enum {string} */
+            error: "approver_cooldown";
+            /** Format: date-time */
+            earliest: string;
+        };
         ApproverRequiredError: {
             /** @enum {string} */
             error: "approver_required";
@@ -691,7 +701,7 @@ export interface components {
             email?: string | null;
             /**
              * Format: uuid
-             * @description Required for `REENROL` and `REMOVE`
+             * @description Required for every kind but `ADD`
              */
             operatorId?: string | null;
         };
@@ -700,7 +710,7 @@ export interface components {
             id: string;
         };
         /** @enum {string} */
-        OperatorChangeKind: "ADD" | "REENROL" | "REMOVE";
+        OperatorChangeKind: "ADD" | "REENROL" | "REMOVE" | "GRANT_APPROVER" | "REVOKE_APPROVER";
         /** @enum {string} */
         OperatorChangeStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
         OperatorChangeList: {
@@ -716,7 +726,7 @@ export interface components {
             authorName: string | null;
             /**
              * Format: uuid
-             * @description The operator a `REENROL` or a `REMOVE` targets
+             * @description The operator every kind but `ADD` targets
              */
             operatorId: string | null;
             operatorName: string | null;
@@ -726,7 +736,7 @@ export interface components {
             email: string | null;
             /** @description While it waits, only the approvals that count, by operators still active. Once decided, every approval */
             approvals: components["schemas"]["Approval"][];
-            /** @description The approvals the setting of `ops` asks for now, not when the change was decided */
+            /** @description The approvals the change needs now, not when it was decided: the setting of `ops`, or for a `GRANT_APPROVER` every active approver but its author and its target if they are more */
             requiredApprovals: number;
             /** Format: uuid */
             decidedBy: string | null;
@@ -935,20 +945,20 @@ export interface components {
                 "application/json": components["schemas"]["ReauthenticationRequired"];
             };
         };
-        /** @description Someone changed the same change first, or a concurrent change of the operators got in the way, so the action can be repeated; another change of the operator waits; an operator or a waiting change holds the email or the display name; or what the change asks for no longer applies, as when its operator was removed or the name was taken in between, so it has to be rejected or cancelled */
+        /** @description Someone changed the same change first, or a concurrent change of the operators got in the way, so the action can be repeated; another change of the operator or another `GRANT_APPROVER` waits; an operator or a waiting change holds the email or the display name; or what the change asks for no longer applies, as when its operator was removed, the name was taken or the operator became an approver in between, so it has to be rejected or cancelled */
         OperatorConflict: {
             headers: {
                 [name: string]: unknown;
             };
             content?: never;
         };
-        /** @description As `OperatorConflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in the body */
+        /** @description As `OperatorConflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in the body; or a `GRANT_APPROVER` would pass the cap of approvers, with `approver_cap_reached`; or the last grant that applied is younger than the cooldown of approvers, with `approver_cooldown` and the earliest moment of the next grant */
         OperatorChangeConflict: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
-                "application/json": components["schemas"]["OutsideWorkingHoursError"];
+                "application/json": components["schemas"]["OutsideWorkingHoursError"] | components["schemas"]["ApproverCapReachedError"] | components["schemas"]["ApproverCooldownError"];
             };
         };
         /** @description The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid */

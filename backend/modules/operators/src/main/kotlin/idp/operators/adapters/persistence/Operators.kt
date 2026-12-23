@@ -146,6 +146,16 @@ internal class Operators {
     fun countApprovers(dsl: DSLContext): Int =
         dsl.fetchCount(OPERATORS, OPERATORS.APPROVER.isTrue, OPERATORS.STATUS.ne(OperatorStatus.REMOVED.name))
 
+    /** The approvers who can log in and approve now. */
+    fun activeApprovers(dsl: DSLContext): Set<UUID> =
+        dsl
+            .select(OPERATORS.ID)
+            .from(OPERATORS)
+            .where(OPERATORS.APPROVER.isTrue, OPERATORS.STATUS.eq(OperatorStatus.ACTIVE.name))
+            .fetchSet(OPERATORS.ID)
+            .filterNotNull()
+            .toSet()
+
     /** Only approvals made after [now] count for the operator. */
     fun grantApprover(
         dsl: DSLContext,
@@ -156,6 +166,20 @@ internal class Operators {
             .update(OPERATORS)
             .set(OPERATORS.APPROVER, true)
             .set(OPERATORS.APPROVER_SINCE, now.atOffset(ZoneOffset.UTC))
+            .set(OPERATORS.VERSION, OPERATORS.VERSION.plus(1))
+            .where(OPERATORS.ID.eq(id))
+            .execute()
+    }
+
+    /** Every approval of the operator goes void with `approver_since`. Its sessions stay: it remains an operator. */
+    fun revokeApprover(
+        dsl: DSLContext,
+        id: UUID,
+    ) {
+        dsl
+            .update(OPERATORS)
+            .set(OPERATORS.APPROVER, false)
+            .setNull(OPERATORS.APPROVER_SINCE)
             .set(OPERATORS.VERSION, OPERATORS.VERSION.plus(1))
             .where(OPERATORS.ID.eq(id))
             .execute()

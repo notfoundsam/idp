@@ -32,6 +32,8 @@ enum class OperatorChangeKind {
     ADD,
     REENROL,
     REMOVE,
+    GRANT_APPROVER,
+    REVOKE_APPROVER,
 }
 
 enum class OperatorChangeStatus {
@@ -118,6 +120,22 @@ internal class OperatorChange(
 
     fun counted(counts: (ChangeApproval) -> Boolean): Int = approved.count(counts)
 
+    /**
+     * A change needs [required] approvals, or more if [approversToAgree] says so. Taking the flag, by revoking, re-enrolling or removing,
+     * needs [required] alone, or one colluding approver could keep another in place forever.
+     */
+    fun requiredApprovals(
+        required: Int,
+        activeApprovers: Collection<UUID>,
+    ): Int = maxOf(required, approversToAgree(activeApprovers))
+
+    /**
+     * Whose approval a change needs whatever the setting: for a new approver every active approver but the author and the target, so
+     * one who stays away blocks it and a quorum cannot fill the set with its own. For any other change nobody in particular.
+     */
+    fun approversToAgree(activeApprovers: Collection<UUID>): Int =
+        if (kind == OperatorChangeKind.GRANT_APPROVER) activeApprovers.count { it != author && it != targetOperatorId } else 0
+
     /** The target may not reject either: it could otherwise keep its own removal off forever. */
     fun reject(
         operatorId: UUID,
@@ -184,6 +202,18 @@ internal class OperatorChange(
             operatorId: UUID,
             now: Instant,
         ) = pending(OperatorChangeKind.REMOVE, author, operatorId, null, null, now)
+
+        fun grantApprover(
+            author: UUID,
+            operatorId: UUID,
+            now: Instant,
+        ) = pending(OperatorChangeKind.GRANT_APPROVER, author, operatorId, null, null, now)
+
+        fun revokeApprover(
+            author: UUID,
+            operatorId: UUID,
+            now: Instant,
+        ) = pending(OperatorChangeKind.REVOKE_APPROVER, author, operatorId, null, null, now)
 
         private fun pending(
             kind: OperatorChangeKind,

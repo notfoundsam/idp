@@ -81,6 +81,12 @@ variable "ops_max_approvers" {
   default     = 5
 }
 
+variable "ops_approver_grant_cooldown" {
+  description = "How long after an operator change made someone an approver the next one may join, such as P30D, so a colluding quorum cannot fill the set of approvers at once."
+  type        = string
+  default     = "P30D"
+}
+
 variable "ops_operator_email_domains" {
   description = "Domains of the company's mailboxes. An operator's email must be in one of them, matched exactly, so an enrolment link never leaves the company."
   type        = list(string)

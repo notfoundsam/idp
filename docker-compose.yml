@@ -297,6 +297,8 @@ services:
       OPS_OPERATOR_EMAIL_DOMAINS: ops.test
       # Room for every operator that local-operators makes an approver: the local scripts, e2e and the dev-tools README.
       OPS_MAX_APPROVERS: "10"
+      # A new approver may follow the last one at once, so a local test grants as many as it needs.
+      OPS_APPROVER_GRANT_COOLDOWN: PT0S
       # Open all day, every day, so a local change never waits for an hour of the day.
       OPS_WORKING_HOURS_ZONE: UTC
       OPS_WORKING_HOURS_START: "00:00"

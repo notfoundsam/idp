@@ -136,6 +136,7 @@ class OpsEnvironment {
             "--OPENBAO_ADDRESS=${TestOpenBao.address}",
             "--OPENBAO_TOKEN=$encryptOnly",
             "--OPS_OPERATOR_EMAIL_DOMAINS=$OPERATOR_DOMAIN",
+            "--OPS_APPROVER_GRANT_COOLDOWN=P30D",
             *ALWAYS_OPEN,
         )
 

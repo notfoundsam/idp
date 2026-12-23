@@ -727,6 +727,61 @@ run "a_fraction_of_an_approver_refused" {
   expect_failures = [var.ops_max_approvers]
 }
 
+run "ops_the_cli_and_worker_wait_thirty_days_between_new_approvers_by_default" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_APPROVER_GRANT_COOLDOWN", value = "P30D" })
+    ])
+    error_message = "ops, the CLI or worker does not wait 30 days between new approvers when the root sets nothing."
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["app", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_APPROVER_GRANT_COOLDOWN")
+    ])
+    error_message = "A task other than ops, the CLI and worker gets the cooldown of approvers."
+  }
+}
+
+run "ops_the_cli_and_worker_take_the_cooldown_of_the_root" {
+  command = plan
+
+  variables {
+    ops_approver_grant_cooldown = "P7DT12H"
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_APPROVER_GRANT_COOLDOWN", value = "P7DT12H" })
+    ])
+    error_message = "ops, the CLI or worker does not take the cooldown of approvers that the root sets."
+  }
+}
+
+run "a_cooldown_that_is_no_duration_refused" {
+  command = plan
+
+  variables {
+    ops_approver_grant_cooldown = "30 days"
+  }
+
+  expect_failures = [var.ops_approver_grant_cooldown]
+}
+
+run "a_cooldown_without_a_value_refused" {
+  command = plan
+
+  variables {
+    ops_approver_grant_cooldown = "PT"
+  }
+
+  expect_failures = [var.ops_approver_grant_cooldown]
+}
+
 run "ops_runs_alone_in_its_task_and_shows_the_name_of_the_environment" {
   command = plan
 

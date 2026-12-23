@@ -159,6 +159,24 @@ class OpsApplicationTest :
             runApplication<OpsApplication>(*arguments, "--OPS_REQUIRED_APPROVALS=3", "--OPS_MAX_APPROVERS=4").close()
         }
 
+        "neither ops nor the CLI starts with a negative cooldown of approvers" {
+            val service =
+                shouldThrow<Exception> { runApplication<OpsApplication>(*replaced(arguments, "--OPS_APPROVER_GRANT_COOLDOWN=-P1D")) }
+            val cli =
+                shouldThrow<Exception> {
+                    runCli(
+                        listOf("requests"),
+                        *replaced(environment.settings, "--OPS_APPROVER_GRANT_COOLDOWN=-PT1S"),
+                        "--spring.profiles.active=local",
+                    )
+                }
+
+            listOf(service, cli).forEach {
+                NestedExceptionUtils.getMostSpecificCause(it).message.shouldNotBeNull() shouldContain
+                    "idp.ops.approver-grant-cooldown must not be negative"
+            }
+        }
+
         fun withoutDomains(settings: Array<String>) = settings.filterNot { it.startsWith("--OPS_OPERATOR_EMAIL_DOMAINS=") }.toTypedArray()
 
         "neither ops nor the CLI starts without the corporate domains of operators" {
@@ -245,10 +263,13 @@ class OpsApplicationTest :
             runCli(listOf(KMS_CHECK), *environment.settings, "--KMS_AWS_REGION=eu-central-1") shouldBe 0
         }
 
-        "one approval and five approvers are the default" {
+        "one approval, five approvers and a cooldown of 30 days are the default" {
             runApplication<OpsApplication>(*arguments).use { context ->
                 context.environment.getProperty("idp.ops.required-approvals") shouldBe "1"
                 context.environment.getProperty("idp.ops.max-approvers") shouldBe "5"
+            }
+            runApplication<OpsApplication>(*arguments.filterNot { it.startsWith("--OPS_APPROVER_GRANT_COOLDOWN=") }.toTypedArray()).use {
+                it.environment.getProperty("idp.ops.approver-grant-cooldown") shouldBe "P30D"
             }
         }
 

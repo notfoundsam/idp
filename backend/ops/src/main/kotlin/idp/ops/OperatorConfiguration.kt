@@ -40,6 +40,7 @@ import idp.audience.operator.web.OperatorSessions
 import idp.audience.operator.web.RequestOpsController
 import idp.audience.operator.web.SessionOpsController
 import idp.audience.operator.web.TenantOpsController
+import idp.operators.application.ApproverGrants
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
@@ -68,6 +69,7 @@ import java.time.Duration
 class OperatorConfiguration(
     @Value("\${idp.ops.required-approvals}") count: Int,
     @Value("\${idp.ops.max-approvers}") max: Int,
+    @Value("\${idp.ops.approver-grant-cooldown}") grantCooldown: Duration,
 ) {
     /** Below one a request would apply without any approval but its author's submission. */
     private val requiredApprovals = count.also { require(it >= 1) { "idp.ops.required-approvals must be at least 1, not $it" } }
@@ -79,6 +81,8 @@ class OperatorConfiguration(
                 "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1, ${requiredApprovals + 1}, not $it"
             }
         }
+
+    private val grants = ApproverGrants(maxApprovers, grantCooldown)
 
     /** The credentials allow `Encrypt` alone, so `FieldCipher` here can store a contact and never read one. */
     @Bean
@@ -261,7 +265,7 @@ class OperatorConfiguration(
         operators: OperatorsService,
         hours: WorkingHours,
         clock: Clock,
-    ) = SubmitOperatorChangeHandler(changes, operators, hours, clock)
+    ) = SubmitOperatorChangeHandler(changes, operators, grants, hours, clock)
 
     @Bean
     fun approveOperatorChangeHandler(
@@ -269,7 +273,7 @@ class OperatorConfiguration(
         operators: OperatorsService,
         hours: WorkingHours,
         clock: Clock,
-    ) = ApproveOperatorChangeHandler(changes, operators, requiredApprovals, hours, clock)
+    ) = ApproveOperatorChangeHandler(changes, operators, requiredApprovals, grants, hours, clock)
 
     @Bean
     fun rejectOperatorChangeHandler(

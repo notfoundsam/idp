@@ -243,10 +243,10 @@ CREATE TABLE operator_enrolments (
 
 CREATE INDEX operator_enrolments_operator_id ON operator_enrolments (operator_id);
 
--- A change of who is an operator applies only after approvals by operators other than its author and its target.
+-- A change of who is an operator or an approver applies only after approvals by approvers other than its author and its target.
 CREATE TABLE operator_changes (
     id                 uuid PRIMARY KEY,
-    kind               text        NOT NULL CHECK (kind IN ('ADD', 'REENROL', 'REMOVE')),
+    kind               text        NOT NULL CHECK (kind IN ('ADD', 'REENROL', 'REMOVE', 'GRANT_APPROVER', 'REVOKE_APPROVER')),
     target_operator_id uuid REFERENCES operators (id),
     display_name       text,
     email              text,
@@ -269,6 +269,9 @@ CREATE UNIQUE INDEX operator_changes_pending_email ON operator_changes (lower(em
     WHERE kind = 'ADD' AND status = 'PENDING';
 CREATE UNIQUE INDEX operator_changes_pending_display_name ON operator_changes (lower(display_name))
     WHERE kind = 'ADD' AND status = 'PENDING';
+-- One new approver at a time, so the cap of approvers never has to weigh two grants against each other.
+CREATE UNIQUE INDEX operator_changes_pending_grant ON operator_changes (kind)
+    WHERE kind = 'GRANT_APPROVER' AND status = 'PENDING';
 
 CREATE TABLE operator_change_approvals (
     change_id   uuid        NOT NULL REFERENCES operator_changes (id),
