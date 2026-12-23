@@ -3,30 +3,72 @@ import { registerPasskey, signInWithPasskey } from '@idp/ui'
 
 const LABEL_LENGTH = 80
 
-/** The passkey ceremonies of `ops` over its client, with the credentials of the browser, or none where it has no passkeys. */
-export function createOps(client: OpsClient, credentials: CredentialsContainer | null) {
+const labelOf = (label: string) => {
+  const trimmed = label.trim().slice(0, LABEL_LENGTH)
+  return trimmed === '' ? null : trimmed
+}
+
+/**
+ * The passkey ceremonies of `ops` over its client, with the credentials of the browser, or none where it has no passkeys. Every call
+ * that meets an ended session tells the listeners of [onSessionEnded], so the page shows the login whichever call met it.
+ */
+export function createOps(raw: OpsClient, credentials: CredentialsContainer | null) {
+  const ended = new Set<() => void>()
+  const client = new Proxy(raw, {
+    get(target, name, receiver) {
+      const operation: unknown = Reflect.get(target, name, receiver)
+      if (typeof operation !== 'function') return operation
+      return async (...args: unknown[]) => {
+        try {
+          return await operation(...args)
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) for (const listener of ended) listener()
+          throw error
+        }
+      }
+    },
+  })
+
   function passkeys(): CredentialsContainer {
     if (credentials === null) throw new PasskeysUnsupported()
     return credentials
+  }
+
+  async function logIn(): Promise<OpsSession> {
+    const credentials = passkeys()
+    return client.login(await signInWithPasskey(credentials, await client.loginOptions()))
   }
 
   return {
     client,
     supportsPasskeys: credentials !== null,
 
-    /** Usernameless: the browser offers the passkeys it holds for the host of `ops`. */
-    async logIn(): Promise<OpsSession> {
-      const credentials = passkeys()
-      return client.login(await signInWithPasskey(credentials, await client.loginOptions()))
+    onSessionEnded(listener: () => void): () => void {
+      ended.add(listener)
+      return () => ended.delete(listener)
     },
+
+    /** Usernameless: the browser offers the passkeys it holds for the host of `ops`. */
+    logIn,
 
     /** The passkey is named after the address of the operator, which the options carry, and labelled with [label] if one is given. */
     async enrol(token: string, label: string): Promise<void> {
       const credentials = passkeys()
       const options = await client.enrolmentOptions(token)
       const attestation = await registerPasskey(credentials, options, options.name)
-      const trimmed = label.trim().slice(0, LABEL_LENGTH)
-      await client.enrol({ token, ...attestation, label: trimmed === '' ? null : trimmed })
+      await client.enrol({ token, ...attestation, label: labelOf(label) })
+    },
+
+    /**
+     * A new passkey needs a login at most 10 minutes old, so the operator first answers a login again in the same session, the
+     * step-up, and only then creates the passkey.
+     */
+    async addPasskey(label: string): Promise<void> {
+      const credentials = passkeys()
+      await logIn()
+      const options = await client.ownPasskeyOptions()
+      const attestation = await registerPasskey(credentials, options, options.name)
+      await client.addOwnPasskey({ ...attestation, label: labelOf(label) })
     },
   }
 }
@@ -40,18 +82,29 @@ export class PasskeysUnsupported extends Error {
   }
 }
 
-export type Action = 'login' | 'enrol'
+export type Action = 'load' | 'login' | 'enrol' | 'passkey' | 'decide' | 'submit' | 'tenant'
 
-/** What a failed login or enrolment means to the operator. */
+/** What a refusal of 422 means for each action, the rules of `contracts/openapi/ops.yaml`. */
+const BROKEN_RULE = new Map<Action, string>([
+  ['login', 'This passkey does not log in to ops. Use a passkey of an operator who can log in.'],
+  ['enrol', 'This link no longer works. It was used already, or it expired. Ask for a new enrolment.'],
+  ['passkey', 'ops refused the passkey: it is registered already, or it is your last one.'],
+  ['decide', 'ops refused this: you are its author or its target, you approved it already, or it is decided already.'],
+  ['submit', 'ops refused this request. Check the fields: a value is invalid, taken or not allowed for this plan.'],
+  ['tenant', 'ops refused this: the tenant is not in a state that allows it.'],
+])
+
+/** What a failed action means to the operator. */
 export function problemOf(error: unknown, action: Action): string {
   if (error instanceof PasskeysUnsupported) return 'This browser has no passkeys. Use a browser that supports them.'
   if (error instanceof DOMException) return 'The passkey was not used. Try again.'
   if (!(error instanceof ApiError)) return 'ops cannot be reached. Check the connection and try again.'
-  if (error.status === 422) {
-    return action === 'login'
-      ? 'This passkey does not log in to ops. Use a passkey of an operator who can log in.'
-      : 'This link no longer works. It was used already, or it expired. Ask for a new enrolment.'
-  }
+  if (error.status === 422) return BROKEN_RULE.get(action) ?? 'ops refused this.'
   if (error.status === 401) return 'The session ended. Try again.'
+  if (error.status === 409) return 'Someone changed this first, or it no longer applies. Reload the page and look again.'
+  if (error.status === 404) return 'It no longer exists. Reload the page.'
+  if (error.status === 400) return 'ops does not take a value of the form. Check it and try again.'
+  if (error.status === 403 && error.error === 'reauthentication_required') return 'Log in with your passkey again, then repeat.'
+  if (error.status === 403) return 'ops refused this action. Reload the page and try again.'
   return 'Something went wrong. Try again.'
 }

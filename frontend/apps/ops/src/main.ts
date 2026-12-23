@@ -3,17 +3,22 @@ import './theme.css'
 import { createOpsClient } from '@idp/api-client'
 import { passkeysSupported } from '@idp/ui'
 import { createApp } from 'vue'
-import { pageAt, takeToken } from './address'
+import { createWebHistory } from 'vue-router'
+import { takeToken } from './address'
 import { createOps } from './api'
 import App from './App.vue'
 import { englishOnly } from './i18n'
+import { createOpsRouter } from './router'
 
 const token = takeToken(window)
+const router = createOpsRouter(createWebHistory('/'))
 
-createApp(App, {
+const app = createApp(App, {
   ops: createOps(createOpsClient({ version: __APP_VERSION__ }), passkeysSupported(window) ? window.navigator.credentials : null),
-  page: pageAt(window.location.pathname),
   token,
 })
+  .use(router)
   .use(englishOnly())
-  .mount('#app')
+
+// The app decides between the enrolment and the login by the route, so it mounts once the first route is resolved.
+void router.isReady().then(() => app.mount('#app'))

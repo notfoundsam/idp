@@ -1,11 +1,5 @@
+/** `ops` serves this app at every path outside `/api/`, and the mailed link leads here. */
 export const ENROL_PATH = '/enrol'
-
-export type Page = 'home' | 'enrol'
-
-/** `ops` serves this app at every path outside `/api/`, and the mailed link leads to [ENROL_PATH]. */
-export function pageAt(pathname: string): Page {
-  return pathname === ENROL_PATH ? 'enrol' : 'home'
-}
 
 export interface Address {
   location: { hash: string; pathname: string; search: string }

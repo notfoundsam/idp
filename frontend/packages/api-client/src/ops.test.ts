@@ -66,4 +66,74 @@ describe('the client of ops', () => {
     const { client } = recording(() => new Response(null, { status: 401 }))
     await expect(client.getSession()).rejects.toEqual(new ApiError(401, null))
   })
+
+  test('each operation of the pages calls its path of the contract', async () => {
+    const { client, sent } = recording(() => new Response(null, { status: 204 }))
+    const id = '7c1f'
+    await client.listOwnPasskeys()
+    await client.ownPasskeyOptions()
+    await client.addOwnPasskey({ attestationObject: 'o', clientDataJson: 'j', label: null })
+    await client.removeOwnPasskey(id)
+    await client.listOperators()
+    await client.listOperatorChanges()
+    await client.listOperatorChanges('PENDING')
+    await client.submitOperatorChange({ kind: 'REMOVE', operatorId: id })
+    await client.getOperatorChange(id)
+    await client.approveOperatorChange(id)
+    await client.rejectOperatorChange(id, 'not ours')
+    await client.cancelOperatorChange(id)
+    await client.requestTenant({ companyName: 'Acme', contact: 'a@acme.test', plan: 'FREE' })
+    await client.requestTenantEntitlements(id, { plan: 'HUB', grants: [], overrides: {} })
+    await client.requestAdminReinvite(id, 'a@acme.test')
+    await client.listRequests()
+    await client.listRequests('APPROVED')
+    await client.getRequest(id)
+    await client.approveRequest(id)
+    await client.rejectRequest(id, 'unknown customer')
+    await client.cancelRequest(id)
+    await client.getTenant(id)
+    await client.suspendTenant(id)
+    await client.resumeTenant(id)
+    await client.offboardTenant(id)
+    await client.cancelOffboarding(id)
+    expect(sent.map((it) => `${it.init.method} ${it.path}`)).toEqual([
+      'GET /api/me/passkeys',
+      'POST /api/me/passkeys/options',
+      'POST /api/me/passkeys',
+      'DELETE /api/me/passkeys/7c1f',
+      'GET /api/operators',
+      'GET /api/operator-changes',
+      'GET /api/operator-changes?status=PENDING',
+      'POST /api/operator-changes',
+      'GET /api/operator-changes/7c1f',
+      'POST /api/operator-changes/7c1f/approve',
+      'POST /api/operator-changes/7c1f/reject',
+      'POST /api/operator-changes/7c1f/cancel',
+      'POST /api/requests/tenants',
+      'POST /api/tenants/7c1f/requests/entitlements',
+      'POST /api/tenants/7c1f/requests/admin-reinvite',
+      'GET /api/requests',
+      'GET /api/requests?status=APPROVED',
+      'GET /api/requests/7c1f',
+      'POST /api/requests/7c1f/approve',
+      'POST /api/requests/7c1f/reject',
+      'POST /api/requests/7c1f/cancel',
+      'GET /api/tenants/7c1f',
+      'POST /api/tenants/7c1f/suspend',
+      'POST /api/tenants/7c1f/resume',
+      'POST /api/tenants/7c1f/offboarding',
+      'DELETE /api/tenants/7c1f/offboarding',
+    ])
+    expect(JSON.parse(String(sent[10]?.init.body))).toEqual({ reason: 'not ours' })
+    expect(JSON.parse(String(sent[14]?.init.body))).toEqual({ contact: 'a@acme.test' })
+    expect(JSON.parse(String(sent[19]?.init.body))).toEqual({ reason: 'unknown customer' })
+  })
+
+  test('an id from a page never leaves its segment of the path', async () => {
+    const { client, sent } = recording(() => json({}))
+    await client.getRequest('../operators')
+    await client.getTenant('a/b')
+    await client.getOperatorChange('x?y')
+    expect(sent.map((it) => it.path)).toEqual(['/api/requests/..%2Foperators', '/api/tenants/a%2Fb', '/api/operator-changes/x%3Fy'])
+  })
 })

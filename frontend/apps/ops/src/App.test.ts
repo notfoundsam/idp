@@ -1,19 +1,29 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, test } from 'vitest'
-import type { Page } from './address'
+import { afterEach, describe, expect, test } from 'vitest'
+import { createMemoryHistory } from 'vue-router'
 import App from './App.vue'
 import { englishOnly } from './i18n'
+import { createOpsRouter } from './router'
 import { ENROLMENT_OPTIONS, fakeCredentials, LOGIN_OPTIONS, opsWith, refused, SESSION } from './testing'
 
-async function mounted(setup: ReturnType<typeof opsWith>, page: Page = 'home', token: string | null = null) {
-  const wrapper = mount(App, { props: { ops: setup.ops, page, token }, global: { plugins: [englishOnly()] } })
+afterEach(() => {
+  document.body.replaceChildren()
+})
+
+async function mounted(setup: ReturnType<typeof opsWith>, page: 'home' | 'enrol' = 'home', token: string | null = null) {
+  const router = createOpsRouter(createMemoryHistory())
+  await router.push(page === 'enrol' ? '/enrol' : '/')
+  await router.isReady()
+  const wrapper = mount(App, { props: { ops: setup.ops, token }, global: { plugins: [router, englishOnly()] }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }
 
+/** The home page of a signed-in operator lists the tenant requests, none in these tests. */
 function withEnvironment(label: string | Error = 'staging', credentials?: CredentialsContainer | null) {
   const setup = opsWith(credentials)
   setup.answer('getEnvironment', label instanceof Error ? label : { label })
+  setup.answer('listRequests', { requests: [] }, { requests: [] })
   return setup
 }
 
@@ -55,7 +65,7 @@ describe('the login', () => {
     await wrapper.get('[data-testid="login"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="operator"]').text()).toBe('Olga Operator')
-    expect(wrapper.get('[data-testid="home"]').text()).toContain('Olga Operator')
+    expect(wrapper.get('h1').text()).toBe('Tenant requests')
   })
 
   test('a live session goes straight to the home page', async () => {
@@ -117,6 +127,7 @@ describe('the enrolment', () => {
     setup.answer('enrol', 'empty')
     const wrapper = await mounted(setup, 'enrol', 'the-token')
     expect(setup.calls.map((it) => it.operation)).toEqual(['getEnvironment'])
+    expect(wrapper.find('[data-testid="operator"]').exists()).toBe(false)
     await wrapper.get('#label').setValue('Laptop')
     await wrapper.get('form').trigger('submit')
     await flushPromises()

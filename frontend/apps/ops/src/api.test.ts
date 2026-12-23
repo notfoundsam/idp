@@ -63,6 +63,52 @@ describe('the enrolment', () => {
   })
 })
 
+describe('an ended session', () => {
+  test('tells every listener on a refusal of 401 and passes the refusal on, and no other refusal', async () => {
+    const { ops, answer } = opsWith()
+    let told = 0
+    const stop = ops.onSessionEnded(() => told++)
+    answer('listOperators', refused(401), refused(403), refused(401))
+    await expect(ops.client.listOperators()).rejects.toEqual(refused(401))
+    await expect(ops.client.listOperators()).rejects.toEqual(refused(403))
+    expect(told).toBe(1)
+    stop()
+    await expect(ops.client.listOperators()).rejects.toEqual(refused(401))
+    expect(told).toBe(1)
+  })
+})
+
+describe('a new passkey', () => {
+  test('follows a passkey login of the session, then is created and sent with its label', async () => {
+    const authenticator = fakeCredentials()
+    const { ops, answer, calls } = opsWith(authenticator.credentials)
+    answer('loginOptions', LOGIN_OPTIONS)
+    answer('login', SESSION)
+    answer('ownPasskeyOptions', ENROLMENT_OPTIONS)
+    answer('addOwnPasskey', { id: 'p2' })
+    await ops.addPasskey(' Phone ')
+    expect(calls.map((it) => it.operation)).toEqual(['loginOptions', 'login', 'ownPasskeyOptions', 'addOwnPasskey'])
+    expect(authenticator.asked.create[0]?.publicKey?.user.name).toBe('olga@ops.test')
+    expect(calls[3]?.args[0]).toEqual({ attestationObject: 'Bw', clientDataJson: 'CA', label: 'Phone' })
+  })
+
+  test('a refused step-up creates nothing', async () => {
+    const authenticator = fakeCredentials()
+    const { ops, answer, calls } = opsWith(authenticator.credentials)
+    answer('loginOptions', LOGIN_OPTIONS)
+    answer('login', refused(422))
+    await expect(ops.addPasskey('')).rejects.toEqual(refused(422))
+    expect(authenticator.asked.create).toEqual([])
+    expect(calls.map((it) => it.operation)).toEqual(['loginOptions', 'login'])
+  })
+
+  test('calls nothing in a browser without passkeys', async () => {
+    const { ops, calls } = opsWith(null)
+    await expect(ops.addPasskey('')).rejects.toThrow(PasskeysUnsupported)
+    expect(calls).toEqual([])
+  })
+})
+
 describe('problems', () => {
   test.each([
     [new PasskeysUnsupported(), 'login', 'no passkeys'],
@@ -72,6 +118,16 @@ describe('problems', () => {
     [refused(422), 'enrol', 'no longer works'],
     [refused(401), 'enrol', 'session ended'],
     [new ApiError(500, null), 'login', 'went wrong'],
+    [refused(422), 'passkey', 'your last one'],
+    [refused(422), 'decide', 'author or its target'],
+    [refused(422), 'submit', 'Check the fields'],
+    [refused(422), 'tenant', 'not in a state'],
+    [refused(422), 'load', 'refused this'],
+    [refused(409), 'decide', 'changed this first'],
+    [refused(404), 'load', 'no longer exists'],
+    [refused(400), 'submit', 'does not take a value'],
+    [refused(403, 'reauthentication_required'), 'passkey', 'Log in with your passkey again'],
+    [refused(403), 'decide', 'refused this action'],
   ] as const)('%s on %s reads "%s"', (error, action, text) => {
     expect(problemOf(error, action)).toContain(text)
   })

@@ -135,3 +135,42 @@ export async function signedInOperator(page: Page, request: APIRequestContext, e
   expect(login.status).toBe(200)
   return (JSON.parse(login.body) as { id: string }).id
 }
+
+/** Enrols a passkey of the page's authenticator in the UI from the newest enrolment link mailed to [email], then logs in in the UI. */
+export async function enrolAndLogInUi(page: Page, request: APIRequestContext, email: string): Promise<void> {
+  const link = await linkFromMail(request, { to: email, subject: ENROLMENT_SUBJECT, path: '/enrol' })
+  await page.goto(link)
+  await page.getByTestId('enrol').click()
+  await expect(page.getByTestId('enrolled')).toBeVisible()
+  await page.getByTestId('to-login').click()
+  await page.getByTestId('login').click()
+  await expect(page.getByTestId('operator')).toBeVisible()
+}
+
+/** Opens a waiting request or operator change at [url] and approves it in the UI, confirmation included. */
+export async function approveInUi(page: Page, url: string): Promise<void> {
+  await page.goto(url)
+  await page.getByTestId('approve').click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByTestId('decision')).toHaveCount(0)
+}
+
+interface TenantForm {
+  companyName: string
+  subdomain: string
+  contact: string
+  plan: 'FREE' | 'HUB'
+}
+
+/** Submits a new tenant request in the form of the UI, and answers the id of the request the page then shows. */
+export async function requestTenantInUi(page: Page, form: TenantForm): Promise<string> {
+  await page.goto(`${OPS}/`)
+  await page.getByTestId('new-tenant-request').click()
+  await page.getByLabel('Company', { exact: true }).fill(form.companyName)
+  if (form.subdomain !== '') await page.getByLabel('Subdomain', { exact: true }).fill(form.subdomain)
+  await page.getByLabel('First admin', { exact: true }).fill(form.contact)
+  await page.getByLabel('Plan', { exact: true }).selectOption(form.plan)
+  await page.getByTestId('submit-request').click()
+  await page.waitForURL(new RegExp(`^${OPS}/requests/[0-9a-f-]{36}$`))
+  return new URL(page.url()).pathname.split('/').at(-1) ?? ''
+}

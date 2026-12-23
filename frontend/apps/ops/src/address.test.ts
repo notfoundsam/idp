@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { pageAt, takeToken, type Address } from './address'
+import { takeToken, type Address } from './address'
 
 function address(hash: string, pathname = '/enrol', search = '') {
   const replaced: string[] = []
@@ -11,13 +11,6 @@ function address(hash: string, pathname = '/enrol', search = '') {
 }
 
 describe('the address', () => {
-  test('the mailed link opens the enrolment, every other path the home page', () => {
-    expect(pageAt('/enrol')).toBe('enrol')
-    expect(pageAt('/')).toBe('home')
-    expect(pageAt('/operators')).toBe('home')
-    expect(pageAt('/enrol/')).toBe('home')
-  })
-
   test('the token comes from the fragment, which leaves the address bar before any call', () => {
     const { at, replaced } = address('#token=abc_-123', '/enrol', '?x=1')
     expect(takeToken(at)).toBe('abc_-123')

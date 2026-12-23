@@ -13,7 +13,7 @@ import {
   sessionCookie,
 } from './support/login'
 import { linkFromMail, mailIds } from './support/mail'
-import { opsApi, signedInOperator } from './support/ops'
+import { approveInUi, OPS, opsApi, requestTenantInUi, signedInOperator } from './support/ops'
 import { authnRequest, samlResponseOf, serveAcs, type TestSp } from './support/saml'
 import { expect, test } from './support/test'
 
@@ -139,8 +139,9 @@ test.describe('a new tenant', () => {
   })
 
   /**
-   * The first tenant is requested on the hub with the subdomain it chose, the second on the free plan with a generated one. An
-   * entitlement request moves the second to the hub before anyone reaches it, so no `app` instance caches it on the free plan.
+   * The first tenant is requested on the hub with the subdomain it chose, in the UI of ops, the second on the free plan with a
+   * generated one through the API. An entitlement request moves the second to the hub before anyone reaches it, so no `app`
+   * instance caches it on the free plan.
    */
   test('the operator requests the tenants, another approves them, and neither sees personal data of them', async ({ request }) => {
     operatorId = await signedInOperator(operator, request, OPERATOR)
@@ -158,15 +159,18 @@ test.describe('a new tenant', () => {
       [first, 'HUB'],
       [second, 'FREE'],
     ] as const) {
-      const submitted = await opsApi(operator, 'POST', '/api/requests/tenants', {
-        companyName: `Onboarding ${tenant.name}`,
-        ...(tenant.subdomain === '' ? {} : { subdomain: tenant.subdomain }),
-        contact: tenant.admin,
-        plan,
-      })
-      expect(submitted.status).toBe(201)
-      expect(Object.keys(JSON.parse(submitted.body) as object)).toEqual(['id'])
-      tenant.request = (JSON.parse(submitted.body) as { id: string }).id
+      if (tenant === first) {
+        tenant.request = await requestTenantInUi(operator, { companyName: `Onboarding ${tenant.name}`, subdomain: tenant.subdomain, contact: tenant.admin, plan })
+      } else {
+        const submitted = await opsApi(operator, 'POST', '/api/requests/tenants', {
+          companyName: `Onboarding ${tenant.name}`,
+          contact: tenant.admin,
+          plan,
+        })
+        expect(submitted.status).toBe(201)
+        expect(Object.keys(JSON.parse(submitted.body) as object)).toEqual(['id'])
+        tenant.request = (JSON.parse(submitted.body) as { id: string }).id
+      }
       requests.push(tenant.request)
 
       const waiting = await opsApi(operator, 'GET', `/api/requests/${tenant.request}`)
@@ -181,7 +185,17 @@ test.describe('a new tenant', () => {
       })
       expect(waiting.body).not.toContain('first-admin')
       expect((await opsApi(operator, 'POST', `/api/requests/${tenant.request}/approve`)).status).toBe(422)
-      expect((await opsApi(approver, 'POST', `/api/requests/${tenant.request}/approve`)).status).toBe(204)
+      if (tenant === first) {
+        await operator.goto(`${OPS}/requests/${tenant.request}`)
+        await expect(operator.getByTestId('own-note')).toBeVisible()
+        await expect(operator.getByTestId('approve')).toHaveCount(0)
+        await expect(operator.getByTestId('reject')).toHaveCount(0)
+        await approveInUi(approver, `${OPS}/requests/${tenant.request}`)
+        await expect(approver.getByTestId('request-status')).toHaveText('APPROVED')
+        await expect(approver.getByTestId('request-decided')).toContainText(APPROVER)
+      } else {
+        expect((await opsApi(approver, 'POST', `/api/requests/${tenant.request}/approve`)).status).toBe(204)
+      }
       const decided = JSON.parse((await opsApi(operator, 'GET', `/api/requests/${tenant.request}`)).body) as {
         status: string
         decidedBy: string
@@ -449,9 +463,19 @@ test.describe('a new tenant', () => {
   })
 
   test('the operator suspends both and starts their offboarding', async () => {
+    await operator.goto(`${OPS}/tenants/${first.id}`)
+    await expect(operator.getByTestId('tenant-status')).toHaveText('ACTIVE')
+    await operator.getByTestId('suspend').click()
+    await operator.getByRole('alertdialog').getByRole('button', { name: 'Suspend' }).click()
+    await expect(operator.getByTestId('tenant-status')).toHaveText('SUSPENDED')
+    await operator.getByTestId('offboard').click()
+    await operator.getByRole('alertdialog').getByRole('button', { name: 'Start offboarding' }).click()
+    await expect(operator.getByTestId('tenant-status')).toHaveText('OFFBOARDING')
+    await expect(operator.getByTestId('tenant-offboarding-after')).toContainText('UTC')
+
+    expect((await opsApi(operator, 'POST', `/api/tenants/${second.id}/suspend`)).status).toBe(204)
+    expect((await opsApi(operator, 'POST', `/api/tenants/${second.id}/offboarding`)).status).toBe(202)
     for (const tenant of [first, second]) {
-      expect((await opsApi(operator, 'POST', `/api/tenants/${tenant.id}/suspend`)).status).toBe(204)
-      expect((await opsApi(operator, 'POST', `/api/tenants/${tenant.id}/offboarding`)).status).toBe(202)
       expect(JSON.parse((await opsApi(operator, 'GET', `/api/tenants/${tenant.id}`)).body)).toMatchObject({ status: 'OFFBOARDING' })
     }
   })

@@ -1,5 +1,10 @@
-import { ApiError, type OpsClient } from '@idp/api-client'
+import { ApiError, type OpsClient, type OpsOperator, type OpsOperatorChange, type OpsRequest, type OpsTenant } from '@idp/api-client'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory } from 'vue-router'
 import { createOps } from './api'
+import App from './App.vue'
+import { englishOnly } from './i18n'
+import { createOpsRouter } from './router'
 
 const bytes = (...values: number[]) => new Uint8Array(values).buffer
 
@@ -20,7 +25,7 @@ export const ENROLMENT_OPTIONS = {
   attestation: 'none' as const,
 }
 
-export const refused = (status: number) => new ApiError(status, null)
+export const refused = (status: number, error: string | null = null) => new ApiError(status, null, error)
 
 type Answer = unknown
 
@@ -72,3 +77,183 @@ export function opsWith(credentials: CredentialsContainer | null = fakeCredentia
   const scripted = scriptedClient()
   return { ...scripted, ops: createOps(scripted.client, credentials) }
 }
+
+export const OTHER = { id: '5d2a9c7e-1b3f-4e8a-9c6d-2f7e1a0b3c4d', displayName: 'Anton Approver' }
+
+export const TENANT_ID = '9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a'
+
+export function requestOf(overrides: Partial<OpsRequest> = {}): OpsRequest {
+  return {
+    id: '1a2b3c4d-5e6f-4a1b-8c9d-0e1f2a3b4c5d',
+    kind: 'CREATE',
+    status: 'PENDING',
+    author: OTHER.id,
+    authorName: OTHER.displayName,
+    tenantId: null,
+    companyName: 'Acme Corp',
+    customerRef: 'CRM-17',
+    subdomain: 'acme',
+    contactMask: '***@acme.test',
+    from: null,
+    to: { plan: 'HUB', grants: [], overrides: {} },
+    approvals: [],
+    requiredApprovals: 1,
+    decidedBy: null,
+    decidedByName: null,
+    decidedAt: null,
+    reason: null,
+    createdAt: '2026-12-20T09:15:00Z',
+    ...overrides,
+  }
+}
+
+export function tenantOf(overrides: Partial<OpsTenant> = {}): OpsTenant {
+  return {
+    id: TENANT_ID,
+    name: 'Acme Corp',
+    status: 'ACTIVE',
+    provisioningStep: null,
+    offboardingAfter: null,
+    plan: 'FREE',
+    grants: ['GROUPS'],
+    overrides: { MAX_USERS: 50 },
+    entitlements: { features: ['GROUPS'], limits: { MAX_USERS: 50 } },
+    ...overrides,
+  }
+}
+
+export function operatorOf(overrides: Partial<OpsOperator> = {}): OpsOperator {
+  return {
+    id: OTHER.id,
+    displayName: OTHER.displayName,
+    email: 'anton@ops.test',
+    status: 'ACTIVE',
+    invitedUntil: null,
+    addedVia: 'BREAK_GLASS',
+    createdAt: '2026-12-01T08:00:00Z',
+    ...overrides,
+  }
+}
+
+export function changeOf(overrides: Partial<OpsOperatorChange> = {}): OpsOperatorChange {
+  return {
+    id: '2b3c4d5e-6f70-4b1c-9d0e-1f2a3b4c5d6e',
+    kind: 'ADD',
+    status: 'PENDING',
+    author: OTHER.id,
+    authorName: OTHER.displayName,
+    operatorId: null,
+    operatorName: null,
+    displayName: 'Nina New',
+    email: 'nina@ops.test',
+    approvals: [],
+    requiredApprovals: 1,
+    decidedBy: null,
+    decidedByName: null,
+    decidedAt: null,
+    reason: null,
+    createdAt: '2026-12-21T10:00:00Z',
+    ...overrides,
+  }
+}
+
+/** The app at [path] of a memory history, with the environment read; a session or a refusal of it is for the test to answer. */
+export async function opsAt(path: string, options: { credentials?: CredentialsContainer | null; token?: string | null } = {}) {
+  const setup = opsWith(options.credentials === undefined ? fakeCredentials().credentials : options.credentials)
+  setup.answer('getEnvironment', { label: 'staging' })
+  const router = createOpsRouter(createMemoryHistory())
+  return {
+    ...setup,
+    router,
+    called: (operation: keyof OpsClient) => setup.calls.filter((it) => it.operation === operation),
+    async start() {
+      await router.push(path)
+      await router.isReady()
+      const wrapper = mount(App, {
+        props: { ops: setup.ops, token: options.token ?? null },
+        global: { plugins: [router, englishOnly()] },
+        attachTo: document.body,
+      })
+      await settle()
+      return wrapper
+    },
+  }
+}
+
+/** The app of an operator signed in as [SESSION] at [path]. */
+export async function signedInAt(path: string, options: { credentials?: CredentialsContainer | null } = {}) {
+  const page = await opsAt(path, options)
+  page.answer('getSession', SESSION)
+  return page
+}
+
+/** Pages resolve over several ticks. */
+export async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+}
+
+/** The menus and dialogs render outside the app, at the end of the body. */
+export const inBody = <E extends Element = HTMLElement>(selector: string) => [...document.body.querySelectorAll<E>(selector)]
+
+export const bodyButton = (name: string) => inBody<HTMLButtonElement>('button').find((it) => it.textContent?.trim() === name)
+
+export async function clickInBody(name: string) {
+  const found = bodyButton(name)
+  if (found === undefined) throw new Error(`No button "${name}" in ${document.body.textContent}`)
+  found.click()
+  await settle()
+}
+
+export async function clickTestId(testId: string) {
+  const found = document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+  if (found === null) throw new Error(`No ${testId} in ${document.body.textContent}`)
+  found.click()
+  await settle()
+}
+
+export function fill(selector: string, value: string) {
+  const found = document.body.querySelector<HTMLInputElement>(selector)
+  if (found === null) throw new Error(`No ${selector} in ${document.body.textContent}`)
+  found.value = value
+  found.dispatchEvent(new Event('input', { bubbles: true }))
+  found.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+export async function submitForm(selector: string) {
+  const found = document.body.querySelector<HTMLFormElement>(selector)
+  if (found === null) throw new Error(`No ${selector} in ${document.body.textContent}`)
+  found.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await settle()
+}
+
+const press = (target: Element | null | undefined, key: string) =>
+  target?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+
+/** Opens the menu that [label] names from the keyboard and picks the item [item], as a user would. */
+export async function chooseFrom(label: string, item: string) {
+  const trigger = inBody<HTMLButtonElement>(`button[aria-label="${label}"]`)[0]
+  if (trigger === undefined) throw new Error(`No menu "${label}" in ${document.body.textContent}`)
+  trigger.focus()
+  press(trigger, 'Enter')
+  await flushPromises()
+  const found = inBody('[role="menuitem"]').find((it) => it.textContent?.trim() === item)
+  if (found === undefined) throw new Error(`No item "${item}" in the menu "${label}"`)
+  found.focus()
+  press(found, 'Enter')
+  await settle()
+}
+
+export const text = () => document.body.textContent ?? ''
+
+/** Clicks [name] in the open confirmation or dialog, whose trigger may bear the same name. */
+export async function clickInDialog(name: string) {
+  const found = inBody<HTMLButtonElement>('[role="alertdialog"] button, [role="dialog"] button').find((it) => it.textContent?.trim() === name)
+  if (found === undefined) throw new Error(`No button "${name}" in a dialog of ${document.body.textContent}`)
+  found.click()
+  await settle()
+}
+
+export const dialogText = () => inBody('[role="alertdialog"], [role="dialog"]').map((it) => it.textContent ?? '').join(' ')

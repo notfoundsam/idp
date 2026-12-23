@@ -85,4 +85,4 @@ if [ "$limit" != 1 ] || [ "$own_address" != 1 ]; then
 fi
 approve_local
 
-local_operators operator@ops.test onboarding@ops.test approver@ops.test
+local_operators operator@ops.test onboarding@ops.test approver@ops.test changes@ops.test reviewer@ops.test

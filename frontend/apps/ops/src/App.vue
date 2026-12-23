@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { ApiError, type OpsSession } from '@idp/api-client'
 import { Banner, Button } from '@idp/ui'
-import { onMounted, ref } from 'vue'
-import type { Page } from './address'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import type { Ops } from './api'
 import EnvironmentBanner from './EnvironmentBanner.vue'
+import OperatorShell from './OperatorShell.vue'
 import EnrolPage from './pages/EnrolPage.vue'
 import LoginPage from './pages/LoginPage.vue'
 
-const props = defineProps<{ ops: Ops; page: Page; token: string | null }>()
+const props = defineProps<{ ops: Ops; token: string | null }>()
 
 type State = { phase: 'loading' } | { phase: 'signed-out' } | { phase: 'signed-in'; session: OpsSession } | { phase: 'failed' }
 
+const route = useRoute()
 const environment = ref<string | null>(null)
 const state = ref<State>({ phase: 'loading' })
 const leaving = ref(false)
@@ -45,8 +47,14 @@ async function logOut() {
   }
 }
 
+/** Any call that meets an ended session, such as after the operator was removed, brings the login back on the same page. */
+const stopWatching = props.ops.onSessionEnded(() => {
+  if (state.value.phase === 'signed-in') state.value = { phase: 'signed-out' }
+})
+onUnmounted(stopWatching)
+
 onMounted(async () => {
-  await Promise.all([loadEnvironment(), props.page === 'home' ? loadSession() : Promise.resolve()])
+  await Promise.all([loadEnvironment(), route.name === 'enrol' ? Promise.resolve() : loadSession()])
 })
 </script>
 
@@ -54,19 +62,17 @@ onMounted(async () => {
   <EnvironmentBanner :label="environment" />
   <header class="bar">
     <a class="bar__name" href="/">ops</a>
-    <div v-if="page === 'home' && state.phase === 'signed-in'" class="bar__operator">
+    <div v-if="route.name !== 'enrol' && state.phase === 'signed-in'" class="bar__operator">
       <span data-testid="operator">{{ state.session.displayName }}</span>
       <Button variant="secondary" :loading="leaving" data-testid="logout" @click="logOut">Log out</Button>
     </div>
   </header>
   <main class="content">
-    <EnrolPage v-if="page === 'enrol'" :ops="ops" :token="token" />
+    <EnrolPage v-if="route.name === 'enrol'" :ops="ops" :token="token" />
     <template v-else>
       <p v-if="state.phase === 'loading'" class="content__loading">Loading…</p>
       <LoginPage v-else-if="state.phase === 'signed-out'" :ops="ops" @signed-in="state = { phase: 'signed-in', session: $event }" />
-      <section v-else-if="state.phase === 'signed-in'" aria-labelledby="home-title" data-testid="home">
-        <h1 id="home-title">Signed in as {{ state.session.displayName }}</h1>
-      </section>
+      <OperatorShell v-else-if="state.phase === 'signed-in'" :ops="ops" :session="state.session" />
       <Banner v-else variant="danger" data-testid="session-failed">ops cannot be reached. Reload the page to try again.</Banner>
     </template>
   </main>
