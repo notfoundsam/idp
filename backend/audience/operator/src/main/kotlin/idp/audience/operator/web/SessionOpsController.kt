@@ -54,7 +54,8 @@ interface OperatorSessions {
 
     /**
      * Keeps the session of the request alive after [endedAt] ended every session of its operator: it moves to a new id and counts
-     * from after that moment, while its login time, which a fresh login is measured by, and its absolute end stay.
+     * from after that moment, while its login time, which a fresh login is measured by, and its absolute end stay. One that another
+     * request dropped meanwhile stays dropped.
      */
     fun continueAfter(
         request: HttpServletRequest,

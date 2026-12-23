@@ -34,6 +34,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
@@ -184,6 +185,30 @@ private class Board {
             Timestamp.from(createdAt),
         )
     }
+
+    /**
+     * Holds the passkeys of [operator] as a login holds the one it used until it commits, runs [reenrol] meanwhile, and returns the
+     * login time of that session, read once the re-enrolment waits for it.
+     */
+    fun loginDuring(
+        operator: UUID,
+        reenrol: () -> Unit,
+    ): Instant =
+        database.owner().connection.use { login ->
+            login.autoCommit = false
+            login.prepareStatement("SELECT id FROM platform.operator_passkeys WHERE operator_id = ? FOR UPDATE").use {
+                it.setObject(1, operator)
+                it.executeQuery().close()
+            }
+            val reenrolment = CompletableFuture.runAsync(reenrol)
+            val waited = sql.awaitLockWaits { reenrolment.isDone }
+            clock.offset = clock.offset.plusMinutes(1)
+            val loggedInAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+            login.commit()
+            reenrolment.get(WAIT_SECONDS, TimeUnit.SECONDS)
+            waited shouldBe true
+            loggedInAt
+        }
 
     /** Each change records after its write and before its commit: both reach the record only if nothing keeps them apart. */
     fun holdUntilBothRecorded() {
@@ -425,6 +450,20 @@ class OperatorChangesTest :
                     events().single()["aggregate_version"] shouldBe 1L
                     records("operator.reenrolled").single().target shouldBe AuditTarget.operator(target)
                     records("operator_change.applied").single().details shouldBe mapOf("kind" to "REENROL", "operator" to "$target")
+                }
+            }
+
+            test("a re-enrolment waits for a login that holds a passkey, and the session of that login ends too") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val target = active("carol")
+                    val id = changes.submitReenrol(target, author.actor)
+
+                    val loggedInAt = loginDuring(target) { changes.approveChange(id, approver.actor, requiredApprovals = 1) }
+
+                    passkeys(target) shouldBe 0
+                    activate(target)
+                    ops.sessionValid(target, loggedInAt) shouldBe false
                 }
             }
 
@@ -905,6 +944,36 @@ class OperatorChangesTest :
                     activate(bob)
                     ops.sessionValid(bob, before) shouldBe false
                     ops.sessionValid(bob, timestamp("sessions_valid_after", bob)!!.plusNanos(1_000)) shouldBe true
+                }
+            }
+
+            test("waits for a login that holds a passkey, and the session of that login ends too") {
+                Board().run {
+                    val target = active("ada")
+
+                    val loggedInAt = loginDuring(target) { changes.breakGlassReenrol(target, CLI, requiredApprovals = 1) }
+
+                    passkeys(target) shouldBe 0
+                    activate(target)
+                    ops.sessionValid(target, loggedInAt) shouldBe false
+                }
+            }
+
+            test("waits for a final approval of an addition by its target instead of deadlocking with it") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val id = changes.submitAdd("Grace", "grace@ops.test", author.actor)
+                    val paused = ClockPausedUntilLockWait(clock, sql)
+                    val approving = OperatorChangesService(transaction, audit, OutboxPublisher(clock), paused)
+
+                    val approval = CompletableFuture.runAsync { approving.approveChange(id, approver.actor, requiredApprovals = 1) }
+                    paused.reached.await(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe true
+                    changes.breakGlassReenrol(approver, CLI, requiredApprovals = 1)
+                    approval.get(WAIT_SECONDS, TimeUnit.SECONDS)
+
+                    paused.waited shouldBe true
+                    operatorByEmail("grace@ops.test")["status"] shouldBe "INVITED"
+                    status(approver) shouldBe "INVITED"
                 }
             }
 

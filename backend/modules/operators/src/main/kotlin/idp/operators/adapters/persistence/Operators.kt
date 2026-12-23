@@ -73,7 +73,8 @@ internal class Operators {
 
     /**
      * False unless the operator was invited, the invitation still runs and it is the one that ends at [invitedUntil], so of two
-     * concurrent enrolments only one passes.
+     * concurrent enrolments only one passes. Every session that started until [now] ends, so none from before the enrolment comes
+     * back with it, whichever clock it was read by.
      */
     fun activate(
         dsl: DSLContext,
@@ -85,6 +86,7 @@ internal class Operators {
             .update(OPERATORS)
             .set(OPERATORS.STATUS, OperatorStatus.ACTIVE.name)
             .setNull(OPERATORS.INVITED_UNTIL)
+            .set(OPERATORS.SESSIONS_VALID_AFTER, now.atOffset(ZoneOffset.UTC))
             .set(OPERATORS.VERSION, OPERATORS.VERSION.plus(1))
             .where(
                 OPERATORS.ID.eq(id),

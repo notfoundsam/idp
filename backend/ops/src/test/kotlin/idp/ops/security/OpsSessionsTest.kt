@@ -1,6 +1,7 @@
 package idp.ops.security
 
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -58,20 +59,16 @@ class OpsSessionsTest :
             }
         }
 
-        test("one that another request dropped meanwhile for that end goes on in a new session") {
-            val operator = loggedIn()
+        test("one that another request dropped meanwhile stays dropped, as after a logout or another operator's login") {
+            loggedIn()
             val request = ServletRequest()
-            val dropped = request.getSession(true).shouldNotBeNull()
-            dropped.invalidate()
+            request.getSession(true).shouldNotBeNull().invalidate()
             val response = MockHttpServletResponse()
 
             sessions.continueAfter(request, response, ENDED)
 
-            request.getSession(false).shouldNotBeNull().id shouldNotBe dropped.id
-            keptIn(request).run {
-                operatorId shouldBe operator.operatorId
-                validFrom shouldBe ENDED.plus(1, ChronoUnit.MICROS)
-            }
-            response.getCookie("__Host-csrf").shouldNotBeNull()
+            request.getSession(false).shouldBeNull()
+            SecurityContextHolder.getContext().authentication.shouldBeNull()
+            response.getCookie("__Host-csrf").shouldNotBeNull().maxAge shouldBe 0
         }
     })

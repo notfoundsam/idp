@@ -53,7 +53,10 @@ internal class Operator(
 ) {
     fun hasLiveInvitation(now: Instant): Boolean = status == OperatorStatus.INVITED && invitedUntil!! > now
 
-    /** A session started at [sessionsValidAfter] or before ended when a passkey went or the operator was re-enrolled or removed. */
+    /**
+     * A session started at [sessionsValidAfter] or before ended when a passkey went, the operator was re-enrolled or removed, or it
+     * enrolled.
+     */
     fun acceptsSessionFrom(authenticatedAt: Instant): Boolean = status == OperatorStatus.ACTIVE && authenticatedAt > sessionsValidAfter
 
     /**

@@ -32,6 +32,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -43,6 +44,7 @@ import java.security.MessageDigest
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
@@ -379,6 +381,21 @@ class OperatorsServiceTest :
                                 mapOf("passkey" to passkey.id.toString()),
                             ),
                         )
+                }
+            }
+
+            test("ends every session from before it, so none that raced a re-enrolment comes back with the operator") {
+                Accounts().run {
+                    val id = invite()
+                    val token = token(id)
+                    val beforeEnrolment = clock.instant().truncatedTo(ChronoUnit.MICROS)
+                    clock.offset = Duration.ofSeconds(1)
+
+                    enrol(token, Device())
+
+                    status(id) shouldBe "ACTIVE"
+                    ops.sessionValid(id, beforeEnrolment) shouldBe false
+                    sessionsValidAfter(id) shouldBeGreaterThan beforeEnrolment
                 }
             }
 

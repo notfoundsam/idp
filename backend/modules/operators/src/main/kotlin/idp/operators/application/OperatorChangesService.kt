@@ -210,7 +210,8 @@ class OperatorChangesService(
      * For an operator who lost every passkey, or whose invitation expired: allowed while fewer than [requiredApprovals] + 1 operators
      * other than the target are active, so exactly while no operator change could re-enrol it. The target is left out because losing
      * every passkey leaves an operator active. It adds no name, so an expired invitation it renews must also fit where [breakGlassAdd]
-     * would fit a new one.
+     * would fit a new one. It holds the target's row before the advisory lock, in the order of an approved `ADD`, which holds its
+     * approver's row first: the other way round, re-enrolling that approver would deadlock with it.
      */
     fun breakGlassReenrol(
         operatorId: UUID,
@@ -219,15 +220,15 @@ class OperatorChangesService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            operators.lockBreakGlass(dsl)
             val target = targetable(dsl, operatorId)
+            operators.lockBreakGlass(dsl)
             val now = clock.stored()
             val others = operators.countActive(dsl) - if (target.status == OperatorStatus.ACTIVE) 1 else 0
             ensureBreakGlassNeeded(others, requiredApprovals)
             if (target.status == OperatorStatus.INVITED && !target.hasLiveInvitation(now)) {
                 ensureBreakGlassNeeded(others + operators.countLiveInvitations(dsl, now), requiredApprovals)
             }
-            reenrol(dsl, target.id, now)
+            reenrol(dsl, target.id)
             audit.recordChange(AuditRecord(actor, BREAK_GLASS_REENROLLED, AuditTarget.operator(target.id), ip))
         }
     }
@@ -319,7 +320,7 @@ class OperatorChangesService(
                     publishEnrolment(dsl, operator.id, operator.version)
                     operator.id to ADDED
                 }
-                OperatorChangeKind.REENROL -> stillTargetable(dsl, change).also { reenrol(dsl, it, clock.stored()) } to REENROLLED
+                OperatorChangeKind.REENROL -> stillTargetable(dsl, change).also { reenrol(dsl, it) } to REENROLLED
                 OperatorChangeKind.REMOVE -> {
                     val target = stillTargetable(dsl, change)
                     passkeys.deleteOf(dsl, target)
@@ -344,16 +345,17 @@ class OperatorChangesService(
     }
 
     /**
-     * Back to invited with a new invitation: the passkeys, the links already mailed and every session go. [now] is read once the
-     * operator's row is locked, after every approval that held it.
+     * Back to invited with a new invitation: the passkeys, the links already mailed and every session go. The operator's row is
+     * locked by then, after every approval that held it, and the clock is read only once the passkeys are gone, after any login
+     * that held one of them, so the session of that login ends too.
      */
     private fun reenrol(
         dsl: DSLContext,
         operatorId: UUID,
-        now: Instant,
     ) {
         passkeys.deleteOf(dsl, operatorId)
         enrolments.deleteOf(dsl, operatorId)
+        val now = clock.stored()
         publishEnrolment(dsl, operatorId, operators.reinvite(dsl, operatorId, now.plus(INVITATION), now))
     }
 
