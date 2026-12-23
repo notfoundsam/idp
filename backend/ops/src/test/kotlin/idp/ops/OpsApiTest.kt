@@ -413,7 +413,7 @@ class OpsApiTest :
                     get("contactMask").asString() shouldBe REQUEST_MASK
                     get("approvals").size() shouldBe 1
                 }
-                environment.events(id).shouldContainExactly(TenancyEvents.REQUEST_DUE)
+                environment.events(id).shouldContainExactlyInAnyOrder(TenancyEvents.REQUEST_DUE, TenancyEvents.REQUEST_ALERT)
                 environment.audit().map { it["action"] } shouldContain "tenant_request.scheduled"
                 api
                     .get("/api/requests?status=SCHEDULED")
@@ -425,7 +425,15 @@ class OpsApiTest :
                 environment.applyDueRequest(id) shouldBe ScheduledRequestOutcome.APPLIED
 
                 requestStatusOf(id) shouldBe "APPROVED"
-                environment.events(id).shouldContainExactlyInAnyOrder(TenancyEvents.REQUEST_DUE, TenancyEvents.ADMIN_REINVITE_REQUESTED)
+                environment
+                    .events(
+                        id,
+                    ).shouldContainExactlyInAnyOrder(
+                        TenancyEvents.REQUEST_DUE,
+                        TenancyEvents.REQUEST_ALERT,
+                        TenancyEvents.ADMIN_REINVITE_REQUESTED,
+                        TenancyEvents.REQUEST_ALERT,
+                    )
                 environment.audit().map { it["action"] } shouldContain TenancyEvents.ADMIN_REINVITE_REQUESTED
                 environment.audit().toString() shouldNotContain CONTACT
             }
@@ -447,7 +455,10 @@ class OpsApiTest :
                 environment.audit().map { it["action"] } shouldContain "tenant_request.vetoed"
                 environment.audit().toString() shouldNotContain "wrong address"
                 environment.deliverDueRequest(id, 1) shouldBe ScheduledRequestOutcome.SKIPPED
-                environment.events(id).shouldContainExactly(TenancyEvents.REQUEST_DUE)
+                environment
+                    .events(
+                        id,
+                    ).shouldContainExactlyInAnyOrder(TenancyEvents.REQUEST_DUE, TenancyEvents.REQUEST_ALERT, TenancyEvents.REQUEST_ALERT)
             }
 
             test("a veto of a request that is not scheduled, after the apply too, is 409, of an unknown one 404, a bad reason 422") {
@@ -488,7 +499,10 @@ class OpsApiTest :
                     get("contactMask").isNull shouldBe true
                 }
                 environment.audit().map { it["action"] } shouldContain "tenant_request.failed"
-                environment.events(id).shouldContainExactly(TenancyEvents.REQUEST_DUE)
+                environment
+                    .events(
+                        id,
+                    ).shouldContainExactlyInAnyOrder(TenancyEvents.REQUEST_DUE, TenancyEvents.REQUEST_ALERT, TenancyEvents.REQUEST_ALERT)
             }
 
             test("a tenant suspended meanwhile fails it") {

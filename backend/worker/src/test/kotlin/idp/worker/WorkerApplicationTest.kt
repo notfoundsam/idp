@@ -22,6 +22,7 @@ import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
 import idp.tenancy.application.TenantCreation
 import idp.worker.handlers.ErasureJournalHandler
+import idp.worker.handlers.OperatorAlertMailHandler
 import idp.worker.handlers.OperatorChangeDueHandler
 import idp.worker.offboarding.TenantOffboardingProcess
 import io.kotest.assertions.nondeterministic.eventually
@@ -30,6 +31,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.maps.shouldNotBeEmpty
@@ -204,6 +206,32 @@ class WorkerApplicationTest :
                 "--OPS_REQUIRED_APPROVALS=0" to "idp.ops.required-approvals must be at least 1",
                 "--OPS_MAX_APPROVERS=1" to "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1",
                 "--OPS_APPROVER_GRANT_COOLDOWN=-P1D" to "idp.ops.approver-grant-cooldown must not be negative",
+            ).forEach { (setting, refusal) ->
+                shouldThrowAny { runApplication<WorkerApplication>(*replaced(setting)) }.stackTraceToString() shouldContain refusal
+            }
+        }
+
+        "worker mails the alerts of both contexts, and does not start without one security address and the zone of the working hours" {
+            runApplication<WorkerApplication>(*arguments).use { context ->
+                context
+                    .getBeansOfType(
+                        OperatorAlertMailHandler::class.java,
+                    ).values
+                    .map { it.eventType to it.name } shouldContainExactlyInAnyOrder
+                    listOf(
+                        OperatorEvents.ALERT to "operator-alert-mail",
+                        TenancyEvents.REQUEST_ALERT to "tenant-request-alert-mail",
+                    )
+            }
+            listOf("--OPS_SECURITY_ALERT_EMAIL=", "--OPS_WORKING_HOURS_ZONE=").forEach { setting ->
+                val without = arguments.filterNot { it.startsWith(setting) }.toTypedArray()
+                shouldThrowAny { runApplication<WorkerApplication>(*without) }.stackTraceToString() shouldContain
+                    setting.drop(2).dropLast(1)
+            }
+            mapOf(
+                "--OPS_SECURITY_ALERT_EMAIL=security" to "idp.ops.security-alert-email must be one email address",
+                "--OPS_SECURITY_ALERT_EMAIL=a@ops.test,b@ops.test" to "idp.ops.security-alert-email must be one email address",
+                "--OPS_WORKING_HOURS_ZONE=Mars/Olympus" to "idp.ops.working-hours.zone must name a time zone",
             ).forEach { (setting, refusal) ->
                 shouldThrowAny { runApplication<WorkerApplication>(*replaced(setting)) }.stackTraceToString() shouldContain refusal
             }

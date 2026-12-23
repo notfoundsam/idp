@@ -18,6 +18,7 @@ import java.time.Instant
 import java.util.UUID
 
 const val BASE_DOMAIN = "idp.test"
+const val SECURITY_ADDRESS = "security@ops.test"
 
 /** A migrated database of its own and everything `worker` needs to start on it. */
 class WorkerEnvironment {
@@ -54,6 +55,8 @@ class WorkerEnvironment {
             "--OPS_MAX_APPROVERS=5",
             "--OPS_APPROVER_GRANT_COOLDOWN=P30D",
             "--OPS_CHANGE_DELAY=PT24H",
+            "--OPS_SECURITY_ALERT_EMAIL=$SECURITY_ADDRESS",
+            "--OPS_WORKING_HOURS_ZONE=Europe/Berlin",
             "--idp.outbox.poll-interval=PT0.05S",
         )
 

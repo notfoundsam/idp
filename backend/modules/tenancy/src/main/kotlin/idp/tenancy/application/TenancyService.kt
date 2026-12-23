@@ -294,10 +294,11 @@ class TenancyService(
             val request = scheduledAt(dsl, id, version) ?: return@execute ScheduledRequestOutcome.SKIPPED
             val why = failure.message ?: failure::class.java.simpleName
             request.fail(why)
-            requests.saveOutcome(dsl, request)
+            val failed = requests.saveOutcome(dsl, request)
             requests.eraseContact(dsl, request.id)
             val details = mapOf(KIND to request.kind.name, "failure" to why) + APPLIED_BY_WORKER
             audit.recordChange(AuditRecord(deciderOf(request), REQUEST_FAILED, request.auditTarget(), null, details))
+            alert(dsl, request, failed, TenantRequestAlertFact.FAILED, by = null)
             ScheduledRequestOutcome.FAILED
         }
     }
@@ -319,6 +320,7 @@ class TenancyService(
             requests.saveVeto(dsl, request)
             requests.eraseContact(dsl, request.id)
             audit.recordChange(AuditRecord(actor, REQUEST_VETOED, request.auditTarget(), ip, mapOf(KIND to request.kind.name)))
+            alert(dsl, request, request.version + 1, TenantRequestAlertFact.VETOED, by = actor.name)
         }
     }
 
@@ -581,6 +583,20 @@ class TenancyService(
             dsl,
             NewEvent(TenancyEvents.REQUEST_AGGREGATE, request.id, version, TenancyEvents.REQUEST_DUE, availableAt = effectiveAt),
         )
+        alert(dsl, request, version, TenantRequestAlertFact.SCHEDULED, by = actor.name)
+    }
+
+    /** Published in the transaction of the fact, so the alert goes out exactly when the fact commits, and outside any tenant. */
+    private fun alert(
+        dsl: DSLContext,
+        request: TenantRequest,
+        version: Long,
+        fact: TenantRequestAlertFact,
+        by: String?,
+    ) {
+        val host = request.tenantId?.let { tenants.domainOf(dsl, it) }
+        val alert = TenantRequestAlert(fact, request.id, request.kind.name, host, request.author, by, request.effectiveAt)
+        outbox.publish(dsl, NewEvent(TenancyEvents.REQUEST_AGGREGATE, request.id, version, TenancyEvents.REQUEST_ALERT, alert))
     }
 
     private fun applyDueReinvite(
@@ -596,8 +612,9 @@ class TenancyService(
         if (counted < requiredApprovals) throw TooFewRequestApprovals(request.id, counted, requiredApprovals)
         val tenant = load(dsl, checkNotNull(request.tenantId)).apply { ensureActive() }
         request.applied()
-        requests.saveOutcome(dsl, request)
+        val applied = requests.saveOutcome(dsl, request)
         publishReinvite(dsl, tenant, request)
+        alert(dsl, request, applied, TenantRequestAlertFact.APPLIED, by = null)
         val details = request.origin() + APPLIED_BY_WORKER
         audit.recordChange(
             AuditRecord(deciderOf(request), TenancyEvents.ADMIN_REINVITE_REQUESTED, AuditTarget.tenant(tenant.id), null, details),

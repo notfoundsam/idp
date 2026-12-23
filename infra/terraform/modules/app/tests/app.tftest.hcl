@@ -127,6 +127,7 @@ variables {
   ops_client_cidrs            = ["10.100.0.0/22"]
   ops_operator_email_domains  = ["example.com", "corp.example.com"]
   ops_working_hours           = { zone = "Europe/Berlin" }
+  ops_security_alert_email    = "security@example.org"
   server_tls = {
     app = { cert_pem = "app certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/app-Tl51Ap" }
     ops = { cert_pem = "ops certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/ops-Tl52Op" }
@@ -581,12 +582,72 @@ run "ops_and_the_cli_take_the_working_hours_with_their_defaults" {
 
   assert {
     condition = alltrue(flatten([
-      for name in ["app", "worker", "migrator", "recovery"] : [
+      for name in ["app", "migrator", "recovery"] : [
         for setting in ["ZONE", "START", "END", "DAYS"] : !contains(keys(local.tasks[name].environment), "OPS_WORKING_HOURS_${setting}")
       ]
     ]))
-    error_message = "A task other than ops and the CLI gets the working hours."
+    error_message = "A task other than ops, the CLI and worker gets the working hours."
   }
+
+  assert {
+    condition = (
+      contains(jsondecode(aws_ecs_task_definition.this["worker"].container_definitions)[0].environment, { name = "OPS_WORKING_HOURS_ZONE", value = "Europe/Berlin" }) &&
+      alltrue([for setting in ["START", "END", "DAYS"] : !contains(keys(local.tasks.worker.environment), "OPS_WORKING_HOURS_${setting}")])
+    )
+    error_message = "worker does not get the zone alone, which its alerts show the time of a scheduled change in."
+  }
+}
+
+run "worker_alone_takes_the_security_alert_email" {
+  command = plan
+
+  assert {
+    condition     = contains(jsondecode(aws_ecs_task_definition.this["worker"].container_definitions)[0].environment, { name = "OPS_SECURITY_ALERT_EMAIL", value = "security@example.org" })
+    error_message = "worker does not get the security alert email of the root."
+  }
+
+  assert {
+    condition     = alltrue([for name in ["app", "ops", "cli", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_SECURITY_ALERT_EMAIL")])
+    error_message = "A task that mails no alert gets the security alert email."
+  }
+}
+
+run "the_root_cannot_override_the_security_alert_email_or_the_zone_of_worker_through_services" {
+  command = plan
+
+  variables {
+    services = {
+      app      = { environment = {}, secrets = {} }
+      worker   = { environment = { OPS_SECURITY_ALERT_EMAIL = "attacker@example.net", OPS_WORKING_HOURS_ZONE = "UTC" }, secrets = {} }
+      ops      = { environment = {}, secrets = {} }
+      migrator = { environment = {}, secrets = {} }
+    }
+  }
+
+  assert {
+    condition     = local.tasks.worker.environment.OPS_SECURITY_ALERT_EMAIL == "security@example.org" && local.tasks.worker.environment.OPS_WORKING_HOURS_ZONE == "Europe/Berlin"
+    error_message = "The environment of the root overrides ops_security_alert_email or the zone of ops_working_hours."
+  }
+}
+
+run "a_security_alert_email_that_is_no_address_refused" {
+  command = plan
+
+  variables {
+    ops_security_alert_email = "security"
+  }
+
+  expect_failures = [var.ops_security_alert_email]
+}
+
+run "two_security_alert_emails_refused" {
+  command = plan
+
+  variables {
+    ops_security_alert_email = "security@example.org, soc@example.org"
+  }
+
+  expect_failures = [var.ops_security_alert_email]
 }
 
 run "ops_and_the_cli_take_the_working_hours_of_the_root" {

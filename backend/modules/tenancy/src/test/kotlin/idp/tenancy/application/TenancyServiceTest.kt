@@ -1322,6 +1322,69 @@ class TenancyServiceTest :
                 }
             }
 
+            test("each fact of a re-invite publishes one alert outside any tenant, naming the tenant's host and never the contact") {
+                Platform().run {
+                    val tenant = active()
+                    val host = domainsOf(tenant).single()
+                    val applied = scheduled(tenant)
+                    val effectiveAt = requestOf(applied).effectiveAt.shouldNotBeNull()
+                    val vetoed = scheduled(tenant)
+                    ops.vetoRequest(vetoed, "wrong address", CAROL)
+                    due()
+                    applyDue(applied) shouldBe ScheduledRequestOutcome.APPLIED
+                    val failed = scheduled(tenant)
+                    due()
+                    applyDue(failed, counts = { _, _ -> false }) shouldBe ScheduledRequestOutcome.FAILED
+
+                    val alerts =
+                        sql.queryForList(
+                            """
+                            SELECT aggregate_type, aggregate_id, tenant_id, payload->>'fact' AS fact, (payload->>'id')::uuid AS id,
+                                payload->>'kind' AS kind, payload->>'tenant' AS tenant, payload->>'author' AS author,
+                                payload->>'by' AS by, payload->>'effectiveAt' AS effective_at, payload::text AS payload
+                            FROM platform.outbox WHERE event_type = ? ORDER BY created_at, aggregate_version
+                            """,
+                            TenancyEvents.REQUEST_ALERT,
+                        )
+                    alerts.map { listOf(it["fact"], it["id"], it["by"]) } shouldContainExactly
+                        listOf(
+                            listOf("SCHEDULED", applied, "bob"),
+                            listOf("SCHEDULED", vetoed, "bob"),
+                            listOf("VETOED", vetoed, "carol"),
+                            listOf("APPLIED", applied, null),
+                            listOf("SCHEDULED", failed, "bob"),
+                            listOf("FAILED", failed, null),
+                        )
+                    alerts.forEach {
+                        it["aggregate_type"] shouldBe TenancyEvents.REQUEST_AGGREGATE
+                        it["aggregate_id"] shouldBe it["id"]
+                        it["tenant_id"].shouldBeNull()
+                        it["kind"] shouldBe "REINVITE"
+                        it["tenant"] shouldBe host
+                        it["author"] shouldBe "alice"
+                        it["payload"].toString() shouldNotContain CONTACT
+                        it["payload"].toString() shouldNotContain "@"
+                    }
+                    Instant.parse(alerts.first()["effective_at"] as String) shouldBe effectiveAt
+                }
+            }
+
+            test("creations, entitlement changes, submitting, rejecting and cancelling publish no alert") {
+                Platform().run {
+                    val tenant = active()
+                    entitle(tenant, Entitlements(Plan.HUB))
+                    ops.rejectRequest(requestReinvite(tenant), "no", BOB)
+                    ops.cancelRequest(requestReinvite(tenant), OPERATOR, RequestChannel.API)
+                    requestReinvite(tenant)
+
+                    sql.queryForObject(
+                        "SELECT count(*) FROM platform.outbox WHERE event_type = ?",
+                        Int::class.java,
+                        TenancyEvents.REQUEST_ALERT,
+                    ) shouldBe 0
+                }
+            }
+
             context("veto") {
                 test("any operator vetoes a scheduled re-invite: the reason stays in the request, the contact goes, the journal says who") {
                     Platform().run {

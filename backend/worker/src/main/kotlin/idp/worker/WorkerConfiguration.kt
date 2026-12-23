@@ -30,10 +30,12 @@ import idp.sharedkernel.tenant.TenantTransaction
 import idp.tenancy.application.TenancyService
 import idp.worker.crypto.KekMoveJob
 import idp.worker.crypto.PreviousKekJob
+import idp.worker.handlers.AlertSource
 import idp.worker.handlers.EmailChangeMailHandler
 import idp.worker.handlers.EmailChangedMailHandler
 import idp.worker.handlers.ErasureJournalHandler
 import idp.worker.handlers.InvitationMailHandler
+import idp.worker.handlers.OperatorAlerts
 import idp.worker.handlers.OperatorChangeDueHandler
 import idp.worker.handlers.OperatorEnrolmentMailHandler
 import idp.worker.handlers.PasswordResetMailHandler
@@ -199,7 +201,10 @@ class WorkerConfiguration {
         mail: MailDispatcher,
     ) = EmailChangedMailHandler(identity, tenancy, mail)
 
-    /** Only [OperatorsService.issueEnrolment], which records nothing, and [OperatorsService.countsApproval] run here. */
+    /**
+     * Only [OperatorsService.issueEnrolment], which records nothing, [OperatorsService.countsApproval] and [OperatorsService.operators],
+     * which the alerts read, run here.
+     */
     @Bean
     fun operatorsService(platform: PlatformTransaction) = OperatorsService(platform, OperatorAuditService(platform))
 
@@ -271,6 +276,29 @@ class WorkerConfiguration {
         mail: MailDispatcher,
         @Value("\${idp.tenants.base-domain}") baseDomain: String,
     ) = OperatorEnrolmentMailHandler(operators, platform, mail, OpsHost.of(baseDomain))
+
+    /** Read at startup, so a task without them fails at once rather than when an alert first goes out. */
+    @Bean
+    fun operatorAlerts(
+        @Value("\${idp.ops.security-alert-email}") securityAddress: String,
+        @Value("\${idp.ops.working-hours.zone}") zone: String,
+    ): OperatorAlerts = OperatorAlerts.of(securityAddress, zone)
+
+    @Bean
+    fun operatorAlertMailHandler(
+        operators: OperatorsService,
+        mail: MailDispatcher,
+        alerts: OperatorAlerts,
+        @Value("\${idp.tenants.base-domain}") baseDomain: String,
+    ) = alerts.handler(AlertSource.OPERATORS, operators, mail, OpsHost.of(baseDomain))
+
+    @Bean
+    fun tenantRequestAlertMailHandler(
+        operators: OperatorsService,
+        mail: MailDispatcher,
+        alerts: OperatorAlerts,
+        @Value("\${idp.tenants.base-domain}") baseDomain: String,
+    ) = alerts.handler(AlertSource.TENANT_REQUESTS, operators, mail, OpsHost.of(baseDomain))
 
     @Bean
     fun reinviteAdminHandler(

@@ -31,6 +31,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.springframework.jdbc.core.JdbcTemplate
 import java.sql.Timestamp
@@ -219,8 +220,21 @@ private class Board {
         sql.queryForList(
             """
             SELECT aggregate_id, aggregate_version, event_type, tenant_id FROM platform.outbox
-            WHERE aggregate_type = 'operator' ORDER BY created_at, aggregate_version
+            WHERE aggregate_type = 'operator' AND event_type <> ? ORDER BY created_at, aggregate_version
             """,
+            OperatorEvents.ALERT,
+        )
+
+    /** The alerts in the order they were published, with the fields `worker` reads from the payload. */
+    fun alerts(): List<Map<String, Any?>> =
+        sql.queryForList(
+            """
+            SELECT aggregate_type, aggregate_id, tenant_id, payload->>'fact' AS fact, (payload->>'id')::uuid AS id,
+                payload->>'kind' AS kind, payload->>'target' AS target, payload->>'author' AS author, payload->>'by' AS by,
+                payload->>'effectiveAt' AS effective_at, payload::text AS payload
+            FROM platform.outbox WHERE event_type = ? ORDER BY created_at, aggregate_version
+            """,
+            OperatorEvents.ALERT,
         )
 
     fun operatorByEmail(email: String): Map<String, Any?> =
@@ -1858,6 +1872,142 @@ class OperatorChangesTest :
 
                     outcome shouldBe ScheduledChangeOutcome.APPLIED
                     status(target) shouldBe "REMOVED"
+                }
+            }
+        }
+
+        context("alerts") {
+            val day = Duration.ofHours(24)
+
+            test("a schedule and an apply each publish one alert in their transaction, naming the target and never an address") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val (ops, worker) = delayed(day)
+                    val id = ops.submitAdd("Grace", "grace@ops.test", author.actor)
+                    alerts().shouldBeEmpty()
+
+                    ops.approveChange(id, approver.actor, 1, OPEN)
+
+                    val effectiveAt =
+                        ops
+                            .change(id)
+                            .shouldNotBeNull()
+                            .effectiveAt
+                            .shouldNotBeNull()
+                    alerts().single().run {
+                        get("aggregate_type") shouldBe OperatorEvents.CHANGE_AGGREGATE
+                        get("aggregate_id") shouldBe id
+                        get("tenant_id").shouldBeNull()
+                        get("fact") shouldBe "SCHEDULED"
+                        get("id") shouldBe id
+                        get("kind") shouldBe "ADD"
+                        get("target") shouldBe "Grace"
+                        get("author") shouldBe "$author"
+                        get("by") shouldBe "$approver"
+                        Instant.parse(get("effective_at") as String) shouldBe effectiveAt
+                    }
+
+                    clock.offset = day
+                    applyDue(id, 1, by = worker) shouldBe ScheduledChangeOutcome.APPLIED
+
+                    alerts().map { it["fact"] } shouldContainExactly listOf("SCHEDULED", "APPLIED")
+                    alerts().last().run {
+                        get("id") shouldBe id
+                        get("target") shouldBe "Grace"
+                        get("by").shouldBeNull()
+                    }
+                    alerts().forEach { (it["payload"] as String) shouldNotContain "@" }
+                }
+            }
+
+            test("a veto and a failed apply each publish one alert, and the target of a re-enrolment or removal is named") {
+                Board().run {
+                    val (author, first, second) = approvers("ada", "bob", "carol")
+                    val vetoed = changes.submitRemove(active("dave", approver = false), author.actor)
+                    changes.approveChange(vetoed, first.actor, 1, OPEN)
+                    changes.vetoChange(vetoed, "not now", second.actor)
+                    val failing = changes.submitReenrol(active("erin", approver = false), author.actor)
+                    changes.approveChange(failing, first.actor, 2, OPEN)
+                    changes.approveChange(failing, second.actor, 2, OPEN)
+                    sql.update("UPDATE platform.operators SET approver = false, approver_since = NULL WHERE id = ?", first)
+
+                    applyDue(failing, 2) shouldBe ScheduledChangeOutcome.FAILED
+
+                    alerts().map { listOf(it["fact"], it["id"], it["kind"], it["target"], it["by"]) } shouldContainExactly
+                        listOf(
+                            listOf("SCHEDULED", vetoed, "REMOVE", "dave", "$first"),
+                            listOf("VETOED", vetoed, "REMOVE", "dave", "$second"),
+                            listOf("SCHEDULED", failing, "REENROL", "erin", "$second"),
+                            listOf("FAILED", failing, "REENROL", "erin", null),
+                        )
+                }
+            }
+
+            test("a grant and a revocation of the flag alert as every other change") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val granted = active("carol", approver = false)
+                    val grant = changes.submitGrantApprover(granted, author.actor, OPEN)
+                    changes.approveChange(grant, approver.actor, 1)
+                    val revoke = changes.submitRevokeApprover(granted, author.actor)
+                    changes.approveChange(revoke, approver.actor, 1)
+
+                    alerts().map { listOf(it["fact"], it["kind"], it["target"]) } shouldContainExactly
+                        listOf(
+                            listOf("SCHEDULED", "GRANT_APPROVER", "carol"),
+                            listOf("APPLIED", "GRANT_APPROVER", "carol"),
+                            listOf("SCHEDULED", "REVOKE_APPROVER", "carol"),
+                            listOf("APPLIED", "REVOKE_APPROVER", "carol"),
+                        )
+                }
+            }
+
+            test("submitting, a first approval, a rejection, a cancellation and every refused step publish none") {
+                Board().run {
+                    val (author, first, second) = approvers("ada", "bob", "carol")
+                    val rejected = changes.submitRemove(active("dave", approver = false), author.actor)
+                    changes.approveChange(rejected, first.actor, 2, OPEN)
+                    changes.rejectChange(rejected, "no", second.actor)
+                    val cancelled = changes.submitAdd("Grace", "grace@ops.test", author.actor)
+                    changes.cancelChange(cancelled, author.actor)
+                    val stale = changes.submitAdd("Heidi", "heidi@ops.test", author.actor)
+                    changes.breakGlassAdd("Heidi", "heidi2@ops.test", CLI, requiredApprovals = 10)
+                    shouldThrow<StaleOperatorChange> { changes.approveChange(stale, first.actor, 1, OPEN) }
+                    shouldThrow<OperatorChangeNotScheduled> { changes.vetoChange(stale, "no", first.actor) }
+                    shouldThrow<BreakGlassNotNeeded> { changes.breakGlassAdd("Ivan", "ivan@ops.test", CLI, requiredApprovals = 1) }
+
+                    alerts().map { it["fact"] } shouldContainExactly listOf("BREAK_GLASS")
+                }
+            }
+
+            test("every break-glass run publishes one alert from its own transaction, naming the CLI run") {
+                Board().run {
+                    val added = changes.breakGlassAdd("Ada", "ada@ops.test", CLI, requiredApprovals = 1)
+                    changes.breakGlassReenrol(added, CLI, requiredApprovals = 1)
+                    changes.breakGlassGrantApprover(added, CLI, requiredApprovals = 1, maxApprovers = 5)
+
+                    alerts().map {
+                        listOf(
+                            it["aggregate_type"],
+                            it["aggregate_id"],
+                            it["fact"],
+                            it["id"],
+                            it["kind"],
+                            it["target"],
+                        )
+                    } shouldContainExactly
+                        listOf(
+                            listOf(OperatorEvents.AGGREGATE, added, "BREAK_GLASS", added, "ADD", "Ada"),
+                            listOf(OperatorEvents.AGGREGATE, added, "BREAK_GLASS", added, "REENROL", "Ada"),
+                            listOf(OperatorEvents.AGGREGATE, added, "BREAK_GLASS", added, "GRANT_APPROVER", "Ada"),
+                        )
+                    alerts().forEach {
+                        it["author"] shouldBe CLI.name
+                        it["by"] shouldBe CLI.name
+                        it["effective_at"].shouldBeNull()
+                        it["tenant_id"].shouldBeNull()
+                        (it["payload"] as String) shouldNotContain "ada@ops.test"
+                    }
                 }
             }
         }

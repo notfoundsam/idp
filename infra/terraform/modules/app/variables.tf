@@ -308,8 +308,18 @@ variable "ops_operator_email_domains" {
   }
 }
 
+variable "ops_security_alert_email" {
+  description = "The mailbox outside the operators' control, such as a shared security inbox, that worker mails besides every active operator when an operator change or a re-invite of a tenant admin is scheduled, vetoed, applied or failed, and on every break-glass run. OPS_SECURITY_ALERT_EMAIL of worker."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", var.ops_security_alert_email))
+    error_message = "One email address in a lowercase DNS domain, such as security@example.com."
+  }
+}
+
 variable "ops_working_hours" {
-  description = "When operators submit and approve tenant requests and operator changes, from ops and the CLI alike: a time zone such as Europe/Berlin, a start and an exclusive end as HH:MM, 24:00 for midnight, and days such as MON-FRI or MON,WED,FRI. OPS_WORKING_HOURS_* of ops and the CLI."
+  description = "When operators submit and approve tenant requests and operator changes, from ops and the CLI alike: a time zone such as Europe/Berlin, a start and an exclusive end as HH:MM, 24:00 for midnight, and days such as MON-FRI or MON,WED,FRI. OPS_WORKING_HOURS_* of ops and the CLI, and the zone also of worker, whose alerts show the time of a scheduled change in it."
   type = object({
     zone  = string
     start = optional(string, "10:00")

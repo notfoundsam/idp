@@ -48,6 +48,11 @@ idp:
     max-approvers: ${OPS_MAX_APPROVERS:5}
     approver-grant-cooldown: ${OPS_APPROVER_GRANT_COOLDOWN:P30D}
     change-delay: ${OPS_CHANGE_DELAY:PT24H}
+    # Every alert of a scheduled, vetoed, applied or failed change and of every break-glass run also goes here, outside ops.
+    security-alert-email: ${OPS_SECURITY_ALERT_EMAIL}
+    working-hours:
+      # Only for the alerts, which show when a scheduled change takes effect in this zone besides UTC.
+      zone: ${OPS_WORKING_HOURS_ZONE}
   tenants:
     base-domain: ${TENANTS_BASE_DOMAIN}
   local-fixtures:

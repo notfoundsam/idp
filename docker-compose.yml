@@ -263,6 +263,9 @@ services:
       OPS_MAX_APPROVERS: "10"
       OPS_APPROVER_GRANT_COOLDOWN: PT0S
       OPS_CHANGE_DELAY: PT10S
+      OPS_WORKING_HOURS_ZONE: UTC
+      # Alerts of operator changes and of the break-glass, in Mailpit beside the mails of the operators.
+      OPS_SECURITY_ALERT_EMAIL: security@ops.test
       ERASURE_JOURNAL_FILE: /var/lib/idp/erasures/journal
       LOCAL_SP_METADATA: /fixtures/sp-metadata.xml
     depends_on:

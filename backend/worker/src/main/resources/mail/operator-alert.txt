@@ -1,0 +1,12 @@
+{{headline}} on {{host}}.
+
+What: {{kind}}
+Who it is about: {{target}}
+Submitted by: {{author}}
+{{actor}}
+{{timing}}
+
+Open it in ops:
+{{link}}
+
+Every active operator of {{host}} and its security address get this mail. If you did not expect it, look at it in ops now and tell the other operators.

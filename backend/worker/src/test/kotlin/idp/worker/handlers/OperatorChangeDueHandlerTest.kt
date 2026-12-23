@@ -78,7 +78,11 @@ private class ChangeBoard(
         return id to target
     }
 
-    fun dispatch() = outbox.dispatch()
+    /** The alerts go first, so only the due event counts: `OperatorAlertMailHandlerTest` proves them. */
+    fun dispatch(): Int {
+        jdbc.update("DELETE FROM platform.outbox WHERE event_type = ?", OperatorEvents.ALERT)
+        return outbox.dispatch()
+    }
 
     fun due() {
         clock.offset = clock.offset.plus(DELAY).plusMinutes(1)

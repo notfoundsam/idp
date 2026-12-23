@@ -1,11 +1,9 @@
 package idp.worker.handlers
 
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.read.ListAppender
 import idp.audit.application.OperatorAuditService
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
+import idp.operators.application.OperatorEvents
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.outbox.IdempotentHandler
@@ -17,6 +15,7 @@ import idp.sharedkernel.testing.MailpitServer
 import idp.sharedkernel.testing.ReceivedMail
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestMailpit
+import idp.worker.SECURITY_ADDRESS
 import idp.worker.WorkerApplication
 import idp.worker.WorkerEnvironment
 import idp.worker.mail.MailDispatcher
@@ -32,7 +31,6 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
-import org.slf4j.LoggerFactory
 import org.springframework.boot.runApplication
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.mail.javamail.JavaMailSenderImpl
@@ -43,25 +41,10 @@ import kotlin.time.Duration.Companion.seconds
 private const val EMAIL = "ada@ops.test"
 private const val OPS_HOST = "ops.idp.test"
 private const val CLI = "arn:aws:iam::123456789012:user/ada"
+private const val ENROLMENT = OperatorEvents.ENROLMENT_REQUESTED
 private val TOKEN = Regex("""#token=([\w-]+)""")
 
 private fun tokenOf(mail: ReceivedMail): String = TOKEN.find(mail.text).shouldNotBeNull().groupValues[1]
-
-private class SecurityEvents : AutoCloseable {
-    private val logger = LoggerFactory.getLogger("idp.security") as Logger
-    private val appender = ListAppender<ILoggingEvent>().also { it.start() }
-
-    init {
-        logger.addAppender(appender)
-    }
-
-    val lines: List<String>
-        get() = appender.list.toList().map { it.formattedMessage }
-
-    override fun close() {
-        logger.detachAppender(appender)
-    }
-}
 
 /** A database of its own with nothing else polling its outbox, so each test dispatches by hand. */
 private class Platform(
@@ -101,11 +84,12 @@ private class Platform(
 
     fun dispatch() = outbox.dispatch()
 
+    /** Only the enrolments: each break-glass run also publishes an alert, which no handler here takes. */
     fun redeliver() {
-        jdbc.update("UPDATE platform.outbox SET status = 'PENDING', available_at = now()")
+        jdbc.update("UPDATE platform.outbox SET status = 'PENDING', available_at = now() WHERE event_type = ?", ENROLMENT)
     }
 
-    fun status(): String? = jdbc.queryForObject("SELECT status FROM platform.outbox", String::class.java)
+    fun status(): String? = jdbc.queryForObject("SELECT status FROM platform.outbox WHERE event_type = ?", String::class.java, ENROLMENT)
 
     fun enrolments(): Int = jdbc.queryForObject("SELECT count(*) FROM platform.operator_enrolments", Int::class.java)!!
 }
@@ -125,7 +109,7 @@ class OperatorEnrolmentMailHandlerTest :
                 SecurityEvents().use { events ->
                     val operator = invite()
 
-                    dispatch() shouldBe 1
+                    dispatch() shouldBe 2
 
                     val mail = mailpit.messages().single()
                     mail.to.shouldContainExactly(EMAIL)
@@ -147,7 +131,7 @@ class OperatorEnrolmentMailHandlerTest :
                 jdbc.update("UPDATE platform.operators SET status = 'REMOVED', invited_until = NULL WHERE id = ?", removed)
                 jdbc.update("UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL WHERE id = ?", active)
 
-                dispatch() shouldBe 2
+                dispatch() shouldBe 4
 
                 mailpit.messages().shouldBeEmpty()
                 enrolments() shouldBe 0
@@ -194,7 +178,7 @@ class OperatorEnrolmentMailHandlerTest :
             }
         }
 
-        test("the running worker mails the link of an operator added in ops") {
+        test("the running worker mails the link of an operator added in ops, and the alert of the break-glass to the security address") {
             val environment = WorkerEnvironment()
             runApplication<WorkerApplication>(
                 *environment.arguments,
@@ -217,9 +201,10 @@ class OperatorEnrolmentMailHandlerTest :
 
                 changes.breakGlassAdd(EMAIL, EMAIL, Actor.Operator(CLI), requiredApprovals = 1)
 
-                eventually(30.seconds) { mailpit.messages() shouldHaveSize 1 }
-                val mail = mailpit.messages().single()
-                mail.to.shouldContainExactly(EMAIL)
+                eventually(30.seconds) { mailpit.messages() shouldHaveSize 2 }
+                val mail = mailpit.messages().single { it.to == listOf(EMAIL) }
+                mailpit.messages().single { it.to == listOf(SECURITY_ADDRESS) }.subject shouldBe
+                    "The break-glass of the CLI was used on $OPS_HOST"
                 mail.text shouldContain "https://$OPS_HOST/enrol#token="
                 ops.enrolmentOptions(tokenOf(mail)).name shouldBe EMAIL
             }

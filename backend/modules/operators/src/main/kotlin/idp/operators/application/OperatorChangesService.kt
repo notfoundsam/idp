@@ -271,6 +271,7 @@ class OperatorChangesService(
             changes.saveOutcome(dsl, change)
             val details = mapOf(KIND to change.kind.name, "failure" to why) + APPLIED_BY_WORKER
             audit.recordChange(AuditRecord(deciderOf(change), CHANGE_FAILED, AuditTarget.operatorChange(id), null, details))
+            alert(dsl, change, OperatorAlertFact.FAILED, by = null)
             ScheduledChangeOutcome.FAILED
         }
     }
@@ -304,6 +305,7 @@ class OperatorChangesService(
             changes.saveVeto(dsl, change)
             val details = mapOf(KIND to change.kind.name)
             audit.recordChange(AuditRecord(actorOf(operatorId), CHANGE_VETOED, AuditTarget.operatorChange(id), ip, details))
+            alert(dsl, change, OperatorAlertFact.VETOED, by = operatorId)
         }
     }
 
@@ -347,6 +349,7 @@ class OperatorChangesService(
             if (!operators.add(dsl, operator)) throw OperatorNameTaken()
             publishEnrolment(dsl, operator.id, operator.version)
             audit.recordChange(AuditRecord(actor, BREAK_GLASS_ADDED, AuditTarget.operator(operator.id), ip))
+            breakGlassAlert(dsl, operator, OperatorChangeKind.ADD, actor, version = operator.version)
             operator.id
         }
 
@@ -374,6 +377,7 @@ class OperatorChangesService(
             }
             reenrol(dsl, target.id)
             audit.recordChange(AuditRecord(actor, BREAK_GLASS_REENROLLED, AuditTarget.operator(target.id), ip))
+            breakGlassAlert(dsl, target, OperatorChangeKind.REENROL, actor, version = target.version + 1)
         }
     }
 
@@ -398,6 +402,7 @@ class OperatorChangesService(
             if (operators.countApprovers(dsl) >= maxApprovers) throw ApproverCapReached(maxApprovers)
             operators.grantApprover(dsl, target.id, now)
             audit.recordChange(AuditRecord(actor, BREAK_GLASS_APPROVER_GRANTED, AuditTarget.operator(target.id), ip))
+            breakGlassAlert(dsl, target, OperatorChangeKind.GRANT_APPROVER, actor, version = target.version + 1)
         }
     }
 
@@ -507,6 +512,31 @@ class OperatorChangesService(
         val due =
             NewEvent(OperatorEvents.CHANGE_AGGREGATE, change.id, change.version + 1, OperatorEvents.CHANGE_DUE, availableAt = effectiveAt)
         outbox.publish(dsl, due)
+        alert(dsl, change, OperatorAlertFact.SCHEDULED, by = approver)
+    }
+
+    /** Published in the transaction of the fact at the version it left, so the alert goes out exactly when the fact commits. */
+    private fun alert(
+        dsl: DSLContext,
+        change: OperatorChange,
+        fact: OperatorAlertFact,
+        by: UUID?,
+    ) {
+        val target = change.displayName ?: change.targetOperatorId?.let { operators.find(dsl, it)?.displayName }
+        val alert =
+            OperatorAlert(fact, change.id, change.kind.name, target, change.author.toString(), by?.toString(), change.effectiveAt)
+        outbox.publish(dsl, NewEvent(OperatorEvents.CHANGE_AGGREGATE, change.id, change.version + 1, OperatorEvents.ALERT, alert))
+    }
+
+    private fun breakGlassAlert(
+        dsl: DSLContext,
+        target: Operator,
+        kind: OperatorChangeKind,
+        actor: Actor.Operator,
+        version: Long,
+    ) {
+        val alert = OperatorAlert(OperatorAlertFact.BREAK_GLASS, target.id, kind.name, target.displayName, actor.name, actor.name, null)
+        outbox.publish(dsl, NewEvent(OperatorEvents.AGGREGATE, target.id, version, OperatorEvents.ALERT, alert))
     }
 
     /** What [apply] would refuse now, checked without its locks: [applyScheduled] checks it all again at the change's time. */
@@ -548,6 +578,7 @@ class OperatorChangesService(
         apply(dsl, change, grants)
         change.applied()
         changes.saveOutcome(dsl, change)
+        alert(dsl, change, OperatorAlertFact.APPLIED, by = null)
         return ScheduledChangeOutcome.APPLIED
     }
 

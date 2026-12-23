@@ -33,6 +33,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -553,7 +554,7 @@ class OpsCliTest :
                     "$count operators can already log in or enrol, enough for 1 approvals: submit an operator change in ops instead"
             }
 
-            test("break-glass-add invites an operator, asks worker to mail the link and is audited with the IAM actor") {
+            test("break-glass-add invites an operator, asks worker to mail the link and the alert, and is audited with the IAM actor") {
                 val id = added("Olga Operator", "Olga@Platform.example")
 
                 operatorRow(id).run {
@@ -563,7 +564,7 @@ class OpsCliTest :
                     get("added_by") shouldBe IAM_ACTOR
                     get("added_via") shouldBe "BREAK_GLASS"
                 }
-                own.events(id) shouldBe listOf("operator.enrolment_requested")
+                own.events(id) shouldContainExactlyInAnyOrder listOf("operator.enrolment_requested", "operator.alert")
                 own.audit().map { it["action"] to it["actor"] } shouldBe listOf("operator.break_glass_added" to IAM_ACTOR)
             }
 
