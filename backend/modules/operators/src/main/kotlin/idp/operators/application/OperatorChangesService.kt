@@ -131,7 +131,9 @@ class OperatorChangesService(
      * The [requiredApprovals]-th approval applies the change in the same transaction, so a change never holds enough approvals without
      * its effect. An approval counts only while its operator is active and made it after `sessions_valid_after`, so one made before
      * a re-enrolment, a removal or a removed passkey stays void, even once the operator enrols again, and that operator may approve
-     * anew. Each approval moves the version, so of two operators approving at once one fails and tries again.
+     * anew. Each approval moves the version, so of two operators approving at once one fails and tries again. The approver's row is
+     * held before the approval reads the clock, and a re-enrolment or removal reads it only once it holds the target's row, so an
+     * approval is always older than the end of sessions that voids it.
      */
     fun approveChange(
         id: UUID,
@@ -218,8 +220,8 @@ class OperatorChangesService(
     ) {
         transaction.execute { dsl ->
             operators.lockBreakGlass(dsl)
-            val now = clock.stored()
             val target = targetable(dsl, operatorId)
+            val now = clock.stored()
             val others = operators.countActive(dsl) - if (target.status == OperatorStatus.ACTIVE) 1 else 0
             ensureBreakGlassNeeded(others, requiredApprovals)
             if (target.status == OperatorStatus.INVITED && !target.hasLiveInvitation(now)) {
@@ -230,13 +232,16 @@ class OperatorChangesService(
         }
     }
 
-    /** Only an operator who can log in submits, approves, rejects or cancels, so a name of the CLI never counts as one. */
+    /**
+     * Only an operator who can log in submits, approves, rejects or cancels, so a name of the CLI never counts as one. Its row stays
+     * held, so it is still active when the transaction commits.
+     */
     private fun actingOperator(
         dsl: DSLContext,
         actor: Actor.Operator,
     ): UUID {
         val id = runCatching { UUID.fromString(actor.name) }.getOrNull()
-        val operator = id?.let { operators.find(dsl, it) }
+        val operator = id?.let { operators.share(dsl, it) }
         if (operator?.status != OperatorStatus.ACTIVE) throw ForbiddenOperatorChange("Only an active operator acts on operator changes")
         return operator.id
     }
@@ -295,11 +300,11 @@ class OperatorChangesService(
         approver: UUID,
         ip: String?,
     ) {
-        val now = clock.stored()
         val origin = mapOf("change_id" to change.id.toString(), "author" to change.author.toString())
         val (operatorId, action) =
             when (change.kind) {
                 OperatorChangeKind.ADD -> {
+                    val now = clock.stored()
                     val operator =
                         Operator.invited(
                             checkNotNull(change.displayName),
@@ -313,12 +318,12 @@ class OperatorChangesService(
                     publishEnrolment(dsl, operator.id, operator.version)
                     operator.id to ADDED
                 }
-                OperatorChangeKind.REENROL -> stillTargetable(dsl, change).also { reenrol(dsl, it, now) } to REENROLLED
+                OperatorChangeKind.REENROL -> stillTargetable(dsl, change).also { reenrol(dsl, it, clock.stored()) } to REENROLLED
                 OperatorChangeKind.REMOVE -> {
                     val target = stillTargetable(dsl, change)
                     passkeys.deleteOf(dsl, target)
                     enrolments.deleteOf(dsl, target)
-                    operators.remove(dsl, target, now)
+                    operators.remove(dsl, target, clock.stored())
                     target to REMOVED
                 }
             }
@@ -337,7 +342,10 @@ class OperatorChangesService(
         return target
     }
 
-    /** Back to invited with a new invitation: the passkeys, the links already mailed and every session go. */
+    /**
+     * Back to invited with a new invitation: the passkeys, the links already mailed and every session go. [now] is read once the
+     * operator's row is locked, after every approval that held it.
+     */
     private fun reenrol(
         dsl: DSLContext,
         operatorId: UUID,

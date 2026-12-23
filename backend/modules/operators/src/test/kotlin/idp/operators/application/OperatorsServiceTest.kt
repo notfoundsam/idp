@@ -43,7 +43,9 @@ import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 private const val HOST = "ops.idp.test"
 private const val OTHER_HOST = "acme.idp.test"
@@ -748,6 +750,45 @@ class OperatorsServiceTest :
                     ops.sessionValid(removed, later) shouldBe false
                     ops.sessionValid(invited, later) shouldBe false
                     ops.sessionValid(UUID.randomUUID(), later) shouldBe false
+                }
+            }
+        }
+
+        context("a session held in a transaction") {
+            test("is valid as on a request") {
+                Accounts().run {
+                    val device = Device()
+                    val id = enrolled(device)
+                    val session = login(device)
+                    val ended = sessionsValidAfter(id)
+                    val later = clock.instant().plusSeconds(60)
+                    val removed = enrolled(Device(), "bob@ops.test", "Bob").also(::remove)
+                    val invited = invite(email = "carol@ops.test", displayName = "Carol")
+
+                    opsTransaction.execute { ops.holdSession(id, session.authenticatedAt) } shouldBe true
+                    opsTransaction.execute { ops.holdSession(id, ended) } shouldBe false
+                    opsTransaction.execute { ops.holdSession(removed, later) } shouldBe false
+                    opsTransaction.execute { ops.holdSession(invited, later) } shouldBe false
+                    opsTransaction.execute { ops.holdSession(UUID.randomUUID(), later) } shouldBe false
+                }
+            }
+
+            test("waits for a passkey removal in progress and is no longer valid once that commits") {
+                Accounts().run {
+                    val laptop = Device()
+                    val id = enrolled(laptop)
+                    val phone = addPasskey(id, Device())
+                    val session = login(laptop)
+                    val paused = ClockPausedUntilLockWait(clock, sql)
+                    val removing = OperatorsService(opsTransaction, audit, paused)
+
+                    val removal = CompletableFuture.supplyAsync { removing.removePasskey(id, phone) }
+                    paused.reached.await(LOCK_WAIT_SECONDS, TimeUnit.SECONDS) shouldBe true
+                    val held = opsTransaction.execute { ops.holdSession(id, session.authenticatedAt) }
+                    removal.get(LOCK_WAIT_SECONDS, TimeUnit.SECONDS)
+
+                    paused.waited shouldBe true
+                    held shouldBe false
                 }
             }
         }

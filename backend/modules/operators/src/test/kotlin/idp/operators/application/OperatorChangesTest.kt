@@ -608,6 +608,28 @@ class OperatorChangesTest :
                 }
             }
 
+            test("an approval waits for a re-enrolment of its approver in progress and is refused once that commits") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val id = changes.submitRemove(active("carol"), author.actor)
+                    val paused = ClockPausedUntilLockWait(clock, sql)
+                    val reenrolling = OperatorChangesService(transaction, audit, OutboxPublisher(clock), paused)
+
+                    val reenrolment = CompletableFuture.supplyAsync { reenrolling.breakGlassReenrol(approver, CLI, requiredApprovals = 10) }
+                    paused.reached.await(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe true
+                    val approval = runCatching { changes.approveChange(id, approver.actor, requiredApprovals = 2) }
+                    reenrolment.get(WAIT_SECONDS, TimeUnit.SECONDS)
+
+                    paused.waited shouldBe true
+                    approval.exceptionOrNull().shouldBeInstanceOf<ForbiddenOperatorChange>()
+                    changes
+                        .change(id)
+                        .shouldNotBeNull()
+                        .approvals
+                        .shouldBeEmpty()
+                }
+            }
+
             test("an unknown change is not found") {
                 Board().run {
                     val unknown = UUID.randomUUID()

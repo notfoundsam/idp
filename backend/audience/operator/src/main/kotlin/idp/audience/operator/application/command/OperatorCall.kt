@@ -1,7 +1,9 @@
 package idp.audience.operator.application.command
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.audit.Actor
+import idp.sharedkernel.security.AccessDeniedException
 import idp.sharedkernel.security.SecurityContext
 import idp.sharedkernel.web.ClientIp
 import idp.tenancy.application.RequestChannel
@@ -12,6 +14,15 @@ internal fun operator(): Actor.Operator = checkNotNull(SecurityContext.currentOr
 
 /** The id of the operator of a session. Only `Operator` reaches the messages that ask for it, and its name is its id. */
 internal fun operatorId(): UUID = UUID.fromString(operator().name)
+
+/**
+ * For an approval: the session must still be live inside the command's transaction, which then holds the operator's row, since the
+ * check before the command ran in a transaction of its own. A session that ended meanwhile is refused as if it had no principal.
+ */
+internal fun OperatorsService.holdCallerSession() {
+    val validFrom = checkNotNull(checkNotNull(SecurityContext.currentOrNull()).validFrom)
+    if (!holdSession(operatorId(), validFrom)) throw AccessDeniedException(authenticated = false)
+}
 
 /** Empty in the CLI, which has no request. */
 internal fun operatorIp(): String? = ClientIp.currentOrNull()?.address

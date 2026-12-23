@@ -12,7 +12,7 @@ export interface paths {
         put?: never;
         /**
          * Start a passkey login
-         * @description The challenge stays in the HTTP session for 5 minutes and works once; a second call replaces it. No `allowCredentials`: the passkey is discoverable.
+         * @description The challenge stays in the HTTP session for 5 minutes and works once; a second call replaces it. No `allowCredentials`: the passkey is discoverable. A session that ended is dropped, and the login starts without it.
          */
         post: operations["loginOptions"];
         delete?: never;
@@ -57,7 +57,7 @@ export interface paths {
         put?: never;
         /**
          * Start enrolling the first passkey with the token of a mailed link
-         * @description The challenge stays in the HTTP session as for a login.
+         * @description The challenge stays in the HTTP session, and a session that ended is dropped, as for a login.
          */
         post: operations["enrolmentOptions"];
         delete?: never;
@@ -939,7 +939,6 @@ export interface operations {
                     "application/json": components["schemas"]["LoginOptions"];
                 };
             };
-            401: components["responses"]["SessionEnded"];
             403: components["responses"]["Forbidden"];
         };
     };
@@ -1041,7 +1040,6 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            401: components["responses"]["SessionEnded"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["EnrolmentRefused"];
         };

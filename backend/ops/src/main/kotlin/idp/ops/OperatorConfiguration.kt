@@ -85,13 +85,15 @@ class OperatorConfiguration(
         @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
         @Value("\${idp.tenants.base-domain}") baseDomain: String,
         @Value("\${idp.tenants.offboarding-grace}") offboardingGrace: Duration,
+        clock: Clock,
     ) = TenancyService(
         platform,
         audit,
-        OutboxPublisher(),
+        OutboxPublisher(clock),
         FieldCipher.platform(kms, platformKekUri),
         baseDomain,
-        offboardingGrace = offboardingGrace,
+        clock,
+        offboardingGrace,
     )
 
     /** Tests move it to reach the end of a challenge or a session. */
@@ -195,7 +197,10 @@ class OperatorConfiguration(
     fun submitOperatorChangeHandler(changes: OperatorChangesService) = SubmitOperatorChangeHandler(changes)
 
     @Bean
-    fun approveOperatorChangeHandler(changes: OperatorChangesService) = ApproveOperatorChangeHandler(changes, requiredApprovals)
+    fun approveOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = ApproveOperatorChangeHandler(changes, operators, requiredApprovals)
 
     @Bean
     fun rejectOperatorChangeHandler(changes: OperatorChangesService) = RejectOperatorChangeHandler(changes)

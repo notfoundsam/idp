@@ -123,6 +123,7 @@ class OpsBusTest :
                 ProbeOperatorEndpoint::class.java,
             ).run(*environment.arguments)
         val bus = application.getBean(CommandBus::class.java)
+        val oncall = environment.operatorSession()
 
         afterSpec { application.close() }
 
@@ -163,13 +164,12 @@ class OpsBusTest :
 
         test("the role of the CLI can neither approve nor reject, and the role of an operator can") {
             val cli = Principal(Actor.Operator("cli"), OperatorSecurityConfig.OPERATOR_CLI)
-            val operator = Principal(Actor.Operator("oncall"), OperatorSecurityConfig.OPERATOR)
             val unknown = UUID.randomUUID()
 
             shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(ApproveRequest(unknown)) } }
             shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(RejectRequest(unknown, "no")) } }
-            shouldThrow<TenantRequestNotFound> { SecurityContext.with(operator) { bus.dispatch(ApproveRequest(unknown)) } }
-            shouldThrow<TenantRequestNotFound> { SecurityContext.with(operator) { bus.dispatch(RejectRequest(unknown, "no")) } }
+            shouldThrow<TenantRequestNotFound> { SecurityContext.with(oncall) { bus.dispatch(ApproveRequest(unknown)) } }
+            shouldThrow<TenantRequestNotFound> { SecurityContext.with(oncall) { bus.dispatch(RejectRequest(unknown, "no")) } }
 
             sql.queryForList("SELECT actor, action FROM platform.operator_audit").map { it["actor"] to it["action"] } shouldBe
                 listOf("cli" to "access.denied", "cli" to "access.denied")
@@ -216,6 +216,7 @@ class OpsBusTest :
             }
 
             sql.queryForList("SELECT action FROM platform.operator_audit", String::class.java) shouldBe List(2) { "access.denied" }
-            sql.queryForObject("SELECT count(*) FROM platform.operators", Int::class.java) shouldBe 0
+            val mallory = "SELECT count(*) FROM platform.operators WHERE email = 'mallory@platform.example'"
+            sql.queryForObject(mallory, Int::class.java) shouldBe 0
         }
     })

@@ -23,7 +23,8 @@ class OperatorAuthentication(
         isAuthenticated = true
     }
 
-    val principal: Principal = Principal(Actor.Operator(operatorId.toString()), OperatorSecurityConfig.OPERATOR, authenticatedAt)
+    val principal: Principal =
+        Principal(Actor.Operator(operatorId.toString()), OperatorSecurityConfig.OPERATOR, authenticatedAt, validFrom = validFrom)
 
     override fun getCredentials(): Any? = null
 

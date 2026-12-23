@@ -17,7 +17,7 @@ paths:
       summary: Start a passkey login
       description: >-
         The challenge stays in the HTTP session for 5 minutes and works once; a second call replaces it. No `allowCredentials`:
-        the passkey is discoverable.
+        the passkey is discoverable. A session that ended is dropped, and the login starts without it.
       responses:
         "200":
           description: The options of `navigator.credentials.get`
@@ -25,8 +25,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LoginOptions"
-        "401":
-          $ref: "#/components/responses/SessionEnded"
         "403":
           $ref: "#/components/responses/Forbidden"
   /api/session:
@@ -87,7 +85,7 @@ paths:
     post:
       operationId: enrolmentOptions
       summary: Start enrolling the first passkey with the token of a mailed link
-      description: The challenge stays in the HTTP session as for a login.
+      description: The challenge stays in the HTTP session, and a session that ended is dropped, as for a login.
       requestBody:
         required: true
         content:
@@ -103,8 +101,6 @@ paths:
                 $ref: "#/components/schemas/EnrolmentOptions"
         "400":
           $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/SessionEnded"
         "403":
           $ref: "#/components/responses/Forbidden"
         "422":

@@ -503,6 +503,37 @@ class OpsApiTest :
                 }
             }
 
+            test("an approval whose session ends while it waits for the row of its operator answers 401 and stores nothing") {
+                val id = author.submit()
+                val leaving = two.signedIn(strictPort)
+
+                two.whileSessionsEnd(leaving.operator) { leaving.post("/api/requests/$id/approve") }.status shouldBe 401
+
+                two.sql.queryForObject(
+                    "SELECT count(*) FROM platform.tenant_request_approvals WHERE request_id = ?",
+                    Int::class.java,
+                    id,
+                ) shouldBe 0
+            }
+
+            test("so does an approval of an operator change") {
+                val change =
+                    author
+                        .post("/api/operator-changes", """{"kind":"ADD","displayName":"Ida","email":"ida@platform.example"}""")
+                        .json()
+                        .get("id")
+                        .asString()
+                val leaving = two.signedIn(strictPort)
+
+                two.whileSessionsEnd(leaving.operator) { leaving.post("/api/operator-changes/$change/approve") }.status shouldBe 401
+
+                two.sql.queryForObject(
+                    "SELECT count(*) FROM platform.operator_change_approvals WHERE change_id = ?::uuid",
+                    Int::class.java,
+                    change,
+                ) shouldBe 0
+            }
+
             test("an operator change asks for two operators other than its author and its target") {
                 val id =
                     author

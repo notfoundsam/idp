@@ -25,6 +25,8 @@ class ApproveRequestHandler(
 ) : MessageHandler<ApproveRequest, Unit> {
     override val messageType = ApproveRequest::class
 
-    override fun handle(message: ApproveRequest) =
+    override fun handle(message: ApproveRequest) {
+        operators.holdCallerSession()
         tenancy.approveRequest(message.id, operator(), requiredApprovals, operatorIp(), operators.directory()::counts)
+    }
 }

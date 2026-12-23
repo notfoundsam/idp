@@ -44,7 +44,6 @@ import java.util.UUID
 
 private const val IAM_ACTOR = "arn:aws:sts::123456789012:assumed-role/ops-cli/0123456789abcdef"
 private const val LATER_RUN = "arn:aws:sts::123456789012:assumed-role/ops-cli/fedcba9876543210"
-private const val APPROVER = APPROVER_EMAIL
 
 class OpsCliTest :
     FunSpec({
@@ -56,6 +55,8 @@ class OpsCliTest :
         val commands = application.getBean(CommandBus::class.java)
         val queries = application.getBean(QueryBus::class.java)
         val sql = environment.sql
+        val approver = environment.operatorSession(APPROVER_EMAIL)
+        val approverId = (approver.actor as Actor.Operator).name
         val out = ByteArrayOutputStream()
         val err = ByteArrayOutputStream()
         val kms = application.getBean(KeyManagementService::class.java)
@@ -87,7 +88,7 @@ class OpsCliTest :
 
         /** Through the bus as the API approves, since the CLI never does. */
         fun approveAsOperator(id: UUID) =
-            SecurityContext.with(Principal(Actor.Operator(APPROVER), OperatorSecurityConfig.OPERATOR)) {
+            SecurityContext.with(approver) {
                 commands.dispatch(ApproveRequest(id))
             }
 
@@ -183,13 +184,13 @@ class OpsCliTest :
 
                 printed() shouldContain "status=APPROVED"
                 printed() shouldContain "tenantId=${requestRow(id)["tenant_id"]}"
-                printed() shouldContain "approvals=[$APPROVER]/1 decidedBy=$APPROVER"
+                printed() shouldContain "approvals=[$approverId]/1 decidedBy=$approverId"
                 printed() shouldContain "reason=none"
             }
 
             test("a rejected request shows that it has a reason, never the reason, since the output reaches the logs") {
                 val id = requestTenant()
-                SecurityContext.with(Principal(Actor.Operator(APPROVER), OperatorSecurityConfig.OPERATOR)) {
+                SecurityContext.with(approver) {
                     commands.dispatch(RejectRequest(id, "Customer in arrears"))
                 }
 
@@ -253,7 +254,7 @@ class OpsCliTest :
             test("cancel of a request by another operator is refused") {
                 val tenant = activeTenant()
                 val id =
-                    SecurityContext.with(Principal(Actor.Operator(APPROVER), OperatorSecurityConfig.OPERATOR)) {
+                    SecurityContext.with(approver) {
                         commands.dispatch(RequestAdminReinvite(tenant, CONTACT))
                     }
 

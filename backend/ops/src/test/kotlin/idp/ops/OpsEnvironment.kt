@@ -1,11 +1,13 @@
 package idp.ops
 
+import idp.audience.operator.OperatorSecurityConfig
 import idp.audit.application.OperatorAuditService
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.security.Principal
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestCa
@@ -22,7 +24,10 @@ import java.net.http.HttpClient
 import java.net.http.HttpHeaders
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.sql.Timestamp
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 const val CONTACT = "admin@acme.example"
 const val REQUEST_MASK = "***@acme.example"
@@ -41,6 +46,8 @@ const val CSRF_HEADER = "X-CSRF-Token"
 
 /** So many approvals that the break-glass always finds too few operators, and adds whoever a test needs. */
 private const val NO_QUORUM = Int.MAX_VALUE - 1
+private const val WAIT_SECONDS = 30L
+private const val POLL_MILLIS = 20L
 
 /** An operator invited as the break-glass would, with the token of the link `worker` would mail. Not a data class: it holds a token. */
 class InvitedOperator(
@@ -140,6 +147,44 @@ class OpsEnvironment {
         check(client.login().status == 200) { "Logging in $email failed" }
         return client
     }
+
+    /** A session of an active operator, as a browser would hand it to the bus, for a test that dispatches without one. */
+    fun operatorSession(email: String = "${UUID.randomUUID()}@platform.example"): Principal {
+        val id = invite(email).id
+        sql.update("UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL WHERE id = ?", id)
+        return Principal(Actor.Operator(id.toString()), OperatorSecurityConfig.OPERATOR, clock.instant())
+    }
+
+    /**
+     * Runs [call] while a transaction that ends every session of [operator] is still open, as a removed passkey does, and commits
+     * it only once [call] waits for the operator's row. Fails if [call] never waits.
+     */
+    fun <T> whileSessionsEnd(
+        operator: UUID,
+        call: () -> T,
+    ): T =
+        owner.connection.use { held ->
+            held.autoCommit = false
+            held.prepareStatement("UPDATE platform.operators SET sessions_valid_after = ?, version = version + 1 WHERE id = ?").use {
+                it.setTimestamp(1, Timestamp.from(clock.instant()))
+                it.setObject(2, operator)
+                it.executeUpdate()
+            }
+            val answer = CompletableFuture.supplyAsync(call)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
+            while (!waitingForLock() && !answer.isDone && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS)
+            val waited = waitingForLock()
+            held.commit()
+            check(waited) { "The call never waited for the row of operator $operator" }
+            answer.get(WAIT_SECONDS, TimeUnit.SECONDS)
+        }
+
+    private fun waitingForLock(): Boolean =
+        sql.queryForObject(
+            "SELECT exists (SELECT FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid " +
+                "WHERE NOT l.granted AND a.datname = current_database())",
+            Boolean::class.java,
+        ) == true
 
     fun audit(): List<Map<String, Any?>> = sql.queryForList("SELECT * FROM platform.operator_audit ORDER BY occurred_at, id")
 

@@ -218,10 +218,10 @@ class OpsContractTest :
             listOf(ended, again, third).forEach { environment.reenrol(it.operator) }
 
             ended.get(environmentPath).conforms("GET", environmentPath).status shouldBe 401
-            again.post("/api/session/options").conforms("POST", "/api/session/options").status shouldBe 401
+            again.post("/api/session/options").conforms("POST", "/api/session/options").status shouldBe 200
             third.delete("/api/session").conforms("DELETE", "/api/session").status shouldBe 401
             environment.signedIn(port).also { environment.reenrol(it.operator) }.run {
-                post("/api/enrolment/options", """{"token":"$token"}""").conforms("POST", "/api/enrolment/options").status shouldBe 401
+                post("/api/enrolment/options", """{"token":"$token"}""").conforms("POST", "/api/enrolment/options").status shouldBe 200
             }
         }
 

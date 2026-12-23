@@ -57,6 +57,20 @@ internal class Operators {
             .forUpdate()
             .fetchOne(::toOperator)
 
+    /**
+     * Holds the row against a change to the end of the transaction, without keeping out others who hold it the same way: a
+     * re-enrolment, a removal or a removed passkey of the operator commits before the caller reads it or after the caller commits.
+     */
+    fun share(
+        dsl: DSLContext,
+        id: UUID,
+    ): Operator? =
+        dsl
+            .selectFrom(OPERATORS)
+            .where(OPERATORS.ID.eq(id))
+            .forShare()
+            .fetchOne(::toOperator)
+
     /** False unless the operator was invited and the invitation still runs, so of two concurrent enrolments only one passes. */
     fun activate(
         dsl: DSLContext,

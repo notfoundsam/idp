@@ -219,6 +219,15 @@ class OpsLoginTest :
                 operator.login().status shouldBe 422
             }
 
+            test("that ended does not stand in the way of the next enrolment and login in the same browser") {
+                val operator = signedIn()
+                environment.reenrol(operator.operator)
+
+                operator.enrol(environment.anotherLink(operator.operator)).status shouldBe 204
+                operator.login().status shouldBe 200
+                operator.actsAsOperator() shouldBe true
+            }
+
             test("ends 12 hours after the login, however busy it was") {
                 val operator = signedIn()
                 environment.clock.offset = Duration.ofHours(11).plusMinutes(59)
