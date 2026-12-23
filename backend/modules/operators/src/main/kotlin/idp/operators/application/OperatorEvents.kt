@@ -26,11 +26,15 @@ enum class OperatorAlertFact {
 
     /** A run of the CLI's break-glass, which acts at once. */
     BREAK_GLASS,
+
+    /** A run of the CLI's break-glass that its rules refused, so it changed nothing. */
+    BREAK_GLASS_REFUSED,
 }
 
 /**
  * What happened to who holds power over `ops`, published in the transaction of the fact. [id] is the change's, or the operator's for a
- * [OperatorAlertFact.BREAK_GLASS] run, whose [kind] is `ADD`, `REENROL` or `GRANT_APPROVER`. [target] is the display name of the
+ * [OperatorAlertFact.BREAK_GLASS] run, whose [kind] is `ADD`, `REENROL` or `GRANT_APPROVER`. A refused run has a transaction of its
+ * own, and a refused addition, which names no operator yet, an [id] of its own. [target] is the display name of the
  * operator the change is about, never an address. [author] submitted the change or ran the CLI, and [by] caused the fact: the last
  * approver of a scheduled change, the operator who vetoed it, or null when `worker` applied it or failed it.
  */

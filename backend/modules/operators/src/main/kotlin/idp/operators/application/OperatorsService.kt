@@ -12,6 +12,7 @@ import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
+import idp.sharedkernel.persistence.stored
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.webauthn.AssertionCheck
 import idp.sharedkernel.webauthn.PasskeyVerifier
@@ -35,7 +36,7 @@ private const val ENROLMENT_REFUSED = "operator.enrolment_refused"
 private const val RANDOM_BYTES = 32
 
 /** A refused approval by an operator who is no approver, recorded as Security records a missing permission. */
-internal const val APPROVER_REQUIRED = "access.approver_required"
+private const val APPROVER_REQUIRED = "access.approver_required"
 
 /** The same answer for an expired, spent or unknown link and for an operator who may no longer enrol: each tells an attacker something. */
 class EnrolmentNotValid : DomainRuleViolation("The enrolment link is not valid")
@@ -266,6 +267,20 @@ class OperatorsService(
     ): Boolean {
         val id = runCatching { UUID.fromString(name) }.getOrNull() ?: return false
         return transaction.execute { dsl -> operators.find(dsl, id)?.countsApprovalAt(approvedAt) ?: false }
+    }
+
+    /**
+     * As [countsApproval], for a caller that acts on the approval: inside its transaction, holding the operator's row until it ends, so
+     * a removal, a re-enrolment, a removed passkey or a lost flag cannot void the approval before the caller commits. A caller asks for
+     * the approvals of one decision in the order of the names, which for operators is the order of their ids, as the apply of an
+     * operator change holds its approvers.
+     */
+    fun holdsApproval(
+        name: String,
+        approvedAt: Instant,
+    ): Boolean {
+        val id = runCatching { UUID.fromString(name) }.getOrNull() ?: return false
+        return transaction.execute { dsl -> operators.share(dsl, id)?.countsApprovalAt(approvedAt) ?: false }
     }
 
     fun passkeyOptions(operatorId: UUID): OperatorRegistrationOptions =

@@ -117,11 +117,18 @@ internal class TenantRequests {
         status: RequestStatus?,
     ): List<TenantRequest> {
         val scheduled = TENANT_REQUESTS.STATUS.eq(RequestStatus.SCHEDULED.name)
+        val newest =
+            DSL
+                .select(TENANT_REQUESTS.ID)
+                .from(TENANT_REQUESTS)
+                .where(status?.let { TENANT_REQUESTS.STATUS.eq(it.name) } ?: scheduled.not())
+                .orderBy(TENANT_REQUESTS.CREATED_AT.desc(), TENANT_REQUESTS.ID.desc())
+                .limit(MAX_LISTED)
         return when (status) {
-            RequestStatus.SCHEDULED -> select(dsl, scheduled, capped = false)
-            null -> select(dsl, scheduled, capped = false) + select(dsl, scheduled.not())
-            else -> select(dsl, TENANT_REQUESTS.STATUS.eq(status.name))
-        }.sortedWith(compareByDescending<TenantRequest> { it.createdAt }.thenByDescending { it.id })
+            RequestStatus.SCHEDULED -> select(dsl, scheduled)
+            null -> select(dsl, scheduled.or(TENANT_REQUESTS.ID.`in`(newest)))
+            else -> select(dsl, TENANT_REQUESTS.ID.`in`(newest))
+        }
     }
 
     /**
@@ -228,16 +235,13 @@ internal class TenantRequests {
     private fun select(
         dsl: DSLContext,
         condition: Condition,
-        capped: Boolean = true,
-    ): List<TenantRequest> {
-        val ordered =
-            dsl
-                .select(WITHOUT_CIPHERTEXT)
-                .from(TENANT_REQUESTS)
-                .where(condition)
-                .orderBy(TENANT_REQUESTS.CREATED_AT.desc(), TENANT_REQUESTS.ID.desc())
-        return (if (capped) ordered.limit(MAX_LISTED) else ordered).fetch(::toRequest)
-    }
+    ): List<TenantRequest> =
+        dsl
+            .select(WITHOUT_CIPHERTEXT)
+            .from(TENANT_REQUESTS)
+            .where(condition)
+            .orderBy(TENANT_REQUESTS.CREATED_AT.desc(), TENANT_REQUESTS.ID.desc())
+            .fetch(::toRequest)
 
     private fun contacts(
         dsl: DSLContext,

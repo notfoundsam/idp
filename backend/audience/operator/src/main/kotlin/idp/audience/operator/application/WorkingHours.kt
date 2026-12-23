@@ -1,6 +1,7 @@
 package idp.audience.operator.application
 
 import idp.sharedkernel.domain.Conflict
+import java.time.Clock
 import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.Instant
@@ -23,6 +24,7 @@ class OutsideWorkingHours(
 /**
  * The window of `idp.ops.working-hours`, in which operators submit and approve, so a change made at night by a stolen session or
  * a colluding quorum waits for the hours when the others are at work. [end] is exclusive, and `24:00` ends the window at midnight.
+ * [clock] tells the time of now.
  */
 class WorkingHours private constructor(
     val zone: ZoneId,
@@ -30,9 +32,21 @@ class WorkingHours private constructor(
     /** Null for `24:00`. */
     private val end: LocalTime?,
     val days: Set<DayOfWeek>,
+    private val clock: Clock,
 ) {
     val startText: String get() = start.format(TIME)
     val endText: String get() = end?.format(TIME) ?: END_OF_DAY
+
+    /**
+     * First in every handler that submits or approves, from the API and the CLI alike. Rejections, cancellations, vetoes and the
+     * break-glass stay open at any hour, since they stop a change or recover from a lockout. `ArchitectureRules` lists the commands.
+     */
+    fun ensureOpen() {
+        nextOpening()?.let { throw OutsideWorkingHours(it) }
+    }
+
+    /** Null while the window is open now. */
+    fun nextOpening(): Instant? = nextOpening(clock.instant())
 
     fun isOpen(at: Instant): Boolean {
         val date = at.atZone(zone).toLocalDate()
@@ -61,6 +75,7 @@ class WorkingHours private constructor(
             start: String,
             end: String,
             days: String,
+            clock: Clock = Clock.systemUTC(),
         ): WorkingHours {
             val zoneId =
                 try {
@@ -71,7 +86,7 @@ class WorkingHours private constructor(
             val opens = time(start, "start") ?: throw IllegalArgumentException("idp.ops.working-hours.start must be before 24:00")
             val closes = time(end, "end")
             require(closes == null || opens < closes) { "idp.ops.working-hours.start must be before idp.ops.working-hours.end" }
-            return WorkingHours(zoneId, opens, closes, days(days))
+            return WorkingHours(zoneId, opens, closes, days(days), clock)
         }
 
         private fun time(

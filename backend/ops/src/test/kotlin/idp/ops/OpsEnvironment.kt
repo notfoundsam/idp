@@ -2,7 +2,7 @@ package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audit.application.OperatorAuditService
-import idp.operators.application.ApproverGrants
+import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
@@ -80,11 +80,14 @@ fun replaced(
  */
 val CHANGE_DELAY: Duration = Duration.ofSeconds(1)
 
-/** So many approvals that the break-glass always finds too few operators, and adds whoever a test needs. */
-private const val NO_QUORUM = Int.MAX_VALUE - 1
+/**
+ * So many approvals that the break-glass always finds too few operators, and adds whoever a test needs, and no cap on approvers, so a
+ * test makes as many as it needs.
+ */
+private val NO_QUORUM = ApprovalRules(Int.MAX_VALUE - 1, Int.MAX_VALUE, Duration.ZERO)
 
-/** No cap on approvers, so a test makes as many as it needs. */
-private const val NO_CAP = Int.MAX_VALUE
+/** The rules of `worker`, which match those [OpsEnvironment.start] gives `ops`. */
+private val WORKER_RULES = ApprovalRules(1, 5, Duration.ofDays(30))
 private const val WAIT_SECONDS = 30L
 
 /** An operator invited as the break-glass would, with the token of the link `worker` would mail. Not a data class: it holds a token. */
@@ -132,25 +135,25 @@ class OpsEnvironment {
                 OperatorAuditService(it),
                 OutboxPublisher(clock),
                 OperatorEmailDomains(listOf(OPERATOR_DOMAIN)),
-                CHANGE_DELAY,
-                clock,
-            )
-        }
-
-    /** The service of `worker`, on its role, which applies what `ops` scheduled. */
-    private val worker =
-        PlatformTransaction(database.pooled("worker_runtime")).let {
-            OperatorChangesService(
-                it,
-                OperatorAuditService(it),
-                OutboxPublisher(clock),
-                OperatorEmailDomains(listOf(OPERATOR_DOMAIN)),
+                NO_QUORUM,
                 CHANGE_DELAY,
                 clock,
             )
         }
 
     private val workerPlatform = PlatformTransaction(database.pooled("worker_runtime"))
+
+    /** The service of `worker` under [rules], on its role, which applies what `ops` scheduled. */
+    private fun worker(rules: ApprovalRules = WORKER_RULES) =
+        OperatorChangesService(
+            workerPlatform,
+            OperatorAuditService(workerPlatform),
+            OutboxPublisher(clock),
+            OperatorEmailDomains(listOf(OPERATOR_DOMAIN)),
+            rules,
+            CHANGE_DELAY,
+            clock,
+        )
 
     /** The re-invites of `worker`, on its role, which counts approvals by the rule of `operators` and records in the operator journal. */
     private val workerTenancy =
@@ -216,8 +219,7 @@ class OpsEnvironment {
      */
     fun applyDue(
         id: UUID,
-        requiredApprovals: Int = 1,
-        grants: ApproverGrants = ApproverGrants(5, Duration.ofDays(30)),
+        rules: ApprovalRules = WORKER_RULES,
     ): ScheduledChangeOutcome {
         val (version, effectiveAt) =
             sql
@@ -229,14 +231,14 @@ class OpsEnvironment {
                 }, id)!!
         val ahead = Duration.between(clock.instant(), effectiveAt)
         if (!ahead.isNegative) clock.offset = clock.offset.plus(ahead).plusNanos(1_000)
-        return worker.applyScheduled(id, version, requiredApprovals, grants)
+        return worker(rules).applyScheduled(id, version)
     }
 
     /** What `worker` does with an event that asks it to apply change [id] at [version], whatever became of the change since. */
     fun deliverDue(
         id: UUID,
         version: Long,
-    ): ScheduledChangeOutcome = worker.applyScheduled(id, version, 1, ApproverGrants(5, Duration.ofDays(30)))
+    ): ScheduledChangeOutcome = worker().applyScheduled(id, version)
 
     /**
      * What `worker` does once the delay of the scheduled re-invite [id] ran out: [clock] moves on to its `effective_at` if it is not
@@ -263,7 +265,7 @@ class OpsEnvironment {
         id: UUID,
         version: Long,
         requiredApprovals: Int = 1,
-    ): ScheduledRequestOutcome = workerTenancy.applyScheduledReinvite(id, version, requiredApprovals, workerOperators::countsApproval)
+    ): ScheduledRequestOutcome = workerTenancy.applyScheduledReinvite(id, version, requiredApprovals, workerOperators::holdsApproval)
 
     /** An approver unless [approver] says otherwise, so the operators of a test approve what the others submit. */
     fun invite(
@@ -271,12 +273,12 @@ class OpsEnvironment {
         displayName: String = email,
         approver: Boolean = true,
     ): InvitedOperator {
-        val id = changes.breakGlassAdd(displayName, email, Actor.Operator("test"), NO_QUORUM)
+        val id = changes.breakGlassAdd(displayName, email, Actor.Operator("test"))
         if (approver) grantApprover(id)
         return InvitedOperator(id, checkNotNull(operators.issueEnrolment(id)).token)
     }
 
-    fun grantApprover(operator: UUID) = changes.breakGlassGrantApprover(operator, Actor.Operator("test"), NO_QUORUM, NO_CAP)
+    fun grantApprover(operator: UUID) = changes.breakGlassGrantApprover(operator, Actor.Operator("test"))
 
     /** Removed as an operator change would leave it: no longer an approver, and every session ends at its next request. */
     fun removeDirectly(operator: UUID) {
@@ -294,7 +296,7 @@ class OpsEnvironment {
     /** Another link of the same invitation, as a second delivery of the mail would bring. */
     fun anotherLink(operator: UUID): String = checkNotNull(operators.issueEnrolment(operator)).token
 
-    fun reenrol(operator: UUID) = changes.breakGlassReenrol(operator, Actor.Operator("test"), NO_QUORUM)
+    fun reenrol(operator: UUID) = changes.breakGlassReenrol(operator, Actor.Operator("test"))
 
     /** A browser of an operator who enrolled a passkey and logged in with it, an approver unless [approver] says otherwise. */
     fun signedIn(

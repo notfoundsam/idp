@@ -40,14 +40,17 @@ const about = computed(() => props.target !== undefined && props.target !== null
 const approved = computed(() => props.item.approvals.some((it) => it.operator === me.value))
 const left = computed(() => Math.max(props.item.requiredApprovals - props.item.approvals.length, 0))
 
-/** Unknown until the operators are read; a list that does not load leaves the approval to the refusal of `ops`. */
+/**
+ * Unknown until the operators are read. A list that does not load shows Approve as to an approver, and `ops` refuses the approval of
+ * anyone else.
+ */
 const approver = ref<boolean | null>(null)
 
 onMounted(async () => {
   try {
     approver.value = (await ops.client.listOperators()).operators.some((it) => it.id === me.value && it.approver)
   } catch {
-    approver.value = null
+    approver.value = true
   }
 })
 
@@ -159,7 +162,7 @@ async function sendRejection() {
       <p>A veto is final: nothing of it applies, and its author submits it again if it is still wanted.</p>
       <Field id="veto-reason" v-model="vetoReason" label="Reason" :hint="`Stays with the ${noun}, never in the journal`" maxlength="500" required autocomplete="off" />
       <template #error="{ error }">
-        <p role="alert">{{ problemOf(error, 'veto') }}</p>
+        <p role="alert">{{ problemOf(error, noun === 'change' ? 'veto-change' : 'veto') }}</p>
       </template>
     </ConfirmDialog>
   </div>

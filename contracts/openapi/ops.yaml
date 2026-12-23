@@ -1222,7 +1222,7 @@ components:
       properties:
         changes:
           type: array
-          maxItems: 100
+          description: The newest 100 decided, and every `PENDING` and `SCHEDULED` change besides, since each can still be decided or vetoed
           items:
             $ref: "#/components/schemas/OperatorChange"
     OperatorChange:

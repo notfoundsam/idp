@@ -28,6 +28,7 @@ import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.LOCK_WAIT_SECONDS
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
+import idp.sharedkernel.testing.awaitLockWaits
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -870,6 +871,29 @@ class OperatorsServiceTest :
                     ops.countsApproval("arn:aws:sts::123456789012:assumed-role/idp-cli/1", since.plusSeconds(1)) shouldBe false
                     remove(id)
                     ops.countsApproval("$id", since.plusSeconds(1)) shouldBe false
+                }
+            }
+
+            test("holds the row of a counted approval until the caller's transaction ends, so nothing voids it before the caller commits") {
+                Accounts().run {
+                    val id = enrolled(Device())
+                    val since = sessionsValidAfter(id).plusSeconds(60)
+                    makeApprover(id, since)
+
+                    worker.holdsApproval("$id", since) shouldBe false
+                    worker.holdsApproval("${UUID.randomUUID()}", since.plusSeconds(1)) shouldBe false
+                    worker.holdsApproval("arn:aws:sts::123456789012:assumed-role/idp-cli/1", since.plusSeconds(1)) shouldBe false
+                    val removal =
+                        workerTransaction.execute {
+                            worker.holdsApproval("$id", since.plusMillis(1)) shouldBe true
+                            val removal = CompletableFuture.runAsync { remove(id) }
+                            sql.awaitLockWaits { removal.isDone } shouldBe true
+                            status(id) shouldBe "ACTIVE"
+                            removal
+                        }
+                    removal.get(LOCK_WAIT_SECONDS, TimeUnit.SECONDS)
+
+                    worker.holdsApproval("$id", since.plusSeconds(1)) shouldBe false
                 }
             }
         }

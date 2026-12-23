@@ -761,6 +761,7 @@ export interface components {
          */
         OperatorChangeStatus: "PENDING" | "SCHEDULED" | "APPROVED" | "REJECTED" | "CANCELLED" | "VETOED" | "FAILED";
         OperatorChangeList: {
+            /** @description The newest 100 decided, and every `PENDING` and `SCHEDULED` change besides, since each can still be decided or vetoed */
             changes: components["schemas"]["OperatorChange"][];
         };
         OperatorChange: {

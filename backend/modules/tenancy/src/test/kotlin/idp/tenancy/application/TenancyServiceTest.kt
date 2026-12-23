@@ -1192,6 +1192,19 @@ class TenancyServiceTest :
                 }
             }
 
+            test("worker asks for the approvals in the order of their operators' names, so a caller holding each row holds them in order") {
+                Platform().run {
+                    val id = requestReinvite(active())
+                    listOf("zed", "amy", "max").forEach { ops.approveRequest(id, Actor.Operator(it), 3, counts = ALL) }
+                    due()
+                    val asked = mutableListOf<String>()
+
+                    applyDue(id, { name, _ -> asked.add(name) }, required = 3) shouldBe ScheduledRequestOutcome.APPLIED
+
+                    asked shouldContainExactly listOf("amy", "max", "zed")
+                }
+            }
+
             test("an event of another version finds nothing to do") {
                 Platform().run {
                     val id = scheduled(active())

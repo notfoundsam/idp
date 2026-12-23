@@ -24,8 +24,10 @@ import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.domain.Conflict
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
+import idp.sharedkernel.domain.isRefusal
 import idp.sharedkernel.outbox.NewEvent
 import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.persistence.stored
 import idp.sharedkernel.tenant.PlatformTransaction
 import org.jooq.DSLContext
 import java.time.Clock
@@ -60,12 +62,8 @@ class OperatorChangeNotFound(
 
 /** The break-glass only rebuilds a quorum. Past it, operators approve whoever comes next. */
 class BreakGlassNotNeeded(
-    count: Int,
-    required: Int,
-    holders: String = "operators",
-) : DomainRuleViolation(
-        "$count $holders can already log in or enrol, enough for $required approvals: submit an operator change in ops instead",
-    )
+    message: String,
+) : DomainRuleViolation(message)
 
 /** Every approver who is not removed counts, an invited one too, since it approves once it enrols. */
 class ApproverCapReached(
@@ -87,9 +85,9 @@ enum class ScheduledChangeOutcome {
 }
 
 /**
- * The address is shown in full, so approvers see where the enrolment link of an added operator goes. [approversToAgree] is how many
- * approvers the change needs whatever the setting, as [OperatorChangesService.approveChange] counts them now. A scheduled change takes
- * effect at [effectiveAt], a failed one says why in [failure], and a vetoed one who stopped it and why.
+ * The address is shown in full, so approvers see where the enrolment link of an added operator goes. [requiredApprovals] is how many
+ * approvals the change needs now, as [OperatorChangesService.approveChange] counts them. A scheduled change takes effect at
+ * [effectiveAt], a failed one says why in [failure], and a vetoed one who stopped it and why.
  */
 class OperatorChangeView(
     val id: UUID,
@@ -104,27 +102,26 @@ class OperatorChangeView(
     val decidedAt: Instant?,
     val reason: String?,
     val createdAt: Instant,
-    private val approversToAgree: Int,
+    val requiredApprovals: Int,
     val effectiveAt: Instant? = null,
     val failure: String? = null,
     val vetoedBy: UUID? = null,
     val vetoedAt: Instant? = null,
     val vetoReason: String? = null,
-) {
-    /** What the change needs now under a setting of [required] approvals. */
-    fun requiredApprovals(required: Int): Int = maxOf(required, approversToAgree)
-}
+)
 
 /**
- * Who is an operator changes by an operator change, approved by active approvers other than its author and its target and applied by
- * `worker` [changeDelay] after its last approval, or by the break-glass of the CLI while too few operators or approvers can log in to
- * approve anything. Adding or re-enrolling an operator opens an invitation and asks `worker` to mail the link.
+ * Who is an operator changes by an operator change, approved by active approvers other than its author and its target under [rules] and
+ * applied by `worker` [changeDelay] after its last approval, or by the break-glass of the CLI while too few operators or approvers can
+ * log in to approve anything. Adding or re-enrolling an operator opens an invitation and asks `worker` to mail the link. The caller
+ * checks that an approving operator is an approver, as [OperatorsService.ensureApprover] does, in the same transaction.
  */
 class OperatorChangesService(
     private val transaction: PlatformTransaction,
     private val audit: AuditLog,
     private val outbox: OutboxPublisher,
     private val emailDomains: OperatorEmailDomains,
+    private val rules: ApprovalRules,
     private val changeDelay: Duration,
     private val clock: Clock = Clock.systemUTC(),
 ) {
@@ -157,7 +154,7 @@ class OperatorChangesService(
     ): UUID =
         transaction.execute { dsl ->
             val author = actingOperator(dsl, actor)
-            targetable(dsl, operatorId, lock = false)
+            emailDomains.ensureAllows(targetable(dsl, operatorId, lock = false).email)
             submit(dsl, OperatorChange.reenrol(author, operatorId, clock.stored()), ip)
         }
 
@@ -173,13 +170,13 @@ class OperatorChangesService(
         }
 
     /**
-     * Only an active operator becomes an approver, while the cap of [grants] leaves room for it, the pending grant included, and the
-     * last grant applied is older than the cooldown. One grant waits at a time.
+     * Only an active operator becomes an approver, while the cap leaves room for it and the last grant applied is older than the
+     * cooldown. One change waits per target and one grant at a time, so a second one is refused for that before the cap, which counts
+     * the waiting one.
      */
     fun submitGrantApprover(
         operatorId: UUID,
         actor: Actor.Operator,
-        grants: ApproverGrants,
         ip: String? = null,
     ): UUID =
         transaction.execute { dsl ->
@@ -187,9 +184,11 @@ class OperatorChangesService(
             val target = targetable(dsl, operatorId, lock = false)
             if (target.status != OperatorStatus.ACTIVE) throw ForbiddenOperatorChange("Only an active operator becomes an approver")
             if (target.approver) throw ForbiddenOperatorChange("Operator $operatorId is an approver already")
+            if (changes.hasPending(dsl, operatorId)) throw PendingOperatorChangeExists(operatorId)
+            if (changes.countPendingGrants(dsl, except = null) > 0) throw PendingApproverGrantExists()
             val now = clock.stored()
-            ensureRoomForApprover(dsl, grants, except = null)
-            ensureCooledDown(dsl, grants, now, except = null)
+            ensureRoomForApprover(dsl, except = null)
+            ensureCooledDown(dsl, now, except = null)
             submit(dsl, OperatorChange.grantApprover(author, operatorId, now), ip)
         }
 
@@ -205,30 +204,29 @@ class OperatorChangesService(
         }
 
     /**
-     * The [requiredApprovals]-th approval schedules the change for [changeDelay] later and asks `worker` to apply it then, see
-     * [applyScheduled]. It is refused while the change could not apply now, so approvers learn at once what would fail at its time.
-     * Only an active approver approves. An approval counts only while its operator is an active approver and made it after
-     * `sessions_valid_after` and `approver_since`, so one made before a re-enrolment, a removal, a removed passkey or a lost flag stays
-     * void, even once the operator enrols again, and that operator may approve anew. Each approval moves the version, so of two
-     * operators approving at once one fails and tries again. The approver's row is held before the approval reads the clock, and a
-     * re-enrolment or removal reads it only once it holds the target's row, so an approval is always older than the end of sessions
-     * that voids it. A grant of the flag needs every other active approver as they are now, and [grants] still leaving room for it.
+     * The approval that reaches the required number of [rules] schedules the change for [changeDelay] later and asks `worker` to apply
+     * it then, see [applyScheduled]. It is refused while the change could not apply now, so approvers learn at once what would fail at
+     * its time. Only an active approver approves, as the caller checks. An approval counts only while its operator is an active
+     * approver and made it after `sessions_valid_after` and `approver_since`, so one made before a re-enrolment, a removal, a
+     * removed passkey or a lost flag stays void, even once the operator enrols again, and that operator may approve anew. Each approval
+     * moves the version, so of two operators approving at once one fails and tries again. The approver's row is held before the
+     * approval reads the clock, and a re-enrolment or removal reads it only once it holds the target's row, so an approval is always
+     * older than the end of sessions that voids it. A grant of the flag needs every other active approver as they are now, and the cap
+     * and the cooldown still leaving room for it.
      */
     fun approveChange(
         id: UUID,
         actor: Actor.Operator,
-        requiredApprovals: Int,
-        grants: ApproverGrants,
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            val approver = approvingOperator(dsl, actor, id, ip)
+            val approver = actingOperator(dsl, actor)
             val change = findChange(dsl, id)
-            val required = change.requiredApprovals(requiredApprovals, operators.activeApprovers(dsl))
+            val required = change.requiredApprovals(rules.requiredApprovals, operators.activeApprovers(dsl))
             val approvers = operators.findAll(dsl, change.approvals.map { it.operatorId })
             val counts = { approval: ChangeApproval -> approvers[approval.operatorId]?.countsApprovalAt(approval.approvedAt) == true }
             val outcome = change.approve(approver, required, clock.stored(), changeDelay, counts)
-            if (outcome.schedules) ensureApplicable(dsl, change, grants)
+            if (outcome.schedules) ensureApplicable(dsl, change)
             if (outcome.added) changes.addApproval(dsl, change) else changes.saveDecision(dsl, change)
             val details =
                 mapOf(
@@ -242,24 +240,23 @@ class OperatorChangesService(
     }
 
     /**
-     * Applies the change `worker` was asked to apply at [version] once its time came, under the rules of now: [requiredApprovals]
-     * approvals that still count, or every other active approver for a grant, and [grants] still leaving room for a new approver. The
-     * change's row is held first, then the rows of its approvers in the order of their ids, then the target's, then the lock of the
-     * break-glass, the order of the approval path and of [breakGlassReenrol]. Too few approvals, a stale target, a held name, a domain
-     * left out of the setting, the cap or the cooldown fail the change for good, written in a transaction of its own and only while it
-     * is still scheduled at [version], so a veto committed meanwhile wins. A change not yet due, a lost lock or any other error goes
-     * back to the outbox to be retried. An event that the outbox gave up on leaves the change scheduled, holding its target and its
-     * names, until an operator vetoes it.
+     * Applies the change `worker` was asked to apply at [version] once its time came, under the [rules] of now: the required approvals
+     * that still count, or every other active approver for a grant, counted once the lock of the break-glass is held so that no grant of
+     * the break-glass slips in between, and the cap and the cooldown still leaving room for a new approver. The change's row is held
+     * first, then the rows of its approvers in the order of their ids, then the target's, then the lock of the break-glass, the order of
+     * the approval path and of [breakGlassReenrol]. Too few approvals, a stale target, a domain left out of the setting, the cap or the
+     * cooldown fail the change for good, written in a transaction of its own and only while it is still scheduled at [version], so a
+     * veto committed meanwhile wins. A change not yet due, a lost lock or any other error goes back to the outbox to be retried. An
+     * event that the outbox gave up on leaves the change scheduled, holding its target and its names, until an operator vetoes it, and
+     * the alarm of dead events tells whoever runs `worker`.
      */
     fun applyScheduled(
         id: UUID,
         version: Long,
-        requiredApprovals: Int,
-        grants: ApproverGrants,
     ): ScheduledChangeOutcome {
         val failure =
             try {
-                return transaction.execute { dsl -> applyDue(dsl, id, version, requiredApprovals, grants) }
+                return transaction.execute { dsl -> applyDue(dsl, id, version) }
             } catch (refused: RuntimeException) {
                 if (!failsChange(refused)) throw refused
                 refused
@@ -330,31 +327,33 @@ class OperatorChangesService(
     }
 
     /**
-     * The CLI's way to the first operators, and back in when too few can log in: allowed while fewer than [requiredApprovals] + 1
-     * operators are active or hold a live invitation, so an expired invitation does not stand in the way. [actor] is the CLI run.
+     * The CLI's way to the first operators, and back in when too few can log in: allowed while fewer than N + 1 operators are active or
+     * hold a live invitation, so an expired invitation does not stand in the way. [actor] is the CLI run. Every run alerts, a refused
+     * one too, see [alertingRefusal].
      */
     fun breakGlassAdd(
         displayName: String,
         email: String,
         actor: Actor.Operator,
-        requiredApprovals: Int,
         ip: String? = null,
     ): UUID =
-        transaction.execute { dsl ->
-            emailDomains.ensureAllows(email)
-            operators.lockBreakGlass(dsl)
-            val now = clock.stored()
-            val operator = Operator.invited(displayName, email, actor.name, AddedVia.BREAK_GLASS, now, now.plus(INVITATION))
-            ensureBreakGlassNeeded(operators.countActive(dsl) + operators.countLiveInvitations(dsl, now), requiredApprovals)
-            if (!operators.add(dsl, operator)) throw OperatorNameTaken()
-            publishEnrolment(dsl, operator.id, operator.version)
-            audit.recordChange(AuditRecord(actor, BREAK_GLASS_ADDED, AuditTarget.operator(operator.id), ip))
-            breakGlassAlert(dsl, operator, OperatorChangeKind.ADD, actor, version = operator.version)
-            operator.id
+        alertingRefusal(OperatorChangeKind.ADD, target = null, actor) {
+            transaction.execute { dsl ->
+                emailDomains.ensureAllows(email)
+                operators.lockBreakGlass(dsl)
+                val now = clock.stored()
+                val operator = Operator.invited(displayName, email, actor.name, AddedVia.BREAK_GLASS, now, now.plus(INVITATION))
+                ensureBreakGlassNeeded(operators.countActive(dsl) + operators.countLiveInvitations(dsl, now))
+                if (!operators.add(dsl, operator)) throw OperatorNameTaken()
+                publishEnrolment(dsl, operator.id, operator.version)
+                audit.recordChange(AuditRecord(actor, BREAK_GLASS_ADDED, AuditTarget.operator(operator.id), ip))
+                breakGlassAlert(dsl, operator, OperatorChangeKind.ADD, actor, version = operator.version)
+                operator.id
+            }
         }
 
     /**
-     * For an operator who lost every passkey, or whose invitation expired: allowed while fewer than [requiredApprovals] + 1 operators
+     * For an operator who lost every passkey, or whose invitation expired: allowed while fewer than N + 1 operators
      * other than the target are active, so exactly while no operator change could re-enrol it. The target is left out because losing
      * every passkey leaves an operator active. It adds no name, so an expired invitation it renews must also fit where [breakGlassAdd]
      * would fit a new one. It holds the target's row before the advisory lock, in the order of an approved `ADD`, which holds its
@@ -363,46 +362,54 @@ class OperatorChangesService(
     fun breakGlassReenrol(
         operatorId: UUID,
         actor: Actor.Operator,
-        requiredApprovals: Int,
         ip: String? = null,
     ) {
-        transaction.execute { dsl ->
-            val target = targetable(dsl, operatorId)
-            operators.lockBreakGlass(dsl)
-            val now = clock.stored()
-            val others = operators.countActive(dsl) - if (target.status == OperatorStatus.ACTIVE) 1 else 0
-            ensureBreakGlassNeeded(others, requiredApprovals)
-            if (target.status == OperatorStatus.INVITED && !target.hasLiveInvitation(now)) {
-                ensureBreakGlassNeeded(others + operators.countLiveInvitations(dsl, now), requiredApprovals)
+        alertingRefusal(OperatorChangeKind.REENROL, operatorId, actor) {
+            transaction.execute { dsl ->
+                val target = targetable(dsl, operatorId)
+                emailDomains.ensureAllows(target.email)
+                operators.lockBreakGlass(dsl)
+                val now = clock.stored()
+                val others = operators.countActive(dsl) - if (target.status == OperatorStatus.ACTIVE) 1 else 0
+                ensureBreakGlassNeeded(others)
+                if (target.status == OperatorStatus.INVITED && !target.hasLiveInvitation(now)) {
+                    ensureBreakGlassNeeded(others + operators.countLiveInvitations(dsl, now))
+                }
+                reenrol(dsl, target.id)
+                audit.recordChange(AuditRecord(actor, BREAK_GLASS_REENROLLED, AuditTarget.operator(target.id), ip))
+                breakGlassAlert(dsl, target, OperatorChangeKind.REENROL, actor, version = target.version + 1)
             }
-            reenrol(dsl, target.id)
-            audit.recordChange(AuditRecord(actor, BREAK_GLASS_REENROLLED, AuditTarget.operator(target.id), ip))
-            breakGlassAlert(dsl, target, OperatorChangeKind.REENROL, actor, version = target.version + 1)
         }
     }
 
     /**
-     * The CLI's way back to approvers once too few remain to approve a new one: allowed while fewer than [requiredApprovals] + 1
-     * approvers are active or hold a live invitation, and never past [maxApprovers]. The target is active or invited and not an
-     * approver yet. Its row is held before the advisory lock, in the order of [breakGlassReenrol].
+     * The CLI's way back to approvers once too few remain to approve a new one: allowed while fewer than N + 1 approvers are active or
+     * hold a live invitation, and never past the cap. The target is active or invited and not an approver yet. Its row is held before
+     * the advisory lock, in the order of [breakGlassReenrol].
      */
     fun breakGlassGrantApprover(
         operatorId: UUID,
         actor: Actor.Operator,
-        requiredApprovals: Int,
-        maxApprovers: Int,
         ip: String? = null,
     ) {
-        transaction.execute { dsl ->
-            val target = targetable(dsl, operatorId)
-            if (target.approver) throw ForbiddenOperatorChange("Operator $operatorId is an approver already")
-            operators.lockBreakGlass(dsl)
-            val now = clock.stored()
-            ensureBreakGlassNeeded(operators.countLiveApprovers(dsl, now), requiredApprovals, holders = "approvers")
-            if (operators.countApprovers(dsl) >= maxApprovers) throw ApproverCapReached(maxApprovers)
-            operators.grantApprover(dsl, target.id, now)
-            audit.recordChange(AuditRecord(actor, BREAK_GLASS_APPROVER_GRANTED, AuditTarget.operator(target.id), ip))
-            breakGlassAlert(dsl, target, OperatorChangeKind.GRANT_APPROVER, actor, version = target.version + 1)
+        alertingRefusal(OperatorChangeKind.GRANT_APPROVER, operatorId, actor) {
+            transaction.execute { dsl ->
+                val target = targetable(dsl, operatorId)
+                if (target.approver) throw ForbiddenOperatorChange("Operator $operatorId is an approver already")
+                operators.lockBreakGlass(dsl)
+                val now = clock.stored()
+                val live = operators.countLiveApprovers(dsl, now)
+                if (live >= rules.requiredApprovals + 1) {
+                    throw BreakGlassNotNeeded(
+                        "$live approvers can already log in or enrol, enough for ${rules.requiredApprovals} approvals: " +
+                            "submit an operator change in ops instead",
+                    )
+                }
+                if (operators.countApprovers(dsl) >= rules.maxApprovers) throw ApproverCapReached(rules.maxApprovers)
+                operators.grantApprover(dsl, target.id, now)
+                audit.recordChange(AuditRecord(actor, BREAK_GLASS_APPROVER_GRANTED, AuditTarget.operator(target.id), ip))
+                breakGlassAlert(dsl, target, OperatorChangeKind.GRANT_APPROVER, actor, version = target.version + 1)
+            }
         }
     }
 
@@ -413,34 +420,11 @@ class OperatorChangesService(
     private fun actingOperator(
         dsl: DSLContext,
         actor: Actor.Operator,
-    ): UUID = acting(dsl, actor).id
-
-    /**
-     * As [actingOperator], for an approval of change [id]: the operator must be an approver too, and its held row keeps the flag until
-     * the commit. A refusal is recorded in a transaction of its own.
-     */
-    private fun approvingOperator(
-        dsl: DSLContext,
-        actor: Actor.Operator,
-        id: UUID,
-        ip: String?,
     ): UUID {
-        val operator = acting(dsl, actor)
-        if (!operator.approver) {
-            audit.recordDenial(AuditRecord(actorOf(operator.id), APPROVER_REQUIRED, AuditTarget.operatorChange(id), ip))
-            throw ApproverRequired()
-        }
-        return operator.id
-    }
-
-    private fun acting(
-        dsl: DSLContext,
-        actor: Actor.Operator,
-    ): Operator {
         val id = runCatching { UUID.fromString(actor.name) }.getOrNull()
         val operator = id?.let { operators.share(dsl, it) }
         if (operator?.status != OperatorStatus.ACTIVE) throw ForbiddenOperatorChange("Only an active operator acts on operator changes")
-        return operator
+        return operator.id
     }
 
     private fun findChange(
@@ -539,11 +523,35 @@ class OperatorChangesService(
         outbox.publish(dsl, NewEvent(OperatorEvents.AGGREGATE, target.id, version, OperatorEvents.ALERT, alert))
     }
 
+    /**
+     * A refused run of the break-glass rolls back with its transaction, so its alert goes out from a transaction of its own: whoever
+     * holds the rights to the CLI cannot probe it unseen. The display name of a refused addition is left out, since nothing checked it.
+     * A failure that is no refusal, such as a lost database, alerts nobody, as the alert could not be written either.
+     */
+    private fun <T> alertingRefusal(
+        kind: OperatorChangeKind,
+        target: UUID?,
+        actor: Actor.Operator,
+        run: () -> T,
+    ): T =
+        try {
+            run()
+        } catch (refused: RuntimeException) {
+            if (refused.isRefusal()) {
+                transaction.executeSeparately { dsl ->
+                    val name = target?.let { operators.find(dsl, it)?.displayName }
+                    val id = target ?: UUID.randomUUID()
+                    val alert = OperatorAlert(OperatorAlertFact.BREAK_GLASS_REFUSED, id, kind.name, name, actor.name, actor.name, null)
+                    outbox.publish(dsl, NewEvent(OperatorEvents.AGGREGATE, id, 0, OperatorEvents.ALERT, alert))
+                }
+            }
+            throw refused
+        }
+
     /** What [apply] would refuse now, checked without its locks: [applyScheduled] checks it all again at the change's time. */
     private fun ensureApplicable(
         dsl: DSLContext,
         change: OperatorChange,
-        grants: ApproverGrants,
     ) {
         when (change.kind) {
             OperatorChangeKind.ADD -> {
@@ -552,11 +560,12 @@ class OperatorChangesService(
                     throw StaleOperatorChange(change.id, NAME_HELD)
                 }
             }
-            OperatorChangeKind.REENROL, OperatorChangeKind.REMOVE -> stillTargetable(dsl, change, lock = false)
+            OperatorChangeKind.REENROL -> emailDomains.ensureAllows(stillTargetable(dsl, change, lock = false).email)
+            OperatorChangeKind.REMOVE -> stillTargetable(dsl, change, lock = false)
             OperatorChangeKind.GRANT_APPROVER -> {
                 grantable(dsl, change, lock = false)
-                ensureRoomForApprover(dsl, grants, except = change.id)
-                ensureCooledDown(dsl, grants, checkNotNull(change.effectiveAt), except = change.id)
+                ensureRoomForApprover(dsl, except = change.id)
+                ensureCooledDown(dsl, checkNotNull(change.effectiveAt), except = change.id)
             }
             OperatorChangeKind.REVOKE_APPROVER -> revocable(dsl, change, lock = false)
         }
@@ -566,16 +575,17 @@ class OperatorChangesService(
         dsl: DSLContext,
         id: UUID,
         version: Long,
-        requiredApprovals: Int,
-        grants: ApproverGrants,
     ): ScheduledChangeOutcome {
         val change = scheduledAt(dsl, id, version) ?: return ScheduledChangeOutcome.SKIPPED
         val approvers = operators.shareAll(dsl, change.approvals.map { it.operatorId })
         change.ensureDue(clock.stored())
         val counted = change.counted { approvers[it.operatorId]?.countsApprovalAt(it.approvedAt) == true }
-        val required = change.requiredApprovals(requiredApprovals, operators.activeApprovers(dsl))
-        if (counted < required) throw TooFewApprovals(change.id, counted, required)
-        apply(dsl, change, grants)
+        val ensureApproved = {
+            val required = change.requiredApprovals(rules.requiredApprovals, operators.activeApprovers(dsl))
+            if (counted < required) throw TooFewApprovals(change.id, counted, required)
+        }
+        if (change.kind != OperatorChangeKind.GRANT_APPROVER) ensureApproved()
+        apply(dsl, change, ensureApproved)
         change.applied()
         changes.saveOutcome(dsl, change)
         alert(dsl, change, OperatorAlertFact.APPLIED, by = null)
@@ -592,7 +602,6 @@ class OperatorChangesService(
     private fun failsChange(refused: RuntimeException): Boolean =
         refused is TooFewApprovals ||
             refused is StaleOperatorChange ||
-            refused is OperatorNameTaken ||
             refused is ApproverCapReached ||
             refused is ApproverCooldown ||
             refused is OperatorEmailDomainRefused
@@ -600,11 +609,14 @@ class OperatorChangesService(
     /** The operator journal takes no system actor, so `worker` records under the approver whose approval scheduled the change. */
     private fun deciderOf(change: OperatorChange) = actorOf(checkNotNull(change.decidedBy))
 
-    /** What the approvers saw is checked again, since anything may have moved while the change waited. */
+    /**
+     * What the approvers saw is checked again, since anything may have moved while the change waited. A grant checks its approvals with
+     * [ensureApproved] under the lock of the break-glass, any other change has checked them already.
+     */
     private fun apply(
         dsl: DSLContext,
         change: OperatorChange,
-        grants: ApproverGrants,
+        ensureApproved: () -> Unit,
     ) {
         val origin = mapOf("change_id" to change.id.toString(), "author" to change.author.toString()) + APPLIED_BY_WORKER
         val (operatorId, action) =
@@ -626,7 +638,12 @@ class OperatorChangesService(
                     publishEnrolment(dsl, operator.id, operator.version)
                     operator.id to ADDED
                 }
-                OperatorChangeKind.REENROL -> stillTargetable(dsl, change).id.also { reenrol(dsl, it) } to REENROLLED
+                OperatorChangeKind.REENROL -> {
+                    val target = stillTargetable(dsl, change)
+                    emailDomains.ensureAllows(target.email)
+                    reenrol(dsl, target.id)
+                    target.id to REENROLLED
+                }
                 OperatorChangeKind.REMOVE -> {
                     val target = stillTargetable(dsl, change).id
                     passkeys.deleteOf(dsl, target)
@@ -634,7 +651,7 @@ class OperatorChangesService(
                     operators.remove(dsl, target, clock.stored())
                     target to REMOVED
                 }
-                OperatorChangeKind.GRANT_APPROVER -> grantApprover(dsl, change, grants) to APPROVER_GRANTED
+                OperatorChangeKind.GRANT_APPROVER -> grantApprover(dsl, change, ensureApproved) to APPROVER_GRANTED
                 OperatorChangeKind.REVOKE_APPROVER -> {
                     val target = revocable(dsl, change)
                     operators.revokeApprover(dsl, target.id)
@@ -680,19 +697,21 @@ class OperatorChangesService(
     }
 
     /**
-     * The target's row is held before the advisory lock, in the order of [breakGlassGrantApprover], so the cap counts no grant of the
-     * break-glass that commits meanwhile. `approver_since` is the moment of the grant, so only approvals made after it count.
+     * The target's row is held before the advisory lock, in the order of [breakGlassGrantApprover], so neither the approvers that
+     * [ensureApproved] waits for nor the cap miss a grant of the break-glass that commits meanwhile. `approver_since` is the moment of
+     * the grant, so only approvals made after it count.
      */
     private fun grantApprover(
         dsl: DSLContext,
         change: OperatorChange,
-        grants: ApproverGrants,
+        ensureApproved: () -> Unit,
     ): UUID {
         val target = grantable(dsl, change)
         operators.lockBreakGlass(dsl)
+        ensureApproved()
         val now = clock.stored()
-        ensureRoomForApprover(dsl, grants, except = change.id)
-        ensureCooledDown(dsl, grants, now, except = change.id)
+        ensureRoomForApprover(dsl, except = change.id)
+        ensureCooledDown(dsl, now, except = change.id)
         operators.grantApprover(dsl, target.id, now)
         return target.id
     }
@@ -700,21 +719,19 @@ class OperatorChangesService(
     /** Every approver who is not removed counts, and every grant that waits besides [except], as each would become one. */
     private fun ensureRoomForApprover(
         dsl: DSLContext,
-        grants: ApproverGrants,
         except: UUID?,
     ) {
-        if (operators.countApprovers(dsl) + changes.countPendingGrants(dsl, except) >= grants.maxApprovers) {
-            throw ApproverCapReached(grants.maxApprovers)
+        if (operators.countApprovers(dsl) + changes.countPendingGrants(dsl, except) >= rules.maxApprovers) {
+            throw ApproverCapReached(rules.maxApprovers)
         }
     }
 
     private fun ensureCooledDown(
         dsl: DSLContext,
-        grants: ApproverGrants,
         now: Instant,
         except: UUID?,
     ) {
-        val earliest = changes.lastGrantApplied(dsl, except)?.plus(grants.cooldown) ?: return
+        val earliest = changes.lastGrantApplied(dsl, except)?.plus(rules.grantCooldown) ?: return
         if (now < earliest) throw ApproverCooldown(earliest)
     }
 
@@ -733,13 +750,13 @@ class OperatorChangesService(
         publishEnrolment(dsl, operatorId, operators.reinvite(dsl, operatorId, now.plus(INVITATION), now))
     }
 
-    private fun ensureBreakGlassNeeded(
-        count: Int,
-        requiredApprovals: Int,
-        holders: String = "operators",
-    ) {
-        require(requiredApprovals >= 1) { "A change needs at least one approval" }
-        if (count >= requiredApprovals + 1) throw BreakGlassNotNeeded(count, requiredApprovals, holders)
+    private fun ensureBreakGlassNeeded(count: Int) {
+        if (count >= rules.requiredApprovals + 1) {
+            throw BreakGlassNotNeeded(
+                "$count operators can already log in or enrol, enough for ${rules.requiredApprovals} approvals: " +
+                    "submit an operator change in ops instead",
+            )
+        }
     }
 
     /** A platform event: `ops` runs outside any tenant. */
@@ -767,7 +784,7 @@ class OperatorChangesService(
             decidedAt,
             reason,
             createdAt,
-            approversToAgree(activeApprovers),
+            requiredApprovals(rules.requiredApprovals, activeApprovers),
             effectiveAt,
             failure,
             vetoedBy,

@@ -42,7 +42,7 @@ import idp.audience.operator.web.OperatorSessions
 import idp.audience.operator.web.RequestOpsController
 import idp.audience.operator.web.SessionOpsController
 import idp.audience.operator.web.TenantOpsController
-import idp.operators.application.ApproverGrants
+import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
@@ -72,19 +72,14 @@ class OperatorConfiguration(
     @Value("\${idp.ops.required-approvals}") count: Int,
     @Value("\${idp.ops.max-approvers}") max: Int,
     @Value("\${idp.ops.approver-grant-cooldown}") grantCooldown: Duration,
+    @Value("\${idp.ops.change-delay}") changeDelay: Duration,
 ) {
-    /** Below one a request would apply without any approval but its author's submission. */
-    private val requiredApprovals = count.also { require(it >= 1) { "idp.ops.required-approvals must be at least 1, not $it" } }
+    private val rules = ApprovalRules(count, max, grantCooldown)
 
-    /** One more than the approvals, so a change can still find its approvals while its target is an approver. */
-    private val maxApprovers =
-        max.also {
-            require(it >= requiredApprovals + 1) {
-                "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1, ${requiredApprovals + 1}, not $it"
-            }
-        }
+    private val requiredApprovals = rules.requiredApprovals
 
-    private val grants = ApproverGrants(maxApprovers, grantCooldown)
+    /** Positive, so every change waits long enough for a veto before `worker` applies it. */
+    private val changeDelay = changeDelay.also { require(it.isPositive) { "idp.ops.change-delay must be positive, not $it" } }
 
     /** The credentials allow `Encrypt` alone, so `FieldCipher` here can store a contact and never read one. */
     @Bean
@@ -104,21 +99,17 @@ class OperatorConfiguration(
         @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
         @Value("\${idp.tenants.base-domain}") baseDomain: String,
         @Value("\${idp.tenants.offboarding-grace}") offboardingGrace: Duration,
-        @Value("\${idp.ops.change-delay}") changeDelay: Duration,
         clock: Clock,
-    ): TenancyService {
-        require(changeDelay.isPositive) { "idp.ops.change-delay must be positive, not $changeDelay" }
-        return TenancyService(
-            platform,
-            audit,
-            OutboxPublisher(clock),
-            FieldCipher.platform(kms, platformKekUri),
-            baseDomain,
-            clock,
-            offboardingGrace,
-            changeDelay = changeDelay,
-        )
-    }
+    ) = TenancyService(
+        platform,
+        audit,
+        OutboxPublisher(clock),
+        FieldCipher.platform(kms, platformKekUri),
+        baseDomain,
+        clock,
+        offboardingGrace,
+        changeDelay = changeDelay,
+    )
 
     /** Tests move it to reach the end of a challenge or a session. */
     @Bean
@@ -132,18 +123,13 @@ class OperatorConfiguration(
         clock: Clock,
     ) = OperatorsService(platform, audit, clock)
 
-    /** Positive, so every change waits long enough for a veto before `worker` applies it. */
     @Bean
     fun operatorChangesService(
         platform: PlatformTransaction,
         audit: AuditLog,
         @Value("\${idp.ops.operator-email-domains}") emailDomains: List<String>,
-        @Value("\${idp.ops.change-delay}") changeDelay: Duration,
         clock: Clock,
-    ): OperatorChangesService {
-        require(changeDelay.isPositive) { "idp.ops.change-delay must be positive, not $changeDelay" }
-        return OperatorChangesService(platform, audit, OutboxPublisher(clock), OperatorEmailDomains(emailDomains), changeDelay, clock)
-    }
+    ) = OperatorChangesService(platform, audit, OutboxPublisher(clock), OperatorEmailDomains(emailDomains), rules, changeDelay, clock)
 
     /** `start` before `end`, or `ops` does not start. */
     @Bean
@@ -152,7 +138,8 @@ class OperatorConfiguration(
         @Value("\${idp.ops.working-hours.start}") start: String,
         @Value("\${idp.ops.working-hours.end}") end: String,
         @Value("\${idp.ops.working-hours.days}") days: String,
-    ) = WorkingHours.of(zone, start, end, days)
+        clock: Clock,
+    ) = WorkingHours.of(zone, start, end, days, clock)
 
     @Bean
     fun operatorSecurityConfig(): SecurityConfig = OperatorSecurityConfig
@@ -205,32 +192,28 @@ class OperatorConfiguration(
         tenancy: TenancyService,
         operators: OperatorsService,
         hours: WorkingHours,
-        clock: Clock,
-    ) = SubmitTenantRequestHandler(tenancy, operators, hours, clock)
+    ) = SubmitTenantRequestHandler(tenancy, operators, hours)
 
     @Bean
     fun requestEntitlementsHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
         hours: WorkingHours,
-        clock: Clock,
-    ) = RequestEntitlementsHandler(tenancy, operators, hours, clock)
+    ) = RequestEntitlementsHandler(tenancy, operators, hours)
 
     @Bean
     fun requestAdminReinviteHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
         hours: WorkingHours,
-        clock: Clock,
-    ) = RequestAdminReinviteHandler(tenancy, operators, hours, clock)
+    ) = RequestAdminReinviteHandler(tenancy, operators, hours)
 
     @Bean
     fun approveRequestHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
         hours: WorkingHours,
-        clock: Clock,
-    ) = ApproveRequestHandler(tenancy, operators, requiredApprovals, hours, clock)
+    ) = ApproveRequestHandler(tenancy, operators, requiredApprovals, hours)
 
     @Bean
     fun rejectRequestHandler(
@@ -269,29 +252,27 @@ class OperatorConfiguration(
     fun listOperatorChangesHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
-    ) = ListOperatorChangesHandler(changes, operators, requiredApprovals)
+    ) = ListOperatorChangesHandler(changes, operators)
 
     @Bean
     fun getOperatorChangeHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
-    ) = GetOperatorChangeHandler(changes, operators, requiredApprovals)
+    ) = GetOperatorChangeHandler(changes, operators)
 
     @Bean
     fun submitOperatorChangeHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
         hours: WorkingHours,
-        clock: Clock,
-    ) = SubmitOperatorChangeHandler(changes, operators, grants, hours, clock)
+    ) = SubmitOperatorChangeHandler(changes, operators, hours)
 
     @Bean
     fun approveOperatorChangeHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
         hours: WorkingHours,
-        clock: Clock,
-    ) = ApproveOperatorChangeHandler(changes, operators, requiredApprovals, grants, hours, clock)
+    ) = ApproveOperatorChangeHandler(changes, operators, hours)
 
     @Bean
     fun rejectOperatorChangeHandler(
@@ -312,14 +293,13 @@ class OperatorConfiguration(
     ) = CancelOperatorChangeHandler(changes, operators)
 
     @Bean
-    fun breakGlassAddOperatorHandler(changes: OperatorChangesService) = BreakGlassAddOperatorHandler(changes, requiredApprovals)
+    fun breakGlassAddOperatorHandler(changes: OperatorChangesService) = BreakGlassAddOperatorHandler(changes)
 
     @Bean
-    fun breakGlassReenrolOperatorHandler(changes: OperatorChangesService) = BreakGlassReenrolOperatorHandler(changes, requiredApprovals)
+    fun breakGlassReenrolOperatorHandler(changes: OperatorChangesService) = BreakGlassReenrolOperatorHandler(changes)
 
     @Bean
-    fun breakGlassGrantApproverHandler(changes: OperatorChangesService) =
-        BreakGlassGrantApproverHandler(changes, requiredApprovals, maxApprovers)
+    fun breakGlassGrantApproverHandler(changes: OperatorChangesService) = BreakGlassGrantApproverHandler(changes)
 
     @Bean
     fun listPasskeysHandler(operators: OperatorsService) = ListPasskeysHandler(operators)
@@ -351,8 +331,7 @@ class OperatorConfiguration(
         commands: CommandBus,
         sessions: OperatorSessions,
         hours: WorkingHours,
-        clock: Clock,
-    ) = SessionOpsController(commands, sessions, hours, clock)
+    ) = SessionOpsController(commands, sessions, hours)
 
     @Bean
     @ConditionalOnWebApplication

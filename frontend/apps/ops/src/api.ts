@@ -94,7 +94,7 @@ export class MissingReason extends Error {
   }
 }
 
-export type Action = 'load' | 'login' | 'enrol' | 'passkey' | 'decide' | 'veto' | 'submit' | 'tenant'
+export type Action = 'load' | 'login' | 'enrol' | 'passkey' | 'decide' | 'veto' | 'veto-change' | 'submit' | 'tenant'
 
 /** What a refusal of 422 means for each action, the rules of `contracts/openapi/ops.yaml`. */
 const BROKEN_RULE = new Map<Action, string>([
@@ -102,7 +102,8 @@ const BROKEN_RULE = new Map<Action, string>([
   ['enrol', 'This link no longer works. It was used already, or it expired. Ask for a new enrolment.'],
   ['passkey', 'ops refused the passkey: it is registered already, or it is your last one.'],
   ['decide', 'ops refused this: you are its author or its target, you approved it already, or it is decided already.'],
-  ['veto', 'ops refused the veto: the change is about you, or you are no longer an active operator.'],
+  ['veto', 'ops refused the veto: its reason must have 1 to 500 characters.'],
+  ['veto-change', 'ops refused the veto: its reason must have 1 to 500 characters, and the operator a change is about cannot veto it.'],
   ['submit', 'ops refused this request. Check the fields: a value is invalid, taken or not allowed for this plan.'],
   ['tenant', 'ops refused this: the tenant is not in a state that allows it.'],
 ])
@@ -121,14 +122,14 @@ export function problemOf(error: unknown, action: Action): string {
     return 'ops takes requests and approvals only inside the working hours. Try again once they open.'
   }
   if (error.status === 409 && error.error === 'approver_cap_reached') {
-    return 'ops has as many approvers as it allows, a waiting one included. Revoke an approver first.'
+    return 'ops has as many approvers as it allows. Revoke an approver first.'
   }
   if (error.status === 409 && error.error === 'approver_cooldown') {
     return 'A new approver joined too recently. ops takes the next one only once the waiting time since the last one ran out.'
   }
   if (error.status === 422) return BROKEN_RULE.get(action) ?? 'ops refused this.'
   if (error.status === 401) return 'The session ended. Try again.'
-  if (error.status === 409 && action === 'veto') return 'It is no longer scheduled: it took effect, failed or was vetoed first. Reload the page.'
+  if (error.status === 409 && (action === 'veto' || action === 'veto-change')) return 'It is no longer scheduled: it took effect, failed or was vetoed first. Reload the page.'
   if (error.status === 409) return 'Someone changed this first, or it no longer applies. Reload the page and look again.'
   if (error.status === 404) return 'It no longer exists. Reload the page.'
   if (error.status === 400) return 'ops does not take a value of the form. Check it and try again.'

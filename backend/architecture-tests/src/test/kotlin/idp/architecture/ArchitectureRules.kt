@@ -192,7 +192,7 @@ object ArchitectureRules {
         )
 
     /** Matched by name alone, so the fixture brings a check of its own. */
-    private const val WORKING_HOURS_CHECK = "ensureWorkingHours"
+    private const val WORKING_HOURS_CHECK = "ensureOpen"
 
     private const val JOOQ_SCHEMAS = """db\.jooq\.(platform|tenant)\.tables"""
     private const val CONTROLLER = "org.springframework.stereotype.Controller"

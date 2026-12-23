@@ -149,7 +149,9 @@ describe('problems', () => {
     [refused(403), 'decide', 'refused this action'],
     [new MissingReason(), 'veto', 'Give the reason'],
     [refused(409), 'veto', 'no longer scheduled'],
-    [refused(422), 'veto', 'the change is about you'],
+    [refused(409), 'veto-change', 'no longer scheduled'],
+    [refused(422), 'veto', 'its reason must have 1 to 500 characters.'],
+    [refused(422), 'veto-change', 'the operator a change is about cannot veto it'],
   ] as const)('%s on %s reads "%s"', (error, action, text) => {
     expect(problemOf(error, action)).toContain(text)
   })

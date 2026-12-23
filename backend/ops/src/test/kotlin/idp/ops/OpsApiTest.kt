@@ -12,6 +12,7 @@ import idp.audience.operator.application.command.VetoRequest
 import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.ListRequests
 import idp.audience.operator.application.query.RequestResponse
+import idp.operators.application.ApprovalRules
 import idp.operators.application.BreakGlassNotNeeded
 import idp.operators.application.ScheduledChangeOutcome
 import idp.sharedkernel.audit.Actor
@@ -735,7 +736,7 @@ class OpsApiTest :
                     .get("requiredApprovals")
                     .asInt() shouldBe 2
                 second.post("/api/operator-changes/$id/approve").status shouldBe 204
-                two.applyDue(UUID.fromString(id), requiredApprovals = 2) shouldBe ScheduledChangeOutcome.APPLIED
+                two.applyDue(UUID.fromString(id), ApprovalRules(2, 5, Duration.ofDays(30))) shouldBe ScheduledChangeOutcome.APPLIED
 
                 author
                     .get("/api/operator-changes/$id")

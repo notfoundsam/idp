@@ -8,6 +8,7 @@ import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.outbox.NewEvent
 import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.persistence.stored
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.PlatformTransaction
@@ -272,7 +273,8 @@ class TenancyService(
     /**
      * Applies the re-invite `worker` was asked to apply at [version] once its time came, under the rules of now: [requiredApprovals]
      * approvals for which [counts] still holds, and a tenant still active. The request's row is held first, so of a veto and an apply
-     * one waits for the other. Too few approvals or a tenant no longer active fail the request for good and erase its contact, written
+     * one waits for the other, and [counts] is asked in the order of the approvers' names, so a caller that holds each approver's row
+     * holds them in one order. Too few approvals or a tenant no longer active fail the request for good and erase its contact, written
      * in a transaction of its own and only while it is still scheduled at [version], so a veto committed meanwhile wins. A request not
      * yet due or any other error goes back to the outbox to be retried. The journal has no system actor, so `worker` records under the
      * last approver, with `applied_by` in the details.
@@ -608,7 +610,12 @@ class TenancyService(
     ): ScheduledRequestOutcome {
         val request = scheduledAt(dsl, id, version) ?: return ScheduledRequestOutcome.SKIPPED
         request.ensureDue(clock.instant())
-        val counted = request.counted { counts(it.operator, it.approvedAt) }
+        val counting =
+            request.approvals
+                .sortedBy { it.operator }
+                .filter { counts(it.operator, it.approvedAt) }
+                .toSet()
+        val counted = request.counted { it in counting }
         if (counted < requiredApprovals) throw TooFewRequestApprovals(request.id, counted, requiredApprovals)
         val tenant = load(dsl, checkNotNull(request.tenantId)).apply { ensureActive() }
         request.applied()
@@ -683,9 +690,6 @@ class TenancyService(
         audit.recordChange(AuditRecord(actor, APPROVED, AuditTarget.tenant(tenant.id), ip, request.origin()))
         return tenant
     }
-
-    /** As Postgres keeps it, so what the journal records of a time matches the row. */
-    private fun Clock.stored(): Instant = instant().truncatedTo(ChronoUnit.MICROS)
 
     private fun TenantRequest.origin() = mapOf("request_id" to id.toString(), "author" to author)
 

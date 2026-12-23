@@ -15,11 +15,8 @@ data class BreakGlassGrantApprover(
 /** Only while too few approvers can log in or enrol to approve an operator change, and never past the cap of approvers. */
 class BreakGlassGrantApproverHandler(
     private val changes: OperatorChangesService,
-    private val requiredApprovals: Int,
-    private val maxApprovers: Int,
 ) : MessageHandler<BreakGlassGrantApprover, Unit> {
     override val messageType = BreakGlassGrantApprover::class
 
-    override fun handle(message: BreakGlassGrantApprover) =
-        changes.breakGlassGrantApprover(message.operatorId, operator(), requiredApprovals, maxApprovers, operatorIp())
+    override fun handle(message: BreakGlassGrantApprover) = changes.breakGlassGrantApprover(message.operatorId, operator(), operatorIp())
 }

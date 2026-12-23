@@ -16,10 +16,9 @@ data class BreakGlassAddOperator(
 /** Only while too few operators can log in or enrol to approve an operator change, so a quorum can always be rebuilt. */
 class BreakGlassAddOperatorHandler(
     private val changes: OperatorChangesService,
-    private val requiredApprovals: Int,
 ) : MessageHandler<BreakGlassAddOperator, UUID> {
     override val messageType = BreakGlassAddOperator::class
 
     override fun handle(message: BreakGlassAddOperator): UUID =
-        changes.breakGlassAdd(message.displayName, message.email, operator(), requiredApprovals, operatorIp())
+        changes.breakGlassAdd(message.displayName, message.email, operator(), operatorIp())
 }

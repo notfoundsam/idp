@@ -10,7 +10,6 @@ import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
 import idp.tenancy.application.TenancyService
-import java.time.Clock
 import java.util.UUID
 
 /** The whole target state: a grant or an override left out goes. */
@@ -27,12 +26,11 @@ class RequestEntitlementsHandler(
     private val tenancy: TenancyService,
     private val operators: OperatorsService,
     private val hours: WorkingHours,
-    private val clock: Clock,
 ) : MessageHandler<RequestEntitlements, UUID> {
     override val messageType = RequestEntitlements::class
 
     override fun handle(message: RequestEntitlements): UUID {
-        ensureWorkingHours(hours, clock)
+        hours.ensureOpen()
         operators.holdCallerSessionUnlessCli()
         return tenancy.requestEntitlements(
             message.tenantId,

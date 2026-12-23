@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import {
   changeOf,
   chooseFrom,
@@ -17,6 +17,7 @@ import {
   refused,
   requestOf,
   SESSION,
+  settle,
   signedInAt,
   submitForm,
   TENANT_ID,
@@ -521,14 +522,18 @@ describe('the approvers', () => {
     expect(exists('reject')).toBe(true)
   })
 
-  test('operators that do not load leave the approval out and the rejection in', async () => {
+  test('operators that do not load still offer the approval, and ops answers one by anyone but an approver with its refusal', async () => {
     const page = await signedInAt('/operator-changes/c1')
     page.answer('getOperatorChange', changeOf({ id: 'c1' }))
     page.answer('listOperators', refused(503))
+    page.answer('approveOperatorChange', refused(403, 'approver_required'))
     await page.start()
-    expect(exists('approve')).toBe(false)
     expect(exists('not-approver-note')).toBe(false)
     expect(exists('reject')).toBe(true)
+    await clickTestId('approve')
+    await clickInDialog('Approve')
+    expect(page.called('approveOperatorChange')[0]?.args).toEqual(['c1'])
+    expect(dialogText()).toContain('Only an approver approves')
   })
 
   test('approving a change says that it is scheduled and may be vetoed, a new tenant that it applies at once', async () => {
@@ -612,6 +617,30 @@ describe('a scheduled change', () => {
     await clickInDialog('Veto')
     expect(dialogText()).toContain('no longer scheduled')
     expect(page.called('getOperatorChange')).toHaveLength(1)
+  })
+
+  test('a refused veto names the bounds of the reason, and the target only for an operator change', async () => {
+    const change = await signedInAt('/operator-changes/c1')
+    change.answer('getOperatorChange', scheduled())
+    change.answer('listOperators', operatorsWith(true))
+    change.answer('vetoOperatorChange', refused(422))
+    await change.start()
+    await clickTestId('veto')
+    fill('#veto-reason', 'No')
+    await clickInDialog('Veto')
+    expect(dialogText()).toContain('1 to 500 characters, and the operator a change is about cannot veto it')
+    document.body.replaceChildren()
+    const request = await signedInAt('/requests/r1')
+    request.answer('getRequest', requestOf({ id: 'r1', kind: 'REINVITE', status: 'SCHEDULED', effectiveAt: '2026-12-24T10:00:00Z' }))
+    request.answer('getTenant', tenantOf())
+    request.answer('listOperators', operatorsWith(true))
+    request.answer('vetoRequest', refused(422))
+    await request.start()
+    await clickTestId('veto')
+    fill('#veto-reason', 'No')
+    await clickInDialog('Veto')
+    expect(dialogText()).toContain('its reason must have 1 to 500 characters.')
+    expect(dialogText()).not.toContain('operator a change is about')
   })
 
   test('about the operator themselves offers them no veto', async () => {
@@ -702,6 +731,25 @@ describe('outside the working hours', () => {
     page.answer('listRequests', { requests: [] })
     await page.start()
     expect(exists('working-hours-closed')).toBe(false)
+  })
+
+  test('the banner goes and the approval opens once the next opening passes, without a reload', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    try {
+      vi.setSystemTime(new Date('2099-01-05T08:59:50Z'))
+      const page = await signedInAt('/requests/r1', { hours: CLOSED_HOURS })
+      page.answer('getRequest', requestOf({ id: 'r1' }))
+      page.answer('listOperators', operatorsWith(true))
+      await page.start()
+      expect(exists('working-hours-closed')).toBe(true)
+      expect(inBody<HTMLButtonElement>('[data-testid="approve"]')[0]?.disabled).toBe(true)
+      await vi.advanceTimersByTimeAsync(30_000)
+      await settle()
+      expect(exists('working-hours-closed')).toBe(false)
+      expect(inBody<HTMLButtonElement>('[data-testid="approve"]')[0]?.disabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   test('no operator change can be submitted', async () => {

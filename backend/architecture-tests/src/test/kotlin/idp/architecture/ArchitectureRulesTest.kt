@@ -54,7 +54,7 @@ class ArchitectureRulesTest :
                 }
             listOf(
                 "Violation needs a place in workingHoursCommands",
-                "SubmitTenantRequestHandler must call ensureWorkingHours first",
+                "SubmitTenantRequestHandler must call ensureOpen first",
                 "RejectRequestHandler checks the working hours",
                 "GetRequestHandler answers a query",
             ).forEach { failure.message shouldContain it }

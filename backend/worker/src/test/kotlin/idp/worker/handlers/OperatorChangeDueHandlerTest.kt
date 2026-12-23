@@ -1,7 +1,7 @@
 package idp.worker.handlers
 
 import idp.audit.application.OperatorAuditService
-import idp.operators.application.ApproverGrants
+import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorEvents
@@ -27,6 +27,8 @@ private const val CLI = "arn:aws:iam::123456789012:user/ada"
 private val DELAY: Duration = Duration.ofHours(24)
 private val DOMAINS = OperatorEmailDomains(listOf("ops.test"))
 
+private val RULES = ApprovalRules(1, 5, Duration.ofDays(30))
+
 /** A database of its own with nothing else polling its outbox, so each test dispatches by hand, on a clock it moves. */
 private class ChangeBoard(
     maxAttempts: Int = 8,
@@ -37,13 +39,17 @@ private class ChangeBoard(
     private val opsPlatform = PlatformTransaction(database.pooled("ops_runtime"))
     private val worker = database.pooled("worker_runtime")
     private val workerPlatform = PlatformTransaction(worker)
-    val ops = OperatorChangesService(opsPlatform, OperatorAuditService(opsPlatform), OutboxPublisher(clock), DOMAINS, DELAY, clock)
-    private val handler =
-        OperatorChangeDueHandler(
-            OperatorChangesService(workerPlatform, OperatorAuditService(workerPlatform), OutboxPublisher(clock), DOMAINS, DELAY, clock),
-            requiredApprovals = 1,
-            grants = ApproverGrants(5, Duration.ofDays(30)),
-        )
+    val ops = changesOn(opsPlatform, RULES)
+
+    /** The break-glass with so many approvals that it always finds too few operators, and no cap. */
+    private val breakGlass = changesOn(opsPlatform, ApprovalRules(100, 101, Duration.ZERO))
+    private val handler = OperatorChangeDueHandler(changesOn(workerPlatform, RULES))
+
+    private fun changesOn(
+        platform: PlatformTransaction,
+        rules: ApprovalRules,
+    ) = OperatorChangesService(platform, OperatorAuditService(platform), OutboxPublisher(clock), DOMAINS, rules, DELAY, clock)
+
     private val outbox =
         OutboxDispatcher(
             workerPlatform,
@@ -56,9 +62,9 @@ private class ChangeBoard(
 
     /** An active approver, as enrolment and the break-glass leave it. */
     fun approver(name: String): UUID {
-        val id = ops.breakGlassAdd(name, "$name@ops.test", Actor.Operator(CLI), requiredApprovals = 100)
+        val id = breakGlass.breakGlassAdd(name, "$name@ops.test", Actor.Operator(CLI))
         jdbc.update("UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL WHERE id = ?", id)
-        ops.breakGlassGrantApprover(id, Actor.Operator(CLI), requiredApprovals = 100, maxApprovers = 100)
+        breakGlass.breakGlassGrantApprover(id, Actor.Operator(CLI))
         return id
     }
 
@@ -74,7 +80,7 @@ private class ChangeBoard(
         jdbc.update("DELETE FROM platform.outbox")
         val id = ops.submitRemove(target, Actor.Operator("$author"))
         clock.offset = clock.offset.plusMinutes(1)
-        ops.approveChange(id, Actor.Operator("$approver"), 1, ApproverGrants(5, Duration.ofDays(30)))
+        ops.approveChange(id, Actor.Operator("$approver"))
         return id to target
     }
 

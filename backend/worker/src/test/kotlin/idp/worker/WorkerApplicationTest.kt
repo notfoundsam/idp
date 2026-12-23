@@ -1,15 +1,19 @@
 package idp.worker
 
 import idp.audit.application.AuditService
+import idp.audit.application.OperatorAuditService
 import idp.identity.application.IdentityEvents
 import idp.operators.application.OperatorEvents
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
+import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.erasure.ErasureJournal
 import idp.sharedkernel.erasure.adapter.FileErasureJournal
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.scheduling.TenantCleanup
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Plan
+import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.testing.OTLP_EXPORT
 import idp.sharedkernel.testing.OTLP_SSL_BUNDLES
@@ -24,7 +28,9 @@ import idp.tenancy.application.TenantCreation
 import idp.worker.handlers.ErasureJournalHandler
 import idp.worker.handlers.OperatorAlertMailHandler
 import idp.worker.handlers.OperatorChangeDueHandler
+import idp.worker.handlers.TenantRequestDueHandler
 import idp.worker.offboarding.TenantOffboardingProcess
+import idp.worker.seed.LOCAL_APPROVER
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.spec.style.StringSpec
@@ -53,6 +59,7 @@ import java.net.http.HttpResponse
 import java.security.cert.X509Certificate
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 private val ALL: (String, Instant) -> Boolean = { _, _ -> true }
@@ -208,6 +215,41 @@ class WorkerApplicationTest :
                 "--OPS_APPROVER_GRANT_COOLDOWN=-P1D" to "idp.ops.approver-grant-cooldown must not be negative",
             ).forEach { (setting, refusal) ->
                 shouldThrowAny { runApplication<WorkerApplication>(*replaced(setting)) }.stackTraceToString() shouldContain refusal
+            }
+        }
+
+        "a deployed worker applies scheduled re-invites by the rule of operators alone, never counting the local approver" {
+            val platform = PlatformTransaction(environment.database.pooled("ops_runtime"))
+            val ops =
+                TenancyService(
+                    platform,
+                    OperatorAuditService(platform),
+                    OutboxPublisher(),
+                    FieldCipher.platform(environment.kms, environment.platformKekUri),
+                    "idp.test",
+                    changeDelay = Duration.ZERO,
+                )
+            val tenant = UUID.randomUUID()
+            environment.jdbc.update("INSERT INTO platform.tenants (id, name, status) VALUES (?, 'Acme', 'ACTIVE')", tenant)
+            val id =
+                ops.requestReinvite(
+                    tenant,
+                    "new.admin@acme.test",
+                    Actor.Operator("arn:aws:iam::123456789012:user/ada"),
+                    RequestChannel.CLI,
+                )
+            ops.approveRequest(id, LOCAL_APPROVER, 1, counts = ALL)
+
+            runApplication<WorkerApplication>(*arguments).use { context ->
+                context.getBean(TenantRequestDueHandler::class.java).eventType shouldBe TenancyEvents.REQUEST_DUE
+                eventually(30.seconds) {
+                    environment.jdbc.queryForObject(
+                        "SELECT status FROM platform.tenant_requests WHERE id = ?",
+                        String::class.java,
+                        id,
+                    ) shouldBe
+                        "FAILED"
+                }
             }
         }
 

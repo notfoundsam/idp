@@ -16,13 +16,12 @@ data class ListOperatorChanges(
 class ListOperatorChangesHandler(
     private val changes: OperatorChangesService,
     private val operators: OperatorsService,
-    private val requiredApprovals: Int,
 ) : MessageHandler<ListOperatorChanges, List<OperatorChangeResponse>> {
     override val messageType = ListOperatorChanges::class
 
     override fun handle(message: ListOperatorChanges): List<OperatorChangeResponse> {
         val listed = changes.changes(message.status)
         val directory = operators.directory()
-        return listed.map { it.response(requiredApprovals, directory) }
+        return listed.map { it.response(directory) }
     }
 }

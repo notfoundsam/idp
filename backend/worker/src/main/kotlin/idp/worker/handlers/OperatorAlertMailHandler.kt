@@ -2,12 +2,10 @@ package idp.worker.handlers
 
 import idp.operators.application.OperatorAlert
 import idp.operators.application.OperatorAlertFact
-import idp.operators.application.OperatorEvents
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.outbox.EventHandler
 import idp.sharedkernel.outbox.EventScope
 import idp.sharedkernel.outbox.OutboxEvent
-import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenantRequestAlert
 import idp.worker.mail.AddressedMail
 import idp.worker.mail.MailDispatcher
@@ -37,58 +35,9 @@ private val KINDS =
         "REINVITE" to "invite the first admin of a tenant again",
     )
 
-/** The settings both alert handlers share, checked once at startup. */
-class OperatorAlerts private constructor(
-    private val securityAddress: String,
-    private val zone: ZoneId,
-) {
-    fun handler(
-        source: AlertSource,
-        operators: OperatorsService,
-        mail: MailDispatcher,
-        opsHost: String,
-    ) = OperatorAlertMailHandler(source, operators, mail, opsHost, securityAddress, zone)
-
-    companion object {
-        /** [zone] is that of the working hours of `ops`, in which a scheduled change's time is shown besides UTC. */
-        fun of(
-            securityAddress: String,
-            zone: String,
-        ): OperatorAlerts {
-            val address = securityAddress.trim()
-            require(ADDRESS.matches(address)) { "idp.ops.security-alert-email must be one email address" }
-            val zoneId =
-                try {
-                    ZoneId.of(zone.trim())
-                } catch (_: DateTimeException) {
-                    throw IllegalArgumentException("idp.ops.working-hours.zone must name a time zone such as Europe/Berlin, not '$zone'")
-                }
-            return OperatorAlerts(address, zoneId)
-        }
-    }
-}
-
-/** Which context's alerts a handler mails. */
-enum class AlertSource(
-    val eventType: String,
-    val handlerName: String,
-) {
-    OPERATORS(OperatorEvents.ALERT, "operator-alert-mail"),
-    TENANT_REQUESTS(TenancyEvents.REQUEST_ALERT, "tenant-request-alert-mail"),
-}
-
-/** The facts of both contexts: those of tenant requests are a subset of those of operators. */
-private enum class Fact {
-    SCHEDULED,
-    VETOED,
-    APPLIED,
-    FAILED,
-    BREAK_GLASS,
-}
-
-/** An alert of either context, as the mail tells it. */
-private class Alert(
-    val fact: Fact,
+/** An alert of either context, as the mail tells it. The facts of tenant requests are a subset of those of operators. */
+class Alert(
+    val fact: OperatorAlertFact,
     val subject: String,
     val kind: String,
     val target: String?,
@@ -99,6 +48,38 @@ private class Alert(
     val vetoers: String,
 )
 
+/** An [OperatorAlert]: a run of the break-glass links to the operators, a change to its page. */
+fun operatorAlert(event: OutboxEvent): Alert =
+    event.payload<OperatorAlert>().run {
+        val breakGlass = fact == OperatorAlertFact.BREAK_GLASS || fact == OperatorAlertFact.BREAK_GLASS_REFUSED
+        Alert(
+            fact,
+            "An operator change",
+            kind,
+            target,
+            author,
+            by,
+            effectiveAt,
+            if (breakGlass) "/operators" else "/operator-changes/$id",
+            "any active operator other than its target",
+        )
+    }
+
+fun tenantRequestAlert(event: OutboxEvent): Alert =
+    event.payload<TenantRequestAlert>().run {
+        Alert(
+            OperatorAlertFact.valueOf(fact.name),
+            "A tenant request",
+            kind,
+            tenant,
+            author,
+            by,
+            effectiveAt,
+            "/requests/$id",
+            "any active operator",
+        )
+    }
+
 /**
  * Mails every operator active when the event runs and the security address of the environment, which no operator controls, so a change
  * of who holds power over `ops` or over a tenant's administrators never goes unseen. Invited and removed operators get nothing. The
@@ -108,25 +89,33 @@ private class Alert(
  * enrolment mail.
  */
 class OperatorAlertMailHandler(
-    private val source: AlertSource,
+    override val name: String,
+    override val eventType: String,
+    private val parse: (OutboxEvent) -> Alert,
     private val operators: OperatorsService,
     private val mail: MailDispatcher,
     private val opsHost: String,
-    private val securityAddress: String,
-    private val zone: ZoneId,
+    securityAddress: String,
+    zone: String,
 ) : EventHandler {
-    override val name: String = source.handlerName
-    override val eventType: String = source.eventType
     override val scope: EventScope = EventScope.PLATFORM
+
+    /** One address, read at startup, so a task without it fails at once rather than when an alert first goes out. */
+    private val securityAddress =
+        securityAddress.trim().also { require(ADDRESS.matches(it)) { "idp.ops.security-alert-email must be one email address" } }
+
+    /** That of the working hours of `ops`, in which a scheduled change's time is shown besides UTC. */
+    private val zone =
+        try {
+            ZoneId.of(zone.trim())
+        } catch (_: DateTimeException) {
+            throw IllegalArgumentException("idp.ops.working-hours.zone must name a time zone such as Europe/Berlin, not '$zone'")
+        }
 
     override fun handle(event: OutboxEvent) {
         val everyone = operators.operators()
         val names = everyone.associate { it.id.toString() to it.displayName }
-        val alert =
-            when (source) {
-                AlertSource.OPERATORS -> event.payload<OperatorAlert>().toAlert()
-                AlertSource.TENANT_REQUESTS -> event.payload<TenantRequestAlert>().toAlert()
-            }
+        val alert = parse(event)
         val variables = variables(alert) { names[it] ?: it }
         val active = everyone.filter { it.status == ACTIVE }
         mail.send(AddressedMail.toSecurity(securityAddress, MailTemplate.OPERATOR_ALERT, variables))
@@ -147,27 +136,29 @@ class OperatorAlertMailHandler(
         val by = alert.by?.let(nameOf) ?: NONE
         val headline =
             when (alert.fact) {
-                Fact.BREAK_GLASS -> "The break-glass of the CLI was used"
-                Fact.SCHEDULED -> "${alert.subject} is scheduled"
-                Fact.VETOED -> "${alert.subject} was vetoed"
-                Fact.APPLIED -> "${alert.subject} took effect"
-                Fact.FAILED -> "${alert.subject} failed"
+                OperatorAlertFact.BREAK_GLASS -> "The break-glass of the CLI was used"
+                OperatorAlertFact.BREAK_GLASS_REFUSED -> "The break-glass of the CLI was tried and refused"
+                OperatorAlertFact.SCHEDULED -> "${alert.subject} is scheduled"
+                OperatorAlertFact.VETOED -> "${alert.subject} was vetoed"
+                OperatorAlertFact.APPLIED -> "${alert.subject} took effect"
+                OperatorAlertFact.FAILED -> "${alert.subject} failed"
             }
         val actor =
             when (alert.fact) {
-                Fact.BREAK_GLASS -> "Run by: $by"
-                Fact.SCHEDULED -> "Last approved by: $by"
-                Fact.VETOED -> "Vetoed by: $by"
-                Fact.APPLIED, Fact.FAILED -> "Decided by: worker, once the delay ran out"
+                OperatorAlertFact.BREAK_GLASS, OperatorAlertFact.BREAK_GLASS_REFUSED -> "Run by: $by"
+                OperatorAlertFact.SCHEDULED -> "Last approved by: $by"
+                OperatorAlertFact.VETOED -> "Vetoed by: $by"
+                OperatorAlertFact.APPLIED, OperatorAlertFact.FAILED -> "Decided by: worker, once the delay ran out"
             }
         val timing =
             when (alert.fact) {
-                Fact.BREAK_GLASS -> "It took effect at once, without approvals."
-                Fact.SCHEDULED ->
+                OperatorAlertFact.BREAK_GLASS -> "It took effect at once, without approvals."
+                OperatorAlertFact.BREAK_GLASS_REFUSED -> "It changed nothing. Why is in the output of the run."
+                OperatorAlertFact.SCHEDULED ->
                     "It takes effect at ${moment(checkNotNull(alert.effectiveAt))}. Until then ${alert.vetoers} may veto it in ops."
-                Fact.VETOED -> "It will not take effect. Why is in ops."
-                Fact.APPLIED -> "It took effect."
-                Fact.FAILED -> "It did not take effect. Why is in ops."
+                OperatorAlertFact.VETOED -> "It will not take effect. Why is in ops."
+                OperatorAlertFact.APPLIED -> "It took effect."
+                OperatorAlertFact.FAILED -> "It did not take effect. Why is in ops."
             }
         return mapOf(
             "host" to opsHost,
@@ -187,32 +178,4 @@ class OperatorAlertMailHandler(
         if (zone.normalized() == ZoneOffset.UTC) return utc
         return "$utc (${TIME.format(instant.atZone(zone))} ${zone.id})"
     }
-
-    private fun OperatorAlert.toAlert(): Alert {
-        val breakGlass = fact == OperatorAlertFact.BREAK_GLASS
-        return Alert(
-            Fact.valueOf(fact.name),
-            "An operator change",
-            kind,
-            target,
-            author,
-            by,
-            effectiveAt,
-            if (breakGlass) "/operators" else "/operator-changes/$id",
-            "any active operator other than its target",
-        )
-    }
-
-    private fun TenantRequestAlert.toAlert(): Alert =
-        Alert(
-            Fact.valueOf(fact.name),
-            "A tenant request",
-            kind,
-            tenant,
-            author,
-            by,
-            effectiveAt,
-            "/requests/$id",
-            "any active operator",
-        )
 }

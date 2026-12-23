@@ -1,6 +1,7 @@
 package idp.worker.handlers
 
 import idp.audit.application.OperatorAuditService
+import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorEvents
@@ -62,6 +63,7 @@ private class Platform(
             OperatorAuditService(opsPlatform),
             OutboxPublisher(),
             OperatorEmailDomains(listOf("ops.test")),
+            ApprovalRules(1, 2, Duration.ZERO),
             Duration.ofHours(24),
         )
     private val sender =
@@ -80,7 +82,7 @@ private class Platform(
     private val outbox =
         OutboxDispatcher(workerPlatform, IdempotentHandler(TenantTransaction(worker)), listOf(handler), retryDelay = Duration.ofSeconds(1))
 
-    fun invite(email: String = EMAIL): UUID = changes.breakGlassAdd(email, email, Actor.Operator(CLI), requiredApprovals = 1)
+    fun invite(email: String = EMAIL): UUID = changes.breakGlassAdd(email, email, Actor.Operator(CLI))
 
     fun dispatch() = outbox.dispatch()
 
@@ -196,10 +198,11 @@ class OperatorEnrolmentMailHandlerTest :
                         OperatorAuditService(platform),
                         OutboxPublisher(),
                         OperatorEmailDomains(listOf("ops.test")),
+                        ApprovalRules(1, 2, Duration.ZERO),
                         Duration.ofHours(24),
                     )
 
-                changes.breakGlassAdd(EMAIL, EMAIL, Actor.Operator(CLI), requiredApprovals = 1)
+                changes.breakGlassAdd(EMAIL, EMAIL, Actor.Operator(CLI))
 
                 eventually(30.seconds) { mailpit.messages() shouldHaveSize 2 }
                 val mail = mailpit.messages().single { it.to == listOf(EMAIL) }

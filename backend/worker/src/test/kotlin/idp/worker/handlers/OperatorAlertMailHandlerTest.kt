@@ -1,7 +1,8 @@
 package idp.worker.handlers
 
 import idp.audit.application.OperatorAuditService
-import idp.operators.application.ApproverGrants
+import idp.operators.application.ApprovalRules
+import idp.operators.application.BreakGlassNotNeeded
 import idp.operators.application.OperatorAlert
 import idp.operators.application.OperatorAlertFact
 import idp.operators.application.OperatorChangesService
@@ -32,10 +33,15 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import jakarta.mail.Address
+import jakarta.mail.internet.MimeMessage
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.datasource.DriverManagerDataSource
+import org.springframework.mail.MailSendException
 import org.springframework.mail.javamail.JavaMailSenderImpl
 import java.sql.Timestamp
 import java.time.Clock
@@ -49,6 +55,28 @@ private const val SECURITY = "security@soc.example"
 private const val CLI = "arn:aws:iam::123456789012:user/ada"
 private val NOW: Instant = Instant.parse("2026-12-23T09:30:00Z")
 private val DAY: Duration = Duration.ofHours(24)
+
+/** Mailpit, but a send to [refused] fails as a rejection by the server would. */
+private class RefusingSender(
+    mailpit: MailpitServer,
+) : JavaMailSenderImpl() {
+    @Volatile
+    var refused: String? = null
+
+    init {
+        host = mailpit.host
+        port = mailpit.smtpPort
+    }
+
+    override fun doSend(
+        mimeMessages: Array<out MimeMessage>,
+        originalMessages: Array<out Any>?,
+    ) {
+        val to = mimeMessages.flatMap { it.allRecipients.orEmpty().map(Address::toString) }
+        if (refused in to) throw MailSendException("The server refused a recipient")
+        super.doSend(mimeMessages, originalMessages)
+    }
+}
 
 /** A database of its own with nothing else polling its outbox, so each test dispatches by hand. */
 private class Alerts(
@@ -68,25 +96,39 @@ private class Alerts(
             OperatorAuditService(opsPlatform),
             OutboxPublisher(),
             OperatorEmailDomains(listOf("ops.test")),
+            ApprovalRules(1, 5, Duration.ZERO),
             DAY,
             Clock.fixed(NOW, ZoneOffset.UTC),
         )
-    private val sender =
-        JavaMailSenderImpl().apply {
-            host = mailpit.host
-            port = mailpit.smtpPort
-        }
+    val sender = RefusingSender(mailpit)
     private val nobody = MailRecipients { _, _ -> error("An operator is no tenant user") }
     private val mail = MailDispatcher(sender, nobody, MailTemplates(), "no-reply@idp.test")
-    private val settings = OperatorAlerts.of(" $SECURITY ", zone)
     private val operators = OperatorsService(workerPlatform, OperatorAuditService(workerPlatform))
-    private val outbox =
-        OutboxDispatcher(
-            workerPlatform,
-            IdempotentHandler(TenantTransaction(worker)),
-            AlertSource.entries.map { settings.handler(it, operators, mail, OPS_HOST) },
-            retryDelay = Duration.ofSeconds(1),
+    private val handlers =
+        listOf(
+            OperatorAlertMailHandler(
+                "operator-alert-mail",
+                OperatorEvents.ALERT,
+                ::operatorAlert,
+                operators,
+                mail,
+                OPS_HOST,
+                " $SECURITY ",
+                zone,
+            ),
+            OperatorAlertMailHandler(
+                "tenant-request-alert-mail",
+                TenancyEvents.REQUEST_ALERT,
+                ::tenantRequestAlert,
+                operators,
+                mail,
+                OPS_HOST,
+                SECURITY,
+                zone,
+            ),
         )
+    private val outbox =
+        OutboxDispatcher(workerPlatform, IdempotentHandler(TenantTransaction(worker)), handlers, retryDelay = Duration.ofSeconds(1))
 
     /** Written straight into its table, so no enrolment mail leaves for it, and an approver since before [NOW]. */
     fun operator(
@@ -157,7 +199,7 @@ class OperatorAlertMailHandlerTest :
                     operator("Carol", status = "INVITED", approver = true)
                     operator("Dave", status = "REMOVED")
                     val id = changes.submitRemove(erin, Actor.Operator("$ada"))
-                    changes.approveChange(id, Actor.Operator("$bob"), 1, ApproverGrants(5, Duration.ZERO))
+                    changes.approveChange(id, Actor.Operator("$bob"))
 
                     dispatch()
 
@@ -202,7 +244,7 @@ class OperatorAlertMailHandlerTest :
         test("a break-glass run names the CLI and links to the operators, and the security address gets it with no operator active") {
             Alerts(mailpit).run {
                 operator("Carol", status = "INVITED", approver = true)
-                val added = changes.breakGlassAdd("Ada", "ada@ops.test", Actor.Operator(CLI), requiredApprovals = 1)
+                val added = changes.breakGlassAdd("Ada", "ada@ops.test", Actor.Operator(CLI))
 
                 dispatch()
 
@@ -216,6 +258,27 @@ class OperatorAlertMailHandlerTest :
                 mail.textLines shouldContain "https://$OPS_HOST/operators"
                 mail.text shouldNotContain "$added"
                 mail.bodies().forEach { it shouldNotContain "ada@ops.test" }
+            }
+        }
+
+        test("a refused break-glass run says it changed nothing, with no name for an addition the rules refused") {
+            Alerts(mailpit).run {
+                operator("Ada")
+                operator("Bob")
+
+                shouldThrow<BreakGlassNotNeeded> { changes.breakGlassAdd("Mallory", "mallory@ops.test", Actor.Operator(CLI)) }
+                dispatch()
+
+                val mails = mailpit.messages()
+                mails.map { it.to.single() } shouldContainExactlyInAnyOrder listOf(SECURITY, "ada@ops.test", "bob@ops.test")
+                val mail = mails.first()
+                mail.subject shouldBe "The break-glass of the CLI was tried and refused on $OPS_HOST"
+                mail.text shouldContain "What: add an operator"
+                mail.text shouldContain "Who it is about: -"
+                mail.text shouldContain "Run by: $CLI"
+                mail.text shouldContain "It changed nothing. Why is in the output of the run."
+                mail.textLines shouldContain "https://$OPS_HOST/operators"
+                mail.bodies().forEach { it shouldNotContain "allory" }
             }
         }
 
@@ -238,10 +301,11 @@ class OperatorAlertMailHandlerTest :
                 val toSecurity = mailpit.messages().onEach { it.to.single() shouldBe SECURITY }
                 toSecurity shouldHaveSize operatorAlerts.size + requestAlerts.size
                 toSecurity.forEach { mail -> mail.bodies().forEach { it shouldNotContain "{{" } }
+                val breakGlass = setOf(OperatorAlertFact.BREAK_GLASS, OperatorAlertFact.BREAK_GLASS_REFUSED)
                 operatorAlerts.forEach { alert ->
-                    val path = if (alert.fact == OperatorAlertFact.BREAK_GLASS) "/operators" else "/operator-changes/${alert.id}"
+                    val path = if (alert.fact in breakGlass) "/operators" else "/operator-changes/${alert.id}"
                     toSecurity.filter { "https://$OPS_HOST$path" in it.textLines } shouldHaveSize
-                        if (alert.fact == OperatorAlertFact.BREAK_GLASS) kinds.size else 1
+                        if (alert.fact in breakGlass) kinds.size * breakGlass.size else 1
                 }
                 val requests = toSecurity.filter { it.subject.startsWith("A tenant request") }
                 requests.map { it.subject } shouldContainExactlyInAnyOrder
@@ -312,6 +376,34 @@ class OperatorAlertMailHandlerTest :
             }
         }
 
+        test("a send that fails for one operator goes back to the outbox, and the retry mails the security address again") {
+            Alerts(mailpit).run {
+                SecurityEvents().use { events ->
+                    operator("Ada")
+                    operator("Bob")
+                    val id = UUID.randomUUID()
+                    publish(OperatorEvents.ALERT, id, OperatorAlert(OperatorAlertFact.APPLIED, id, "ADD", "Grace", "x", null, null))
+                    sender.refused = "bob@ops.test"
+
+                    dispatch()
+
+                    alertStatus() shouldBe "PENDING"
+                    mailpit.messages().map { it.to.single() } shouldContain SECURITY
+                    mailpit.messages().map { it.to.single() } shouldNotContain "bob@ops.test"
+                    events.lines.shouldBeEmpty()
+
+                    sender.refused = null
+                    redeliver()
+                    dispatch()
+
+                    alertStatus() shouldBe "DONE"
+                    mailpit.messages().count { it.to.single() == SECURITY } shouldBe 2
+                    mailpit.messages().count { it.to.single() == "bob@ops.test" } shouldBe 1
+                    events.lines shouldHaveSize 1
+                }
+            }
+        }
+
         test("a redelivered alert mails everyone a second time and logs it again") {
             Alerts(mailpit).run {
                 SecurityEvents().use { events ->
@@ -336,11 +428,17 @@ class OperatorAlertMailHandlerTest :
         }
 
         test("the settings refuse a security address that is not one address and a zone that is no zone") {
+            val mail = MailDispatcher(JavaMailSenderImpl(), { _, _ -> null }, MailTemplates(), "no-reply@idp.test")
+            val unused = PlatformTransaction(DriverManagerDataSource())
+            val operators = OperatorsService(unused, OperatorAuditService(unused))
+            val handler = { address: String, zone: String ->
+                OperatorAlertMailHandler("alert", OperatorEvents.ALERT, ::operatorAlert, operators, mail, OPS_HOST, address, zone)
+            }
             listOf("", "security", "a@b.example, c@d.example", "a b@c.example").forEach { address ->
-                shouldThrow<IllegalArgumentException> { OperatorAlerts.of(address, "UTC") }.message shouldBe
+                shouldThrow<IllegalArgumentException> { handler(address, "UTC") }.message shouldBe
                     "idp.ops.security-alert-email must be one email address"
             }
-            shouldThrow<IllegalArgumentException> { OperatorAlerts.of(SECURITY, "Mars/Olympus") }.message shouldContain
+            shouldThrow<IllegalArgumentException> { handler(SECURITY, "Mars/Olympus") }.message shouldContain
                 "idp.ops.working-hours.zone must name a time zone"
         }
     })

@@ -347,6 +347,33 @@ class MailDispatcherTest :
                 failure.message shouldNotContain operatorAddress
                 mailpit.messages().shouldBeEmpty()
             }
+
+            test("to the security address is logged as to security, whether it goes out or fails, and never by the address") {
+                val security = "soc@security.example"
+                val alert =
+                    AddressedMail.toSecurity(
+                        security,
+                        MailTemplate.OPERATOR_ENROLMENT,
+                        mapOf(
+                            "host" to "ops.idp.test",
+                            "link" to LINK,
+                        ),
+                    )
+                CapturedLog().use { log ->
+                    dispatcher().send(alert)
+                    mailpit.rejectRecipients()
+                    val failure = shouldThrow<MailNotSent> { dispatcher().send(alert) }
+
+                    mailpit
+                        .messages()
+                        .single()
+                        .to
+                        .shouldContainExactly(security)
+                    log.text shouldContain "sent to recipient security"
+                    failure.message shouldContain "for recipient security failed"
+                    (log.text + failure.message) shouldNotContain security
+                }
+            }
         }
 
         context("the default SMTP settings") {

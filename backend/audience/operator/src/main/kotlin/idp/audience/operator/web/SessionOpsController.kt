@@ -22,7 +22,6 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 import java.security.SecureRandom
-import java.time.Clock
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
@@ -156,8 +155,8 @@ internal fun OperatorRegistrationOptions.response(rpId: String) =
         ATTESTATION,
     )
 
-private fun WorkingHours.response(now: Instant): WorkingHoursResponse {
-    val next = nextOpening(now)
+private fun WorkingHours.response(): WorkingHoursResponse {
+    val next = nextOpening()
     return WorkingHoursResponse(zone.id, startText, endText, days.map(WorkingHours::code), next == null, next)
 }
 
@@ -171,7 +170,6 @@ class SessionOpsController(
     private val commands: CommandBus,
     private val sessions: OperatorSessions,
     private val hours: WorkingHours,
-    private val clock: Clock,
 ) {
     /** No `allowCredentials`: passkeys are discoverable, and listing them would tell who is an operator. */
     @PostMapping("/session/options")
@@ -212,7 +210,7 @@ class SessionOpsController(
         response: HttpServletResponse,
     ) = sessions.end(http, response)
 
-    private fun response(operator: LoggedInOperator) = SessionResponse(operator.id, operator.displayName, hours.response(clock.instant()))
+    private fun response(operator: LoggedInOperator) = SessionResponse(operator.id, operator.displayName, hours.response())
 
     @PostMapping("/enrolment/options")
     fun enrolmentOptions(

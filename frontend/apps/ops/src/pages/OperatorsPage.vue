@@ -23,7 +23,7 @@ const operatorColumns: DataColumn<OpsOperator>[] = [
   { key: 'name', label: 'Name', value: (it) => it.displayName },
   { key: 'email', label: 'Email', value: (it) => it.email },
   { key: 'status', label: 'Status' },
-  { key: 'approver', label: 'Approver', value: (it) => (it.approver ? `Since ${timeOf(it.approverSince)}` : '—') },
+  { key: 'approver', label: 'Approver' },
   { key: 'via', label: 'Added by', value: (it) => ADDED_VIA.get(it.addedVia) ?? it.addedVia },
   { key: 'invited', label: 'Invited until', value: (it) => (it.status === 'INVITED' ? timeOf(it.invitedUntil) : '—') },
   { key: 'created', label: 'Since', value: (it) => timeOf(it.createdAt) },

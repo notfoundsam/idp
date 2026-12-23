@@ -45,44 +45,41 @@ class OperatorChangeResponse(
     val vetoReason: String?,
 )
 
-/** [required] is the setting of now, not of the decision, which a grant of the approver flag may raise. */
-internal fun OperatorChangeView.response(
-    required: Int,
-    operators: OperatorDirectory,
-) = OperatorChangeResponse(
-    id,
-    kind,
-    status,
-    author,
-    operators.nameOf(author.toString()),
-    targetOperatorId,
-    targetOperatorId?.let { operators.nameOf(it.toString()) },
-    displayName,
-    email,
-    operators.counted(status, approvals, { it.operatorId.toString() }, { it.approvedAt }).map {
-        ApprovalResponse(it.operatorId.toString(), operators.nameOf(it.operatorId.toString()), it.approvedAt)
-    },
-    requiredApprovals(required),
-    decidedBy,
-    decidedBy?.let { operators.nameOf(it.toString()) },
-    decidedAt,
-    reason,
-    createdAt,
-    effectiveAt,
-    failure,
-    vetoedBy,
-    vetoedBy?.let { operators.nameOf(it.toString()) },
-    vetoedAt,
-    vetoReason,
-)
+/** The required approvals follow the setting of now, not of the decision, raised for a grant of the approver flag. */
+internal fun OperatorChangeView.response(operators: OperatorDirectory) =
+    OperatorChangeResponse(
+        id,
+        kind,
+        status,
+        author,
+        operators.nameOf(author.toString()),
+        targetOperatorId,
+        targetOperatorId?.let { operators.nameOf(it.toString()) },
+        displayName,
+        email,
+        operators.counted(status, approvals, { it.operatorId.toString() }, { it.approvedAt }).map {
+            ApprovalResponse(it.operatorId.toString(), operators.nameOf(it.operatorId.toString()), it.approvedAt)
+        },
+        requiredApprovals,
+        decidedBy,
+        decidedBy?.let { operators.nameOf(it.toString()) },
+        decidedAt,
+        reason,
+        createdAt,
+        effectiveAt,
+        failure,
+        vetoedBy,
+        vetoedBy?.let { operators.nameOf(it.toString()) },
+        vetoedAt,
+        vetoReason,
+    )
 
 class GetOperatorChangeHandler(
     private val changes: OperatorChangesService,
     private val operators: OperatorsService,
-    private val requiredApprovals: Int,
 ) : MessageHandler<GetOperatorChange, OperatorChangeResponse> {
     override val messageType = GetOperatorChange::class
 
     override fun handle(message: GetOperatorChange): OperatorChangeResponse =
-        (changes.change(message.id) ?: throw OperatorChangeNotFound(message.id)).response(requiredApprovals, operators.directory())
+        (changes.change(message.id) ?: throw OperatorChangeNotFound(message.id)).response(operators.directory())
 }

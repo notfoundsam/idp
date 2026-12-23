@@ -1,6 +1,7 @@
 package idp.worker.seed
 
 import idp.audit.application.OperatorAuditService
+import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
@@ -24,11 +25,11 @@ private const val REFUSED = 1
 private const val NOT_LOCAL = 2
 private const val REMOVED = "REMOVED"
 
-/** So many approvals that the break-glass always finds too few operators to give them. */
-private const val NO_QUORUM = Int.MAX_VALUE - 1
-
-/** No cap, so every local operator approves, however many a machine piled up. */
-private const val NO_CAP = Int.MAX_VALUE
+/**
+ * So many approvals that the break-glass always finds too few operators to give them, and no cap, so every local operator approves,
+ * however many a machine piled up.
+ */
+private val NO_QUORUM = ApprovalRules(Int.MAX_VALUE - 1, Int.MAX_VALUE, Duration.ZERO)
 
 /**
  * The operators of local scripts and e2e. Each address becomes an invited approver, new or put back to invited with its passkeys, links
@@ -62,12 +63,12 @@ class LocalOperatorsCommand(
         val held = operators.operators().find { it.status != REMOVED && it.email.equals(email, ignoreCase = true) }
         val id =
             if (held == null) {
-                changes.breakGlassAdd(email, email, LOCAL_AUTHOR, NO_QUORUM)
+                changes.breakGlassAdd(email, email, LOCAL_AUTHOR)
             } else {
-                changes.breakGlassReenrol(held.id, LOCAL_AUTHOR, NO_QUORUM)
+                changes.breakGlassReenrol(held.id, LOCAL_AUTHOR)
                 held.id
             }
-        if (held?.approver != true) changes.breakGlassGrantApprover(id, LOCAL_AUTHOR, NO_QUORUM, NO_CAP)
+        if (held?.approver != true) changes.breakGlassGrantApprover(id, LOCAL_AUTHOR)
         return id
     }
 }
@@ -85,7 +86,7 @@ class LocalOperatorsSetup {
     ): LocalOperatorsCommand {
         val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
         val audit = OperatorAuditService(platform)
-        val changes = OperatorChangesService(platform, audit, OutboxPublisher(), OperatorEmailDomains(emailDomains), changeDelay)
+        val changes = OperatorChangesService(platform, audit, OutboxPublisher(), OperatorEmailDomains(emailDomains), NO_QUORUM, changeDelay)
         return LocalOperatorsCommand(OperatorsService(platform, audit), changes)
     }
 }

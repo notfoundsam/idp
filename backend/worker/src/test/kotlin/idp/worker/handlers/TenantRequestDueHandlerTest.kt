@@ -51,7 +51,7 @@ private class RequestBoard(
         TenantRequestDueHandler(
             tenancy(workerPlatform),
             requiredApprovals = 1,
-            OperatorsService(workerPlatform, OperatorAuditService(workerPlatform), clock)::countsApproval,
+            OperatorsService(workerPlatform, OperatorAuditService(workerPlatform), clock)::holdsApproval,
         )
     private val outbox =
         OutboxDispatcher(
