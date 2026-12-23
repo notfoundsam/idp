@@ -25,6 +25,7 @@ import idp.audience.operator.application.command.SubmitOperatorChange
 import idp.audience.operator.application.command.SubmitTenantRequest
 import idp.audience.operator.application.command.SuspendTenant
 import idp.audience.operator.application.command.VetoOperatorChange
+import idp.audience.operator.application.command.VetoRequest
 import idp.audience.operator.application.query.GetOperatorChange
 import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.GetTenant
@@ -42,6 +43,7 @@ private val MANAGE = Permission("tenants.manage")
 private val READ = Permission("tenants.read")
 private val ENTITLEMENTS = Permission("tenants.entitlements")
 private val APPROVE = Permission("tenants.approve")
+private val VETO = Permission("tenants.veto")
 private val OPERATORS_READ = Permission("operators.read")
 private val OPERATORS_REQUEST = Permission("operators.request")
 private val OPERATORS_APPROVE = Permission("operators.approve")
@@ -54,7 +56,7 @@ object OperatorSecurityConfig : SecurityConfig {
 
     /**
      * Whoever IAM lets start the one-off container. Only this role adds, re-enrols or makes an approver by the break-glass, and the API
-     * never holds it. It never submits an operator change, never approves and never vetoes.
+     * never holds it. It never submits an operator change, never approves and never vetoes a change or a request.
      */
     val OPERATOR_CLI = Role("OperatorCli")
 
@@ -71,6 +73,7 @@ object OperatorSecurityConfig : SecurityConfig {
             RequestEntitlements::class to ENTITLEMENTS,
             ApproveRequest::class to APPROVE,
             RejectRequest::class to APPROVE,
+            VetoRequest::class to VETO,
             GetRequest::class to READ,
             ListRequests::class to READ,
             BeginOperatorLogin::class to null,
@@ -102,6 +105,7 @@ object OperatorSecurityConfig : SecurityConfig {
                     READ,
                     ENTITLEMENTS,
                     APPROVE,
+                    VETO,
                     OPERATORS_READ,
                     OPERATORS_REQUEST,
                     OPERATORS_APPROVE,

@@ -534,7 +534,7 @@ paths:
   /api/requests:
     get:
       operationId: listRequests
-      summary: List the newest 100 requests, of one status or of all
+      summary: List the newest 100 requests, of one status or of all, and every scheduled one
       parameters:
         - name: status
           in: query
@@ -584,10 +584,12 @@ paths:
       description: >-
         Each approver but the author approves once, and an approval cannot be taken back. An approval counts while its operator is an
         active approver who approved after becoming one. The approval that reaches the number the `ops` setting asks for now applies
-        the request at once. Of two operators approving at the same moment one gets 409 and tries again.
+        a `CREATE` or `ENTITLEMENTS` request at once. It schedules a `REINVITE` instead, which `worker` applies at its `effectiveAt`,
+        `idp.ops.change-delay` later, unless an operator vetoes it first; at that time its approvals must still count and its tenant
+        must still be active, or it becomes `FAILED`. Of two operators approving at the same moment one gets 409 and tries again.
       responses:
         "204":
-          description: Approved, and applied if it was the last approval
+          description: Approved, and applied or scheduled if it was the last approval
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -626,6 +628,37 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+  /api/requests/{id}/veto:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: vetoRequest
+      summary: Stop a scheduled re-invite before it takes effect
+      description: >-
+        Any active operator vetoes a `SCHEDULED` request at any hour, its author and approvers included, until `worker` applies it.
+        The request becomes `VETOED` for good and its contact is erased; its author submits it again if it is still wanted. The
+        reason stays in the request and never goes into the journal. Of a veto and the apply at the same moment only the first wins.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VetoBody"
+      responses:
+        "204":
+          description: Vetoed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotScheduled"
         "422":
           $ref: "#/components/responses/RuleViolated"
   /api/requests/{id}/cancel:
@@ -809,8 +842,8 @@ components:
         was removed, the name was taken or the operator became an approver in between, so it has to be rejected or cancelled
     NotScheduled:
       description: >-
-        The change is not scheduled: it still waits for approvals, took effect, failed, or was vetoed first; or someone changed the
-        same change first
+        The change or request is not scheduled: it still waits for approvals, took effect, failed, or was vetoed first; or someone
+        changed it first
     OperatorChangeConflict:
       description: >-
         As `OperatorConflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next
@@ -1372,7 +1405,7 @@ components:
       properties:
         requests:
           type: array
-          maxItems: 100
+          description: The newest 100, and every `SCHEDULED` request besides, since each can still be vetoed
           items:
             $ref: "#/components/schemas/Request"
     Request:
@@ -1398,6 +1431,12 @@ components:
         - decidedAt
         - reason
         - createdAt
+        - effectiveAt
+        - failure
+        - vetoedBy
+        - vetoedByName
+        - vetoedAt
+        - vetoReason
       properties:
         id:
           type: string
@@ -1425,7 +1464,9 @@ components:
           type: [string, "null"]
         contactMask:
           type: [string, "null"]
-          description: The domain of the contact as `***@domain`, null once `worker` erased it or for an entitlement request
+          description: >-
+            The domain of the contact as `***@domain`, null for an entitlement request and once the contact is erased: by `worker`
+            after the invitation, or with a rejection, cancellation, veto or failure
         from:
           description: The entitlements of the tenant when an entitlement request was submitted
           oneOf:
@@ -1458,9 +1499,30 @@ components:
         createdAt:
           type: string
           format: date-time
+        effectiveAt:
+          type: [string, "null"]
+          format: date-time
+          description: When `worker` applies a `REINVITE` scheduled by its last approval
+        failure:
+          type: [string, "null"]
+          description: Why a `FAILED` request no longer applied at its time
+        vetoedBy:
+          type: [string, "null"]
+          description: The id of the operator who vetoed a `VETOED` request
+        vetoedByName:
+          type: [string, "null"]
+        vetoedAt:
+          type: [string, "null"]
+          format: date-time
+        vetoReason:
+          type: [string, "null"]
+          description: Why the request was vetoed
     RequestStatus:
       type: string
-      enum: [PENDING, APPROVED, REJECTED, CANCELLED]
+      description: >-
+        `APPROVED` took effect. Only a `REINVITE` waits for its time: `SCHEDULED` reached its approvals and waits for its
+        `effectiveAt`, `VETOED` was stopped before it, `FAILED` no longer applied at its time, see `failure`.
+      enum: [PENDING, SCHEDULED, APPROVED, REJECTED, CANCELLED, VETOED, FAILED]
     RequestedEntitlements:
       type: object
       additionalProperties: false

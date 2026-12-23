@@ -229,6 +229,13 @@ class OpsWorkingHoursTest :
                     .get("id")
                     .asString()
             approver.post("$CHANGE_PATH/$scheduled/approve").status shouldBe 204
+            val reinvite =
+                author
+                    .post("/api/tenants/$tenant/requests/admin-reinvite", """{"contact":"$CONTACT"}""")
+                    .json()
+                    .get("id")
+                    .asString()
+            approver.post("/api/requests/$reinvite/approve").status shouldBe 204
             environment.moveTo(tokyo(7, DayOfWeek.MONDAY, "15:30"))
             author.login().status shouldBe 200
             val late = environment.signedIn(port)
@@ -244,6 +251,10 @@ class OpsWorkingHoursTest :
                 ).conforms("POST", "$CHANGE_PATH/{id}/veto")
                 .status shouldBe
                 204
+            late
+                .post("/api/requests/$reinvite/veto", """{"reason":"not after hours"}""")
+                .conforms("POST", "/api/requests/{id}/veto")
+                .status shouldBe 204
             late.post("/api/tenants/$tenant/suspend").status shouldBe 204
             late.post("/api/me/passkeys/options").status shouldBe 200
             late.get("/api/requests").status shouldBe 200

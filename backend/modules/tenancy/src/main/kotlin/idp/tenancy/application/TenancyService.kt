@@ -18,6 +18,7 @@ import idp.tenancy.adapters.persistence.Tenants
 import idp.tenancy.domain.Approval
 import idp.tenancy.domain.Creation
 import idp.tenancy.domain.EntitlementChange
+import idp.tenancy.domain.ForbiddenTenantChange
 import idp.tenancy.domain.InvalidRequest
 import idp.tenancy.domain.Reinvite
 import idp.tenancy.domain.RequestKind
@@ -27,6 +28,7 @@ import idp.tenancy.domain.Subdomain
 import idp.tenancy.domain.SubdomainTaken
 import idp.tenancy.domain.Tenant
 import idp.tenancy.domain.TenantRequest
+import idp.tenancy.domain.TooFewRequestApprovals
 import org.jooq.DSLContext
 import java.security.SecureRandom
 import java.time.Clock
@@ -49,6 +51,11 @@ private const val REQUEST_SUBMITTED = "tenant.request_submitted"
 private const val REQUEST_APPROVED = "tenant.request_approved"
 private const val REQUEST_REJECTED = "tenant.request_rejected"
 private const val REQUEST_CANCELLED = "tenant.request_cancelled"
+private const val REQUEST_SCHEDULED = "tenant_request.scheduled"
+private const val REQUEST_VETOED = "tenant_request.vetoed"
+private const val REQUEST_FAILED = "tenant_request.failed"
+private const val KIND = "kind"
+private val APPLIED_BY_WORKER = mapOf("applied_by" to "worker")
 private const val SUBDOMAIN_TRIES = 5
 
 private val RequestChannel.viaCli get() = this == RequestChannel.CLI
@@ -60,6 +67,15 @@ class TenancyNotFound(
 class TenantRequestNotFound(
     id: UUID,
 ) : NotFound("No tenant request $id")
+
+/** What a run of `worker` did with a scheduled request. */
+enum class ScheduledRequestOutcome {
+    APPLIED,
+    FAILED,
+
+    /** The request was vetoed, already applied or failed, or moved on to another version since the event was published. */
+    SKIPPED,
+}
 
 /** Each run of the CLI has a name of its own, so a request keeps its channel and any run of the CLI may cancel what the CLI submitted. */
 enum class RequestChannel {
@@ -82,8 +98,9 @@ data class RequestApprovalView(
 )
 
 /**
- * Operators see the domain of a contact, never the address. Not a data class: the reason is what an operator wrote about a customer,
- * and `toString` must not print it.
+ * Operators see the domain of a contact, never the address. Not a data class: the reasons of a rejection and a veto are what an operator
+ * wrote about a customer, and `toString` must not print them. A scheduled re-invite takes effect at [effectiveAt], a failed one says why
+ * in [failure], and a vetoed one who stopped it and why.
  */
 class TenantRequestView(
     val id: UUID,
@@ -102,6 +119,11 @@ class TenantRequestView(
     val decidedAt: Instant?,
     val reason: String?,
     val createdAt: Instant,
+    val effectiveAt: Instant? = null,
+    val failure: String? = null,
+    val vetoedBy: String? = null,
+    val vetoedAt: Instant? = null,
+    val vetoReason: String? = null,
 )
 
 data class TenantView(
@@ -126,8 +148,9 @@ data class TenantSite(
 )
 
 /**
- * `ops` submits, approves, suspends and offboards. `worker` provisions, deletes and reads the contact.
- * Their KMS rights differ, so `contacts` only encrypts in `ops` and only decrypts in `worker`.
+ * `ops` submits, approves, vetoes, suspends and offboards. `worker` provisions, applies scheduled re-invites, deletes and reads the
+ * contact. Their KMS rights differ, so `contacts` only encrypts in `ops` and only decrypts in `worker`. A re-invite takes effect
+ * [changeDelay] after its last approval.
  */
 class TenancyService(
     private val transaction: PlatformTransaction,
@@ -138,7 +161,12 @@ class TenancyService(
     private val clock: Clock = Clock.systemUTC(),
     private val offboardingGrace: Duration = Duration.ofDays(30),
     private val random: SecureRandom = SecureRandom(),
+    private val changeDelay: Duration = Duration.ofHours(24),
 ) {
+    init {
+        require(!changeDelay.isNegative) { "idp.ops.change-delay must not be negative, not $changeDelay" }
+    }
+
     private val tenants = Tenants()
     private val requests = TenantRequests()
 
@@ -205,10 +233,12 @@ class TenancyService(
         }
 
     /**
-     * The [requiredApprovals]-th approval applies the request in the same transaction, so a request never holds enough approvals
-     * without its effect. Only an approval for which [counts] holds, given its operator and its time, is counted: `tenancy` does not
-     * know who is still an operator or since when, so the caller tells. Each approval moves the version, so of two operators approving
-     * at once one fails and tries again.
+     * The [requiredApprovals]-th approval applies a creation or an entitlement request in the same transaction, so such a request never
+     * holds enough approvals without its effect. It schedules a re-invite for [changeDelay] later instead and asks `worker` to apply it
+     * then, see [applyScheduledReinvite]; it is refused while the tenant is not active, so approvers learn at once what would fail at
+     * its time. Only an approval for which [counts] holds, given its operator and its time, is counted: `tenancy` does not know who is
+     * still an operator or since when, so the caller tells. Each approval moves the version, so of two operators approving at once one
+     * fails and tries again.
      */
     fun approveRequest(
         id: UUID,
@@ -220,7 +250,9 @@ class TenancyService(
         transaction.execute { dsl ->
             val request = findRequest(dsl, id)
             val stillCounts = { approval: Approval -> counts(approval.operator, approval.approvedAt) }
-            val outcome = request.approve(actor.name, requiredApprovals, clock.instant(), stillCounts)
+            val outcome = request.approve(actor.name, requiredApprovals, clock.stored(), changeDelay, stillCounts)
+            val schedules = outcome.decides && request.status == RequestStatus.SCHEDULED
+            if (schedules) load(dsl, checkNotNull(request.tenantId)).ensureActive()
             val version = if (outcome.added) requests.addApproval(dsl, request) else requests.saveDecision(dsl, request)
             val acting = actor.name.lowercase()
             val details =
@@ -230,7 +262,63 @@ class TenancyService(
                     "required" to requiredApprovals.toString(),
                 )
             audit.recordChange(AuditRecord(actor, REQUEST_APPROVED, request.auditTarget(), ip, details))
-            if (outcome.applies) applyRequest(dsl, request, version, actor, ip)
+            when {
+                schedules -> schedule(dsl, request, version, actor, ip)
+                outcome.decides -> applyRequest(dsl, request, version, actor, ip)
+            }
+        }
+    }
+
+    /**
+     * Applies the re-invite `worker` was asked to apply at [version] once its time came, under the rules of now: [requiredApprovals]
+     * approvals for which [counts] still holds, and a tenant still active. The request's row is held first, so of a veto and an apply
+     * one waits for the other. Too few approvals or a tenant no longer active fail the request for good and erase its contact, written
+     * in a transaction of its own and only while it is still scheduled at [version], so a veto committed meanwhile wins. A request not
+     * yet due or any other error goes back to the outbox to be retried. The journal has no system actor, so `worker` records under the
+     * last approver, with `applied_by` in the details.
+     */
+    fun applyScheduledReinvite(
+        id: UUID,
+        version: Long,
+        requiredApprovals: Int,
+        counts: (String, Instant) -> Boolean,
+    ): ScheduledRequestOutcome {
+        val failure =
+            try {
+                return transaction.execute { dsl -> applyDueReinvite(dsl, id, version, requiredApprovals, counts) }
+            } catch (refused: RuntimeException) {
+                if (refused !is TooFewRequestApprovals && refused !is ForbiddenTenantChange) throw refused
+                refused
+            }
+        return transaction.execute { dsl ->
+            val request = scheduledAt(dsl, id, version) ?: return@execute ScheduledRequestOutcome.SKIPPED
+            val why = failure.message ?: failure::class.java.simpleName
+            request.fail(why)
+            requests.saveOutcome(dsl, request)
+            requests.eraseContact(dsl, request.id)
+            val details = mapOf(KIND to request.kind.name, "failure" to why) + APPLIED_BY_WORKER
+            audit.recordChange(AuditRecord(deciderOf(request), REQUEST_FAILED, request.auditTarget(), null, details))
+            ScheduledRequestOutcome.FAILED
+        }
+    }
+
+    /**
+     * Any active operator stops a scheduled re-invite, at any hour, until `worker` applies it; the caller tells who is active. The
+     * request's row is held, so of a veto and an apply only the first wins. The reason stays in the request, never in the journal, and
+     * the contact goes with the veto, since nothing reads it any more.
+     */
+    fun vetoRequest(
+        id: UUID,
+        reason: String,
+        actor: Actor.Operator,
+        ip: String? = null,
+    ) {
+        transaction.execute { dsl ->
+            val request = requests.lock(dsl, id) ?: throw TenantRequestNotFound(id)
+            request.veto(actor.name, reason, clock.stored())
+            requests.saveVeto(dsl, request)
+            requests.eraseContact(dsl, request.id)
+            audit.recordChange(AuditRecord(actor, REQUEST_VETOED, request.auditTarget(), ip, mapOf(KIND to request.kind.name)))
         }
     }
 
@@ -474,9 +562,57 @@ class TenancyService(
             val request = findRequest(dsl, id).apply(decision)
             requests.saveDecision(dsl, request)
             requests.eraseContact(dsl, request.id)
-            audit.recordChange(AuditRecord(actor, action, request.auditTarget(), ip, mapOf("kind" to request.kind.name)))
+            audit.recordChange(AuditRecord(actor, action, request.auditTarget(), ip, mapOf(KIND to request.kind.name)))
         }
     }
+
+    /** The audited and published side of the last approval of a re-invite. Nothing reaches the tenant before `worker` applies it. */
+    private fun schedule(
+        dsl: DSLContext,
+        request: TenantRequest,
+        version: Long,
+        actor: Actor.Operator,
+        ip: String?,
+    ) {
+        val effectiveAt = checkNotNull(request.effectiveAt)
+        val details = mapOf(KIND to request.kind.name, "effective_at" to effectiveAt.toString())
+        audit.recordChange(AuditRecord(actor, REQUEST_SCHEDULED, request.auditTarget(), ip, details))
+        outbox.publish(
+            dsl,
+            NewEvent(TenancyEvents.REQUEST_AGGREGATE, request.id, version, TenancyEvents.REQUEST_DUE, availableAt = effectiveAt),
+        )
+    }
+
+    private fun applyDueReinvite(
+        dsl: DSLContext,
+        id: UUID,
+        version: Long,
+        requiredApprovals: Int,
+        counts: (String, Instant) -> Boolean,
+    ): ScheduledRequestOutcome {
+        val request = scheduledAt(dsl, id, version) ?: return ScheduledRequestOutcome.SKIPPED
+        request.ensureDue(clock.instant())
+        val counted = request.counted { counts(it.operator, it.approvedAt) }
+        if (counted < requiredApprovals) throw TooFewRequestApprovals(request.id, counted, requiredApprovals)
+        val tenant = load(dsl, checkNotNull(request.tenantId)).apply { ensureActive() }
+        request.applied()
+        requests.saveOutcome(dsl, request)
+        publishReinvite(dsl, tenant, request)
+        val details = request.origin() + APPLIED_BY_WORKER
+        audit.recordChange(
+            AuditRecord(deciderOf(request), TenancyEvents.ADMIN_REINVITE_REQUESTED, AuditTarget.tenant(tenant.id), null, details),
+        )
+        return ScheduledRequestOutcome.APPLIED
+    }
+
+    /** The request held, while it is still scheduled at [version]: anything else means a veto or another delivery got there first. */
+    private fun scheduledAt(
+        dsl: DSLContext,
+        id: UUID,
+        version: Long,
+    ): TenantRequest? = requests.lock(dsl, id)?.takeIf { it.status == RequestStatus.SCHEDULED && it.version == version }
+
+    private fun deciderOf(request: TenantRequest) = Actor.Operator(checkNotNull(request.decidedBy))
 
     /** The records of the effect name the last approver as actor, and the request and its author in the details. */
     private fun applyRequest(
@@ -498,11 +634,7 @@ class TenancyService(
                     audit.recordChange(AuditRecord(actor, action, AuditTarget.tenant(tenant.id), ip, details + origin))
                 }
             }
-            is Reinvite -> {
-                val tenant = load(dsl, checkNotNull(request.tenantId)).apply { ensureActive() }
-                publishReinvite(dsl, tenant, request)
-                audit.recordChange(AuditRecord(actor, TenancyEvents.ADMIN_REINVITE_REQUESTED, AuditTarget.tenant(tenant.id), ip, origin))
-            }
+            is Reinvite -> error("A re-invite is scheduled, never applied with its last approval")
         }
     }
 
@@ -534,6 +666,9 @@ class TenancyService(
         audit.recordChange(AuditRecord(actor, APPROVED, AuditTarget.tenant(tenant.id), ip, request.origin()))
         return tenant
     }
+
+    /** As Postgres keeps it, so what the journal records of a time matches the row. */
+    private fun Clock.stored(): Instant = instant().truncatedTo(ChronoUnit.MICROS)
 
     private fun TenantRequest.origin() = mapOf("request_id" to id.toString(), "author" to author)
 
@@ -580,6 +715,11 @@ class TenancyService(
             decidedAt,
             reason,
             createdAt,
+            effectiveAt,
+            failure,
+            vetoedBy,
+            vetoedAt,
+            vetoReason,
         )
     }
 

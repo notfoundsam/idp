@@ -54,10 +54,18 @@ if [ "$(sql "select plan from platform.tenants where id = '$tenant'")" != HUB ];
   sleep "$tenant_cache_ttl"
 fi
 
-# A fresh invitation of the first admin, so the run needs no password from before.
+# A fresh invitation of the first admin, so the run needs no password from before. It takes effect idp.ops.change-delay after its
+# approval, and `worker` erases its contact once it invited the admin.
 since="$(($(date +%s) * 1000))"
 cli request-reinvite "$tenant" "$admin"
 approve_local
+for _ in $(seq 1 60); do
+  state="$(sql "select status || ' ' || (contact_domain is null) from platform.tenant_requests where kind = 'REINVITE' and tenant_id = '$tenant' order by created_at desc limit 1")"
+  [ "$state" = "APPROVED true" ] && break
+  case "$state" in FAILED* | VETOED*) echo "the re-invite of release-smoke is $state" >&2; exit 1 ;; esac
+  sleep 1
+done
+[ "$state" = "APPROVED true" ] || { echo "the re-invite of release-smoke did not take effect" >&2; exit 1; }
 
 cp "${CAROOT:-$(mkcert -CAROOT)}/rootCA.pem" dev-tools/certs/rootCA.pem
 docker compose run --rm --no-deps release-smoke node dev-tools/release-smoke.mjs \

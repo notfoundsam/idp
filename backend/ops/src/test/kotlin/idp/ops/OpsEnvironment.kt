@@ -8,6 +8,7 @@ import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
 import idp.operators.application.ScheduledChangeOutcome
 import idp.sharedkernel.audit.Actor
+import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.security.Principal
@@ -17,6 +18,8 @@ import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
 import idp.sharedkernel.testing.awaitLockWaits
+import idp.tenancy.application.ScheduledRequestOutcome
+import idp.tenancy.application.TenancyService
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ApplicationContextInitializer
 import org.springframework.context.ConfigurableApplicationContext
@@ -147,6 +150,22 @@ class OpsEnvironment {
             )
         }
 
+    private val workerPlatform = PlatformTransaction(database.pooled("worker_runtime"))
+
+    /** The re-invites of `worker`, on its role, which counts approvals by the rule of `operators` and records in the operator journal. */
+    private val workerTenancy =
+        TenancyService(
+            workerPlatform,
+            OperatorAuditService(workerPlatform),
+            OutboxPublisher(clock),
+            FieldCipher.platform(root, platformKekUri),
+            "idp.test",
+            clock,
+            changeDelay = CHANGE_DELAY,
+        )
+
+    private val workerOperators = OperatorsService(workerPlatform, OperatorAuditService(workerPlatform), clock)
+
     val settings =
         arrayOf(
             "--DB_URL=${database.pooledUrl()}",
@@ -218,6 +237,33 @@ class OpsEnvironment {
         id: UUID,
         version: Long,
     ): ScheduledChangeOutcome = worker.applyScheduled(id, version, 1, ApproverGrants(5, Duration.ofDays(30)))
+
+    /**
+     * What `worker` does once the delay of the scheduled re-invite [id] ran out: [clock] moves on to its `effective_at` if it is not
+     * there yet, and the request applies under [requiredApprovals], by default the setting of [start].
+     */
+    fun applyDueRequest(
+        id: UUID,
+        requiredApprovals: Int = 1,
+    ): ScheduledRequestOutcome {
+        val (version, effectiveAt) =
+            sql.queryForObject("SELECT version, effective_at FROM platform.tenant_requests WHERE id = ? AND status = 'SCHEDULED'", {
+                row,
+                _,
+                ->
+                row.getLong("version") to row.getTimestamp("effective_at").toInstant()
+            }, id)!!
+        val ahead = Duration.between(clock.instant(), effectiveAt)
+        if (!ahead.isNegative) clock.offset = clock.offset.plus(ahead).plusNanos(1_000)
+        return deliverDueRequest(id, version, requiredApprovals)
+    }
+
+    /** What `worker` does with an event that asks it to apply request [id] at [version], whatever became of the request since. */
+    fun deliverDueRequest(
+        id: UUID,
+        version: Long,
+        requiredApprovals: Int = 1,
+    ): ScheduledRequestOutcome = workerTenancy.applyScheduledReinvite(id, version, requiredApprovals, workerOperators::countsApproval)
 
     /** An approver unless [approver] says otherwise, so the operators of a test approve what the others submit. */
     fun invite(

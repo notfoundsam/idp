@@ -27,7 +27,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Users of an assignment | `POST .../users`, `.../users/removal` | 1 to 500 UUIDs, none null | `400` |
 | Name of an SP | Upload | 1 to 200 characters after trimming | `422` |
 | Subdomain | Tenant request | 3 to 30 characters of `a-z`, `0-9` and `-`, a letter first, a letter or a digit last, no `--`, no `t-` prefix, not reserved, and only with `CUSTOM_SUBDOMAIN` in the target entitlements, which then requires it (`Subdomain.chosen`) | `422` |
-| Company name, customer reference, reason of a rejection | Tenant request, `POST /api/requests/{id}/reject` | Trimmed, at most 200, 100 and 500 characters. A company name and a reason not blank (`TenantRequest`) | `422` |
+| Company name, customer reference, reason of a rejection or a veto | Tenant request, `POST /api/requests/{id}/reject`, `POST /api/requests/{id}/veto` | Trimmed, at most 200, 100 and 500 characters. A company name and a reason not blank (`TenantRequest`) | `422` |
 | Plan, feature, limit | Tenant and entitlement requests of the operator API and the CLI | One of the values the contract lists, in upper case | `400`, a usage error of the CLI |
 | Limit override | Tenant and entitlement requests, `--limit <LIMIT>=<value>` of the CLI | A whole number of at least 0 (`TenantRequest`, and a CHECK of the table) | `400` for no number, `422` for a negative one, a usage error of the CLI |
 | Sales contact | `idp.sales-contact` (`SALES_CONTACT`) of `app` | Blank for none, else an `https:` link with a host or a `mailto:` link with an address, schemes in lower case, not trimmed (`salesContactOf`) | `app` does not start |

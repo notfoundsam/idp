@@ -72,6 +72,7 @@ export function createOpsClient(options: ClientOptions) {
     getRequest: (id: string) => call<OpsRequest>('GET', request(id)),
     approveRequest: (id: string) => call<undefined>('POST', request(id, '/approve')),
     rejectRequest: (id: string, reason: string) => call<undefined>('POST', request(id, '/reject'), { reason }),
+    vetoRequest: (id: string, reason: string) => call<undefined>('POST', request(id, '/veto'), { reason }),
     cancelRequest: (id: string) => call<undefined>('POST', request(id, '/cancel')),
 
     getTenant: (id: string) => call<OpsTenant>('GET', tenant(id)),

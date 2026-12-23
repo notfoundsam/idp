@@ -15,6 +15,7 @@ import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RemovePasskey
 import idp.audience.operator.application.command.SubmitOperatorChange
 import idp.audience.operator.application.command.VetoOperatorChange
+import idp.audience.operator.application.command.VetoRequest
 import idp.audience.operator.application.query.GetOperatorChange
 import idp.audience.operator.application.query.ListOperatorChanges
 import idp.audience.operator.application.query.ListOperators
@@ -166,17 +167,27 @@ class OpsBusTest :
             sql.queryForObject("SELECT count(*) FROM platform.operator_audit", Int::class.java) shouldBe 0
         }
 
-        test("the role of the CLI can neither approve nor reject, and the role of an operator can") {
+        test("the role of the CLI can neither approve, reject nor veto, and the role of an operator can") {
             val cli = Principal(Actor.Operator("cli"), OperatorSecurityConfig.OPERATOR_CLI)
             val unknown = UUID.randomUUID()
 
             shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(ApproveRequest(unknown)) } }
             shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(RejectRequest(unknown, "no")) } }
+            shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(VetoRequest(unknown, "no")) } }
             shouldThrow<TenantRequestNotFound> { SecurityContext.with(oncall) { bus.dispatch(ApproveRequest(unknown)) } }
             shouldThrow<TenantRequestNotFound> { SecurityContext.with(oncall) { bus.dispatch(RejectRequest(unknown, "no")) } }
+            shouldThrow<TenantRequestNotFound> { SecurityContext.with(oncall) { bus.dispatch(VetoRequest(unknown, "no")) } }
 
             sql.queryForList("SELECT actor, action FROM platform.operator_audit").map { it["actor"] to it["action"] } shouldBe
-                listOf("cli" to "access.denied", "cli" to "access.denied")
+                List(3) { "cli" to "access.denied" }
+        }
+
+        test("only the role of an operator holds tenants.veto") {
+            val veto = OperatorSecurityConfig.permissions.getValue(VetoRequest::class).shouldNotBeNull()
+
+            veto.name shouldBe "tenants.veto"
+            (veto in OperatorSecurityConfig.roles.getValue(OperatorSecurityConfig.OPERATOR)) shouldBe true
+            (veto in OperatorSecurityConfig.roles.getValue(OperatorSecurityConfig.OPERATOR_CLI)) shouldBe false
         }
 
         operatorGrants.forEach { grant ->

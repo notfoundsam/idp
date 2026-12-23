@@ -32,6 +32,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.jooq.exception.DataAccessException
 import org.springframework.jdbc.core.JdbcTemplate
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -40,6 +41,7 @@ private val ALL: (Approval) -> Boolean = { true }
 private const val CONTACT = "first.admin@acme.example"
 private val NOW: Instant = Instant.parse("2026-12-22T10:00:00.123456Z")
 private val FREE = Entitlements(Plan.FREE)
+private val DELAY: Duration = Duration.ofHours(24)
 private val TARGET = Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN, Feature.GROUPS), mapOf(Limit.MAX_USERS to 5))
 
 private class Requests {
@@ -93,6 +95,17 @@ private class Requests {
     fun find(id: UUID): TenantRequest = ops.execute { requests.find(it, id) }.shouldNotBeNull()
 
     fun decide(request: TenantRequest) = ops.execute { requests.saveDecision(it, request) }
+
+    /** A re-invite approved once, so it waits for [DELAY]. Returns it as stored, at its new version. */
+    fun scheduled(
+        tenantId: UUID = tenant(),
+        createdAt: Instant = NOW,
+    ): TenantRequest {
+        val request = reinvite(tenantId, createdAt).also(::add)
+        val loaded = find(request.id).apply { approve("bob", required = 1, NOW, DELAY, counts = ALL) }
+        ops.execute { requests.addApproval(it, loaded) }
+        return find(request.id)
+    }
 }
 
 class TenantRequestsTest :
@@ -225,6 +238,21 @@ class TenantRequestsTest :
                     ops.execute { requests.list(it, null) }.first().id shouldBe added.last().id
                 }
             }
+
+            test("a scheduled request is never cut off by the cap") {
+                Requests().run {
+                    val tenant = tenant()
+                    val oldest = scheduled(tenant, NOW.minusSeconds(10))
+                    val added = (0L..100L).map { reinvite(tenant, NOW.plusSeconds(it)).also(::add) }
+
+                    val all = ops.execute { requests.list(it, null) }
+
+                    all shouldHaveSize 101
+                    all.last().id shouldBe oldest.id
+                    all.first().id shouldBe added.last().id
+                    ops.execute { requests.list(it, RequestStatus.SCHEDULED) }.map { it.id } shouldContainExactly listOf(oldest.id)
+                }
+            }
         }
 
         context("decisions") {
@@ -232,7 +260,7 @@ class TenantRequestsTest :
                 Requests().run {
                     val request = creation().also(::add)
                     val loaded = find(request.id)
-                    loaded.approve("Bob", required = 2, NOW, counts = ALL)
+                    loaded.approve("Bob", required = 2, NOW, Duration.ZERO, counts = ALL)
 
                     ops.execute { requests.addApproval(it, loaded) } shouldBe 1
 
@@ -246,8 +274,8 @@ class TenantRequestsTest :
             test("an approval of a stale version is refused and not stored") {
                 Requests().run {
                     val request = creation().also(::add)
-                    val first = find(request.id).apply { approve("bob", required = 2, NOW, counts = ALL) }
-                    val second = find(request.id).apply { approve("carol", required = 2, NOW, counts = ALL) }
+                    val first = find(request.id).apply { approve("bob", required = 2, NOW, Duration.ZERO, counts = ALL) }
+                    val second = find(request.id).apply { approve("carol", required = 2, NOW, Duration.ZERO, counts = ALL) }
                     ops.execute { requests.addApproval(it, first) }
 
                     shouldThrow<VersionConflictException> {
@@ -261,7 +289,7 @@ class TenantRequestsTest :
             test("the last approval stores the decision and the new tenant") {
                 Requests().run {
                     val request = creation().also(::add)
-                    val loaded = find(request.id).apply { approve("bob", required = 1, NOW, counts = ALL) }
+                    val loaded = find(request.id).apply { approve("bob", required = 1, NOW, Duration.ZERO, counts = ALL) }
                     val tenant = tenant()
 
                     ops.execute { dsl ->
@@ -305,13 +333,77 @@ class TenantRequestsTest :
             }
         }
 
+        context("schedule, apply and veto") {
+            test("the last approval of a re-invite stores its time, and worker reads it back") {
+                Requests().run {
+                    val found = scheduled()
+
+                    found.status shouldBe RequestStatus.SCHEDULED
+                    found.effectiveAt shouldBe NOW.plus(DELAY)
+                    found.decidedBy shouldBe "bob"
+                    found.version shouldBe 1
+                    worker.execute { requests.find(it, found.id) }.shouldNotBeNull().effectiveAt shouldBe NOW.plus(DELAY)
+                }
+            }
+
+            test("worker stores the outcome at the version it read, and moves it") {
+                Requests().run {
+                    val applied = scheduled()
+                    val failed = scheduled()
+
+                    worker.execute { dsl -> requests.saveOutcome(dsl, requests.lock(dsl, applied.id)!!.apply { applied() }) } shouldBe 2
+                    worker.execute { dsl -> requests.saveOutcome(dsl, requests.lock(dsl, failed.id)!!.apply { fail("gone") }) }
+
+                    find(applied.id).run {
+                        status shouldBe RequestStatus.APPROVED
+                        decidedBy shouldBe "bob"
+                        failure.shouldBeNull()
+                    }
+                    find(failed.id).run {
+                        status shouldBe RequestStatus.FAILED
+                        failure shouldBe "gone"
+                        version shouldBe 2
+                    }
+                    shouldThrow<VersionConflictException> { worker.execute { requests.saveOutcome(it, applied.apply { fail("late") }) } }
+                }
+            }
+
+            test("a veto keeps its reason, who and when, and leaves the decision as it was") {
+                Requests().run {
+                    val request = scheduled()
+                    val later = NOW.plusSeconds(60)
+
+                    ops.execute { dsl -> requests.saveVeto(dsl, requests.lock(dsl, request.id)!!.apply { veto("carol", "no", later) }) }
+
+                    find(request.id).run {
+                        status shouldBe RequestStatus.VETOED
+                        vetoedBy shouldBe "carol"
+                        vetoedAt shouldBe later
+                        vetoReason shouldBe "no"
+                        decidedBy shouldBe "bob"
+                        decidedAt shouldBe NOW
+                        version shouldBe 2
+                    }
+                    shouldThrow<VersionConflictException> {
+                        ops.execute { requests.saveVeto(it, request.apply { veto("dave", "late", later) }) }
+                    }
+                }
+            }
+
+            test("an unknown request locks nothing") {
+                Requests().run {
+                    worker.execute { requests.lock(it, UUID.randomUUID()) }.shouldBeNull()
+                }
+            }
+        }
+
         context("the contact") {
             test("worker reads the contact of a request and of a tenant's creation") {
                 Requests().run {
                     val reinvite = reinvite(tenant()).also(::add)
                     val creation = creation().also(::add)
                     val tenant = tenant()
-                    val loaded = find(creation.id).apply { approve("bob", required = 1, NOW, counts = ALL) }
+                    val loaded = find(creation.id).apply { approve("bob", required = 1, NOW, Duration.ZERO, counts = ALL) }
                     ops.execute { dsl ->
                         val version = requests.addApproval(dsl, loaded)
                         requests.saveDecision(dsl, loaded.apply { linkTenant(tenant) }, version)
@@ -359,16 +451,14 @@ class TenantRequestsTest :
                 }
             }
 
-            test("ops cannot read the contact, and worker cannot read the request") {
+            test("ops cannot read the contact, and worker reads the request it applies") {
                 Requests().run {
                     val request = reinvite(tenant()).also(::add)
 
                     shouldThrow<DataAccessException> {
                         ops.execute { requests.findContact(it, request.id) }
                     }.message shouldContain "permission denied"
-                    shouldThrow<DataAccessException> {
-                        worker.execute { requests.find(it, request.id) }
-                    }.message shouldContain "permission denied"
+                    worker.execute { requests.find(it, request.id) }.shouldNotBeNull().author shouldBe "alice"
                 }
             }
         }

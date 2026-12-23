@@ -27,6 +27,8 @@ import idp.tenancy.domain.ForbiddenTenantChange
 import idp.tenancy.domain.InvalidRequest
 import idp.tenancy.domain.InvalidSubdomain
 import idp.tenancy.domain.PendingRequestExists
+import idp.tenancy.domain.RequestNotDue
+import idp.tenancy.domain.RequestNotScheduled
 import idp.tenancy.domain.StaleEntitlements
 import idp.tenancy.domain.SubdomainTaken
 import io.kotest.assertions.throwables.shouldThrow
@@ -34,6 +36,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.date.shouldBeBetween
 import io.kotest.matchers.nulls.shouldBeNull
@@ -68,6 +71,7 @@ private const val GENERATED_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
 private const val WAIT_SECONDS = 30L
 private const val POLL_MILLIS = 20L
 private val GRACE: Duration = Duration.ofDays(30)
+private val DELAY: Duration = Duration.ofHours(24)
 
 private class RecordingAudit : AuditLog {
     val changes: MutableList<AuditRecord> = Collections.synchronizedList(mutableListOf())
@@ -126,7 +130,7 @@ private class Platform {
         random: SecureRandom = SecureRandom(),
     ): TenancyService {
         val contacts = FieldCipher.platform(OpenBaoKeyManagementService(TestOpenBao.address, token), kekUri)
-        return TenancyService(transaction, audit, OutboxPublisher(), contacts, BASE_DOMAIN, clock, GRACE, random)
+        return TenancyService(transaction, audit, OutboxPublisher(), contacts, BASE_DOMAIN, clock, GRACE, random, DELAY)
     }
 
     /** An `ops` whose generated subdomains are [names], in this order. */
@@ -970,6 +974,36 @@ class TenancyServiceTest :
                     TenancyEvents.ADMIN_REINVITE_REQUESTED,
                 )
 
+            fun Platform.dueEvent(id: UUID): Map<String, Any?> =
+                sql.queryForMap(
+                    "SELECT aggregate_type, aggregate_version, tenant_id, available_at FROM platform.outbox " +
+                        "WHERE event_type = ? AND aggregate_id = ?",
+                    TenancyEvents.REQUEST_DUE,
+                    id,
+                )
+
+            /** What `worker` does once the due event of [id] arrives: the version is the one the last approval left. */
+            fun Platform.applyDue(
+                id: UUID,
+                counts: (String, Instant) -> Boolean = ALL,
+                required: Int = 1,
+            ): ScheduledRequestOutcome =
+                worker.applyScheduledReinvite(id, (dueEvent(id)["aggregate_version"] as Number).toLong(), required, counts)
+
+            fun Platform.due() {
+                clock.offset = clock.offset.plus(DELAY).plusSeconds(1)
+            }
+
+            /** Submitted, approved by another operator and applied by `worker` once due. */
+            fun Platform.applied(tenant: UUID): UUID =
+                requestReinvite(tenant).also {
+                    ops.approveRequest(it, BOB, 1, counts = ALL)
+                    due()
+                    applyDue(it) shouldBe ScheduledRequestOutcome.APPLIED
+                }
+
+            fun Platform.scheduled(tenant: UUID): UUID = requestReinvite(tenant).also { ops.approveRequest(it, BOB, 1, counts = ALL) }
+
             test("seals the contact, keeps its domain and publishes nothing yet") {
                 Platform().run {
                     val tenant = active()
@@ -982,6 +1016,7 @@ class TenancyServiceTest :
                     view.contactMask shouldBe "***@acme.example"
                     view.from.shouldBeNull()
                     view.to.shouldBeNull()
+                    view.effectiveAt.shouldBeNull()
                     requestCiphertext(id).shouldNotBeNull().decodeToString() shouldNotContain CONTACT
                     reinviteEvents().shouldBeEmpty()
                     audit.changes.last() shouldBe
@@ -997,7 +1032,7 @@ class TenancyServiceTest :
                 }
             }
 
-            test("one approval publishes the event under the request and audits it as a direct re-invite, with the request") {
+            test("the last approval schedules it for the delay later and publishes its due event, and nothing reaches the tenant") {
                 Platform().run {
                     val tenant = active()
                     val id = requestReinvite(tenant)
@@ -1005,44 +1040,192 @@ class TenancyServiceTest :
 
                     ops.approveRequest(id, BOB, 1, IP, counts = ALL)
 
+                    val effectiveAt = requestOf(id).effectiveAt.shouldNotBeNull()
+                    requestOf(id).run {
+                        status shouldBe "SCHEDULED"
+                        effectiveAt shouldBe decidedAt.shouldNotBeNull().plus(DELAY)
+                        decidedBy shouldBe "bob"
+                        contactMask shouldBe "***@acme.example"
+                    }
+                    requestCiphertext(id).shouldNotBeNull()
+                    reinviteEvents().shouldBeEmpty()
+                    dueEvent(id).run {
+                        get("aggregate_type") shouldBe TenancyEvents.REQUEST_AGGREGATE
+                        get("aggregate_version") shouldBe 1L
+                        get("tenant_id").shouldBeNull()
+                        (get("available_at") as Timestamp).toInstant() shouldBe effectiveAt
+                    }
+                    actions() shouldContainExactly listOf("tenant.request_approved", "tenant_request.scheduled")
+                    audit.changes.last() shouldBe
+                        AuditRecord(
+                            BOB,
+                            "tenant_request.scheduled",
+                            AuditTarget.tenantRequest(id, tenant),
+                            IP,
+                            mapOf("kind" to "REINVITE", "effective_at" to "$effectiveAt"),
+                        )
+                }
+            }
+
+            test("worker applies it once due: the event under the request, and a direct re-invite in the journal, by worker") {
+                Platform().run {
+                    val tenant = active()
+                    val id = scheduled(tenant)
+                    audit.changes.clear()
+                    due()
+
+                    applyDue(id) shouldBe ScheduledRequestOutcome.APPLIED
+
                     val event = reinviteEvents().single()
                     event["aggregate_type"] shouldBe TenancyEvents.REINVITE_AGGREGATE
                     event["aggregate_id"] shouldBe id
                     event["tenant_id"] shouldBe tenant
                     event["payload"].toString() shouldNotContain CONTACT
                     requestOf(id).status shouldBe "APPROVED"
-                    audit.changes.last() shouldBe
+                    requestOf(id).decidedBy shouldBe "bob"
+                    audit.changes.single() shouldBe
                         AuditRecord(
                             BOB,
                             "tenant.admin_reinvite_requested",
                             AuditTarget.tenant(tenant),
-                            IP,
-                            mapOf("request_id" to "$id", "author" to "alice"),
+                            null,
+                            mapOf("request_id" to "$id", "author" to "alice", "applied_by" to "worker"),
                         )
                     audit.changes.toString() shouldNotContain CONTACT
                 }
             }
 
-            test("with N = 2 only the second approval publishes the event") {
+            test("an event delivered before its time is refused, to be retried, and changes nothing") {
+                Platform().run {
+                    val id = scheduled(active())
+                    clock.offset = clock.offset.plus(DELAY).minusSeconds(1)
+
+                    shouldThrow<RequestNotDue> { applyDue(id) }
+
+                    requestOf(id).status shouldBe "SCHEDULED"
+                    reinviteEvents().shouldBeEmpty()
+                    due()
+                    applyDue(id) shouldBe ScheduledRequestOutcome.APPLIED
+                }
+            }
+
+            test("a redelivery after the apply does nothing") {
+                Platform().run {
+                    val id = applied(active())
+                    audit.changes.clear()
+
+                    applyDue(id) shouldBe ScheduledRequestOutcome.SKIPPED
+
+                    reinviteEvents() shouldHaveSize 1
+                    audit.changes.shouldBeEmpty()
+                }
+            }
+
+            test("approvals voided meanwhile fail it for good, erase the contact and record why under the last approver") {
+                Platform().run {
+                    val tenant = active()
+                    val id = scheduled(tenant)
+                    audit.changes.clear()
+                    due()
+
+                    applyDue(id, counts = { _, _ -> false }) shouldBe ScheduledRequestOutcome.FAILED
+
+                    val failure = "Request $id holds 0 of the 1 approvals it needs"
+                    requestOf(id).run {
+                        status shouldBe "FAILED"
+                        this.failure shouldBe failure
+                        contactMask.shouldBeNull()
+                    }
+                    requestCiphertext(id).shouldBeNull()
+                    reinviteEvents().shouldBeEmpty()
+                    audit.changes.single() shouldBe
+                        AuditRecord(
+                            BOB,
+                            "tenant_request.failed",
+                            AuditTarget.tenantRequest(id, tenant),
+                            null,
+                            mapOf("kind" to "REINVITE", "failure" to failure, "applied_by" to "worker"),
+                        )
+                    applyDue(id) shouldBe ScheduledRequestOutcome.SKIPPED
+                }
+            }
+
+            test("the number of approvals is the one of the apply, counted again") {
+                Platform().run {
+                    val id = scheduled(active())
+                    due()
+
+                    applyDue(id, required = 2) shouldBe ScheduledRequestOutcome.FAILED
+
+                    requestOf(id).failure shouldBe "Request $id holds 1 of the 2 approvals it needs"
+                }
+            }
+
+            test("a tenant suspended meanwhile fails it, and nothing reaches the tenant") {
+                Platform().run {
+                    val tenant = active()
+                    val id = scheduled(tenant)
+                    ops.suspend(tenant, OPERATOR)
+                    due()
+
+                    applyDue(id) shouldBe ScheduledRequestOutcome.FAILED
+
+                    requestOf(id).failure shouldBe "A tenant in SUSPENDED takes no new admin"
+                    requestCiphertext(id).shouldBeNull()
+                    reinviteEvents().shouldBeEmpty()
+                    worker.reinviteContact(id, tenant).shouldBeNull()
+                }
+            }
+
+            test("any other error goes back to be retried and leaves it scheduled") {
+                Platform().run {
+                    val id = scheduled(active())
+                    due()
+                    audit.failing = true
+
+                    shouldThrow<IllegalStateException> { applyDue(id) }
+
+                    audit.failing = false
+                    requestOf(id).status shouldBe "SCHEDULED"
+                    reinviteEvents().shouldBeEmpty()
+                    applyDue(id) shouldBe ScheduledRequestOutcome.APPLIED
+                }
+            }
+
+            test("an event of another version finds nothing to do") {
+                Platform().run {
+                    val id = scheduled(active())
+                    due()
+
+                    worker.applyScheduledReinvite(id, 0, 1, ALL) shouldBe ScheduledRequestOutcome.SKIPPED
+                    worker.applyScheduledReinvite(UUID.randomUUID(), 1, 1, ALL) shouldBe ScheduledRequestOutcome.SKIPPED
+
+                    requestOf(id).status shouldBe "SCHEDULED"
+                }
+            }
+
+            test("with N = 2 only the second approval schedules it") {
                 Platform().run {
                     val id = requestReinvite(active())
 
                     ops.approveRequest(id, BOB, 2, counts = ALL)
-                    reinviteEvents().shouldBeEmpty()
+                    requestOf(id).status shouldBe "PENDING"
 
                     ops.approveRequest(id, CAROL, 2, counts = ALL)
-                    reinviteEvents().single()["aggregate_id"] shouldBe id
+                    requestOf(id).status shouldBe "SCHEDULED"
+                    dueEvent(id)["aggregate_version"] shouldBe 2L
                 }
             }
 
             test("two may wait for one tenant at once, and each publishes its own event") {
                 Platform().run {
                     val tenant = active()
-                    val first = requestReinvite(tenant)
-                    val second = requestReinvite(tenant, "other@acme.example")
+                    val first = scheduled(tenant)
+                    val second = requestReinvite(tenant, "other@acme.example").also { ops.approveRequest(it, BOB, 1, counts = ALL) }
+                    due()
 
-                    ops.approveRequest(first, BOB, 1, counts = ALL)
-                    ops.approveRequest(second, BOB, 1, counts = ALL)
+                    applyDue(first)
+                    applyDue(second)
 
                     reinviteEvents().map { it["aggregate_id"] }.shouldContainExactlyInAnyOrder(first, second)
                 }
@@ -1061,39 +1244,39 @@ class TenancyServiceTest :
                 }
             }
 
-            test("worker reads the contact of an approved request with the platform key, and ops cannot") {
+            test("worker reads the contact of an applied request with the platform key, and ops cannot") {
                 Platform().run {
                     val tenant = active()
-                    val id = requestReinvite(tenant)
-
-                    ops.approveRequest(id, BOB, 1, counts = ALL)
+                    val id = applied(tenant)
 
                     worker.reinviteContact(id, tenant) shouldBe CONTACT
                     shouldThrow<DataAccessException> { ops.reinviteContact(id, tenant) }.message shouldContain "permission denied"
                 }
             }
 
-            test("an approved request read for another tenant is refused") {
+            test("an applied request read for another tenant is refused") {
                 Platform().run {
-                    val id = requestReinvite(active())
-                    ops.approveRequest(id, BOB, 1, counts = ALL)
+                    val id = applied(active())
 
                     shouldThrow<IllegalStateException> { worker.reinviteContact(id, UUID.randomUUID()) }
                 }
             }
 
-            test("a pending or rejected request, a creation request and an unknown id give worker no contact") {
+            test("a pending, scheduled, vetoed or rejected request, a creation request and an unknown id give worker no contact") {
                 Platform().run {
                     val tenant = active()
                     val pending = requestReinvite(tenant)
+                    val scheduled = scheduled(tenant)
+                    val vetoed = scheduled(tenant).also { ops.vetoRequest(it, "Not the customer", CAROL) }
                     val rejected = requestReinvite(tenant).also { ops.rejectRequest(it, "Not the customer", BOB) }
                     val cancelled = requestReinvite(tenant).also { ops.cancelRequest(it, OPERATOR, RequestChannel.API) }
 
                     requestCiphertext(pending).shouldNotBeNull()
+                    requestCiphertext(scheduled).shouldNotBeNull()
+                    requestCiphertext(vetoed).shouldBeNull()
                     requestCiphertext(rejected).shouldBeNull()
                     requestCiphertext(cancelled).shouldBeNull()
-                    worker.reinviteContact(pending, tenant).shouldBeNull()
-                    worker.reinviteContact(rejected, tenant).shouldBeNull()
+                    listOf(pending, scheduled, vetoed, rejected).forEach { worker.reinviteContact(it, tenant).shouldBeNull() }
                     val created = created()
                     worker.reinviteContact(creationOf(created), created).shouldBeNull()
                     worker.reinviteContact(UUID.randomUUID(), tenant).shouldBeNull()
@@ -1103,8 +1286,7 @@ class TenancyServiceTest :
             test("once worker erases the contact, a repeated read finds none and the request stays as history") {
                 Platform().run {
                     val tenant = active()
-                    val id = requestReinvite(tenant)
-                    ops.approveRequest(id, BOB, 1, counts = ALL)
+                    val id = applied(tenant)
 
                     worker.eraseReinvite(id)
                     worker.eraseReinvite(id)
@@ -1119,7 +1301,7 @@ class TenancyServiceTest :
                 }
             }
 
-            test("a tenant suspended after the submit refuses the approval and publishes nothing") {
+            test("a tenant suspended after the submit refuses the last approval and schedules nothing") {
                 Platform().run {
                     val tenant = active()
                     val id = requestReinvite(tenant)
@@ -1131,7 +1313,132 @@ class TenancyServiceTest :
                     requestOf(id).status shouldBe "PENDING"
                     requestOf(id).approvals.shouldBeEmpty()
                     reinviteEvents().shouldBeEmpty()
-                    actions() shouldNotContain "tenant.admin_reinvite_requested"
+                    sql.queryForObject(
+                        "SELECT count(*) FROM platform.outbox WHERE event_type = ?",
+                        Int::class.java,
+                        TenancyEvents.REQUEST_DUE,
+                    ) shouldBe 0
+                    actions().shouldBeEmpty()
+                }
+            }
+
+            context("veto") {
+                test("any operator vetoes a scheduled re-invite: the reason stays in the request, the contact goes, the journal says who") {
+                    Platform().run {
+                        val tenant = active()
+                        val id = scheduled(tenant)
+                        audit.changes.clear()
+
+                        ops.vetoRequest(id, "  wrong address ", CAROL, IP)
+
+                        requestOf(id).run {
+                            status shouldBe "VETOED"
+                            vetoedBy shouldBe "carol"
+                            vetoedAt.shouldNotBeNull().shouldBeBetween(decidedAt.shouldNotBeNull(), clock.instant())
+                            vetoReason shouldBe "wrong address"
+                            decidedBy shouldBe "bob"
+                            contactMask.shouldBeNull()
+                        }
+                        requestCiphertext(id).shouldBeNull()
+                        audit.changes.single() shouldBe
+                            AuditRecord(
+                                CAROL,
+                                "tenant_request.vetoed",
+                                AuditTarget.tenantRequest(id, tenant),
+                                IP,
+                                mapOf(
+                                    "kind" to "REINVITE",
+                                ),
+                            )
+                        audit.changes.toString() shouldNotContain "wrong address"
+                    }
+                }
+
+                test("its author and its approver may veto too, past its time as well, and the due event then does nothing") {
+                    Platform().run {
+                        val tenant = active()
+                        val byAuthor = scheduled(tenant)
+                        val byApprover = scheduled(tenant)
+                        due()
+
+                        ops.vetoRequest(byAuthor, "no", OPERATOR)
+                        ops.vetoRequest(byApprover, "no", BOB)
+
+                        listOf(byAuthor, byApprover).forEach {
+                            requestOf(it).status shouldBe "VETOED"
+                            applyDue(it) shouldBe ScheduledRequestOutcome.SKIPPED
+                        }
+                        reinviteEvents().shouldBeEmpty()
+                    }
+                }
+
+                test("a request that is not scheduled is not vetoed") {
+                    Platform().run {
+                        val tenant = active()
+                        val pending = requestReinvite(tenant)
+                        val applied = applied(tenant)
+                        val vetoed = scheduled(tenant).also { ops.vetoRequest(it, "no", CAROL) }
+                        val creation = requestCreation()
+
+                        listOf(pending, applied, vetoed, creation).forEach { id ->
+                            val status = requestOf(id).status
+                            shouldThrow<RequestNotScheduled> { ops.vetoRequest(id, "late", CAROL) }
+                            requestOf(id).status shouldBe status
+                        }
+                        shouldThrow<TenantRequestNotFound> { ops.vetoRequest(UUID.randomUUID(), "no", CAROL) }
+                        requestCiphertext(pending).shouldNotBeNull()
+                    }
+                }
+
+                test("a reason needs 1 to 500 characters") {
+                    Platform().run {
+                        val id = scheduled(active())
+
+                        listOf("", "  ", "r".repeat(501)).forEach { shouldThrow<InvalidRequest> { ops.vetoRequest(id, it, CAROL) } }
+
+                        requestOf(id).status shouldBe "SCHEDULED"
+                        ops.vetoRequest(id, "r".repeat(500), CAROL)
+                        requestOf(id).vetoReason?.length shouldBe 500
+                    }
+                }
+
+                test("of a veto and an apply at once the first wins, and the other waits for it") {
+                    Platform().run {
+                        val id = scheduled(active())
+                        due()
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
+                        lateinit var apply: CompletableFuture<ScheduledRequestOutcome>
+                        audit.onChange = {
+                            audit.onChange = {}
+                            apply = CompletableFuture.supplyAsync { applyDue(id) }
+                            while (!waitingForLock() && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS)
+                        }
+
+                        ops.vetoRequest(id, "no", CAROL)
+
+                        apply.get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe ScheduledRequestOutcome.SKIPPED
+                        requestOf(id).status shouldBe "VETOED"
+                        reinviteEvents().shouldBeEmpty()
+                    }
+                }
+
+                test("a veto that comes after the apply is refused") {
+                    Platform().run {
+                        val id = scheduled(active())
+                        due()
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
+                        lateinit var veto: CompletableFuture<Result<Unit>>
+                        audit.onChange = {
+                            audit.onChange = {}
+                            veto = CompletableFuture.supplyAsync { runCatching { ops.vetoRequest(id, "no", CAROL) } }
+                            while (!waitingForLock() && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS)
+                        }
+
+                        applyDue(id) shouldBe ScheduledRequestOutcome.APPLIED
+
+                        veto.get(WAIT_SECONDS, TimeUnit.SECONDS).exceptionOrNull().shouldBeInstanceOf<RequestNotScheduled>()
+                        requestOf(id).status shouldBe "APPROVED"
+                    }
                 }
             }
         }

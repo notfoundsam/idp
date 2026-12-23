@@ -1,5 +1,7 @@
 package idp.worker.seed
 
+import idp.audit.application.OperatorAuditService
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Plan
@@ -73,7 +75,13 @@ class LocalApproverTest :
                     "provisioner",
                 )
             val tenancy: TenancyService =
-                localOperatorTenancy(PlatformTransaction(provisioner), environment.kms, environment.platformKekUri, BASE_DOMAIN)
+                localOperatorTenancy(
+                    PlatformTransaction(provisioner),
+                    environment.kms,
+                    environment.platformKekUri,
+                    BASE_DOMAIN,
+                    Duration.ofHours(24),
+                )
             return LocalApprover(tenancy, PrintStream(out), PrintStream(err))
         }
 
@@ -115,10 +123,14 @@ class LocalApproverTest :
 
             runLocalApproval(*environment.arguments, local) shouldBe 0
 
-            listOf(creation, reinvite, entitlements).forEach {
-                status(it) shouldBe "APPROVED"
-                approvers(it) shouldContainExactly listOf("local-seed-approver")
-            }
+            listOf(creation, reinvite, entitlements).forEach { approvers(it) shouldContainExactly listOf("local-seed-approver") }
+            listOf(creation, entitlements).forEach { status(it) shouldBe "APPROVED" }
+            status(reinvite) shouldBe "SCHEDULED"
+            jdbc.queryForObject(
+                "SELECT effective_at - decided_at = interval 'PT24H' FROM platform.tenant_requests WHERE id = ?",
+                Boolean::class.java,
+                reinvite,
+            ) shouldBe true
             jdbc.queryForObject(
                 "SELECT tenant_id IS NOT NULL FROM platform.tenant_requests WHERE id = ?",
                 Boolean::class.java,
@@ -131,6 +143,18 @@ class LocalApproverTest :
                     "SELECT actor FROM platform.operator_audit WHERE action = 'tenant.request_approved'",
                     String::class.java,
                 ).toSet() shouldBe setOf("local-seed-approver")
+        }
+
+        test("the local worker counts the approvals of the local approver, and of operators by their rule") {
+            val platform = PlatformTransaction(environment.database.pooled("worker_runtime"))
+            val counts = localApprovalCounts(OperatorsService(platform, OperatorAuditService(platform)))
+            val approver = environment.approver()
+
+            counts(LOCAL_APPROVER.name, Instant.now()) shouldBe true
+            counts(approver.name, Instant.now()) shouldBe true
+            counts(approver.name, Instant.now().minus(Duration.ofDays(1))) shouldBe false
+            counts("alice", Instant.now()) shouldBe false
+            counts(UUID.randomUUID().toString(), Instant.now()) shouldBe false
         }
 
         test("prints each approval oldest first, and with nothing pending prints nothing") {

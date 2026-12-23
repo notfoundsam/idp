@@ -73,6 +73,7 @@ class OpsContractTest :
             contract.requestSchema("POST", "/api/tenants/{id}/requests/admin-reinvite")["properties"].asMap().keys shouldBe
                 setOf("contact")
             contract.requestSchema("POST", "$request/reject")["properties"].asMap().keys shouldBe setOf("reason")
+            contract.requestSchema("POST", "$request/veto")["properties"].asMap().keys shouldBe setOf("reason")
             contract.queryParameters("GET", "/api/requests") shouldBe setOf("status")
             contract.requestSchema("POST", "/api/session")["properties"].asMap().keys shouldBe
                 setOf("credentialId", "userHandle", "authenticatorData", "clientDataJson", "signature")
@@ -270,7 +271,8 @@ class OpsContractTest :
         }
 
         test("the request statuses of the contract are those of the code") {
-            contract.schema("RequestStatus")["enum"] shouldBe listOf("PENDING", "APPROVED", "REJECTED", "CANCELLED")
+            contract.schema("RequestStatus")["enum"] shouldBe
+                listOf("PENDING", "SCHEDULED", "APPROVED", "REJECTED", "CANCELLED", "VETOED", "FAILED")
             api.get("/api/requests?status=WAITING").conforms("GET", "/api/requests").status shouldBe 422
             contract.schema("RequestStatus")["enum"].let { it as List<*> }.forEach {
                 api.get("/api/requests?status=$it").conforms("GET", "/api/requests").status shouldBe 200
@@ -356,6 +358,55 @@ class OpsContractTest :
                     .asString()
             api.get("/api/requests/$id").conforms("GET", request).status shouldBe 200
             approver.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 204
+            api
+                .get("/api/requests/$id")
+                .conforms("GET", request)
+                .json()
+                .get("status")
+                .asString() shouldBe "SCHEDULED"
+            val veto = "$request/veto"
+            bystander.post("/api/requests/$id/veto", "{}").conforms("POST", veto).status shouldBe 400
+            bystander.post("/api/requests/$id/veto", """{"reason":" "}""").conforms("POST", veto).status shouldBe 422
+            bystander.post("/api/requests/$id/veto", """{"reason":"not the admin"}""").conforms("POST", veto).status shouldBe 204
+            bystander.post("/api/requests/$id/veto", """{"reason":"not the admin"}""").conforms("POST", veto).status shouldBe 409
+            bystander.post("/api/requests/${UUID.randomUUID()}/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 404
+            bystander.post("/api/requests/nonsense/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 400
+            api
+                .get("/api/requests/$id")
+                .conforms("GET", request)
+                .json()
+                .get("status")
+                .asString() shouldBe "VETOED"
+            val applied =
+                api
+                    .post("/api/tenants/$tenant/requests/admin-reinvite", body)
+                    .json()
+                    .get("id")
+                    .asString()
+            val failed =
+                api
+                    .post("/api/tenants/$tenant/requests/admin-reinvite", body)
+                    .json()
+                    .get("id")
+                    .asString()
+            listOf(applied, failed).forEach { approver.post("/api/requests/$it/approve").status shouldBe 204 }
+            environment.applyDueRequest(UUID.fromString(applied))
+            environment.sql.update("UPDATE platform.tenants SET status = 'SUSPENDED', version = version + 1 WHERE id = ?", tenant)
+            environment.applyDueRequest(UUID.fromString(failed))
+            api
+                .get("/api/requests/$applied")
+                .conforms("GET", request)
+                .json()
+                .get("status")
+                .asString() shouldBe "APPROVED"
+            api
+                .get("/api/requests/$failed")
+                .conforms("GET", request)
+                .json()
+                .get("status")
+                .asString() shouldBe "FAILED"
+            api.get("/api/requests?status=FAILED").conforms("GET", "/api/requests").status shouldBe 200
+            activate(tenant)
             api.post("/api/tenants/$tenant/requests/admin-reinvite", "{}").conforms("POST", path).status shouldBe 400
             api
                 .post("/api/tenants/$tenant/requests/admin-reinvite", """{"contact":"nonsense"}""")

@@ -112,6 +112,12 @@ export function requestOf(overrides: Partial<OpsRequest> = {}): OpsRequest {
     decidedAt: null,
     reason: null,
     createdAt: '2026-12-20T09:15:00Z',
+    effectiveAt: null,
+    failure: null,
+    vetoedBy: null,
+    vetoedByName: null,
+    vetoedAt: null,
+    vetoReason: null,
     ...overrides,
   }
 }

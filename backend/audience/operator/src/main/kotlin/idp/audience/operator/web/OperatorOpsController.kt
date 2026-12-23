@@ -51,7 +51,7 @@ class RejectOperatorChangeBody(
     val reason: String,
 )
 
-/** Not a data class: the reason is what an operator wrote about a colleague. */
+/** Not a data class: the reason is what an operator wrote about a colleague or a customer. */
 class VetoBody(
     val reason: String,
 )

@@ -174,6 +174,7 @@ object ArchitectureRules {
             "audience.operator.application.command.RejectOperatorChange" to "stops a change",
             "audience.operator.application.command.CancelOperatorChange" to "stops a change",
             "audience.operator.application.command.VetoOperatorChange" to "stops a scheduled change, whose time comes at any hour",
+            "audience.operator.application.command.VetoRequest" to "stops a scheduled re-invite, whose time comes at any hour",
             "audience.operator.application.command.BreakGlassAddOperator" to "recovers from a lockout, which can happen at any hour",
             "audience.operator.application.command.BreakGlassReenrolOperator" to "recovers from a lockout, which can happen at any hour",
             "audience.operator.application.command.BreakGlassGrantApprover" to "recovers from a lockout, which can happen at any hour",

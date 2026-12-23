@@ -1,6 +1,7 @@
 package idp.worker
 
 import idp.audit.application.OperatorAuditService
+import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.outbox.OutboxPublisher
@@ -11,6 +12,9 @@ import idp.tenancy.application.TenancyService
 import org.springframework.jdbc.core.JdbcTemplate
 import java.nio.file.Files
 import java.nio.file.Path
+import java.sql.Timestamp
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 const val BASE_DOMAIN = "idp.test"
@@ -53,8 +57,11 @@ class WorkerEnvironment {
             "--idp.outbox.poll-interval=PT0.05S",
         )
 
-    /** The service as `ops` builds it: it writes its own audit and publishes to the outbox. */
-    fun operatorService(): TenancyService {
+    /**
+     * The service as `ops` builds it: it writes its own audit and publishes to the outbox. A re-invite it schedules is due after
+     * [changeDelay], at once by default, so a running `worker` applies it as soon as it polls.
+     */
+    fun operatorService(changeDelay: Duration = Duration.ZERO): TenancyService {
         val platform = PlatformTransaction(database.pooled("ops_runtime"))
         return TenancyService(
             platform,
@@ -62,6 +69,29 @@ class WorkerEnvironment {
             OutboxPublisher(),
             FieldCipher.platform(kms, platformKekUri),
             BASE_DOMAIN,
+            changeDelay = changeDelay,
         )
+    }
+
+    /**
+     * An active approver of `ops` since an hour ago, by the clock of the test, written straight into its table, so no enrolment mail
+     * leaves for it. Its approvals count when `worker` applies a request.
+     */
+    fun approver(): Actor.Operator {
+        val id = UUID.randomUUID()
+        val since = Timestamp.from(Instant.now().minus(Duration.ofHours(1)))
+        jdbc.update(
+            """
+            INSERT INTO platform.operators (id, display_name, email, status, sessions_valid_after, added_by, added_via, approver,
+                approver_since)
+            VALUES (?, ?, ?, 'ACTIVE', ?, 'test', 'BREAK_GLASS', true, ?)
+            """,
+            id,
+            "Approver $id",
+            "$id@ops.test",
+            since,
+            since,
+        )
+        return Actor.Operator(id.toString())
     }
 }

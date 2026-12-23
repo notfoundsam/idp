@@ -43,11 +43,12 @@ class LocalSeed(
     @Value("\${idp.provisioner.password}") password: String,
     @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
     @Value("\${idp.tenants.base-domain}") baseDomain: String,
+    @Value("\${idp.ops.change-delay}") changeDelay: Duration,
     kms: KeyManagementService,
     private val tenancy: TenancyService,
 ) : ApplicationRunner {
     private val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
-    private val operator = localOperatorTenancy(platform, kms, platformKekUri, baseDomain)
+    private val operator = localOperatorTenancy(platform, kms, platformKekUri, baseDomain, changeDelay)
 
     /** A tenant that exists already is left as it is, whatever was changed on it since. */
     override fun run(args: ApplicationArguments) {

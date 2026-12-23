@@ -382,7 +382,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the newest 100 requests, of one status or of all */
+        /** List the newest 100 requests, of one status or of all, and every scheduled one */
         get: operations["listRequests"];
         put?: never;
         post?: never;
@@ -424,7 +424,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a waiting request of another operator
-         * @description Each approver but the author approves once, and an approval cannot be taken back. An approval counts while its operator is an active approver who approved after becoming one. The approval that reaches the number the `ops` setting asks for now applies the request at once. Of two operators approving at the same moment one gets 409 and tries again.
+         * @description Each approver but the author approves once, and an approval cannot be taken back. An approval counts while its operator is an active approver who approved after becoming one. The approval that reaches the number the `ops` setting asks for now applies a `CREATE` or `ENTITLEMENTS` request at once. It schedules a `REINVITE` instead, which `worker` applies at its `effectiveAt`, `idp.ops.change-delay` later, unless an operator vetoes it first; at that time its approvals must still count and its tenant must still be active, or it becomes `FAILED`. Of two operators approving at the same moment one gets 409 and tries again.
          */
         post: operations["approveRequest"];
         delete?: never;
@@ -449,6 +449,28 @@ export interface paths {
          * @description The reason stays in the request and never goes into the journal.
          */
         post: operations["rejectRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/requests/{id}/veto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a scheduled re-invite before it takes effect
+         * @description Any active operator vetoes a `SCHEDULED` request at any hour, its author and approvers included, until `worker` applies it. The request becomes `VETOED` for good and its contact is erased; its author submits it again if it is still wanted. The reason stays in the request and never goes into the journal. Of a veto and the apply at the same moment only the first wins.
+         */
+        post: operations["vetoRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -825,6 +847,7 @@ export interface components {
             id: string;
         };
         RequestList: {
+            /** @description The newest 100, and every `SCHEDULED` request besides, since each can still be vetoed */
             requests: components["schemas"]["Request"][];
         };
         Request: {
@@ -845,7 +868,7 @@ export interface components {
             companyName: string | null;
             customerRef: string | null;
             subdomain: string | null;
-            /** @description The domain of the contact as `***@domain`, null once `worker` erased it or for an entitlement request */
+            /** @description The domain of the contact as `***@domain`, null for an entitlement request and once the contact is erased: by `worker` after the invitation, or with a rejection, cancellation, veto or failure */
             contactMask: string | null;
             /** @description The entitlements of the tenant when an entitlement request was submitted */
             from: components["schemas"]["RequestedEntitlements"] | null;
@@ -863,9 +886,26 @@ export interface components {
             reason: string | null;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description When `worker` applies a `REINVITE` scheduled by its last approval
+             */
+            effectiveAt: string | null;
+            /** @description Why a `FAILED` request no longer applied at its time */
+            failure: string | null;
+            /** @description The id of the operator who vetoed a `VETOED` request */
+            vetoedBy: string | null;
+            vetoedByName: string | null;
+            /** Format: date-time */
+            vetoedAt: string | null;
+            /** @description Why the request was vetoed */
+            vetoReason: string | null;
         };
-        /** @enum {string} */
-        RequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /**
+         * @description `APPROVED` took effect. Only a `REINVITE` waits for its time: `SCHEDULED` reached its approvals and waits for its `effectiveAt`, `VETOED` was stopped before it, `FAILED` no longer applied at its time, see `failure`.
+         * @enum {string}
+         */
+        RequestStatus: "PENDING" | "SCHEDULED" | "APPROVED" | "REJECTED" | "CANCELLED" | "VETOED" | "FAILED";
         RequestedEntitlements: {
             plan: components["schemas"]["Plan"];
             grants: components["schemas"]["Grants"];
@@ -997,7 +1037,7 @@ export interface components {
             };
             content?: never;
         };
-        /** @description The change is not scheduled: it still waits for approvals, took effect, failed, or was vetoed first; or someone changed the same change first */
+        /** @description The change or request is not scheduled: it still waits for approvals, took effect, failed, or was vetoed first; or someone changed it first */
         NotScheduled: {
             headers: {
                 [name: string]: unknown;
@@ -1755,7 +1795,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Approved, and applied if it was the last approval */
+            /** @description Approved, and applied or scheduled if it was the last approval */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1797,6 +1837,36 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolated"];
+        };
+    };
+    vetoRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VetoBody"];
+            };
+        };
+        responses: {
+            /** @description Vetoed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["NotScheduled"];
             422: components["responses"]["RuleViolated"];
         };
     };

@@ -6,6 +6,7 @@ import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestAdminReinvite
 import idp.audience.operator.application.command.RequestEntitlements
 import idp.audience.operator.application.command.SubmitTenantRequest
+import idp.audience.operator.application.command.VetoRequest
 import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.ListRequests
 import idp.audience.operator.application.query.RequestResponse
@@ -124,6 +125,13 @@ class RequestOpsController(
         @PathVariable id: UUID,
         @RequestBody body: RejectRequestBody,
     ) = commands.dispatch(RejectRequest(id, body.reason))
+
+    @PostMapping("/requests/{id}/veto")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun veto(
+        @PathVariable id: UUID,
+        @RequestBody body: VetoBody,
+    ) = commands.dispatch(VetoRequest(id, body.reason))
 
     @PostMapping("/requests/{id}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)

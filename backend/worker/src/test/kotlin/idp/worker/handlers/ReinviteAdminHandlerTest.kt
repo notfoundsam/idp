@@ -37,7 +37,6 @@ private val ALL: (String, Instant) -> Boolean = { _, _ -> true }
 
 private const val ADMIN = "new.admin@acme.test"
 private val OPERATOR = Actor.Operator("alice")
-private val APPROVER = Actor.Operator("bob")
 private val TOKEN = Regex("""#token=([\w-]+)""")
 
 private fun WorkerEnvironment.tenant(context: ConfigurableApplicationContext): TenantContext {
@@ -70,6 +69,7 @@ class ReinviteAdminHandlerTest :
         val identity = context.getBean(IdentityService::class.java)
         val authentication = context.getBean(AuthenticationService::class.java)
         val operator = environment.operatorService()
+        val approver = environment.approver()
 
         afterSpec {
             context.close()
@@ -95,10 +95,13 @@ class ReinviteAdminHandlerTest :
             return user
         }
 
-        /** Submitted by one operator and approved by another, which publishes the event under the request. */
+        /**
+         * Submitted by one operator and approved by an approver, which schedules it at once here, so `worker` applies it as soon as it
+         * polls and publishes the event under the request.
+         */
         fun reinvite(tenant: TenantContext): UUID =
             operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR, RequestChannel.API).also {
-                operator.approveRequest(it, APPROVER, 1, counts = ALL)
+                operator.approveRequest(it, approver, 1, counts = ALL)
             }
 
         /** Re-invite requests of [tenant] that still hold a contact. */
@@ -200,6 +203,27 @@ class ReinviteAdminHandlerTest :
                     String::class.java,
                 )
             actors.shouldContainExactly("SYSTEM")
+        }
+
+        test("worker applies the scheduled request in the operator journal under its approver, never in the tenant's") {
+            val tenant = environment.tenant(context)
+
+            val request = reinvite(tenant)
+
+            mails(1)
+            val applied =
+                environment.jdbc.queryForMap(
+                    "SELECT actor, details::text AS details FROM platform.operator_audit " +
+                        "WHERE action = 'tenant.admin_reinvite_requested' AND tenant_id = ?",
+                    tenant.tenantId,
+                )
+            applied["actor"] shouldBe approver.name
+            applied["details"].toString() shouldContain "\"applied_by\": \"worker\""
+            applied["details"].toString() shouldContain "\"request_id\": \"$request\""
+            environment.jdbc.queryForObject(
+                "SELECT count(*) FROM ${tenant.table("audit_entries")} WHERE action LIKE 'tenant%'",
+                Int::class.java,
+            ) shouldBe 0
         }
 
         test("the address stays out of the outbox and the audit of the operator") {

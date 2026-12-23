@@ -27,6 +27,7 @@ import idp.audience.operator.application.command.SubmitOperatorChangeHandler
 import idp.audience.operator.application.command.SubmitTenantRequestHandler
 import idp.audience.operator.application.command.SuspendTenantHandler
 import idp.audience.operator.application.command.VetoOperatorChangeHandler
+import idp.audience.operator.application.command.VetoRequestHandler
 import idp.audience.operator.application.query.GetOperatorChangeHandler
 import idp.audience.operator.application.query.GetRequestHandler
 import idp.audience.operator.application.query.GetTenantHandler
@@ -103,16 +104,21 @@ class OperatorConfiguration(
         @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
         @Value("\${idp.tenants.base-domain}") baseDomain: String,
         @Value("\${idp.tenants.offboarding-grace}") offboardingGrace: Duration,
+        @Value("\${idp.ops.change-delay}") changeDelay: Duration,
         clock: Clock,
-    ) = TenancyService(
-        platform,
-        audit,
-        OutboxPublisher(clock),
-        FieldCipher.platform(kms, platformKekUri),
-        baseDomain,
-        clock,
-        offboardingGrace,
-    )
+    ): TenancyService {
+        require(changeDelay.isPositive) { "idp.ops.change-delay must be positive, not $changeDelay" }
+        return TenancyService(
+            platform,
+            audit,
+            OutboxPublisher(clock),
+            FieldCipher.platform(kms, platformKekUri),
+            baseDomain,
+            clock,
+            offboardingGrace,
+            changeDelay = changeDelay,
+        )
+    }
 
     /** Tests move it to reach the end of a challenge or a session. */
     @Bean
@@ -231,6 +237,12 @@ class OperatorConfiguration(
         tenancy: TenancyService,
         operators: OperatorsService,
     ) = RejectRequestHandler(tenancy, operators)
+
+    @Bean
+    fun vetoRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = VetoRequestHandler(tenancy, operators)
 
     @Bean
     fun cancelRequestHandler(

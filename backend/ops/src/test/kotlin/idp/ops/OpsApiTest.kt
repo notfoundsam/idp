@@ -8,6 +8,7 @@ import idp.audience.operator.application.command.CancelRequest
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestEntitlements
 import idp.audience.operator.application.command.SubmitTenantRequest
+import idp.audience.operator.application.command.VetoRequest
 import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.ListRequests
 import idp.audience.operator.application.query.RequestResponse
@@ -23,6 +24,7 @@ import idp.sharedkernel.security.SecurityContext
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.TenantStatus
+import idp.tenancy.application.ScheduledRequestOutcome
 import idp.tenancy.application.TenancyEvents
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -382,7 +384,15 @@ class OpsApiTest :
         }
 
         context("re-invite requests") {
-            test("an approved request hands the sealed address to worker under the request id") {
+            fun veto(
+                id: UUID,
+                reason: String = "wrong address",
+                client: OpsClient = api,
+            ) = client.post("/api/requests/$id/veto", """{"reason":"$reason"}""")
+
+            fun scheduled(tenant: UUID = activeTenant()): UUID = idOf(requestReinvite(tenant)).also { approver.approve(it) }
+
+            test("the last approval schedules it, and worker hands the sealed address on under the request id once due") {
                 val tenant = activeTenant()
 
                 val id = idOf(requestReinvite(tenant))
@@ -390,14 +400,105 @@ class OpsApiTest :
                 requestJson(id).run {
                     get("kind").asString() shouldBe "REINVITE"
                     get("contactMask").asString() shouldBe REQUEST_MASK
+                    get("effectiveAt").isNull shouldBe true
                 }
                 environment.events(id).shouldBeEmpty()
 
                 approver.approve(id)
 
-                environment.events(id).shouldContainExactly(TenancyEvents.ADMIN_REINVITE_REQUESTED)
+                requestJson(id).run {
+                    get("status").asString() shouldBe "SCHEDULED"
+                    Instant.parse(get("effectiveAt").asString()) shouldBe Instant.parse(get("decidedAt").asString()).plus(CHANGE_DELAY)
+                    get("decidedBy").asString() shouldBe approver.operator.toString()
+                    get("contactMask").asString() shouldBe REQUEST_MASK
+                    get("approvals").size() shouldBe 1
+                }
+                environment.events(id).shouldContainExactly(TenancyEvents.REQUEST_DUE)
+                environment.audit().map { it["action"] } shouldContain "tenant_request.scheduled"
+                api
+                    .get("/api/requests?status=SCHEDULED")
+                    .json()
+                    .get("requests")
+                    .values()
+                    .map { it.get("id").asString() } shouldContain "$id"
+
+                environment.applyDueRequest(id) shouldBe ScheduledRequestOutcome.APPLIED
+
+                requestStatusOf(id) shouldBe "APPROVED"
+                environment.events(id).shouldContainExactlyInAnyOrder(TenancyEvents.REQUEST_DUE, TenancyEvents.ADMIN_REINVITE_REQUESTED)
                 environment.audit().map { it["action"] } shouldContain TenancyEvents.ADMIN_REINVITE_REQUESTED
                 environment.audit().toString() shouldNotContain CONTACT
+            }
+
+            test("any operator vetoes a scheduled request: the answer shows who and why, the contact goes, the journal keeps no reason") {
+                val id = scheduled()
+
+                veto(id, "  wrong address ").status shouldBe 204
+
+                requestJson(id).run {
+                    get("status").asString() shouldBe "VETOED"
+                    get("vetoedBy").asString() shouldBe api.operator.toString()
+                    get("vetoedByName").asString() shouldBe OPERATOR_NAME
+                    get("vetoedAt").isNull shouldBe false
+                    get("vetoReason").asString() shouldBe "wrong address"
+                    get("decidedBy").asString() shouldBe approver.operator.toString()
+                    get("contactMask").isNull shouldBe true
+                }
+                environment.audit().map { it["action"] } shouldContain "tenant_request.vetoed"
+                environment.audit().toString() shouldNotContain "wrong address"
+                environment.deliverDueRequest(id, 1) shouldBe ScheduledRequestOutcome.SKIPPED
+                environment.events(id).shouldContainExactly(TenancyEvents.REQUEST_DUE)
+            }
+
+            test("a veto of a request that is not scheduled, after the apply too, is 409, of an unknown one 404, a bad reason 422") {
+                val pending = idOf(requestReinvite(activeTenant()))
+                val applied = scheduled().also { environment.applyDueRequest(it) }
+                val vetoed = scheduled().also { veto(it).status shouldBe 204 }
+                val scheduled = scheduled()
+
+                listOf(pending, applied, vetoed, api.submit()).forEach { veto(it).status shouldBe 409 }
+                veto(UUID.randomUUID()).status shouldBe 404
+                veto(scheduled, " ").status shouldBe 422
+                veto(scheduled, "r".repeat(501)).status shouldBe 422
+                api.post("/api/requests/$scheduled/veto", "{}").status shouldBe 400
+                requestStatusOf(pending) shouldBe "PENDING"
+                requestStatusOf(applied) shouldBe "APPROVED"
+                requestStatusOf(scheduled) shouldBe "SCHEDULED"
+            }
+
+            test("approvals voided meanwhile fail it at its time, and the answer says why") {
+                val id = scheduled()
+                val since =
+                    sql.queryForObject(
+                        "SELECT approver_since FROM platform.operators WHERE id = ?",
+                        Timestamp::class.java,
+                        approver.operator,
+                    )
+                sql.update("UPDATE platform.operators SET approver = false, approver_since = NULL WHERE id = ?", approver.operator)
+
+                try {
+                    environment.applyDueRequest(id) shouldBe ScheduledRequestOutcome.FAILED
+                } finally {
+                    sql.update("UPDATE platform.operators SET approver = true, approver_since = ? WHERE id = ?", since, approver.operator)
+                }
+
+                requestJson(id).run {
+                    get("status").asString() shouldBe "FAILED"
+                    get("failure").asString() shouldBe "Request $id holds 0 of the 1 approvals it needs"
+                    get("contactMask").isNull shouldBe true
+                }
+                environment.audit().map { it["action"] } shouldContain "tenant_request.failed"
+                environment.events(id).shouldContainExactly(TenancyEvents.REQUEST_DUE)
+            }
+
+            test("a tenant suspended meanwhile fails it") {
+                val tenant = activeTenant()
+                val id = scheduled(tenant)
+                api.post("/api/tenants/$tenant/suspend").status shouldBe 204
+
+                environment.applyDueRequest(id) shouldBe ScheduledRequestOutcome.FAILED
+
+                requestJson(id).get("failure").asString() shouldBe "A tenant in SUSPENDED takes no new admin"
             }
 
             test("several requests of one tenant may wait at once") {
@@ -946,11 +1047,19 @@ class OpsApiTest :
                         now,
                         "secret reason",
                         now,
+                        effectiveAt = null,
+                        failure = null,
+                        vetoedBy = APPROVER_EMAIL,
+                        vetoedByName = APPROVER_NAME,
+                        vetoedAt = now,
+                        vetoReason = "secret veto",
                     )
 
                 SubmitTenantRequest("Acme", null, null, CONTACT, Plan.FREE, emptySet(), emptyMap()).toString() shouldNotContain CONTACT
                 RejectRequest(UUID.randomUUID(), "secret reason").toString() shouldNotContain "secret reason"
+                VetoRequest(UUID.randomUUID(), "secret veto").toString() shouldNotContain "secret veto"
                 rejected.toString() shouldNotContain "secret reason"
+                rejected.toString() shouldNotContain "secret veto"
             }
         }
 

@@ -10,4 +10,8 @@ object TenancyEvents {
     const val OFFBOARDING_STARTED = "tenant.offboarding_started"
     const val ADMIN_REINVITE_REQUESTED = "tenant.admin_reinvite_requested"
     const val ENTITLEMENTS_CHANGED = "tenant.entitlements_changed"
+    const val REQUEST_AGGREGATE = "tenant_request"
+
+    /** Waits in the outbox until a scheduled request takes effect, published at the version its last approval left. */
+    const val REQUEST_DUE = "tenant_request.due"
 }

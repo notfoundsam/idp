@@ -108,7 +108,7 @@ CREATE TABLE operator_audit (
 );
 
 GRANT SELECT, INSERT ON operator_audit TO ops_runtime;
--- `worker` records the operator changes it applies.
+-- `worker` records the operator changes and the re-invites it applies.
 GRANT INSERT ON operator_audit TO worker_runtime;
 
 CREATE TABLE scheduled_locks (
@@ -123,10 +123,13 @@ GRANT SELECT, INSERT, UPDATE ON scheduled_locks TO worker_runtime;
 -- and cannot read it back, because only `worker` holds the key to decrypt it: it reads the contact once and erases it. Column
 -- grants hold this even for a query that asks for more. Each run of the CLI has a name of its own, which the author and the
 -- journal keep. A request the CLI submitted is cancelled by any run of the CLI, so the request records that the CLI submitted it.
+-- A re-invite reaches `SCHEDULED` with its last approval, and `worker` applies it at `effective_at` unless an operator vetoes it.
 CREATE TABLE tenant_requests (
     id                 uuid PRIMARY KEY,
     kind               text        NOT NULL CHECK (kind IN ('CREATE', 'ENTITLEMENTS', 'REINVITE')),
-    status             text        NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    status             text        NOT NULL CHECK (status IN (
+        'PENDING', 'SCHEDULED', 'APPROVED', 'REJECTED', 'CANCELLED', 'VETOED', 'FAILED'
+    )),
     author             text        NOT NULL,
     tenant_id          uuid REFERENCES tenants (id),
     company_name       text,
@@ -146,12 +149,22 @@ CREATE TABLE tenant_requests (
     version            bigint      NOT NULL DEFAULT 0,
     created_at         timestamptz NOT NULL DEFAULT now(),
     via_cli            boolean     NOT NULL DEFAULT false,
+    effective_at       timestamptz,
+    vetoed_by          text,
+    vetoed_at          timestamptz,
+    veto_reason        text,
+    failure            text,
     CONSTRAINT tenant_requests_create_fields
         CHECK (kind <> 'CREATE' OR (company_name IS NOT NULL AND subdomain IS NOT NULL AND plan IS NOT NULL)),
     CONSTRAINT tenant_requests_tenant CHECK (kind = 'CREATE' OR tenant_id IS NOT NULL),
     CONSTRAINT tenant_requests_entitlements_fields
         CHECK (kind <> 'ENTITLEMENTS' OR (plan IS NOT NULL AND from_plan IS NOT NULL)),
-    CONSTRAINT tenant_requests_rejected_reason CHECK (status <> 'REJECTED' OR reason IS NOT NULL)
+    CONSTRAINT tenant_requests_rejected_reason CHECK (status <> 'REJECTED' OR reason IS NOT NULL),
+    CONSTRAINT tenant_requests_delayed_kind CHECK (status NOT IN ('SCHEDULED', 'VETOED', 'FAILED') OR kind = 'REINVITE'),
+    CONSTRAINT tenant_requests_scheduled_effective_at CHECK (status <> 'SCHEDULED' OR effective_at IS NOT NULL),
+    CONSTRAINT tenant_requests_vetoed_reason
+        CHECK (status <> 'VETOED' OR (vetoed_by IS NOT NULL AND vetoed_at IS NOT NULL AND veto_reason IS NOT NULL)),
+    CONSTRAINT tenant_requests_failed_failure CHECK (status <> 'FAILED' OR failure IS NOT NULL)
 );
 
 CREATE UNIQUE INDEX tenant_requests_pending_subdomain ON tenant_requests (subdomain)
@@ -159,7 +172,7 @@ CREATE UNIQUE INDEX tenant_requests_pending_subdomain ON tenant_requests (subdom
 CREATE UNIQUE INDEX tenant_requests_pending_entitlements ON tenant_requests (tenant_id)
     WHERE kind = 'ENTITLEMENTS' AND status = 'PENDING';
 
--- A rejected or cancelled request reaches no `worker` step, so `ops` erases its contact with the decision. It still cannot read it,
+-- A rejected, cancelled or vetoed request reaches no `worker` step, so `ops` erases its contact with the decision. It still cannot read it,
 -- and the trigger keeps every role to erasing: a contact never changes after the submit, so approvers see what takes effect.
 CREATE FUNCTION tenant_requests_contact_erased_only() RETURNS trigger LANGUAGE plpgsql AS
 $$
@@ -187,14 +200,23 @@ CREATE TABLE tenant_request_approvals (
 GRANT INSERT ON tenant_requests, tenant_request_approvals TO ops_runtime;
 GRANT SELECT (
     id, kind, status, author, tenant_id, company_name, customer_ref, subdomain, plan, grants, overrides, from_plan, from_grants,
-    from_overrides, contact_domain, decided_by, decided_at, reason, version, created_at, via_cli
+    from_overrides, contact_domain, decided_by, decided_at, reason, version, created_at, via_cli, effective_at, vetoed_by, vetoed_at,
+    veto_reason, failure
 ) ON tenant_requests TO ops_runtime;
-GRANT UPDATE (status, decided_by, decided_at, reason, tenant_id, version, contact_ciphertext, contact_domain)
-    ON tenant_requests TO ops_runtime;
+GRANT UPDATE (
+    status, decided_by, decided_at, reason, tenant_id, version, contact_ciphertext, contact_domain, effective_at, vetoed_by, vetoed_at,
+    veto_reason
+) ON tenant_requests TO ops_runtime;
 GRANT SELECT, UPDATE (approved_at) ON tenant_request_approvals TO ops_runtime;
 
-GRANT SELECT (id, kind, tenant_id, status, contact_ciphertext, contact_domain) ON tenant_requests TO worker_runtime;
-GRANT UPDATE (contact_ciphertext, contact_domain) ON tenant_requests TO worker_runtime;
+-- `worker` applies a scheduled re-invite under the rules `ops` follows, and never decides a request.
+GRANT SELECT (
+    id, kind, status, author, tenant_id, company_name, customer_ref, subdomain, plan, grants, overrides, from_plan, from_grants,
+    from_overrides, contact_ciphertext, contact_domain, decided_by, decided_at, reason, version, created_at, via_cli, effective_at,
+    vetoed_by, vetoed_at, veto_reason, failure
+) ON tenant_requests TO worker_runtime;
+GRANT UPDATE (status, failure, version, contact_ciphertext, contact_domain) ON tenant_requests TO worker_runtime;
+GRANT SELECT ON tenant_request_approvals TO worker_runtime;
 
 -- `ops` owns its operators. An email or a display name names one operator at a time, and a removed operator frees both. Only an
 -- approver approves, and only an approval made after `approver_since` counts, so one made before the flag was taken and given back

@@ -38,6 +38,7 @@ import idp.worker.handlers.OperatorChangeDueHandler
 import idp.worker.handlers.OperatorEnrolmentMailHandler
 import idp.worker.handlers.PasswordResetMailHandler
 import idp.worker.handlers.ReinviteAdminHandler
+import idp.worker.handlers.TenantRequestDueHandler
 import idp.worker.handlers.TenantSuspendedHandler
 import idp.worker.mail.MailAddress
 import idp.worker.mail.MailDispatcher
@@ -45,9 +46,13 @@ import idp.worker.mail.MailRecipients
 import idp.worker.mail.MailTemplates
 import idp.worker.offboarding.TenantOffboardingProcess
 import idp.worker.provisioning.TenantProvisioningProcess
+import idp.worker.seed.LOCAL_ONLY
+import idp.worker.seed.localApprovalCounts
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.env.Environment
+import org.springframework.core.env.Profiles
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.mail.javamail.JavaMailSender
 import java.time.Duration
@@ -194,7 +199,7 @@ class WorkerConfiguration {
         mail: MailDispatcher,
     ) = EmailChangedMailHandler(identity, tenancy, mail)
 
-    /** Only [OperatorsService.issueEnrolment] runs here, which records nothing. */
+    /** Only [OperatorsService.issueEnrolment], which records nothing, and [OperatorsService.countsApproval] run here. */
     @Bean
     fun operatorsService(platform: PlatformTransaction) = OperatorsService(platform, OperatorAuditService(platform))
 
@@ -223,11 +228,40 @@ class WorkerConfiguration {
         @Value("\${idp.ops.max-approvers}") maxApprovers: Int,
         @Value("\${idp.ops.approver-grant-cooldown}") cooldown: Duration,
     ): OperatorChangeDueHandler {
-        require(requiredApprovals >= 1) { "idp.ops.required-approvals must be at least 1, not $requiredApprovals" }
+        requireApprovals(requiredApprovals)
         require(maxApprovers >= requiredApprovals + 1) {
             "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1, ${requiredApprovals + 1}, not $maxApprovers"
         }
         return OperatorChangeDueHandler(changes, requiredApprovals, ApproverGrants(maxApprovers, cooldown))
+    }
+
+    /**
+     * Applies the re-invites `ops` scheduled, recording in the operator journal as `ops` does, never in the tenant's. An approval counts
+     * by the rule of `operators`; locally the approvals of `approve-local` count too, as its operator stands in for a second one.
+     */
+    @Bean
+    fun tenantRequestDueHandler(
+        platform: PlatformTransaction,
+        operators: OperatorsService,
+        kms: KeyManagementService,
+        environment: Environment,
+        @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
+        @Value("\${idp.tenants.base-domain}") baseDomain: String,
+        @Value("\${idp.ops.change-delay}") changeDelay: Duration,
+        @Value("\${idp.ops.required-approvals}") requiredApprovals: Int,
+    ): TenantRequestDueHandler {
+        requireApprovals(requiredApprovals)
+        val tenancy =
+            TenancyService(
+                platform,
+                OperatorAuditService(platform),
+                OutboxPublisher(),
+                FieldCipher.platform(kms, platformKekUri),
+                baseDomain,
+                changeDelay = changeDelay,
+            )
+        val counts = if (environment.acceptsProfiles(Profiles.of(LOCAL_ONLY))) localApprovalCounts(operators) else operators::countsApproval
+        return TenantRequestDueHandler(tenancy, requiredApprovals, counts)
     }
 
     @Bean
@@ -290,6 +324,9 @@ class WorkerConfiguration {
         @Value("\${idp.provisioner.username}") username: String,
         @Value("\${idp.provisioner.password}") password: String,
     ) = TenantOffboardingProcess(tenancy, TenantSchemaFactory(DriverManagerDataSource(url, username, password)), kms, journal)
+
+    private fun requireApprovals(requiredApprovals: Int) =
+        require(requiredApprovals >= 1) { "idp.ops.required-approvals must be at least 1, not $requiredApprovals" }
 
     private fun mailRecipients(identity: IdentityService) =
         MailRecipients { userId, which ->
