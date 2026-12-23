@@ -22,8 +22,8 @@ data class GetRequest(
 
 /**
  * What a request holds, without the address of its contact: operators see its domain alone. Not a data class: the reasons of a
- * rejection and a veto are what an operator wrote about a customer, and `toString` must not print them. An operator acts under its id, and its display name stands beside
- * it; a run of the CLI acts under its IAM name and has none.
+ * rejection and a veto are what an operator wrote about a customer, and `toString` must not print them. An operator acts under its
+ * id, and its display name stands beside it; a run of the CLI acts under its IAM name and has none.
  */
 class RequestResponse(
     val id: UUID,

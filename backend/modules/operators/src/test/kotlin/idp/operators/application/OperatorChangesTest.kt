@@ -18,6 +18,7 @@ import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.persistence.VersionConflictException
+import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
@@ -194,7 +195,7 @@ private class Board {
         requiredApprovals: Int,
         grants: Grants = OPEN,
         by: OperatorChangesService = applier,
-    ): ScheduledChangeOutcome? {
+    ): ScheduledOutcome? {
         val version = scheduledVersion(id) ?: return null
         return by.under(rules(requiredApprovals, grants)).applyScheduled(id, version)
     }
@@ -1054,7 +1055,7 @@ class OperatorChangesTest :
                     ops.change(id).shouldNotBeNull().status shouldBe "SCHEDULED"
 
                     clock.offset = day.plusSeconds(1)
-                    applyDue(id, 1, by = worker) shouldBe ScheduledChangeOutcome.APPLIED
+                    applyDue(id, 1, by = worker) shouldBe ScheduledOutcome.APPLIED
 
                     status(target) shouldBe "REMOVED"
                     ops.change(id).shouldNotBeNull().run {
@@ -1074,11 +1075,11 @@ class OperatorChangesTest :
                     changes.approveChange(id, approver.actor, 1, OPEN)
                     val version = scheduledVersion(id).shouldNotBeNull()
 
-                    applier.applyScheduled(id, version - 1) shouldBe ScheduledChangeOutcome.SKIPPED
+                    applier.applyScheduled(id, version - 1) shouldBe ScheduledOutcome.SKIPPED
                     status(target) shouldBe "ACTIVE"
-                    applier.applyScheduled(id, version) shouldBe ScheduledChangeOutcome.APPLIED
-                    applier.applyScheduled(id, version) shouldBe ScheduledChangeOutcome.SKIPPED
-                    applier.applyScheduled(UUID.randomUUID(), 1) shouldBe ScheduledChangeOutcome.SKIPPED
+                    applier.applyScheduled(id, version) shouldBe ScheduledOutcome.APPLIED
+                    applier.applyScheduled(id, version) shouldBe ScheduledOutcome.SKIPPED
+                    applier.applyScheduled(UUID.randomUUID(), 1) shouldBe ScheduledOutcome.SKIPPED
 
                     records("operator.reenrolled") shouldHaveSize 1
                     records("operator_change.applied") shouldHaveSize 1
@@ -1095,7 +1096,7 @@ class OperatorChangesTest :
                     val version = scheduledVersion(id).shouldNotBeNull()
                     changes.vetoChange(id, "not now", author.actor)
 
-                    applier.applyScheduled(id, version) shouldBe ScheduledChangeOutcome.SKIPPED
+                    applier.applyScheduled(id, version) shouldBe ScheduledOutcome.SKIPPED
 
                     status(target) shouldBe "ACTIVE"
                     changeColumn("status", id) shouldBe "VETOED"
@@ -1111,7 +1112,7 @@ class OperatorChangesTest :
                     changes.approveChange(id, second.actor, 2, OPEN)
                     changes.breakGlassReenrol(first, CLI, requiredApprovals = 10)
 
-                    applyDue(id, 2) shouldBe ScheduledChangeOutcome.FAILED
+                    applyDue(id, 2) shouldBe ScheduledOutcome.FAILED
 
                     status(target) shouldBe "ACTIVE"
                     val change = changes.change(id).shouldNotBeNull()
@@ -1145,8 +1146,8 @@ class OperatorChangesTest :
                     changes.approveChange(grant, other.actor, 1, OPEN)
                     changes.breakGlassGrantApprover(active("frank", approver = false), CLI, requiredApprovals = 10)
 
-                    applyDue(removal, 2) shouldBe ScheduledChangeOutcome.FAILED
-                    applyDue(grant, 1) shouldBe ScheduledChangeOutcome.FAILED
+                    applyDue(removal, 2) shouldBe ScheduledOutcome.FAILED
+                    applyDue(grant, 1) shouldBe ScheduledOutcome.FAILED
 
                     changes.change(grant).shouldNotBeNull().failure shouldBe "Change $grant holds 2 of the 3 approvals it needs"
                     isApprover(target) shouldBe false
@@ -1166,10 +1167,10 @@ class OperatorChangesTest :
                     removeDirectly(target)
                     invited("grace")
 
-                    applyDue(remove, 1) shouldBe ScheduledChangeOutcome.FAILED
-                    applyDue(add, 1) shouldBe ScheduledChangeOutcome.FAILED
-                    applyDue(other, 1, by = applierAllowing("corp.example")) shouldBe ScheduledChangeOutcome.FAILED
-                    applyDue(grant, 1, Grants(2, Duration.ZERO)) shouldBe ScheduledChangeOutcome.FAILED
+                    applyDue(remove, 1) shouldBe ScheduledOutcome.FAILED
+                    applyDue(add, 1) shouldBe ScheduledOutcome.FAILED
+                    applyDue(other, 1, by = applierAllowing("corp.example")) shouldBe ScheduledOutcome.FAILED
+                    applyDue(grant, 1, Grants(2, Duration.ZERO)) shouldBe ScheduledOutcome.FAILED
 
                     changes.change(remove).shouldNotBeNull().failure shouldBe "Change $remove no longer applies: the operator is removed"
                     changes.change(add).shouldNotBeNull().failure shouldBe
@@ -1196,7 +1197,7 @@ class OperatorChangesTest :
                         ).run { submitGrantApprover(carol, author.actor, grants).also { approveChange(it, bob.actor, 1, grants) } }
                     val effectiveAt = start.plus(day)
                     sql.update("UPDATE platform.operator_changes SET effective_at = ? WHERE id = ?", Timestamp.from(effectiveAt), first)
-                    applyDue(first, 1, grants, applierAt(effectiveAt.plus(day))) shouldBe ScheduledChangeOutcome.APPLIED
+                    applyDue(first, 1, grants, applierAt(effectiveAt.plus(day))) shouldBe ScheduledOutcome.APPLIED
                     val earliest = effectiveAt.plus(MONTH)
 
                     shouldThrow<ApproverCooldown> {
@@ -1208,7 +1209,7 @@ class OperatorChangesTest :
                         approveChange(second, carol.actor, 1, OPEN)
                     }
 
-                    applyDue(second, 1, grants, applierAt(earliest.minusNanos(1_000))) shouldBe ScheduledChangeOutcome.FAILED
+                    applyDue(second, 1, grants, applierAt(earliest.minusNanos(1_000))) shouldBe ScheduledOutcome.FAILED
                     changes.change(second).shouldNotBeNull().failure shouldBe
                         "The last approver joined less than idp.ops.approver-grant-cooldown ago: the next one may join from $earliest"
                     isApprover(dave) shouldBe false
@@ -1242,7 +1243,7 @@ class OperatorChangesTest :
                             apply.get(WAIT_SECONDS, TimeUnit.SECONDS)
                         }
 
-                    outcome shouldBe ScheduledChangeOutcome.SKIPPED
+                    outcome shouldBe ScheduledOutcome.SKIPPED
                     changeColumn("status", id) shouldBe "VETOED"
                     changeColumn("failure", id).shouldBeNull()
                     records("operator_change.failed").shouldBeEmpty()
@@ -1258,7 +1259,7 @@ class OperatorChangesTest :
 
                     val outcomes = race({ applier.applyScheduled(id, version) }, { applier.applyScheduled(id, version) })
 
-                    outcomes.map { it.getOrThrow() }.toSet() shouldBe setOf(ScheduledChangeOutcome.APPLIED, ScheduledChangeOutcome.SKIPPED)
+                    outcomes.map { it.getOrThrow() }.toSet() shouldBe setOf(ScheduledOutcome.APPLIED, ScheduledOutcome.SKIPPED)
                     sql.queryForObject("SELECT count(*) FROM platform.operators WHERE email = 'grace@ops.test'", Int::class.java) shouldBe 1
                     records("operator.added") shouldHaveSize 1
                     changes.change(id).shouldNotBeNull().status shouldBe "APPROVED"
@@ -1524,7 +1525,7 @@ class OperatorChangesTest :
                     isApprover(target) shouldBe false
                     records("operator.approver_granted").shouldBeEmpty()
                     changes.approveChange(id, approver.actor, requiredApprovals = 1, Grants(4, Duration.ZERO))
-                    applyDue(id, 1, Grants(4, Duration.ZERO)) shouldBe ScheduledChangeOutcome.APPLIED
+                    applyDue(id, 1, Grants(4, Duration.ZERO)) shouldBe ScheduledOutcome.APPLIED
                     isApprover(target) shouldBe true
                 }
             }
@@ -1539,7 +1540,7 @@ class OperatorChangesTest :
                         changesAt(
                             start,
                         ).run { submitGrantApprover(carol, author.actor, grants).also { approveChange(it, bob.actor, 1, grants) } }
-                    applyDue(first, 1, grants, applierAt(start)) shouldBe ScheduledChangeOutcome.APPLIED
+                    applyDue(first, 1, grants, applierAt(start)) shouldBe ScheduledOutcome.APPLIED
                     val earliest = start.plus(MONTH)
 
                     shouldThrow<ApproverCooldown> {
@@ -1552,7 +1553,7 @@ class OperatorChangesTest :
                         approveChange(id, bob.actor, 1, grants)
                         approveChange(id, carol.actor, 1, grants)
                     }
-                    applyDue(id, 1, grants, applierAt(earliest)) shouldBe ScheduledChangeOutcome.APPLIED
+                    applyDue(id, 1, grants, applierAt(earliest)) shouldBe ScheduledOutcome.APPLIED
                     isApprover(dave) shouldBe true
                 }
             }
@@ -1607,14 +1608,14 @@ class OperatorChangesTest :
                     val failed = changes.submitGrantApprover(dave, author.actor, grants)
                     changes.approveChange(failed, bob.actor, 1, grants)
                     removeDirectly(dave)
-                    applyDue(failed, 1, grants) shouldBe ScheduledChangeOutcome.FAILED
+                    applyDue(failed, 1, grants) shouldBe ScheduledOutcome.FAILED
                     changeColumn("effective_at", vetoed).shouldNotBeNull()
                     changeColumn("effective_at", failed).shouldNotBeNull()
 
                     val id = changes.submitGrantApprover(erin, author.actor, grants)
                     changes.approveChange(id, bob.actor, 1, grants)
 
-                    applyDue(id, 1, grants) shouldBe ScheduledChangeOutcome.APPLIED
+                    applyDue(id, 1, grants) shouldBe ScheduledOutcome.APPLIED
                     isApprover(erin) shouldBe true
                 }
             }
@@ -1628,7 +1629,7 @@ class OperatorChangesTest :
                         changesAt(
                             start,
                         ).run { submitGrantApprover(carol, author.actor, OPEN).also { approveChange(it, bob.actor, 1, OPEN) } }
-                    applyDue(first, 1, OPEN, applierAt(start)) shouldBe ScheduledChangeOutcome.APPLIED
+                    applyDue(first, 1, OPEN, applierAt(start)) shouldBe ScheduledOutcome.APPLIED
                     val earliest = start.plus(MONTH)
                     val grants = Grants(10, MONTH)
                     val approvingAt = { hoursBefore: Long ->
@@ -1658,7 +1659,7 @@ class OperatorChangesTest :
                         changes.submitGrantApprover(target, author.actor, OPEN).also { changes.approveChange(it, approver.actor, 1, OPEN) }
                     }
                     val failure = { id: UUID ->
-                        applyDue(id, 1) shouldBe ScheduledChangeOutcome.FAILED
+                        applyDue(id, 1) shouldBe ScheduledOutcome.FAILED
                         changeColumn("failure", id) as String
                     }
 
@@ -1716,7 +1717,7 @@ class OperatorChangesTest :
                             }
                         run.commit()
 
-                        apply.get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe ScheduledChangeOutcome.FAILED
+                        apply.get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe ScheduledOutcome.FAILED
                         waited shouldBe true
                     }
                     changeColumn("failure", id) shouldBe "Change $id holds 1 of the 2 approvals it needs"
@@ -1734,7 +1735,7 @@ class OperatorChangesTest :
                     val id = changes.submitReenrol(target, author.actor)
                     shouldThrow<OperatorEmailDomainRefused> { corporate.approveChange(id, approver.actor, 1, OPEN) }
                     changes.approveChange(id, approver.actor, 1, OPEN)
-                    applyDue(id, 1, by = applierAllowing("corp.example")) shouldBe ScheduledChangeOutcome.FAILED
+                    applyDue(id, 1, by = applierAllowing("corp.example")) shouldBe ScheduledOutcome.FAILED
                     shouldThrow<OperatorEmailDomainRefused> { corporate.breakGlassReenrol(target, CLI, requiredApprovals = 10) }
 
                     changeColumn("failure", id) shouldBe "An operator's email must be in one of the corporate domains"
@@ -1893,8 +1894,8 @@ class OperatorChangesTest :
                     val version = scheduledVersion(id).shouldNotBeNull()
                     changes.vetoChange(id, "not now", other.actor)
 
-                    applier.applyScheduled(id, version) shouldBe ScheduledChangeOutcome.SKIPPED
-                    applier.applyScheduled(id, version + 1) shouldBe ScheduledChangeOutcome.SKIPPED
+                    applier.applyScheduled(id, version) shouldBe ScheduledOutcome.SKIPPED
+                    applier.applyScheduled(id, version + 1) shouldBe ScheduledOutcome.SKIPPED
                     shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, other.actor, 1, OPEN) }
                     shouldThrow<ForbiddenOperatorChange> { changes.rejectChange(id, "no", other.actor) }
                     shouldThrow<ForbiddenOperatorChange> { changes.cancelChange(id, author.actor) }
@@ -1939,7 +1940,7 @@ class OperatorChangesTest :
                             changes.submitRemove(target, author.actor).also {
                                 changes.approveChange(it, approver.actor, 1, OPEN)
                                 removeDirectly(target)
-                                applyDue(it, 1) shouldBe ScheduledChangeOutcome.FAILED
+                                applyDue(it, 1) shouldBe ScheduledOutcome.FAILED
                             }
                         }
                     val rejected = changes.submitRemove(active("grace"), author.actor).also { changes.rejectChange(it, "no", other.actor) }
@@ -2037,7 +2038,7 @@ class OperatorChangesTest :
                             apply.get(WAIT_SECONDS, TimeUnit.SECONDS) to veto.get(WAIT_SECONDS, TimeUnit.SECONDS)
                         }
 
-                    outcome shouldBe ScheduledChangeOutcome.APPLIED
+                    outcome shouldBe ScheduledOutcome.APPLIED
                     veto.exceptionOrNull().shouldBeInstanceOf<OperatorChangeNotScheduled>()
                     status(target) shouldBe "REMOVED"
                     changes.change(id).shouldNotBeNull().run {
@@ -2055,7 +2056,7 @@ class OperatorChangesTest :
                     val id = changes.submitRemove(target, author.actor)
                     changes.approveChange(id, approver.actor, 1, OPEN)
                     val version = scheduledVersion(id).shouldNotBeNull()
-                    var applying: CompletableFuture<ScheduledChangeOutcome>? = null
+                    var applying: CompletableFuture<ScheduledOutcome>? = null
                     audit.onChange = {
                         audit.onChange = {}
                         applying = CompletableFuture.supplyAsync { applier.applyScheduled(id, version) }
@@ -2064,7 +2065,7 @@ class OperatorChangesTest :
 
                     changes.vetoChange(id, "not now", author.actor)
 
-                    applying.shouldNotBeNull().get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe ScheduledChangeOutcome.SKIPPED
+                    applying.shouldNotBeNull().get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe ScheduledOutcome.SKIPPED
                     status(target) shouldBe "ACTIVE"
                     changes.change(id).shouldNotBeNull().status shouldBe "VETOED"
                     records("operator.removed").shouldBeEmpty()
@@ -2091,7 +2092,7 @@ class OperatorChangesTest :
                                 apply
                             }.get(WAIT_SECONDS, TimeUnit.SECONDS)
 
-                    outcome shouldBe ScheduledChangeOutcome.APPLIED
+                    outcome shouldBe ScheduledOutcome.APPLIED
                     status(target) shouldBe "REMOVED"
                 }
             }
@@ -2129,7 +2130,7 @@ class OperatorChangesTest :
                     }
 
                     clock.offset = day
-                    applyDue(id, 1, by = worker) shouldBe ScheduledChangeOutcome.APPLIED
+                    applyDue(id, 1, by = worker) shouldBe ScheduledOutcome.APPLIED
 
                     alerts().map { it["fact"] } shouldContainExactly listOf("SCHEDULED", "APPLIED")
                     alerts().last().run {
@@ -2152,7 +2153,7 @@ class OperatorChangesTest :
                     changes.approveChange(failing, second.actor, 2, OPEN)
                     sql.update("UPDATE platform.operators SET approver = false, approver_since = NULL WHERE id = ?", first)
 
-                    applyDue(failing, 2) shouldBe ScheduledChangeOutcome.FAILED
+                    applyDue(failing, 2) shouldBe ScheduledOutcome.FAILED
 
                     alerts().map { listOf(it["fact"], it["id"], it["kind"], it["target"], it["by"]) } shouldContainExactly
                         listOf(
@@ -2501,7 +2502,7 @@ class OperatorChangesTest :
                     paused.reached.await(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe true
                     changes.breakGlassReenrol(approver, CLI, requiredApprovals = 1)
 
-                    apply.get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe ScheduledChangeOutcome.APPLIED
+                    apply.get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe ScheduledOutcome.APPLIED
                     paused.waited shouldBe true
                     operatorByEmail("grace@ops.test")["status"] shouldBe "INVITED"
                     status(approver) shouldBe "INVITED"

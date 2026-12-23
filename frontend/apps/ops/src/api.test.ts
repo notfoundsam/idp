@@ -1,6 +1,6 @@
 import { ApiError } from '@idp/api-client'
 import { describe, expect, test } from 'vitest'
-import { AnotherOperator, MissingReason, PasskeysUnsupported, problemOf } from './api'
+import { AnotherOperator, PasskeysUnsupported, problemOf } from './api'
 import { ENROLMENT_OPTIONS, fakeCredentials, LOGIN_OPTIONS, opsWith, refused, SESSION } from './testing'
 
 describe('the login', () => {
@@ -147,10 +147,9 @@ describe('problems', () => {
     [refused(403, 'reauthentication_required'), 'passkey', 'Log in with your passkey again'],
     [refused(403, 'approver_required'), 'decide', 'Only an approver approves'],
     [refused(403), 'decide', 'refused this action'],
-    [new MissingReason(), 'veto', 'Give the reason'],
-    [refused(409), 'veto', 'no longer scheduled'],
+    [refused(409), 'veto-request', 'no longer scheduled'],
     [refused(409), 'veto-change', 'no longer scheduled'],
-    [refused(422), 'veto', 'its reason must have 1 to 500 characters.'],
+    [refused(422), 'veto-request', 'its reason must have 1 to 500 characters.'],
     [refused(422), 'veto-change', 'the operator a change is about cannot veto it'],
   ] as const)('%s on %s reads "%s"', (error, action, text) => {
     expect(problemOf(error, action)).toContain(text)

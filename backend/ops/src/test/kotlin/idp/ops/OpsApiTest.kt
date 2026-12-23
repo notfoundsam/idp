@@ -14,10 +14,10 @@ import idp.audience.operator.application.query.ListRequests
 import idp.audience.operator.application.query.RequestResponse
 import idp.operators.application.ApprovalRules
 import idp.operators.application.BreakGlassNotNeeded
-import idp.operators.application.ScheduledChangeOutcome
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
+import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.security.AccessDeniedException
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.Role
@@ -25,7 +25,6 @@ import idp.sharedkernel.security.SecurityContext
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.TenantStatus
-import idp.tenancy.application.ScheduledRequestOutcome
 import idp.tenancy.application.TenancyEvents
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -415,7 +414,7 @@ class OpsApiTest :
                     get("approvals").size() shouldBe 1
                 }
                 environment.events(id).shouldContainExactlyInAnyOrder(TenancyEvents.REQUEST_DUE, TenancyEvents.REQUEST_ALERT)
-                environment.audit().map { it["action"] } shouldContain "tenant_request.scheduled"
+                environment.audit().map { it["action"] } shouldContain "tenant.request_scheduled"
                 api
                     .get("/api/requests?status=SCHEDULED")
                     .json()
@@ -423,7 +422,7 @@ class OpsApiTest :
                     .values()
                     .map { it.get("id").asString() } shouldContain "$id"
 
-                environment.applyDueRequest(id) shouldBe ScheduledRequestOutcome.APPLIED
+                environment.applyDueRequest(id) shouldBe ScheduledOutcome.APPLIED
 
                 requestStatusOf(id) shouldBe "APPROVED"
                 environment
@@ -453,9 +452,9 @@ class OpsApiTest :
                     get("decidedBy").asString() shouldBe approver.operator.toString()
                     get("contactMask").isNull shouldBe true
                 }
-                environment.audit().map { it["action"] } shouldContain "tenant_request.vetoed"
+                environment.audit().map { it["action"] } shouldContain "tenant.request_vetoed"
                 environment.audit().toString() shouldNotContain "wrong address"
-                environment.deliverDueRequest(id, 1) shouldBe ScheduledRequestOutcome.SKIPPED
+                environment.deliverDueRequest(id, 1) shouldBe ScheduledOutcome.SKIPPED
                 environment
                     .events(
                         id,
@@ -489,7 +488,7 @@ class OpsApiTest :
                 sql.update("UPDATE platform.operators SET approver = false, approver_since = NULL WHERE id = ?", approver.operator)
 
                 try {
-                    environment.applyDueRequest(id) shouldBe ScheduledRequestOutcome.FAILED
+                    environment.applyDueRequest(id) shouldBe ScheduledOutcome.FAILED
                 } finally {
                     sql.update("UPDATE platform.operators SET approver = true, approver_since = ? WHERE id = ?", since, approver.operator)
                 }
@@ -499,7 +498,7 @@ class OpsApiTest :
                     get("failure").asString() shouldBe "Request $id holds 0 of the 1 approvals it needs"
                     get("contactMask").isNull shouldBe true
                 }
-                environment.audit().map { it["action"] } shouldContain "tenant_request.failed"
+                environment.audit().map { it["action"] } shouldContain "tenant.request_failed"
                 environment
                     .events(
                         id,
@@ -511,7 +510,7 @@ class OpsApiTest :
                 val id = scheduled(tenant)
                 api.post("/api/tenants/$tenant/suspend").status shouldBe 204
 
-                environment.applyDueRequest(id) shouldBe ScheduledRequestOutcome.FAILED
+                environment.applyDueRequest(id) shouldBe ScheduledOutcome.FAILED
 
                 requestJson(id).get("failure").asString() shouldBe "A tenant in SUSPENDED takes no new admin"
             }
@@ -736,7 +735,7 @@ class OpsApiTest :
                     .get("requiredApprovals")
                     .asInt() shouldBe 2
                 second.post("/api/operator-changes/$id/approve").status shouldBe 204
-                two.applyDue(UUID.fromString(id), ApprovalRules(2, 5, Duration.ofDays(30))) shouldBe ScheduledChangeOutcome.APPLIED
+                two.applyDue(UUID.fromString(id), ApprovalRules(2, 5, Duration.ofDays(30))) shouldBe ScheduledOutcome.APPLIED
 
                 author
                     .get("/api/operator-changes/$id")

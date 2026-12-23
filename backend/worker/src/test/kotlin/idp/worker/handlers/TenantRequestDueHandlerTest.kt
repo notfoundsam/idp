@@ -197,9 +197,9 @@ class TenantRequestDueHandlerTest :
                 request(id)["erased"] shouldBe true
                 reinviteEvents().shouldBeEmpty()
                 journal("tenant.admin_reinvite_requested").shouldBeEmpty()
-                journal("tenant_request.failed").shouldBeEmpty()
-                journal("tenant_request.vetoed").map { it["actor"] } shouldContainExactly listOf(vetoing.name)
-                journal("tenant_request.vetoed").single()["details"].toString() shouldNotContain "wrong address"
+                journal("tenant.request_failed").shouldBeEmpty()
+                journal("tenant.request_vetoed").map { it["actor"] } shouldContainExactly listOf(vetoing.name)
+                journal("tenant.request_vetoed").single()["details"].toString() shouldNotContain "wrong address"
             }
         }
 
@@ -217,7 +217,7 @@ class TenantRequestDueHandlerTest :
                 request(id)["failure"] shouldBe "Request $id holds 0 of the 1 approvals it needs"
                 request(id)["erased"] shouldBe true
                 reinviteEvents().shouldBeEmpty()
-                journal("tenant_request.failed").map { it["actor"] } shouldContainExactly listOf(approver.name)
+                journal("tenant.request_failed").map { it["actor"] } shouldContainExactly listOf(approver.name)
             }
         }
 

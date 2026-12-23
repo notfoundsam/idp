@@ -86,15 +86,7 @@ export class AnotherOperator extends Error {
   }
 }
 
-/** A veto, like a rejection, carries its reason. */
-export class MissingReason extends Error {
-  constructor() {
-    super('A veto needs its reason')
-    this.name = 'MissingReason'
-  }
-}
-
-export type Action = 'load' | 'login' | 'enrol' | 'passkey' | 'decide' | 'veto' | 'veto-change' | 'submit' | 'tenant'
+export type Action = 'load' | 'login' | 'enrol' | 'passkey' | 'decide' | 'veto-request' | 'veto-change' | 'submit' | 'tenant'
 
 /** What a refusal of 422 means for each action, the rules of `contracts/openapi/ops.yaml`. */
 const BROKEN_RULE = new Map<Action, string>([
@@ -102,7 +94,7 @@ const BROKEN_RULE = new Map<Action, string>([
   ['enrol', 'This link no longer works. It was used already, or it expired. Ask for a new enrolment.'],
   ['passkey', 'ops refused the passkey: it is registered already, or it is your last one.'],
   ['decide', 'ops refused this: you are its author or its target, you approved it already, or it is decided already.'],
-  ['veto', 'ops refused the veto: its reason must have 1 to 500 characters.'],
+  ['veto-request', 'ops refused the veto: its reason must have 1 to 500 characters.'],
   ['veto-change', 'ops refused the veto: its reason must have 1 to 500 characters, and the operator a change is about cannot veto it.'],
   ['submit', 'ops refused this request. Check the fields: a value is invalid, taken or not allowed for this plan.'],
   ['tenant', 'ops refused this: the tenant is not in a state that allows it.'],
@@ -113,7 +105,6 @@ export function problemOf(error: unknown, action: Action): string {
   if (error instanceof PasskeysUnsupported) return 'This browser has no passkeys. Use a browser that supports them.'
   if (error instanceof AnotherOperator) return 'That passkey belongs to another operator, who is now logged in instead. Reload the page.'
   if (error instanceof DOMException) return 'The passkey was not used. Try again.'
-  if (error instanceof MissingReason) return 'Give the reason for the veto.'
   if (!(error instanceof ApiError)) return 'ops cannot be reached. Check the connection and try again.'
   if (error.status === 422 && error.error === 'operator_email_domain') {
     return 'ops takes only an email in one of the corporate domains of the company.'
@@ -129,7 +120,7 @@ export function problemOf(error: unknown, action: Action): string {
   }
   if (error.status === 422) return BROKEN_RULE.get(action) ?? 'ops refused this.'
   if (error.status === 401) return 'The session ended. Try again.'
-  if (error.status === 409 && (action === 'veto' || action === 'veto-change')) return 'It is no longer scheduled: it took effect, failed or was vetoed first. Reload the page.'
+  if (error.status === 409 && (action === 'veto-request' || action === 'veto-change')) return 'It is no longer scheduled: it took effect, failed or was vetoed first. Reload the page.'
   if (error.status === 409) return 'Someone changed this first, or it no longer applies. Reload the page and look again.'
   if (error.status === 404) return 'It no longer exists. Reload the page.'
   if (error.status === 400) return 'ops does not take a value of the form. Check it and try again.'

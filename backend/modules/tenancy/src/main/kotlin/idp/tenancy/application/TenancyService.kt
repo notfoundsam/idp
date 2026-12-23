@@ -9,6 +9,7 @@ import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.outbox.NewEvent
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.persistence.stored
+import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.PlatformTransaction
@@ -52,9 +53,9 @@ private const val REQUEST_SUBMITTED = "tenant.request_submitted"
 private const val REQUEST_APPROVED = "tenant.request_approved"
 private const val REQUEST_REJECTED = "tenant.request_rejected"
 private const val REQUEST_CANCELLED = "tenant.request_cancelled"
-private const val REQUEST_SCHEDULED = "tenant_request.scheduled"
-private const val REQUEST_VETOED = "tenant_request.vetoed"
-private const val REQUEST_FAILED = "tenant_request.failed"
+private const val REQUEST_SCHEDULED = "tenant.request_scheduled"
+private const val REQUEST_VETOED = "tenant.request_vetoed"
+private const val REQUEST_FAILED = "tenant.request_failed"
 private const val KIND = "kind"
 private val APPLIED_BY_WORKER = mapOf("applied_by" to "worker")
 private const val SUBDOMAIN_TRIES = 5
@@ -68,15 +69,6 @@ class TenancyNotFound(
 class TenantRequestNotFound(
     id: UUID,
 ) : NotFound("No tenant request $id")
-
-/** What a run of `worker` did with a scheduled request. */
-enum class ScheduledRequestOutcome {
-    APPLIED,
-    FAILED,
-
-    /** The request was vetoed, already applied or failed, or moved on to another version since the event was published. */
-    SKIPPED,
-}
 
 /** Each run of the CLI has a name of its own, so a request keeps its channel and any run of the CLI may cancel what the CLI submitted. */
 enum class RequestChannel {
@@ -189,7 +181,7 @@ class TenancyService(
                     creation.contact,
                     creation.target,
                     contacts,
-                    clock.instant(),
+                    clock.stored(),
                     channel.viaCli,
                 )
             submitRequest(dsl, request, actor, ip)
@@ -212,7 +204,7 @@ class TenancyService(
                     tenant.id,
                     tenant.entitlements,
                     target,
-                    clock.instant(),
+                    clock.stored(),
                     channel.viaCli,
                 )
             submitRequest(dsl, request, actor, ip)
@@ -228,7 +220,7 @@ class TenancyService(
     ): UUID =
         transaction.execute { dsl ->
             val tenant = load(dsl, tenantId).apply { ensureActive() }
-            val now = clock.instant()
+            val now = clock.stored()
             val request = TenantRequest.reinvite(UUID.randomUUID(), actor.name, tenant.id, contact, contacts, now, channel.viaCli)
             submitRequest(dsl, request, actor, ip)
         }
@@ -284,7 +276,7 @@ class TenancyService(
         version: Long,
         requiredApprovals: Int,
         counts: (String, Instant) -> Boolean,
-    ): ScheduledRequestOutcome {
+    ): ScheduledOutcome {
         val failure =
             try {
                 return transaction.execute { dsl -> applyDueReinvite(dsl, id, version, requiredApprovals, counts) }
@@ -293,7 +285,7 @@ class TenancyService(
                 refused
             }
         return transaction.execute { dsl ->
-            val request = scheduledAt(dsl, id, version) ?: return@execute ScheduledRequestOutcome.SKIPPED
+            val request = scheduledAt(dsl, id, version) ?: return@execute ScheduledOutcome.SKIPPED
             val why = failure.message ?: failure::class.java.simpleName
             request.fail(why)
             val failed = requests.saveOutcome(dsl, request)
@@ -301,7 +293,7 @@ class TenancyService(
             val details = mapOf(KIND to request.kind.name, "failure" to why) + APPLIED_BY_WORKER
             audit.recordChange(AuditRecord(deciderOf(request), REQUEST_FAILED, request.auditTarget(), null, details))
             alert(dsl, request, failed, TenantRequestAlertFact.FAILED, by = null)
-            ScheduledRequestOutcome.FAILED
+            ScheduledOutcome.FAILED
         }
     }
 
@@ -319,10 +311,10 @@ class TenancyService(
         transaction.execute { dsl ->
             val request = requests.lock(dsl, id) ?: throw TenantRequestNotFound(id)
             request.veto(actor.name, reason, clock.stored())
-            requests.saveVeto(dsl, request)
+            val vetoed = requests.saveVeto(dsl, request)
             requests.eraseContact(dsl, request.id)
             audit.recordChange(AuditRecord(actor, REQUEST_VETOED, request.auditTarget(), ip, mapOf(KIND to request.kind.name)))
-            alert(dsl, request, request.version + 1, TenantRequestAlertFact.VETOED, by = actor.name)
+            alert(dsl, request, vetoed, TenantRequestAlertFact.VETOED, by = actor.name)
         }
     }
 
@@ -335,7 +327,7 @@ class TenancyService(
         reason: String,
         actor: Actor.Operator,
         ip: String? = null,
-    ) = decide(id, actor, ip, REQUEST_REJECTED) { reject(actor.name, reason, clock.instant()) }
+    ) = decide(id, actor, ip, REQUEST_REJECTED) { reject(actor.name, reason, clock.stored()) }
 
     /** Any run of the CLI cancels what the CLI submitted. */
     fun cancelRequest(
@@ -343,7 +335,7 @@ class TenancyService(
         actor: Actor.Operator,
         channel: RequestChannel,
         ip: String? = null,
-    ) = decide(id, actor, ip, REQUEST_CANCELLED) { cancel(actor.name, clock.instant(), channel.viaCli) }
+    ) = decide(id, actor, ip, REQUEST_CANCELLED) { cancel(actor.name, clock.stored(), channel.viaCli) }
 
     fun request(id: UUID): TenantRequestView? = transaction.execute { dsl -> requests.find(dsl, id) }?.view()
 
@@ -607,9 +599,9 @@ class TenancyService(
         version: Long,
         requiredApprovals: Int,
         counts: (String, Instant) -> Boolean,
-    ): ScheduledRequestOutcome {
-        val request = scheduledAt(dsl, id, version) ?: return ScheduledRequestOutcome.SKIPPED
-        request.ensureDue(clock.instant())
+    ): ScheduledOutcome {
+        val request = scheduledAt(dsl, id, version) ?: return ScheduledOutcome.SKIPPED
+        request.ensureDue(clock.stored())
         val counting =
             request.approvals
                 .sortedBy { it.operator }
@@ -626,7 +618,7 @@ class TenancyService(
         audit.recordChange(
             AuditRecord(deciderOf(request), TenancyEvents.ADMIN_REINVITE_REQUESTED, AuditTarget.tenant(tenant.id), null, details),
         )
-        return ScheduledRequestOutcome.APPLIED
+        return ScheduledOutcome.APPLIED
     }
 
     /** The request held, while it is still scheduled at [version]: anything else means a veto or another delivery got there first. */

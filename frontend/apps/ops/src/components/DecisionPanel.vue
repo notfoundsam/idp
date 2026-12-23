@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { OpsApproval, OpsOperatorChangeStatus, OpsRequestStatus } from '@idp/api-client'
 import { Banner, Button, ConfirmDialog, Dialog, Field } from '@idp/ui'
-import { computed, onMounted, ref, watch } from 'vue'
-import { MissingReason, problemOf } from '../api'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { type Action, problemOf } from '../api'
 import { useOps } from '../context'
 import { timeInZoneOf } from '../format'
 
@@ -54,40 +54,35 @@ onMounted(async () => {
   }
 })
 
-const rejecting = ref(false)
-const reason = ref('')
-const busy = ref(false)
-const problem = ref<string | null>(null)
+function withReason(send: (reason: string) => Promise<unknown>, action: Action) {
+  const dialog = reactive({
+    open: false,
+    reason: '',
+    busy: false,
+    problem: null as string | null,
+    async submit() {
+      dialog.busy = true
+      dialog.problem = null
+      try {
+        await send(dialog.reason.trim())
+        dialog.open = false
+        emit('decided')
+      } catch (error) {
+        dialog.problem = problemOf(error, action)
+      } finally {
+        dialog.busy = false
+      }
+    },
+  })
+  return dialog
+}
 
-const vetoing = ref(false)
-const vetoReason = ref('')
-watch(vetoing, (opened) => {
-  if (opened) vetoReason.value = ''
-})
+const rejection = withReason((reason) => props.reject(reason), 'decide')
+const vetoing = withReason((reason) => props.veto(reason), props.noun === 'change' ? 'veto-change' : 'veto-request')
 
 async function decide(action: () => Promise<unknown>) {
   await action()
   emit('decided')
-}
-
-async function sendVeto() {
-  const given = vetoReason.value.trim()
-  if (given === '') throw new MissingReason()
-  await decide(() => props.veto(given))
-}
-
-async function sendRejection() {
-  busy.value = true
-  problem.value = null
-  try {
-    await props.reject(reason.value.trim())
-    rejecting.value = false
-    emit('decided')
-  } catch (error) {
-    problem.value = problemOf(error, 'decide')
-  } finally {
-    busy.value = false
-  }
 }
 </script>
 
@@ -133,16 +128,23 @@ async function sendRejection() {
           </template>
         </ConfirmDialog>
       </template>
-      <Dialog v-model:open="rejecting" :title="`Reject this ${noun}`">
+      <Dialog v-model:open="rejection.open" :title="`Reject this ${noun}`">
         <template #trigger>
           <Button variant="danger" data-testid="reject">Reject</Button>
         </template>
-        <form id="reject-form" class="decision__form" @submit.prevent="sendRejection">
-          <Banner v-if="problem" variant="danger" data-testid="reject-problem">{{ problem }}</Banner>
-          <Field id="reason" v-model="reason" label="Reason" :hint="`Stays with the ${noun}, never in the journal`" maxlength="500" required autocomplete="off" />
+        <form id="reject-form" class="decision__form" @submit.prevent="rejection.submit">
+          <Banner v-if="rejection.problem" variant="danger" data-testid="reject-problem">{{ rejection.problem }}</Banner>
+          <Field id="reason" v-model="rejection.reason" label="Reason" :hint="`Stays with the ${noun}, never in the journal`" maxlength="500" required autocomplete="off" />
         </form>
         <template #actions>
-          <Button type="submit" form="reject-form" variant="danger" :loading="busy" :disabled="reason.trim() === ''" data-testid="confirm-reject">
+          <Button
+            type="submit"
+            form="reject-form"
+            variant="danger"
+            :loading="rejection.busy"
+            :disabled="rejection.reason.trim() === ''"
+            data-testid="confirm-reject"
+          >
             Reject
           </Button>
         </template>
@@ -155,16 +157,21 @@ async function sendRejection() {
       operator but its target may veto it, at any hour.
     </p>
     <p v-if="about" class="decision__note" data-testid="target-note">This change is about you, so other operators may veto it.</p>
-    <ConfirmDialog v-else v-model:open="vetoing" :title="`Veto this ${noun}?`" confirm-label="Veto" :action="sendVeto" danger>
+    <Dialog v-else v-model:open="vetoing.open" :title="`Veto this ${noun}`">
       <template #trigger>
         <Button variant="danger" data-testid="veto">Veto</Button>
       </template>
-      <p>A veto is final: nothing of it applies, and its author submits it again if it is still wanted.</p>
-      <Field id="veto-reason" v-model="vetoReason" label="Reason" :hint="`Stays with the ${noun}, never in the journal`" maxlength="500" required autocomplete="off" />
-      <template #error="{ error }">
-        <p role="alert">{{ problemOf(error, noun === 'change' ? 'veto-change' : 'veto') }}</p>
+      <form id="veto-form" class="decision__form" @submit.prevent="vetoing.submit">
+        <p>A veto is final: nothing of it applies, and its author submits it again if it is still wanted.</p>
+        <Banner v-if="vetoing.problem" variant="danger" data-testid="veto-problem">{{ vetoing.problem }}</Banner>
+        <Field id="veto-reason" v-model="vetoing.reason" label="Reason" :hint="`Stays with the ${noun}, never in the journal`" maxlength="500" required autocomplete="off" />
+      </form>
+      <template #actions>
+        <Button type="submit" form="veto-form" variant="danger" :loading="vetoing.busy" :disabled="vetoing.reason.trim() === ''" data-testid="confirm-veto">
+          Veto
+        </Button>
       </template>
-    </ConfirmDialog>
+    </Dialog>
   </div>
 </template>
 

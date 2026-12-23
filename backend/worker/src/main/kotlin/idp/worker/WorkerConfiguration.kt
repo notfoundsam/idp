@@ -256,15 +256,7 @@ class WorkerConfiguration(
         @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
         @Value("\${idp.tenants.base-domain}") baseDomain: String,
     ): TenantRequestDueHandler {
-        val tenancy =
-            TenancyService(
-                platform,
-                OperatorAuditService(platform),
-                OutboxPublisher(),
-                FieldCipher.platform(kms, platformKekUri),
-                baseDomain,
-                changeDelay = changeDelay,
-            )
+        val tenancy = operatorJournalTenancy(platform, kms, platformKekUri, baseDomain, changeDelay)
         val counts = if (environment.acceptsProfiles(Profiles.of(LOCAL_ONLY))) localApprovalCounts(operators) else operators::holdsApproval
         return TenantRequestDueHandler(tenancy, rules.requiredApprovals, counts)
     }
@@ -375,3 +367,23 @@ class WorkerConfiguration(
             }
         }
 }
+
+/**
+ * Decides tenant requests as `ops` does, recording in the operator journal, never in a tenant's: the re-invites `worker` applies, and
+ * locally, through the provisioner since `worker_runtime` may not decide requests, those of the local operators. A re-invite they
+ * approve waits [changeDelay], as one of `ops` does.
+ */
+internal fun operatorJournalTenancy(
+    platform: PlatformTransaction,
+    kms: KeyManagementService,
+    platformKekUri: String,
+    baseDomain: String,
+    changeDelay: Duration,
+) = TenancyService(
+    platform,
+    OperatorAuditService(platform),
+    OutboxPublisher(),
+    FieldCipher.platform(kms, platformKekUri),
+    baseDomain,
+    changeDelay = changeDelay,
+)

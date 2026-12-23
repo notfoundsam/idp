@@ -264,10 +264,7 @@ class OperatorsService(
     fun countsApproval(
         name: String,
         approvedAt: Instant,
-    ): Boolean {
-        val id = runCatching { UUID.fromString(name) }.getOrNull() ?: return false
-        return transaction.execute { dsl -> operators.find(dsl, id)?.countsApprovalAt(approvedAt) ?: false }
-    }
+    ): Boolean = approvalCounts(name, approvedAt, hold = false)
 
     /**
      * As [countsApproval], for a caller that acts on the approval: inside its transaction, holding the operator's row until it ends, so
@@ -278,9 +275,18 @@ class OperatorsService(
     fun holdsApproval(
         name: String,
         approvedAt: Instant,
+    ): Boolean = approvalCounts(name, approvedAt, hold = true)
+
+    private fun approvalCounts(
+        name: String,
+        approvedAt: Instant,
+        hold: Boolean,
     ): Boolean {
-        val id = runCatching { UUID.fromString(name) }.getOrNull() ?: return false
-        return transaction.execute { dsl -> operators.share(dsl, id)?.countsApprovalAt(approvedAt) ?: false }
+        val id = operatorIdOf(name) ?: return false
+        return transaction.execute { dsl ->
+            val operator = if (hold) operators.share(dsl, id) else operators.find(dsl, id)
+            operator?.countsApprovalAt(approvedAt) ?: false
+        }
     }
 
     fun passkeyOptions(operatorId: UUID): OperatorRegistrationOptions =

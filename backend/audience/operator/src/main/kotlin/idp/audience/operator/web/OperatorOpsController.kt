@@ -51,8 +51,8 @@ class RejectOperatorChangeBody(
     val reason: String,
 )
 
-/** Not a data class: the reason is what an operator wrote about a colleague or a customer. */
-class VetoBody(
+/** Not a data class: the reason is what an operator wrote about a colleague. */
+class VetoOperatorChangeBody(
     val reason: String,
 )
 
@@ -154,7 +154,7 @@ class OperatorOpsController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun veto(
         @PathVariable id: UUID,
-        @RequestBody body: VetoBody,
+        @RequestBody body: VetoOperatorChangeBody,
     ) = commands.dispatch(VetoOperatorChange(id, body.reason))
 
     @PostMapping("/operator-changes/{id}/cancel")

@@ -188,7 +188,7 @@ internal class TenantRequests {
     fun saveVeto(
         dsl: DSLContext,
         request: TenantRequest,
-    ) {
+    ): Long =
         versioned.execute(
             dsl,
             request.id,
@@ -200,7 +200,6 @@ internal class TenantRequests {
                 TENANT_REQUESTS.VETO_REASON to request.vetoReason,
             ),
         )
-    }
 
     /** For `worker`, whose grants reach only these columns. */
     fun findContact(

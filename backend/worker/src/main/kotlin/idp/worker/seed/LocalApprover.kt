@@ -5,6 +5,7 @@ import idp.sharedkernel.domain.isRefusal
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.tenancy.application.TenancyService
 import idp.tenancy.application.TenantRequestView
+import idp.worker.operatorJournalTenancy
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.builder.SpringApplicationBuilder
@@ -91,7 +92,7 @@ class LocalApproval {
     ): LocalApprover {
         val kms = KeyManagementSettings(newKeys, openBaoAddress, openBaoToken, awsRegion, awsKeyPolicy).service()
         val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
-        return LocalApprover(localOperatorTenancy(platform, kms, platformKekUri, baseDomain, changeDelay))
+        return LocalApprover(operatorJournalTenancy(platform, kms, platformKekUri, baseDomain, changeDelay))
     }
 }
 

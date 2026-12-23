@@ -267,7 +267,7 @@ internal class TenantRequest(
         reason: String,
         now: Instant,
     ) {
-        if (status != RequestStatus.SCHEDULED) throw RequestNotScheduled(id, status.name)
+        ensureScheduled()
         val trimmed = validReason(reason)
         status = RequestStatus.VETOED
         vetoedBy = operator
@@ -314,7 +314,7 @@ internal class TenantRequest(
     }
 
     private fun ensureScheduled() {
-        if (status != RequestStatus.SCHEDULED) throw ForbiddenRequestChange("Request $id is $status, not scheduled")
+        if (status != RequestStatus.SCHEDULED) throw RequestNotScheduled(id, status.name)
     }
 
     private fun ensureDecidable(

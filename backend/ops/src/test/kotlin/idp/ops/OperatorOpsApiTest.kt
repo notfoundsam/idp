@@ -9,10 +9,10 @@ import idp.audience.operator.application.query.ListOperators
 import idp.audience.operator.application.query.ListPasskeys
 import idp.audience.operator.application.query.OperatorChangeResponse
 import idp.operators.application.OperatorEvents
-import idp.operators.application.ScheduledChangeOutcome
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
+import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.security.AccessDeniedException
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.Role
@@ -361,7 +361,7 @@ class OperatorOpsApiTest :
                     .get("operators")
                     .values()
                     .none { it.get("email").asString() == NEWCOMER } shouldBe true
-                environment.applyDue(id) shouldBe ScheduledChangeOutcome.APPLIED
+                environment.applyDue(id) shouldBe ScheduledOutcome.APPLIED
 
                 val change = changeJson(author, id)
                 change.get("status").asString() shouldBe "APPROVED"
@@ -403,7 +403,7 @@ class OperatorOpsApiTest :
                 val id = idOf(target(author, "REENROL", target.operator))
                 approver.post("$CHANGES/$id/approve").status shouldBe 204
                 target.get("/api/session").status shouldBe 200
-                environment.applyDue(id) shouldBe ScheduledChangeOutcome.APPLIED
+                environment.applyDue(id) shouldBe ScheduledOutcome.APPLIED
 
                 target.get("/api/session").status shouldBe 401
                 operatorJson(author, target.operator).get("status").asString() shouldBe "INVITED"
@@ -419,7 +419,7 @@ class OperatorOpsApiTest :
 
                 val id = idOf(target(author, "REMOVE", target.operator))
                 approver.post("$CHANGES/$id/approve").status shouldBe 204
-                environment.applyDue(id) shouldBe ScheduledChangeOutcome.APPLIED
+                environment.applyDue(id) shouldBe ScheduledOutcome.APPLIED
 
                 target.get("/api/session").status shouldBe 401
                 target.login().status shouldBe 422
@@ -437,8 +437,8 @@ class OperatorOpsApiTest :
 
                 ada.post("$CHANGES/$reenrolBob/approve").status shouldBe 204
                 bob.post("$CHANGES/$reenrolAda/approve").status shouldBe 204
-                environment.applyDue(reenrolBob) shouldBe ScheduledChangeOutcome.APPLIED
-                environment.applyDue(reenrolAda) shouldBe ScheduledChangeOutcome.FAILED
+                environment.applyDue(reenrolBob) shouldBe ScheduledOutcome.APPLIED
+                environment.applyDue(reenrolAda) shouldBe ScheduledOutcome.FAILED
 
                 changeJson(author, reenrolAda).run {
                     get("status").asString() shouldBe "FAILED"
@@ -546,7 +546,7 @@ class OperatorOpsApiTest :
                     get("vetoReason").asString() shouldBe "not without a talk"
                     get("decidedBy").asString() shouldBe approver.operator.toString()
                 }
-                environment.deliverDue(id, version) shouldBe ScheduledChangeOutcome.SKIPPED
+                environment.deliverDue(id, version) shouldBe ScheduledOutcome.SKIPPED
                 target.get("/api/session").status shouldBe 200
                 operatorJson(author, target.operator).get("status").asString() shouldBe "ACTIVE"
                 environment.audit().map { it["action"] to it["actor"] } shouldContainExactly
@@ -564,7 +564,7 @@ class OperatorOpsApiTest :
                 val pending = idOf(add(author))
                 val applied = idOf(add(author))
                 approver.post("$CHANGES/$applied/approve").status shouldBe 204
-                environment.applyDue(applied) shouldBe ScheduledChangeOutcome.APPLIED
+                environment.applyDue(applied) shouldBe ScheduledOutcome.APPLIED
                 forget()
 
                 approver.post("$CHANGES/$pending/veto", """{"reason":"no"}""").status shouldBe 409
@@ -615,7 +615,7 @@ class OperatorOpsApiTest :
                         veto.get(WAIT_SECONDS, TimeUnit.SECONDS) to
                             apply.get(WAIT_SECONDS, TimeUnit.SECONDS)
 
-                    outcome shouldBeIn listOf(204 to ScheduledChangeOutcome.SKIPPED, 409 to ScheduledChangeOutcome.APPLIED)
+                    outcome shouldBeIn listOf(204 to ScheduledOutcome.SKIPPED, 409 to ScheduledOutcome.APPLIED)
                     val status = changeJson(author, id).get("status").asString()
                     val removed = operatorJson(author, target.operator).get("status").asString() == "REMOVED"
                     (status to removed) shouldBe if (outcome.first == 204) ("VETOED" to false) else ("APPROVED" to true)

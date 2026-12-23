@@ -55,6 +55,11 @@ class RejectRequestBody(
     val reason: String,
 )
 
+/** Not a data class: the reason is what an operator wrote about a customer. */
+class VetoRequestBody(
+    val reason: String,
+)
+
 data class RequestCreatedResponse(
     val id: UUID,
 )
@@ -130,7 +135,7 @@ class RequestOpsController(
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun veto(
         @PathVariable id: UUID,
-        @RequestBody body: VetoBody,
+        @RequestBody body: VetoRequestBody,
     ) = commands.dispatch(VetoRequest(id, body.reason))
 
     @PostMapping("/requests/{id}/cancel")

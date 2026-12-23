@@ -5,11 +5,12 @@ import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { problemOf } from '../api'
 import DecisionPanel from '../components/DecisionPanel.vue'
+import ScheduleDetails from '../components/ScheduleDetails.vue'
 import { useOps } from '../context'
-import { approvalsOf, changeKindOf, changeSubjectOf, statusVariant, timeInZoneOf, timeOf, whoOf } from '../format'
+import { approvalsOf, changeKindOf, changeSubjectOf, statusVariant, timeOf, whoOf } from '../format'
 
 const props = defineProps<{ id: string }>()
-const { ops, session } = useOps()
+const { ops } = useOps()
 
 const change = ref<OpsOperatorChange | null>(null)
 const problem = ref<string | null>(null)
@@ -71,16 +72,7 @@ onMounted(load)
           <dd data-testid="change-decided">{{ whoOf(change.decidedBy, change.decidedByName) }}, {{ timeOf(change.decidedAt) }}</dd>
         </div>
         <div v-if="change.reason !== null"><dt>Reason</dt><dd data-testid="change-reason">{{ change.reason }}</dd></div>
-        <div v-if="change.effectiveAt !== null">
-          <dt>{{ change.status === 'SCHEDULED' ? 'Takes effect' : 'Scheduled for' }}</dt>
-          <dd data-testid="change-effective">{{ timeInZoneOf(change.effectiveAt, session.workingHours.zone) }}</dd>
-        </div>
-        <div v-if="change.vetoedAt !== null">
-          <dt>Vetoed</dt>
-          <dd data-testid="change-vetoed">{{ whoOf(change.vetoedBy, change.vetoedByName) }}, {{ timeOf(change.vetoedAt) }}</dd>
-        </div>
-        <div v-if="change.vetoReason !== null"><dt>Why vetoed</dt><dd data-testid="change-veto-reason">{{ change.vetoReason }}</dd></div>
-        <div v-if="change.failure !== null"><dt>Why it failed</dt><dd data-testid="change-failure">{{ change.failure }}</dd></div>
+        <ScheduleDetails :item="change" prefix="change" />
       </DescriptionList>
       <p v-if="change.kind === 'ADD' && change.status === 'PENDING'" class="muted">
         Check the address: the enrolment link goes there after the last approval.

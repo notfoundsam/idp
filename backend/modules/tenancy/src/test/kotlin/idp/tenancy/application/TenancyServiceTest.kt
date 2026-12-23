@@ -10,6 +10,7 @@ import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.migration.TenantSchemaFactory
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.persistence.VersionConflictException
+import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
@@ -987,7 +988,7 @@ class TenancyServiceTest :
                 id: UUID,
                 counts: (String, Instant) -> Boolean = ALL,
                 required: Int = 1,
-            ): ScheduledRequestOutcome =
+            ): ScheduledOutcome =
                 worker.applyScheduledReinvite(id, (dueEvent(id)["aggregate_version"] as Number).toLong(), required, counts)
 
             fun Platform.due() {
@@ -999,7 +1000,7 @@ class TenancyServiceTest :
                 requestReinvite(tenant).also {
                     ops.approveRequest(it, BOB, 1, counts = ALL)
                     due()
-                    applyDue(it) shouldBe ScheduledRequestOutcome.APPLIED
+                    applyDue(it) shouldBe ScheduledOutcome.APPLIED
                 }
 
             fun Platform.scheduled(tenant: UUID): UUID = requestReinvite(tenant).also { ops.approveRequest(it, BOB, 1, counts = ALL) }
@@ -1055,11 +1056,11 @@ class TenancyServiceTest :
                         get("tenant_id").shouldBeNull()
                         (get("available_at") as Timestamp).toInstant() shouldBe effectiveAt
                     }
-                    actions() shouldContainExactly listOf("tenant.request_approved", "tenant_request.scheduled")
+                    actions() shouldContainExactly listOf("tenant.request_approved", "tenant.request_scheduled")
                     audit.changes.last() shouldBe
                         AuditRecord(
                             BOB,
-                            "tenant_request.scheduled",
+                            "tenant.request_scheduled",
                             AuditTarget.tenantRequest(id, tenant),
                             IP,
                             mapOf("kind" to "REINVITE", "effective_at" to "$effectiveAt"),
@@ -1074,7 +1075,7 @@ class TenancyServiceTest :
                     audit.changes.clear()
                     due()
 
-                    applyDue(id) shouldBe ScheduledRequestOutcome.APPLIED
+                    applyDue(id) shouldBe ScheduledOutcome.APPLIED
 
                     val event = reinviteEvents().single()
                     event["aggregate_type"] shouldBe TenancyEvents.REINVITE_AGGREGATE
@@ -1105,7 +1106,7 @@ class TenancyServiceTest :
                     requestOf(id).status shouldBe "SCHEDULED"
                     reinviteEvents().shouldBeEmpty()
                     due()
-                    applyDue(id) shouldBe ScheduledRequestOutcome.APPLIED
+                    applyDue(id) shouldBe ScheduledOutcome.APPLIED
                 }
             }
 
@@ -1114,7 +1115,7 @@ class TenancyServiceTest :
                     val id = applied(active())
                     audit.changes.clear()
 
-                    applyDue(id) shouldBe ScheduledRequestOutcome.SKIPPED
+                    applyDue(id) shouldBe ScheduledOutcome.SKIPPED
 
                     reinviteEvents() shouldHaveSize 1
                     audit.changes.shouldBeEmpty()
@@ -1128,7 +1129,7 @@ class TenancyServiceTest :
                     audit.changes.clear()
                     due()
 
-                    applyDue(id, counts = { _, _ -> false }) shouldBe ScheduledRequestOutcome.FAILED
+                    applyDue(id, counts = { _, _ -> false }) shouldBe ScheduledOutcome.FAILED
 
                     val failure = "Request $id holds 0 of the 1 approvals it needs"
                     requestOf(id).run {
@@ -1141,12 +1142,12 @@ class TenancyServiceTest :
                     audit.changes.single() shouldBe
                         AuditRecord(
                             BOB,
-                            "tenant_request.failed",
+                            "tenant.request_failed",
                             AuditTarget.tenantRequest(id, tenant),
                             null,
                             mapOf("kind" to "REINVITE", "failure" to failure, "applied_by" to "worker"),
                         )
-                    applyDue(id) shouldBe ScheduledRequestOutcome.SKIPPED
+                    applyDue(id) shouldBe ScheduledOutcome.SKIPPED
                 }
             }
 
@@ -1155,7 +1156,7 @@ class TenancyServiceTest :
                     val id = scheduled(active())
                     due()
 
-                    applyDue(id, required = 2) shouldBe ScheduledRequestOutcome.FAILED
+                    applyDue(id, required = 2) shouldBe ScheduledOutcome.FAILED
 
                     requestOf(id).failure shouldBe "Request $id holds 1 of the 2 approvals it needs"
                 }
@@ -1168,7 +1169,7 @@ class TenancyServiceTest :
                     ops.suspend(tenant, OPERATOR)
                     due()
 
-                    applyDue(id) shouldBe ScheduledRequestOutcome.FAILED
+                    applyDue(id) shouldBe ScheduledOutcome.FAILED
 
                     requestOf(id).failure shouldBe "A tenant in SUSPENDED takes no new admin"
                     requestCiphertext(id).shouldBeNull()
@@ -1188,7 +1189,7 @@ class TenancyServiceTest :
                     audit.failing = false
                     requestOf(id).status shouldBe "SCHEDULED"
                     reinviteEvents().shouldBeEmpty()
-                    applyDue(id) shouldBe ScheduledRequestOutcome.APPLIED
+                    applyDue(id) shouldBe ScheduledOutcome.APPLIED
                 }
             }
 
@@ -1199,7 +1200,7 @@ class TenancyServiceTest :
                     due()
                     val asked = mutableListOf<String>()
 
-                    applyDue(id, { name, _ -> asked.add(name) }, required = 3) shouldBe ScheduledRequestOutcome.APPLIED
+                    applyDue(id, { name, _ -> asked.add(name) }, required = 3) shouldBe ScheduledOutcome.APPLIED
 
                     asked shouldContainExactly listOf("amy", "max", "zed")
                 }
@@ -1210,8 +1211,8 @@ class TenancyServiceTest :
                     val id = scheduled(active())
                     due()
 
-                    worker.applyScheduledReinvite(id, 0, 1, ALL) shouldBe ScheduledRequestOutcome.SKIPPED
-                    worker.applyScheduledReinvite(UUID.randomUUID(), 1, 1, ALL) shouldBe ScheduledRequestOutcome.SKIPPED
+                    worker.applyScheduledReinvite(id, 0, 1, ALL) shouldBe ScheduledOutcome.SKIPPED
+                    worker.applyScheduledReinvite(UUID.randomUUID(), 1, 1, ALL) shouldBe ScheduledOutcome.SKIPPED
 
                     requestOf(id).status shouldBe "SCHEDULED"
                 }
@@ -1344,10 +1345,10 @@ class TenancyServiceTest :
                     val vetoed = scheduled(tenant)
                     ops.vetoRequest(vetoed, "wrong address", CAROL)
                     due()
-                    applyDue(applied) shouldBe ScheduledRequestOutcome.APPLIED
+                    applyDue(applied) shouldBe ScheduledOutcome.APPLIED
                     val failed = scheduled(tenant)
                     due()
-                    applyDue(failed, counts = { _, _ -> false }) shouldBe ScheduledRequestOutcome.FAILED
+                    applyDue(failed, counts = { _, _ -> false }) shouldBe ScheduledOutcome.FAILED
 
                     val alerts =
                         sql.queryForList(
@@ -1419,7 +1420,7 @@ class TenancyServiceTest :
                         audit.changes.single() shouldBe
                             AuditRecord(
                                 CAROL,
-                                "tenant_request.vetoed",
+                                "tenant.request_vetoed",
                                 AuditTarget.tenantRequest(id, tenant),
                                 IP,
                                 mapOf(
@@ -1442,7 +1443,7 @@ class TenancyServiceTest :
 
                         listOf(byAuthor, byApprover).forEach {
                             requestOf(it).status shouldBe "VETOED"
-                            applyDue(it) shouldBe ScheduledRequestOutcome.SKIPPED
+                            applyDue(it) shouldBe ScheduledOutcome.SKIPPED
                         }
                         reinviteEvents().shouldBeEmpty()
                     }
@@ -1483,7 +1484,7 @@ class TenancyServiceTest :
                         val id = scheduled(active())
                         due()
                         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
-                        lateinit var apply: CompletableFuture<ScheduledRequestOutcome>
+                        lateinit var apply: CompletableFuture<ScheduledOutcome>
                         audit.onChange = {
                             audit.onChange = {}
                             apply = CompletableFuture.supplyAsync { applyDue(id) }
@@ -1492,7 +1493,7 @@ class TenancyServiceTest :
 
                         ops.vetoRequest(id, "no", CAROL)
 
-                        apply.get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe ScheduledRequestOutcome.SKIPPED
+                        apply.get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe ScheduledOutcome.SKIPPED
                         requestOf(id).status shouldBe "VETOED"
                         reinviteEvents().shouldBeEmpty()
                     }
@@ -1510,7 +1511,7 @@ class TenancyServiceTest :
                             while (!waitingForLock() && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS)
                         }
 
-                        applyDue(id) shouldBe ScheduledRequestOutcome.APPLIED
+                        applyDue(id) shouldBe ScheduledOutcome.APPLIED
 
                         veto.get(WAIT_SECONDS, TimeUnit.SECONDS).exceptionOrNull().shouldBeInstanceOf<RequestNotScheduled>()
                         requestOf(id).status shouldBe "APPROVED"

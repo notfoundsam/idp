@@ -95,7 +95,7 @@ internal class OperatorChanges {
     }
 
     /** Whether a pending or scheduled change holds the operator. */
-    fun hasPending(
+    fun hasWaiting(
         dsl: DSLContext,
         operatorId: UUID,
     ): Boolean =
@@ -106,7 +106,7 @@ internal class OperatorChanges {
         )
 
     /** Pending or scheduled grants other than [except], which the cap of approvers counts as approvers already. */
-    fun countPendingGrants(
+    fun countWaitingGrants(
         dsl: DSLContext,
         except: UUID?,
     ): Int =

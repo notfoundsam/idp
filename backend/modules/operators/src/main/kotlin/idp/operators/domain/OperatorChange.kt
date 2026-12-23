@@ -193,7 +193,7 @@ internal class OperatorChange(
         now: Instant,
     ) {
         if (operatorId == targetOperatorId) throw ForbiddenOperatorChange("The target of change $id cannot veto it")
-        if (status != OperatorChangeStatus.SCHEDULED) throw OperatorChangeNotScheduled(id, status)
+        ensureScheduled()
         val trimmed = validReason(reason)
         status = OperatorChangeStatus.VETOED
         vetoedBy = operatorId
@@ -216,7 +216,7 @@ internal class OperatorChange(
      * Whose approval a change needs whatever the setting: for a new approver every active approver but the author and the target, so
      * one who stays away blocks it and a quorum cannot fill the set with its own. For any other change nobody in particular.
      */
-    fun approversToAgree(activeApprovers: Collection<UUID>): Int =
+    private fun approversToAgree(activeApprovers: Collection<UUID>): Int =
         if (kind == OperatorChangeKind.GRANT_APPROVER) activeApprovers.count { it != author && it != targetOperatorId } else 0
 
     /** The target may not reject either: it could otherwise keep its own removal off forever. */
@@ -258,7 +258,7 @@ internal class OperatorChange(
     }
 
     private fun ensureScheduled() {
-        if (status != OperatorChangeStatus.SCHEDULED) throw ForbiddenOperatorChange("Change $id is $status, not scheduled")
+        if (status != OperatorChangeStatus.SCHEDULED) throw OperatorChangeNotScheduled(id, status)
     }
 
     private fun ensurePending() {

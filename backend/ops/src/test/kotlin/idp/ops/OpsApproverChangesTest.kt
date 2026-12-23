@@ -1,7 +1,7 @@
 package idp.ops
 
 import idp.operators.application.ApprovalRules
-import idp.operators.application.ScheduledChangeOutcome
+import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.testing.OpenApiContract
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -123,7 +123,7 @@ class OpsApproverChangesTest :
             approve(second, id).status shouldBe 204
             change(author, id).get("status").asString() shouldBe "SCHEDULED"
             isApprover(author, target.operator) shouldBe false
-            environment.applyDue(id, GRANTS) shouldBe ScheduledChangeOutcome.APPLIED
+            environment.applyDue(id, GRANTS) shouldBe ScheduledOutcome.APPLIED
 
             change(author, id).get("status").asString() shouldBe "APPROVED"
             isApprover(author, target.operator) shouldBe true
@@ -139,7 +139,7 @@ class OpsApproverChangesTest :
             val id = idOf(submit(author, "REVOKE_APPROVER", revoked.operator))
             change(approver, id).get("requiredApprovals").asInt() shouldBe 1
             approve(approver, id).status shouldBe 204
-            environment.applyDue(id, GRANTS) shouldBe ScheduledChangeOutcome.APPLIED
+            environment.applyDue(id, GRANTS) shouldBe ScheduledOutcome.APPLIED
 
             change(author, id).get("status").asString() shouldBe "APPROVED"
             isApprover(author, revoked.operator) shouldBe false
@@ -191,7 +191,7 @@ class OpsApproverChangesTest :
             approve(approver, id).status shouldBe 204
             repeat(2) { environment.invite("${UUID.randomUUID()}@$OPERATOR_DOMAIN") }
 
-            environment.applyDue(id, GRANTS) shouldBe ScheduledChangeOutcome.FAILED
+            environment.applyDue(id, GRANTS) shouldBe ScheduledOutcome.FAILED
 
             change(author, id).run {
                 get("status").asString() shouldBe "FAILED"
@@ -214,7 +214,7 @@ class OpsApproverChangesTest :
             val (author, approver) = List(2) { approver() }
             val (first, second) = List(2) { operator() }
             val granted = idOf(submit(author, "GRANT_APPROVER", first.operator)).also { approve(approver, it) }
-            environment.applyDue(granted, GRANTS) shouldBe ScheduledChangeOutcome.APPLIED
+            environment.applyDue(granted, GRANTS) shouldBe ScheduledOutcome.APPLIED
             val earliest = Instant.parse(change(author, granted).get("effectiveAt").asString()).plus(Duration.ofDays(30))
 
             submit(author, "GRANT_APPROVER", second.operator).run {

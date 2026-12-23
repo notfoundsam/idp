@@ -28,6 +28,7 @@ import idp.sharedkernel.domain.isRefusal
 import idp.sharedkernel.outbox.NewEvent
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.persistence.stored
+import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.tenant.PlatformTransaction
 import org.jooq.DSLContext
 import java.time.Clock
@@ -74,15 +75,6 @@ data class OperatorChangeApprovalView(
     val operatorId: UUID,
     val approvedAt: Instant,
 )
-
-/** What a run of `worker` did with a scheduled change. */
-enum class ScheduledChangeOutcome {
-    APPLIED,
-    FAILED,
-
-    /** The change was vetoed, already applied or failed, or moved on to another version since the event was published. */
-    SKIPPED,
-}
 
 /**
  * The address is shown in full, so approvers see where the enrolment link of an added operator goes. [requiredApprovals] is how many
@@ -184,8 +176,8 @@ class OperatorChangesService(
             val target = targetable(dsl, operatorId, lock = false)
             if (target.status != OperatorStatus.ACTIVE) throw ForbiddenOperatorChange("Only an active operator becomes an approver")
             if (target.approver) throw ForbiddenOperatorChange("Operator $operatorId is an approver already")
-            if (changes.hasPending(dsl, operatorId)) throw PendingOperatorChangeExists(operatorId)
-            if (changes.countPendingGrants(dsl, except = null) > 0) throw PendingApproverGrantExists()
+            if (changes.hasWaiting(dsl, operatorId)) throw PendingOperatorChangeExists(operatorId)
+            if (changes.countWaitingGrants(dsl, except = null) > 0) throw PendingApproverGrantExists()
             val now = clock.stored()
             ensureRoomForApprover(dsl, except = null)
             ensureCooledDown(dsl, now, except = null)
@@ -253,7 +245,7 @@ class OperatorChangesService(
     fun applyScheduled(
         id: UUID,
         version: Long,
-    ): ScheduledChangeOutcome {
+    ): ScheduledOutcome {
         val failure =
             try {
                 return transaction.execute { dsl -> applyDue(dsl, id, version) }
@@ -262,14 +254,14 @@ class OperatorChangesService(
                 refused
             }
         return transaction.execute { dsl ->
-            val change = scheduledAt(dsl, id, version) ?: return@execute ScheduledChangeOutcome.SKIPPED
+            val change = scheduledAt(dsl, id, version) ?: return@execute ScheduledOutcome.SKIPPED
             val why = failure.message ?: failure::class.java.simpleName
             change.fail(why)
             changes.saveOutcome(dsl, change)
             val details = mapOf(KIND to change.kind.name, "failure" to why) + APPLIED_BY_WORKER
             audit.recordChange(AuditRecord(deciderOf(change), CHANGE_FAILED, AuditTarget.operatorChange(id), null, details))
             alert(dsl, change, OperatorAlertFact.FAILED, by = null)
-            ScheduledChangeOutcome.FAILED
+            ScheduledOutcome.FAILED
         }
     }
 
@@ -398,13 +390,7 @@ class OperatorChangesService(
                 if (target.approver) throw ForbiddenOperatorChange("Operator $operatorId is an approver already")
                 operators.lockBreakGlass(dsl)
                 val now = clock.stored()
-                val live = operators.countLiveApprovers(dsl, now)
-                if (live >= rules.requiredApprovals + 1) {
-                    throw BreakGlassNotNeeded(
-                        "$live approvers can already log in or enrol, enough for ${rules.requiredApprovals} approvals: " +
-                            "submit an operator change in ops instead",
-                    )
-                }
+                ensureBreakGlassNeeded(operators.countLiveApprovers(dsl, now), holders = "approvers")
                 if (operators.countApprovers(dsl) >= rules.maxApprovers) throw ApproverCapReached(rules.maxApprovers)
                 operators.grantApprover(dsl, target.id, now)
                 audit.recordChange(AuditRecord(actor, BREAK_GLASS_APPROVER_GRANTED, AuditTarget.operator(target.id), ip))
@@ -421,8 +407,7 @@ class OperatorChangesService(
         dsl: DSLContext,
         actor: Actor.Operator,
     ): UUID {
-        val id = runCatching { UUID.fromString(actor.name) }.getOrNull()
-        val operator = id?.let { operators.share(dsl, it) }
+        val operator = operatorIdOf(actor.name)?.let { operators.share(dsl, it) }
         if (operator?.status != OperatorStatus.ACTIVE) throw ForbiddenOperatorChange("Only an active operator acts on operator changes")
         return operator.id
     }
@@ -456,7 +441,7 @@ class OperatorChangesService(
         if (!changes.add(dsl, change)) {
             val target = change.targetOperatorId
             throw when {
-                target != null && changes.hasPending(dsl, target) -> PendingOperatorChangeExists(target)
+                target != null && changes.hasWaiting(dsl, target) -> PendingOperatorChangeExists(target)
                 change.kind == OperatorChangeKind.GRANT_APPROVER -> PendingApproverGrantExists()
                 target != null -> PendingOperatorChangeExists(target)
                 else -> OperatorNameTaken()
@@ -575,8 +560,8 @@ class OperatorChangesService(
         dsl: DSLContext,
         id: UUID,
         version: Long,
-    ): ScheduledChangeOutcome {
-        val change = scheduledAt(dsl, id, version) ?: return ScheduledChangeOutcome.SKIPPED
+    ): ScheduledOutcome {
+        val change = scheduledAt(dsl, id, version) ?: return ScheduledOutcome.SKIPPED
         val approvers = operators.shareAll(dsl, change.approvals.map { it.operatorId })
         change.ensureDue(clock.stored())
         val counted = change.counted { approvers[it.operatorId]?.countsApprovalAt(it.approvedAt) == true }
@@ -589,7 +574,7 @@ class OperatorChangesService(
         change.applied()
         changes.saveOutcome(dsl, change)
         alert(dsl, change, OperatorAlertFact.APPLIED, by = null)
-        return ScheduledChangeOutcome.APPLIED
+        return ScheduledOutcome.APPLIED
     }
 
     /** The change held, while it is still scheduled at [version]: anything else means a veto or another delivery got there first. */
@@ -721,7 +706,7 @@ class OperatorChangesService(
         dsl: DSLContext,
         except: UUID?,
     ) {
-        if (operators.countApprovers(dsl) + changes.countPendingGrants(dsl, except) >= rules.maxApprovers) {
+        if (operators.countApprovers(dsl) + changes.countWaitingGrants(dsl, except) >= rules.maxApprovers) {
             throw ApproverCapReached(rules.maxApprovers)
         }
     }
@@ -750,10 +735,13 @@ class OperatorChangesService(
         publishEnrolment(dsl, operatorId, operators.reinvite(dsl, operatorId, now.plus(INVITATION), now))
     }
 
-    private fun ensureBreakGlassNeeded(count: Int) {
+    private fun ensureBreakGlassNeeded(
+        count: Int,
+        holders: String = "operators",
+    ) {
         if (count >= rules.requiredApprovals + 1) {
             throw BreakGlassNotNeeded(
-                "$count operators can already log in or enrol, enough for ${rules.requiredApprovals} approvals: " +
+                "$count $holders can already log in or enrol, enough for ${rules.requiredApprovals} approvals: " +
                     "submit an operator change in ops instead",
             )
         }

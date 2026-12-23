@@ -390,8 +390,8 @@ class TenantRequestTest :
                 request.status shouldBe RequestStatus.APPROVED
                 request.decidedBy shouldBe "bob"
                 request.decidedAt shouldBe NOW
-                shouldThrow<ForbiddenRequestChange> { request.applied() }
-                shouldThrow<ForbiddenRequestChange> { request.ensureDue(LATER.plus(DELAY)) }
+                shouldThrow<RequestNotScheduled> { request.applied() }
+                shouldThrow<RequestNotScheduled> { request.ensureDue(LATER.plus(DELAY)) }
             }
 
             test("failed, it says why") {
@@ -401,13 +401,13 @@ class TenantRequestTest :
 
                 request.status shouldBe RequestStatus.FAILED
                 request.failure shouldBe "the tenant is suspended"
-                shouldThrow<ForbiddenRequestChange> { request.fail("again") }
+                shouldThrow<RequestNotScheduled> { request.fail("again") }
             }
 
             test("a pending request neither applies nor fails as a scheduled one") {
-                shouldThrow<ForbiddenRequestChange> { reinvite().applied() }
-                shouldThrow<ForbiddenRequestChange> { reinvite().fail("no") }
-                shouldThrow<ForbiddenRequestChange> { reinvite().ensureDue(NOW) }
+                shouldThrow<RequestNotScheduled> { reinvite().applied() }
+                shouldThrow<RequestNotScheduled> { reinvite().fail("no") }
+                shouldThrow<RequestNotScheduled> { reinvite().ensureDue(NOW) }
             }
 
             test("a scheduled request takes no approval, rejection or cancellation") {

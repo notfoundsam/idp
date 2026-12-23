@@ -11,6 +11,7 @@ import idp.tenancy.application.TenancyService
 import idp.tenancy.application.TenantCreation
 import idp.worker.BASE_DOMAIN
 import idp.worker.WorkerEnvironment
+import idp.worker.operatorJournalTenancy
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -75,7 +76,7 @@ class LocalApproverTest :
                     "provisioner",
                 )
             val tenancy: TenancyService =
-                localOperatorTenancy(
+                operatorJournalTenancy(
                     PlatformTransaction(provisioner),
                     environment.kms,
                     environment.platformKekUri,

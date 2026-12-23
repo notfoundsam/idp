@@ -78,7 +78,7 @@ test.describe('a scheduled operator change', () => {
     await author.reload()
     await expect(author.getByTestId('change-status')).toHaveText('SCHEDULED')
     await author.getByTestId('veto').click()
-    const dialog = author.getByRole('alertdialog')
+    const dialog = author.getByRole('dialog')
     await dialog.getByLabel('Reason').fill('The newcomer has not signed the contract yet')
     await dialog.getByRole('button', { name: 'Veto' }).click()
     await expect(author.getByTestId('change-status')).toHaveText('VETOED')

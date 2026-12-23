@@ -201,14 +201,15 @@ class OperatorChangeTest :
                     "Change ${change.id} is already SCHEDULED"
                 shouldThrow<ForbiddenOperatorChange> { change.cancel(AUTHOR, LATER) }
                 change.applied()
-                shouldThrow<ForbiddenOperatorChange> { change.applied() }.message shouldBe "Change ${change.id} is APPROVED, not scheduled"
-                shouldThrow<ForbiddenOperatorChange> { change.fail("late") }
-                shouldThrow<ForbiddenOperatorChange> { change.ensureDue(LATER) }
+                shouldThrow<OperatorChangeNotScheduled> { change.applied() }.message shouldBe
+                    "Change ${change.id} is APPROVED, not scheduled"
+                shouldThrow<OperatorChangeNotScheduled> { change.fail("late") }
+                shouldThrow<OperatorChangeNotScheduled> { change.ensureDue(LATER) }
             }
 
             test("a pending change is not scheduled") {
-                shouldThrow<ForbiddenOperatorChange> { removal().ensureDue(LATER) }
-                shouldThrow<ForbiddenOperatorChange> { removal().applied() }
+                shouldThrow<OperatorChangeNotScheduled> { removal().ensureDue(LATER) }
+                shouldThrow<OperatorChangeNotScheduled> { removal().applied() }
             }
         }
 
@@ -272,9 +273,9 @@ class OperatorChangeTest :
 
                 val vetoed = scheduled().apply { veto(SECOND, "no", LATER) }
                 shouldThrow<OperatorChangeNotScheduled> { vetoed.veto(AUTHOR, "again", LATER) }
-                shouldThrow<ForbiddenOperatorChange> { vetoed.applied() }
-                shouldThrow<ForbiddenOperatorChange> { vetoed.fail("late") }
-                shouldThrow<ForbiddenOperatorChange> { vetoed.ensureDue(LATER.plus(DELAY)) }
+                shouldThrow<OperatorChangeNotScheduled> { vetoed.applied() }
+                shouldThrow<OperatorChangeNotScheduled> { vetoed.fail("late") }
+                shouldThrow<OperatorChangeNotScheduled> { vetoed.ensureDue(LATER.plus(DELAY)) }
                 vetoed.vetoedBy shouldBe SECOND
             }
 

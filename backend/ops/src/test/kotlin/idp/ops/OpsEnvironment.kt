@@ -6,11 +6,11 @@ import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
-import idp.operators.application.ScheduledChangeOutcome
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.MovableClock
@@ -18,7 +18,6 @@ import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
 import idp.sharedkernel.testing.awaitLockWaits
-import idp.tenancy.application.ScheduledRequestOutcome
 import idp.tenancy.application.TenancyService
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ApplicationContextInitializer
@@ -220,7 +219,7 @@ class OpsEnvironment {
     fun applyDue(
         id: UUID,
         rules: ApprovalRules = WORKER_RULES,
-    ): ScheduledChangeOutcome {
+    ): ScheduledOutcome {
         val (version, effectiveAt) =
             sql
                 .queryForObject("SELECT version, effective_at FROM platform.operator_changes WHERE id = ? AND status = 'SCHEDULED'", {
@@ -238,7 +237,7 @@ class OpsEnvironment {
     fun deliverDue(
         id: UUID,
         version: Long,
-    ): ScheduledChangeOutcome = worker().applyScheduled(id, version)
+    ): ScheduledOutcome = worker().applyScheduled(id, version)
 
     /**
      * What `worker` does once the delay of the scheduled re-invite [id] ran out: [clock] moves on to its `effective_at` if it is not
@@ -247,7 +246,7 @@ class OpsEnvironment {
     fun applyDueRequest(
         id: UUID,
         requiredApprovals: Int = 1,
-    ): ScheduledRequestOutcome {
+    ): ScheduledOutcome {
         val (version, effectiveAt) =
             sql.queryForObject("SELECT version, effective_at FROM platform.tenant_requests WHERE id = ? AND status = 'SCHEDULED'", {
                 row,
@@ -265,7 +264,7 @@ class OpsEnvironment {
         id: UUID,
         version: Long,
         requiredApprovals: Int = 1,
-    ): ScheduledRequestOutcome = workerTenancy.applyScheduledReinvite(id, version, requiredApprovals, workerOperators::holdsApproval)
+    ): ScheduledOutcome = workerTenancy.applyScheduledReinvite(id, version, requiredApprovals, workerOperators::holdsApproval)
 
     /** An approver unless [approver] says otherwise, so the operators of a test approve what the others submit. */
     fun invite(
