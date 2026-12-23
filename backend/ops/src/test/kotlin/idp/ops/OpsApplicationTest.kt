@@ -1,5 +1,6 @@
 package idp.ops
 
+import idp.audience.operator.application.WorkingHours
 import idp.ops.cli.KMS_CHECK
 import idp.ops.cli.runCli
 import idp.sharedkernel.testing.OTLP_EXPORT
@@ -161,6 +162,41 @@ class OpsApplicationTest :
 
                 NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
                     "idp.ops.operator-email-domains must"
+            }
+        }
+
+        fun withoutWorkingHours(settings: Array<String>) = settings.filterNot { it.startsWith("--OPS_WORKING_HOURS_") }.toTypedArray()
+
+        "neither ops nor the CLI starts without the time zone of the working hours" {
+            val service = shouldThrow<Exception> { runApplication<OpsApplication>(*withoutWorkingHours(arguments)) }
+            val cli =
+                shouldThrow<Exception> {
+                    runCli(listOf("requests"), *withoutWorkingHours(environment.settings), "--spring.profiles.active=local")
+                }
+
+            listOf(service, cli).forAll {
+                NestedExceptionUtils.getMostSpecificCause(it).message.shouldNotBeNull() shouldContain "OPS_WORKING_HOURS_ZONE"
+            }
+        }
+
+        "the working hours default to 10:00 until 15:00 from Monday to Friday" {
+            runApplication<OpsApplication>(*withoutWorkingHours(arguments), "--OPS_WORKING_HOURS_ZONE=Europe/Berlin").use {
+                val hours = it.getBean(WorkingHours::class.java)
+
+                listOf(hours.zone.id, hours.startText, hours.endText) shouldBe listOf("Europe/Berlin", "10:00", "15:00")
+                hours.days.map(WorkingHours::code) shouldBe listOf("MON", "TUE", "WED", "THU", "FRI")
+            }
+        }
+
+        listOf(
+            arrayOf("--OPS_WORKING_HOURS_START=15:00", "--OPS_WORKING_HOURS_END=10:00") to "start must be before",
+            arrayOf("--OPS_WORKING_HOURS_ZONE=Mars/Olympus") to "idp.ops.working-hours.zone must",
+            arrayOf("--OPS_WORKING_HOURS_DAYS=FRI-MON") to "idp.ops.working-hours.days must",
+        ).forEach { (settings, message) ->
+            "ops does not start with the working hours ${settings.joinToString(" ")}" {
+                val failure = shouldThrow<Exception> { runApplication<OpsApplication>(*replaced(arguments, *settings)) }
+
+                NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain message
             }
         }
 

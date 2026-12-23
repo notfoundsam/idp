@@ -1,12 +1,15 @@
 package idp.audience.operator.application.command
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.OutsideWorkingHours
+import idp.audience.operator.application.WorkingHours
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.AccessDeniedException
 import idp.sharedkernel.security.SecurityContext
 import idp.sharedkernel.web.ClientIp
 import idp.tenancy.application.RequestChannel
+import java.time.Clock
 import java.util.UUID
 
 /** A handler runs behind Security, so a principal is here, and in this audience it is always an operator. */
@@ -23,6 +26,18 @@ internal fun operatorId(): UUID = UUID.fromString(operator().name)
 internal fun OperatorsService.holdCallerSession(exclusive: Boolean = false) {
     val validFrom = checkNotNull(checkNotNull(SecurityContext.currentOrNull()).validFrom)
     if (!holdSession(operatorId(), validFrom, exclusive)) throw AccessDeniedException(authenticated = false)
+}
+
+/**
+ * First in every handler that submits or approves, from the API and the CLI alike. Rejections, cancellations and the
+ * break-glass stay open at any hour, since they stop a change or recover from a lockout. `ArchitectureRules` lists the commands.
+ */
+internal fun ensureWorkingHours(
+    hours: WorkingHours,
+    clock: Clock,
+) {
+    val now = clock.instant()
+    hours.nextOpening(now)?.let { throw OutsideWorkingHours(it) }
 }
 
 /** As [holdCallerSession] for a session of `ops`. A run of the CLI has no session: IAM let it start, and nothing ends it meanwhile. */

@@ -5,3 +5,4 @@ infra_image_tag            = "0.1.0"
 release                    = "0.1.0"
 alarm_endpoints            = [{ protocol = "email", endpoint = "oncall@example.com" }]
 ops_operator_email_domains = ["example.com"]
+ops_working_hours          = { zone = "Europe/Berlin" }

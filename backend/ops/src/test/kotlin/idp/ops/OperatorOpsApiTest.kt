@@ -101,6 +101,28 @@ class OperatorOpsApiTest :
 
         fun actions() = environment.audit().map { it["action"].toString() }
 
+        context("session") {
+            test("names working hours that never close as open, at the login and after it") {
+                val client = OpsClient(port)
+                val operator = environment.invite("${UUID.randomUUID()}@$OPERATOR_DOMAIN")
+                client.enrol(operator.token).status shouldBe 204
+
+                val login = client.login()
+
+                listOf(login, client.get("/api/session")).forEach { answer ->
+                    answer.status shouldBe 200
+                    answer.json().get("workingHours").run {
+                        get("zone").asString() shouldBe "UTC"
+                        get("start").asString() shouldBe "00:00"
+                        get("end").asString() shouldBe "24:00"
+                        get("days").values().map { it.asString() } shouldBe listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+                        get("openNow").asBoolean() shouldBe true
+                        get("nextOpening").isNull shouldBe true
+                    }
+                }
+            }
+        }
+
         context("own passkeys") {
             test("lists the passkeys of the operator of the session alone") {
                 val one = signedIn()

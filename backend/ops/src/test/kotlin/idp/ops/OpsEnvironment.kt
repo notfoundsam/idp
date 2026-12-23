@@ -27,6 +27,8 @@ import java.net.http.HttpHeaders
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.sql.Timestamp
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -48,6 +50,24 @@ const val OPS_HOST = "ops.idp.test"
 const val SESSION_COOKIE = "__Host-ops-session"
 const val CSRF_COOKIE = "__Host-csrf"
 const val CSRF_HEADER = "X-CSRF-Token"
+
+/** Working hours that never close, so only a test of the window depends on the clock. */
+val ALWAYS_OPEN =
+    arrayOf(
+        "--OPS_WORKING_HOURS_ZONE=UTC",
+        "--OPS_WORKING_HOURS_START=00:00",
+        "--OPS_WORKING_HOURS_END=24:00",
+        "--OPS_WORKING_HOURS_DAYS=MON-SUN",
+    )
+
+/** [base] with each setting of [extra] in place of its own, since Spring would join the two with a comma. */
+fun replaced(
+    base: Array<String>,
+    vararg extra: String,
+): Array<String> {
+    val names = extra.map { it.substringBefore('=') }.toSet()
+    return base.filterNot { it.substringBefore('=') in names }.toTypedArray() + extra
+}
 
 /** So many approvals that the break-glass always finds too few operators, and adds whoever a test needs. */
 private const val NO_QUORUM = Int.MAX_VALUE - 1
@@ -113,6 +133,7 @@ class OpsEnvironment {
             "--OPENBAO_ADDRESS=${TestOpenBao.address}",
             "--OPENBAO_TOKEN=$encryptOnly",
             "--OPS_OPERATOR_EMAIL_DOMAINS=$OPERATOR_DOMAIN",
+            *ALWAYS_OPEN,
         )
 
     private val server = settings + arrayOf("--server.port=0", "--management.server.port=0", "--OPS_ENVIRONMENT_LABEL=test")
@@ -132,12 +153,15 @@ class OpsEnvironment {
      * `ops` on [arguments] with [clock] in place of the system clock. A setting in [extra] replaces the one of [arguments], since
      * Spring would join the two with a comma.
      */
-    fun start(vararg extra: String): ConfigurableApplicationContext {
-        val replaced = extra.map { it.substringBefore('=') }.toSet()
-        return SpringApplicationBuilder(OpsApplication::class.java)
+    fun start(vararg extra: String): ConfigurableApplicationContext =
+        SpringApplicationBuilder(OpsApplication::class.java)
             .initializers(
                 ApplicationContextInitializer<ConfigurableApplicationContext> { it.beanFactory.registerSingleton("clock", clock) },
-            ).run(*arguments.filterNot { it.substringBefore('=') in replaced }.toTypedArray(), *extra)
+            ).run(*replaced(arguments, *extra))
+
+    /** Moves [clock] to [instant], which then runs on with the time. */
+    fun moveTo(instant: Instant) {
+        clock.offset = Duration.between(Instant.now(), instant)
     }
 
     fun invite(

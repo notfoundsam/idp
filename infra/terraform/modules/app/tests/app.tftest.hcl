@@ -126,6 +126,7 @@ variables {
   ops_certificate_arn         = "arn:aws:acm:eu-central-1:111111111111:certificate/0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41"
   ops_client_cidrs            = ["10.100.0.0/22"]
   ops_operator_email_domains  = ["example.com", "corp.example.com"]
+  ops_working_hours           = { zone = "Europe/Berlin" }
   server_tls = {
     app = { cert_pem = "app certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/app-Tl51Ap" }
     ops = { cert_pem = "ops certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/ops-Tl52Op" }
@@ -548,6 +549,130 @@ run "an_address_in_place_of_an_operator_email_domain_refused" {
   }
 
   expect_failures = [var.ops_operator_email_domains]
+}
+
+run "ops_and_the_cli_take_the_working_hours_with_their_defaults" {
+  command = plan
+
+  assert {
+    condition = alltrue(flatten([
+      for name in ["ops", "cli"] : [
+        for setting in [
+          { name = "OPS_WORKING_HOURS_ZONE", value = "Europe/Berlin" },
+          { name = "OPS_WORKING_HOURS_START", value = "10:00" },
+          { name = "OPS_WORKING_HOURS_END", value = "15:00" },
+          { name = "OPS_WORKING_HOURS_DAYS", value = "MON-FRI" },
+        ] : contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, setting)
+      ]
+    ]))
+    error_message = "ops or the CLI does not get the zone of the root and the default window."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for name in ["app", "worker", "migrator", "recovery"] : [
+        for setting in ["ZONE", "START", "END", "DAYS"] : !contains(keys(local.tasks[name].environment), "OPS_WORKING_HOURS_${setting}")
+      ]
+    ]))
+    error_message = "A task other than ops and the CLI gets the working hours."
+  }
+}
+
+run "ops_and_the_cli_take_the_working_hours_of_the_root" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "Asia/Tokyo", start = "09:30", end = "24:00", days = "MON,WED-FRI" }
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli"] :
+      local.tasks[name].environment.OPS_WORKING_HOURS_ZONE == "Asia/Tokyo" &&
+      local.tasks[name].environment.OPS_WORKING_HOURS_START == "09:30" &&
+      local.tasks[name].environment.OPS_WORKING_HOURS_END == "24:00" &&
+      local.tasks[name].environment.OPS_WORKING_HOURS_DAYS == "MON,WED-FRI"
+    ])
+    error_message = "ops or the CLI does not get the working hours of the root."
+  }
+}
+
+run "the_root_cannot_override_the_working_hours_through_services" {
+  command = plan
+
+  variables {
+    services = {
+      app      = { environment = {}, secrets = {} }
+      worker   = { environment = {}, secrets = {} }
+      ops      = { environment = { OPS_WORKING_HOURS_DAYS = "MON-SUN", OPS_WORKING_HOURS_END = "24:00" }, secrets = {} }
+      migrator = { environment = {}, secrets = {} }
+    }
+  }
+
+  assert {
+    condition     = alltrue([for name in ["ops", "cli"] : local.tasks[name].environment.OPS_WORKING_HOURS_DAYS == "MON-FRI" && local.tasks[name].environment.OPS_WORKING_HOURS_END == "15:00"])
+    error_message = "The environment of the root overrides ops_working_hours."
+  }
+}
+
+run "a_working_hours_zone_that_is_no_name_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "" }
+  }
+
+  expect_failures = [var.ops_working_hours]
+}
+
+run "a_working_hours_time_that_is_no_hh_mm_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "UTC", start = "9:00" }
+  }
+
+  expect_failures = [var.ops_working_hours]
+}
+
+run "a_working_hours_start_of_24_00_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "UTC", start = "24:00", end = "24:00" }
+  }
+
+  expect_failures = [var.ops_working_hours]
+}
+
+run "a_working_hours_start_after_the_end_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "UTC", start = "15:00", end = "10:00" }
+  }
+
+  expect_failures = [var.ops_working_hours]
+}
+
+run "a_working_hours_day_with_another_name_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "UTC", days = "MONDAY-FRIDAY" }
+  }
+
+  expect_failures = [var.ops_working_hours]
+}
+
+run "a_working_hours_range_that_runs_backwards_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "UTC", days = "MON,FRI-TUE" }
+  }
+
+  expect_failures = [var.ops_working_hours]
 }
 
 run "no_approval_refused" {

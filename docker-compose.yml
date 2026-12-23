@@ -295,6 +295,11 @@ services:
       TENANTS_BASE_DOMAIN: ${IDP_DOMAIN:-idp.test}
       OPS_ENVIRONMENT_LABEL: local
       OPS_OPERATOR_EMAIL_DOMAINS: ops.test
+      # Open all day, every day, so a local change never waits for an hour of the day.
+      OPS_WORKING_HOURS_ZONE: UTC
+      OPS_WORKING_HOURS_START: "00:00"
+      OPS_WORKING_HOURS_END: "24:00"
+      OPS_WORKING_HOURS_DAYS: MON-SUN
       # The pages that the frontend service rebuilds on every change, in place of those packed into ops.jar.
       SPRING_WEB_RESOURCES_STATIC_LOCATIONS: file:/srv/ops-web/
       KMS_NEW_KEYS: hcvault

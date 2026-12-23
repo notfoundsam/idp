@@ -9,7 +9,8 @@ info:
     since; a session that fails, or is past 12 hours from its login, answers 401 and ends. It also ends after 30 idle minutes. A
     call that changes something in a live session echoes the `__Host-csrf` cookie in `X-CSRF-Token`, and gets 403 without it.
     Binary values of WebAuthn travel as base64url without padding. Who is an operator changes only by an operator change, which
-    waits for the approvals of operators other than its author and its target, as a tenant request does.
+    waits for the approvals of operators other than its author and its target, as a tenant request does. Submitting and approving
+    either happen only inside the working hours that `GET /api/session` names, and answer 409 with `outside_working_hours` outside.
 paths:
   /api/session/options:
     post:
@@ -291,7 +292,7 @@ paths:
         "404":
           description: No such operator
         "409":
-          $ref: "#/components/responses/OperatorConflict"
+          $ref: "#/components/responses/OperatorChangeConflict"
         "422":
           $ref: "#/components/responses/OperatorChangeRefused"
   /api/operator-changes/{id}:
@@ -337,7 +338,7 @@ paths:
         "404":
           description: No such change
         "409":
-          $ref: "#/components/responses/OperatorConflict"
+          $ref: "#/components/responses/OperatorChangeConflict"
         "422":
           $ref: "#/components/responses/OperatorChangeRefused"
   /api/operator-changes/{id}/reject:
@@ -416,6 +417,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/OutsideWorkingHours"
         "422":
           $ref: "#/components/responses/RuleViolated"
   /api/tenants/{id}/requests/entitlements:
@@ -450,7 +453,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Conflict"
+          $ref: "#/components/responses/RequestConflict"
         "422":
           $ref: "#/components/responses/RuleViolated"
   /api/tenants/{id}/requests/admin-reinvite:
@@ -484,6 +487,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/OutsideWorkingHours"
         "422":
           $ref: "#/components/responses/RuleViolated"
   /api/requests:
@@ -552,7 +557,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Conflict"
+          $ref: "#/components/responses/RequestConflict"
         "422":
           $ref: "#/components/responses/RuleViolated"
   /api/requests/{id}/reject:
@@ -754,6 +759,14 @@ components:
         repeated; another change of the operator waits; an operator or
         a waiting change holds the email or the display name; or what the change asks for no longer applies, as when its operator
         was removed or the name was taken in between, so it has to be rejected or cancelled
+    OperatorChangeConflict:
+      description: >-
+        As `OperatorConflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next
+        opening in the body
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OutsideWorkingHoursError"
     OperatorRuleViolated:
       description: >-
         The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, an operator
@@ -772,6 +785,20 @@ components:
       description: >-
         Someone changed the same record first, so the action can be repeated; or another entitlement request of the tenant waits;
         or the entitlements of the tenant changed since the request was submitted, which then has to be rejected or cancelled
+    RequestConflict:
+      description: >-
+        As `Conflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in
+        the body
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OutsideWorkingHoursError"
+    OutsideWorkingHours:
+      description: The working hours of `ops` are closed, so nothing is submitted until they open
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OutsideWorkingHoursError"
     RuleViolated:
       description: >-
         The action breaks a domain rule, for example the author approves or rejects their own request, an operator approves twice,
@@ -810,13 +837,44 @@ components:
     Session:
       type: object
       additionalProperties: false
-      required: [id, displayName]
+      required: [id, displayName, workingHours]
       properties:
         id:
           type: string
           format: uuid
         displayName:
           type: string
+        workingHours:
+          $ref: "#/components/schemas/WorkingHours"
+    WorkingHours:
+      type: object
+      additionalProperties: false
+      description: >-
+        The window in which operators submit and approve tenant requests and operator changes, from the UI and the CLI alike.
+        Rejecting, cancelling and the break-glass work at any hour
+      required: [zone, start, end, days, openNow, nextOpening]
+      properties:
+        zone:
+          type: string
+          description: The time zone of the window, such as Europe/Berlin
+        start:
+          type: string
+          pattern: "^[0-2][0-9]:[0-5][0-9]$"
+        end:
+          type: string
+          pattern: "^[0-2][0-9]:[0-5][0-9]$"
+          description: Exclusive; `24:00` is midnight at the end of the day
+        days:
+          type: array
+          items:
+            type: string
+            enum: [MON, TUE, WED, THU, FRI, SAT, SUN]
+        openNow:
+          type: boolean
+        nextOpening:
+          type: [string, "null"]
+          format: date-time
+          description: Null while the window is open
     EnrolmentToken:
       type: object
       additionalProperties: false
@@ -890,6 +948,17 @@ components:
         error:
           type: string
           enum: [reauthentication_required]
+    OutsideWorkingHoursError:
+      type: object
+      additionalProperties: false
+      required: [error, nextOpening]
+      properties:
+        error:
+          type: string
+          enum: [outside_working_hours]
+        nextOpening:
+          type: string
+          format: date-time
     OperatorChangeError:
       type: object
       additionalProperties: false

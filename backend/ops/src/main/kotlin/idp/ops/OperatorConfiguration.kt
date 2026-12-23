@@ -1,6 +1,7 @@
 package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.WorkingHours
 import idp.audience.operator.application.command.AddPasskeyHandler
 import idp.audience.operator.application.command.ApproveOperatorChangeHandler
 import idp.audience.operator.application.command.ApproveRequestHandler
@@ -118,6 +119,15 @@ class OperatorConfiguration(
         clock: Clock,
     ) = OperatorChangesService(platform, audit, OutboxPublisher(clock), OperatorEmailDomains(emailDomains), clock)
 
+    /** `start` before `end`, or `ops` does not start. */
+    @Bean
+    fun workingHours(
+        @Value("\${idp.ops.working-hours.zone}") zone: String,
+        @Value("\${idp.ops.working-hours.start}") start: String,
+        @Value("\${idp.ops.working-hours.end}") end: String,
+        @Value("\${idp.ops.working-hours.days}") days: String,
+    ) = WorkingHours.of(zone, start, end, days)
+
     @Bean
     fun operatorSecurityConfig(): SecurityConfig = OperatorSecurityConfig
 
@@ -168,25 +178,33 @@ class OperatorConfiguration(
     fun submitTenantRequestHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
-    ) = SubmitTenantRequestHandler(tenancy, operators)
+        hours: WorkingHours,
+        clock: Clock,
+    ) = SubmitTenantRequestHandler(tenancy, operators, hours, clock)
 
     @Bean
     fun requestEntitlementsHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
-    ) = RequestEntitlementsHandler(tenancy, operators)
+        hours: WorkingHours,
+        clock: Clock,
+    ) = RequestEntitlementsHandler(tenancy, operators, hours, clock)
 
     @Bean
     fun requestAdminReinviteHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
-    ) = RequestAdminReinviteHandler(tenancy, operators)
+        hours: WorkingHours,
+        clock: Clock,
+    ) = RequestAdminReinviteHandler(tenancy, operators, hours, clock)
 
     @Bean
     fun approveRequestHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
-    ) = ApproveRequestHandler(tenancy, operators, requiredApprovals)
+        hours: WorkingHours,
+        clock: Clock,
+    ) = ApproveRequestHandler(tenancy, operators, requiredApprovals, hours, clock)
 
     @Bean
     fun rejectRequestHandler(
@@ -231,13 +249,17 @@ class OperatorConfiguration(
     fun submitOperatorChangeHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
-    ) = SubmitOperatorChangeHandler(changes, operators)
+        hours: WorkingHours,
+        clock: Clock,
+    ) = SubmitOperatorChangeHandler(changes, operators, hours, clock)
 
     @Bean
     fun approveOperatorChangeHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
-    ) = ApproveOperatorChangeHandler(changes, operators, requiredApprovals)
+        hours: WorkingHours,
+        clock: Clock,
+    ) = ApproveOperatorChangeHandler(changes, operators, requiredApprovals, hours, clock)
 
     @Bean
     fun rejectOperatorChangeHandler(
@@ -286,7 +308,9 @@ class OperatorConfiguration(
     fun sessionOpsController(
         commands: CommandBus,
         sessions: OperatorSessions,
-    ) = SessionOpsController(commands, sessions)
+        hours: WorkingHours,
+        clock: Clock,
+    ) = SessionOpsController(commands, sessions, hours, clock)
 
     @Bean
     @ConditionalOnWebApplication

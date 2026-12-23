@@ -15,6 +15,7 @@ import idp.ops.CONTACT
 import idp.ops.OpsApplication
 import idp.ops.OpsEnvironment
 import idp.ops.REQUEST_MASK
+import idp.ops.replaced
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -37,9 +38,16 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.builder.SpringApplicationBuilder
+import org.springframework.context.ApplicationContextInitializer
+import org.springframework.context.ConfigurableApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.sql.Timestamp
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 
 private const val IAM_ACTOR = "arn:aws:sts::123456789012:assumed-role/ops-cli/0123456789abcdef"
@@ -656,6 +664,68 @@ class OpsCliTest :
 
                 own.audit().map { it["action"] } shouldBe List(6) { "access.denied" }
                 own.sql.queryForObject("SELECT count(*) FROM platform.operator_changes", Int::class.java) shouldBe 0
+            }
+        }
+
+        context("working hours") {
+            test("request-tenant, request-entitlements and request-reinvite are refused outside them with the next opening") {
+                val closed =
+                    SpringApplicationBuilder(OpsApplication::class.java)
+                        .web(WebApplicationType.NONE)
+                        .initializers(
+                            ApplicationContextInitializer<ConfigurableApplicationContext> {
+                                it.beanFactory.registerSingleton("clock", environment.clock)
+                            },
+                        ).run(
+                            *replaced(
+                                environment.settings,
+                                "--spring.profiles.active=local",
+                                "--OPS_WORKING_HOURS_START=10:00",
+                                "--OPS_WORKING_HOURS_END=15:00",
+                                "--OPS_WORKING_HOURS_DAYS=MON-FRI",
+                            ),
+                        )
+                val saturday = LocalDate.now(ZoneOffset.UTC).with(TemporalAdjusters.next(DayOfWeek.SATURDAY))
+                val opening = saturday.plusDays(2).atTime(10, 0).toInstant(ZoneOffset.UTC)
+                environment.moveTo(saturday.atTime(12, 0).toInstant(ZoneOffset.UTC))
+                val tenant = UUID.randomUUID().toString()
+                val requests = "SELECT count(*) FROM platform.tenant_requests"
+                val before = sql.queryForObject(requests, Int::class.java)
+
+                closed.use {
+                    val late =
+                        OpsCli(
+                            it.getBean(CommandBus::class.java),
+                            it.getBean(QueryBus::class.java),
+                            CallerIdentity { IAM_ACTOR },
+                            usePlatformKek,
+                            PrintStream(out),
+                            PrintStream(err),
+                        )
+                    listOf(
+                        listOf("request-tenant", "Acme", CONTACT, "FREE"),
+                        listOf("request-entitlements", tenant, "HUB"),
+                        listOf("request-reinvite", tenant, CONTACT),
+                    ).forEach { operation ->
+                        err.reset()
+                        late.run(operation) shouldBe 1
+                        err.toString().trim().lines() shouldBe
+                            listOf(
+                                "refused: OutsideWorkingHours",
+                                "Requests and approvals wait for the working hours, which open next at $opening",
+                            )
+                    }
+                    sql.queryForObject(requests, Int::class.java) shouldBe before
+                    environment.audit().shouldBeEmpty()
+                    late.run(listOf("requests")) shouldBe 0
+                    late.run(listOf("cancel", UUID.randomUUID().toString())) shouldBe 1
+                    err
+                        .toString()
+                        .trim()
+                        .lines()
+                        .last() shouldBe "refused: TenantRequestNotFound"
+                }
+                environment.clock.offset = Duration.ZERO
             }
         }
 

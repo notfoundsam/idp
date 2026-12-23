@@ -1,6 +1,7 @@
 package idp.ops.cli
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.OutsideWorkingHours
 import idp.audience.operator.application.command.BreakGlassAddOperator
 import idp.audience.operator.application.command.BreakGlassReenrolOperator
 import idp.audience.operator.application.command.CancelOffboarding
@@ -215,7 +216,7 @@ class OpsCli(
         } catch (failure: RuntimeException) {
             if (!failure.isRefusal()) throw failure
             err.println("refused: ${failure.javaClass.simpleName}")
-            if (failure is BreakGlassNotNeeded) err.println(failure.message)
+            if (failure is BreakGlassNotNeeded || failure is OutsideWorkingHours) err.println(failure.message)
             REFUSED
         }
     }

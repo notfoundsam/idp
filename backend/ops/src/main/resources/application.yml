@@ -42,6 +42,14 @@ idp:
     # The domains an operator's email may be in, comma-separated, matched exactly: a subdomain needs an entry of its own. Required,
     # since an enrolment link mailed outside the company would let its reader become an operator. worker reads the same value.
     operator-email-domains: ${OPS_OPERATOR_EMAIL_DOMAINS}
+    # When operators submit and approve tenant requests and operator changes, from the UI and the CLI alike, so a change made at
+    # night waits for the hours when the others are at work. Rejecting, cancelling and the break-glass work at any hour. The zone
+    # is required. The end is exclusive, and 24:00 is midnight. Days take the first three letters: MON-FRI, or MON,WED,FRI.
+    working-hours:
+      zone: ${OPS_WORKING_HOURS_ZONE}
+      start: ${OPS_WORKING_HOURS_START:10:00}
+      end: ${OPS_WORKING_HOURS_END:15:00}
+      days: ${OPS_WORKING_HOURS_DAYS:MON-FRI}
   tenants:
     base-domain: ${TENANTS_BASE_DOMAIN}
     # Between the operator's decision and the deletion of the data. The customer can still change their mind.

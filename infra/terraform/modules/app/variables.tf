@@ -275,6 +275,41 @@ variable "ops_operator_email_domains" {
   }
 }
 
+variable "ops_working_hours" {
+  description = "When operators submit and approve tenant requests and operator changes, from ops and the CLI alike: a time zone such as Europe/Berlin, a start and an exclusive end as HH:MM, 24:00 for midnight, and days such as MON-FRI or MON,WED,FRI. OPS_WORKING_HOURS_* of ops and the CLI."
+  type = object({
+    zone  = string
+    start = optional(string, "10:00")
+    end   = optional(string, "15:00")
+    days  = optional(string, "MON-FRI")
+  })
+
+  validation {
+    condition     = can(regex("^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$", var.ops_working_hours.zone))
+    error_message = "zone names a time zone such as Europe/Berlin or UTC."
+  }
+
+  validation {
+    condition = (
+      can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", var.ops_working_hours.start)) &&
+      can(regex("^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$", var.ops_working_hours.end)) &&
+      try(tonumber(replace(var.ops_working_hours.start, ":", "")) < tonumber(replace(var.ops_working_hours.end, ":", "")), false)
+    )
+    error_message = "start and end are HH:MM, end may be 24:00, and start comes before end."
+  }
+
+  validation {
+    condition = (
+      can(regex("^(MON|TUE|WED|THU|FRI|SAT|SUN)(-(MON|TUE|WED|THU|FRI|SAT|SUN))?(,(MON|TUE|WED|THU|FRI|SAT|SUN)(-(MON|TUE|WED|THU|FRI|SAT|SUN))?)*$", var.ops_working_hours.days)) &&
+      try(alltrue([
+        for range in split(",", var.ops_working_hours.days) :
+        index(["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"], split("-", range)[0]) <= index(["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"], reverse(split("-", range))[0])
+      ]), false)
+    )
+    error_message = "days lists days by their first three letters, or ranges from an earlier to a later day of the week, such as MON-FRI or MON,WED,FRI."
+  }
+}
+
 variable "desired_counts" {
   description = "Tasks of each service. ops keeps its sessions in memory, so its ALB keeps a browser on one task."
   type = object({

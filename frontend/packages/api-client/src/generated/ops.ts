@@ -558,6 +558,22 @@ export interface components {
             /** Format: uuid */
             id: string;
             displayName: string;
+            workingHours: components["schemas"]["WorkingHours"];
+        };
+        /** @description The window in which operators submit and approve tenant requests and operator changes, from the UI and the CLI alike. Rejecting, cancelling and the break-glass work at any hour */
+        WorkingHours: {
+            /** @description The time zone of the window, such as Europe/Berlin */
+            zone: string;
+            start: string;
+            /** @description Exclusive; `24:00` is midnight at the end of the day */
+            end: string;
+            days: ("MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN")[];
+            openNow: boolean;
+            /**
+             * Format: date-time
+             * @description Null while the window is open
+             */
+            nextOpening: string | null;
         };
         EnrolmentToken: {
             /** @description From the fragment of the mailed link */
@@ -593,6 +609,12 @@ export interface components {
         ReauthenticationRequired: {
             /** @enum {string} */
             error: "reauthentication_required";
+        };
+        OutsideWorkingHoursError: {
+            /** @enum {string} */
+            error: "outside_working_hours";
+            /** Format: date-time */
+            nextOpening: string;
         };
         OperatorChangeError: {
             /** @enum {string} */
@@ -900,6 +922,15 @@ export interface components {
             };
             content?: never;
         };
+        /** @description As `OperatorConflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in the body */
+        OperatorChangeConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OutsideWorkingHoursError"];
+            };
+        };
         /** @description The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid */
         OperatorRuleViolated: {
             headers: {
@@ -922,6 +953,24 @@ export interface components {
                 [name: string]: unknown;
             };
             content?: never;
+        };
+        /** @description As `Conflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in the body */
+        RequestConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OutsideWorkingHoursError"];
+            };
+        };
+        /** @description The working hours of `ops` are closed, so nothing is submitted until they open */
+        OutsideWorkingHours: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OutsideWorkingHoursError"];
+            };
         };
         /** @description The action breaks a domain rule, for example the author approves or rejects their own request, an operator approves twice, the request is decided already, the subdomain is missing, not allowed or taken, the entitlements of a tenant that is neither active nor suspended change, a limit is negative, or a field is invalid */
         RuleViolated: {
@@ -1297,7 +1346,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            409: components["responses"]["OperatorConflict"];
+            409: components["responses"]["OperatorChangeConflict"];
             422: components["responses"]["OperatorChangeRefused"];
         };
     };
@@ -1361,7 +1410,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            409: components["responses"]["OperatorConflict"];
+            409: components["responses"]["OperatorChangeConflict"];
             422: components["responses"]["OperatorChangeRefused"];
         };
     };
@@ -1458,6 +1507,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["OutsideWorkingHours"];
             422: components["responses"]["RuleViolated"];
         };
     };
@@ -1489,7 +1539,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            409: components["responses"]["RequestConflict"];
             422: components["responses"]["RuleViolated"];
         };
     };
@@ -1521,6 +1571,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["OutsideWorkingHours"];
             422: components["responses"]["RuleViolated"];
         };
     };
@@ -1597,7 +1648,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            409: components["responses"]["RequestConflict"];
             422: components["responses"]["RuleViolated"];
         };
     };

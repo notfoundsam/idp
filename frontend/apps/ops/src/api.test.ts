@@ -137,6 +137,8 @@ describe('problems', () => {
     [refused(422), 'tenant', 'not in a state'],
     [refused(422), 'load', 'refused this'],
     [refused(409), 'decide', 'changed this first'],
+    [refused(409, 'outside_working_hours'), 'submit', 'only inside the working hours'],
+    [refused(409, 'outside_working_hours'), 'decide', 'only inside the working hours'],
     [refused(404), 'load', 'no longer exists'],
     [refused(400), 'submit', 'does not take a value'],
     [refused(403, 'reauthentication_required'), 'passkey', 'Log in with your passkey again'],

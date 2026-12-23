@@ -34,6 +34,10 @@ locals {
     TENANTS_BASE_DOMAIN        = var.domain
     OPS_REQUIRED_APPROVALS     = tostring(var.ops_required_approvals)
     OPS_OPERATOR_EMAIL_DOMAINS = local.operator_email_domains
+    OPS_WORKING_HOURS_ZONE     = var.ops_working_hours.zone
+    OPS_WORKING_HOURS_START    = var.ops_working_hours.start
+    OPS_WORKING_HOURS_END      = var.ops_working_hours.end
+    OPS_WORKING_HOURS_DAYS     = var.ops_working_hours.days
   })
 
   migrator_environment = merge(var.services.migrator.environment, local.shared_environment, {

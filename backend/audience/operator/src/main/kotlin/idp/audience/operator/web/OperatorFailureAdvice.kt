@@ -1,8 +1,10 @@
 package idp.audience.operator.web
 
+import idp.audience.operator.application.OutsideWorkingHours
 import idp.operators.application.OperatorEmailDomainRefused
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
+import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
@@ -14,4 +16,10 @@ class OperatorFailureAdvice {
     @ExceptionHandler
     fun emailDomain(failure: OperatorEmailDomainRefused): ResponseEntity<Map<String, String>> =
         ResponseEntity.unprocessableEntity().body(mapOf("error" to "operator_email_domain"))
+
+    @ExceptionHandler
+    fun outsideWorkingHours(failure: OutsideWorkingHours): ResponseEntity<Map<String, String>> =
+        ResponseEntity
+            .status(HttpStatus.CONFLICT)
+            .body(mapOf("error" to "outside_working_hours", "nextOpening" to failure.nextOpening.toString()))
 }

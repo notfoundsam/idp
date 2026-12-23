@@ -1,11 +1,13 @@
 package idp.audience.operator.application.command
 
+import idp.audience.operator.application.WorkingHours
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
 import idp.sharedkernel.domain.DomainRuleViolation
+import java.time.Clock
 import java.util.UUID
 
 class OperatorChangeIncomplete : DomainRuleViolation("An ADD names a display name and an email, a REENROL or a REMOVE an operator")
@@ -30,10 +32,13 @@ data class SubmitOperatorChange(
 class SubmitOperatorChangeHandler(
     private val changes: OperatorChangesService,
     private val operators: OperatorsService,
+    private val hours: WorkingHours,
+    private val clock: Clock,
 ) : MessageHandler<SubmitOperatorChange, UUID> {
     override val messageType = SubmitOperatorChange::class
 
     override fun handle(message: SubmitOperatorChange): UUID {
+        ensureWorkingHours(hours, clock)
         operators.holdCallerSession()
         return when (message.kind) {
             OperatorChangeKind.ADD ->

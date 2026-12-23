@@ -80,6 +80,16 @@ variable "ops_operator_email_domains" {
   type        = list(string)
 }
 
+variable "ops_working_hours" {
+  description = "When operators submit and approve tenant requests and operator changes: the time zone of the operators, required, and the start, the exclusive end and the days, 10:00 to 15:00 from Monday to Friday unless set, such as { zone = \"Europe/Berlin\", start = \"09:00\", end = \"17:00\", days = \"MON-FRI\" }."
+  type = object({
+    zone  = string
+    start = optional(string, "10:00")
+    end   = optional(string, "15:00")
+    days  = optional(string, "MON-FRI")
+  })
+}
+
 variable "desired_counts" {
   description = "Tasks of app, worker and ops. Each one left out keeps the default of modules/app."
   type = object({

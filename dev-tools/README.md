@@ -166,6 +166,8 @@ An operator approves in the UI of `ops`:
 
 The author never approves or rejects their own request or change, and the target of an operator change never decides it either, so each one needs `OPS_REQUIRED_APPROVALS` other operators, 1 locally and `ops_required_approvals` of Terraform in an environment. Locally the second operator of `dev-tools/local-operators.sh` approves from another browser profile, or `approve-local` approves the tenant requests, never an operator change. The API takes the same calls, such as `POST /api/requests/{id}/approve` and `POST /api/operator-changes/{id}/approve`, each `POST` with the `__Host-csrf` cookie echoed in the header `X-CSRF-Token`. `contracts/openapi/ops.yaml` describes every call.
 
+Submitting and approving happen only inside the working hours of `ops`, which `GET /api/session` names, and answer `409` with `outside_working_hours` and the next opening outside them, in the UI and in the CLI alike. Locally they are open all day, every day (`OPS_WORKING_HOURS_*` in `docker-compose.yml`), and in an environment they come from `ops_working_hours` of Terraform.
+
 ## Observability
 
 The services log one JSON object per line, so `docker compose logs app` shows JSON, see [logging.md](../docs/security/logging.md). `app`, `worker` and `ops` send traces, logs and metrics over OTLP only when they get `OTEL_EXPORTER_OTLP_ENDPOINT`, and metrics also need `OTEL_METRICS_EXPORTER=otlp`. Spring Boot maps these OpenTelemetry variables to its own properties. `make up` passes neither, so the services export nothing. Compose passes them on from the shell, so a shell that sets them for something else sends telemetry there.
