@@ -278,6 +278,16 @@ class OpsLoginTest :
                 browser().delete("/api/session").status shouldBe 204
             }
 
+            test("a logout of a session that ended answers the same, and leaves no CSRF token behind") {
+                val operator = signedIn()
+                environment.reenrol(operator.operator)
+
+                operator.delete("/api/session").status shouldBe 204
+
+                operator.cookies[CSRF_COOKIE] shouldBe null
+                operator.signedIn() shouldBe false
+            }
+
             test("refuses a change, a logout and a step-up without the CSRF token") {
                 val operator = signedIn()
                 operator.cookies.remove(CSRF_COOKIE).shouldNotBeNull()

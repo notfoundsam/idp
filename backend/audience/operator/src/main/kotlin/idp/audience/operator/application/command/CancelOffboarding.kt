@@ -1,5 +1,6 @@
 package idp.audience.operator.application.command
 
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -14,8 +15,12 @@ data class CancelOffboarding(
 
 class CancelOffboardingHandler(
     private val tenancy: TenancyService,
+    private val operators: OperatorsService,
 ) : MessageHandler<CancelOffboarding, Unit> {
     override val messageType = CancelOffboarding::class
 
-    override fun handle(message: CancelOffboarding) = tenancy.cancelOffboarding(message.id, operator(), operatorIp())
+    override fun handle(message: CancelOffboarding) {
+        operators.holdCallerSessionUnlessCli()
+        tenancy.cancelOffboarding(message.id, operator(), operatorIp())
+    }
 }

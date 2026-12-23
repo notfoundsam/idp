@@ -1,5 +1,6 @@
 package idp.audience.operator.application.command
 
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -16,8 +17,12 @@ class RejectRequest(
 
 class RejectRequestHandler(
     private val tenancy: TenancyService,
+    private val operators: OperatorsService,
 ) : MessageHandler<RejectRequest, Unit> {
     override val messageType = RejectRequest::class
 
-    override fun handle(message: RejectRequest) = tenancy.rejectRequest(message.id, message.reason, operator(), operatorIp())
+    override fun handle(message: RejectRequest) {
+        operators.holdCallerSession()
+        tenancy.rejectRequest(message.id, message.reason, operator(), operatorIp())
+    }
 }

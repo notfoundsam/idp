@@ -1,5 +1,6 @@
 package idp.audience.operator.application.command
 
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -22,15 +23,18 @@ data class RequestEntitlements(
 
 class RequestEntitlementsHandler(
     private val tenancy: TenancyService,
+    private val operators: OperatorsService,
 ) : MessageHandler<RequestEntitlements, UUID> {
     override val messageType = RequestEntitlements::class
 
-    override fun handle(message: RequestEntitlements): UUID =
-        tenancy.requestEntitlements(
+    override fun handle(message: RequestEntitlements): UUID {
+        operators.holdCallerSessionUnlessCli()
+        return tenancy.requestEntitlements(
             message.tenantId,
             Entitlements(message.plan, message.grants, message.overrides),
             operator(),
             channel(),
             operatorIp(),
         )
+    }
 }

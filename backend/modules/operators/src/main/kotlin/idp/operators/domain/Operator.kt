@@ -56,6 +56,12 @@ internal class Operator(
     /** A session started at [sessionsValidAfter] or before ended when a passkey went or the operator was re-enrolled or removed. */
     fun acceptsSessionFrom(authenticatedAt: Instant): Boolean = status == OperatorStatus.ACTIVE && authenticatedAt > sessionsValidAfter
 
+    /**
+     * An approval counts while the session it was made in could still be live, so one made before a re-enrolment, a removal or a
+     * removed passkey stays void, even once the operator enrols again.
+     */
+    fun countsApprovalAt(approvedAt: Instant): Boolean = acceptsSessionFrom(approvedAt)
+
     override fun toString(): String = "Operator($id, $status)"
 
     companion object {

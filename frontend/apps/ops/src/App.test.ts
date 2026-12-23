@@ -93,7 +93,7 @@ describe('the login', () => {
     setup.answer('getSession', refused(401))
     const wrapper = await mounted(setup)
     expect(wrapper.get('[data-testid="login"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('no passkeys')
+    expect(wrapper.get('[data-testid="no-passkeys"]').text()).toContain('no passkeys')
   })
 
   test('ops out of reach is not taken for a missing session', async () => {
@@ -146,6 +146,12 @@ describe('the enrolment', () => {
     expect(wrapper.get('[data-testid="enrol-problem"]').text()).toContain('no longer works')
     expect(authenticator.asked.create).toEqual([])
     expect(wrapper.find('[data-testid="enrolled"]').exists()).toBe(false)
+  })
+
+  test('a browser without passkeys says so and cannot create one', async () => {
+    const wrapper = await mounted(withEnvironment('staging', null), 'enrol', 'the-token')
+    expect(wrapper.get('[data-testid="no-passkeys"]').text()).toContain('no passkeys')
+    expect(wrapper.get('[data-testid="enrol"]').attributes('disabled')).toBeDefined()
   })
 
   test('a link without its token offers nothing to submit', async () => {

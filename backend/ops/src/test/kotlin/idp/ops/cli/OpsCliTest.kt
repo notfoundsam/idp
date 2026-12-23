@@ -5,7 +5,7 @@ import idp.audience.operator.application.command.ApproveOperatorChange
 import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BreakGlassAddOperator
 import idp.audience.operator.application.command.CancelOperatorChange
-import idp.audience.operator.application.command.OperatorChangeRequest
+import idp.audience.operator.application.command.OperatorChangeKind
 import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestAdminReinvite
@@ -629,8 +629,8 @@ class OpsCliTest :
                 val apiPrincipal = Principal(Actor.Operator(operator.toString()), OperatorSecurityConfig.OPERATOR)
 
                 listOf(
-                    SubmitOperatorChange(OperatorChangeRequest.ADD, "Mallory", "mallory@platform.example"),
-                    SubmitOperatorChange(OperatorChangeRequest.REENROL, operatorId = operator),
+                    SubmitOperatorChange(OperatorChangeKind.ADD, "Mallory", "mallory@platform.example"),
+                    SubmitOperatorChange(OperatorChangeKind.REENROL, operatorId = operator),
                     ApproveOperatorChange(UUID.randomUUID()),
                     RejectOperatorChange(UUID.randomUUID(), "no"),
                     CancelOperatorChange(UUID.randomUUID()),

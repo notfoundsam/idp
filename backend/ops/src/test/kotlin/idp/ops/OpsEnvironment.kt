@@ -13,6 +13,7 @@ import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
+import idp.sharedkernel.testing.awaitLockWaits
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ApplicationContextInitializer
 import org.springframework.context.ConfigurableApplicationContext
@@ -47,7 +48,6 @@ const val CSRF_HEADER = "X-CSRF-Token"
 /** So many approvals that the break-glass always finds too few operators, and adds whoever a test needs. */
 private const val NO_QUORUM = Int.MAX_VALUE - 1
 private const val WAIT_SECONDS = 30L
-private const val POLL_MILLIS = 20L
 
 /** An operator invited as the break-glass would, with the token of the link `worker` would mail. Not a data class: it holds a token. */
 class InvitedOperator(
@@ -171,9 +171,7 @@ class OpsEnvironment {
                 it.executeUpdate()
             }
             val answer = CompletableFuture.supplyAsync(call)
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
-            while (!waitingForLock() && !answer.isDone && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS)
-            val waited = waitingForLock()
+            val waited = sql.awaitLockWaits { answer.isDone }
             held.commit()
             check(waited) { "The call never waited for the row of operator $operator" }
             answer.get(WAIT_SECONDS, TimeUnit.SECONDS)
@@ -202,19 +200,8 @@ class OpsEnvironment {
         count: Int,
         done: () -> Boolean = { false },
     ) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
-        while (lockWaits() < count && !done() && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS)
-        check(lockWaits() >= count || done()) { "Fewer than $count sessions ever waited for a lock" }
+        check(sql.awaitLockWaits(count, done) || done()) { "Fewer than $count sessions ever waited for a lock" }
     }
-
-    private fun waitingForLock(): Boolean = lockWaits() > 0
-
-    private fun lockWaits(): Int =
-        sql.queryForObject(
-            "SELECT count(DISTINCT l.pid) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid " +
-                "WHERE NOT l.granted AND a.datname = current_database()",
-            Int::class.java,
-        ) ?: 0
 
     fun audit(): List<Map<String, Any?>> = sql.queryForList("SELECT * FROM platform.operator_audit ORDER BY occurred_at, id")
 

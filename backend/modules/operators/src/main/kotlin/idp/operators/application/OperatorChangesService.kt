@@ -144,8 +144,8 @@ class OperatorChangesService(
         transaction.execute { dsl ->
             val approver = actingOperator(dsl, actor)
             val change = findChange(dsl, id)
-            val validAfter = operators.sessionsValidAfterOfActive(dsl, change.approvals.map { it.operatorId })
-            val counts = { approval: ChangeApproval -> validAfter[approval.operatorId]?.let(approval.approvedAt::isAfter) == true }
+            val approvers = operators.findAll(dsl, change.approvals.map { it.operatorId })
+            val counts = { approval: ChangeApproval -> approvers[approval.operatorId]?.countsApprovalAt(approval.approvedAt) == true }
             val outcome = change.approve(approver, requiredApprovals, clock.stored(), counts)
             if (outcome.added) changes.addApproval(dsl, change) else changes.saveDecision(dsl, change)
             val details =
@@ -304,6 +304,7 @@ class OperatorChangesService(
         val (operatorId, action) =
             when (change.kind) {
                 OperatorChangeKind.ADD -> {
+                    operators.lockBreakGlass(dsl)
                     val now = clock.stored()
                     val operator =
                         Operator.invited(

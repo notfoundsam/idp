@@ -12,14 +12,14 @@ import java.time.Clock
 
 private val securityEvents = LoggerFactory.getLogger("idp.security")
 
-/** The calls that start a login or an enrolment, which need no session. */
-private val CEREMONY_STARTS = setOf("/api/session/options", "/api/enrolment/options")
+/** The calls that start a login or an enrolment, and the logout, which need no session. */
+private val WITHOUT_SESSION = setOf("POST /api/session/options", "POST /api/enrolment/options", "DELETE /api/session")
 
 /**
  * Hands the operator of a live session to the bus. Every request asks the operator's row, so a session ends at once when its operator
  * is removed, re-enrolled or loses a passkey, and at its absolute end. Such a session is dropped with 401, and the client logs in again.
- * A page outside the API and the start of a login or an enrolment go on without it instead, so the browser gets the login or the
- * options at the first try.
+ * A page outside the API, the start of a login or an enrolment and the logout go on without it instead, so the browser gets the
+ * login or the options at the first try, and a logout answers as it does without a session.
  */
 class OperatorPrincipalFilter(
     private val operators: OperatorsService,
@@ -38,7 +38,7 @@ class OperatorPrincipalFilter(
                 securityEvents.info("event=ops.session_ended operator={}", authentication.operatorId)
                 SecurityContextHolder.clearContext()
                 request.getSession(false)?.invalidate()
-                if (request.requestURI.startsWith("/api/") && !startsCeremony(request)) {
+                if (request.requestURI.startsWith("/api/") && !needsNoSession(request)) {
                     response.status = HttpServletResponse.SC_UNAUTHORIZED
                 } else {
                     chain.doFilter(request, response)
@@ -47,7 +47,7 @@ class OperatorPrincipalFilter(
         }
     }
 
-    private fun startsCeremony(request: HttpServletRequest): Boolean = request.method == "POST" && request.requestURI in CEREMONY_STARTS
+    private fun needsNoSession(request: HttpServletRequest): Boolean = "${request.method} ${request.requestURI}" in WITHOUT_SESSION
 
     private fun live(authentication: OperatorAuthentication): Boolean =
         clock.instant().isBefore(authentication.expiresAt) &&

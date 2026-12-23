@@ -1,5 +1,6 @@
 package idp.audience.operator.application.command
 
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -17,9 +18,12 @@ class RequestAdminReinvite(
 /** Its approval leaves a sealed address for `worker`, which alone can reach the tenant. See `docs/security/tenant-admin-recovery-runbook.md`. */
 class RequestAdminReinviteHandler(
     private val tenancy: TenancyService,
+    private val operators: OperatorsService,
 ) : MessageHandler<RequestAdminReinvite, UUID> {
     override val messageType = RequestAdminReinvite::class
 
-    override fun handle(message: RequestAdminReinvite): UUID =
-        tenancy.requestReinvite(message.tenantId, message.contact, operator(), channel(), operatorIp())
+    override fun handle(message: RequestAdminReinvite): UUID {
+        operators.holdCallerSessionUnlessCli()
+        return tenancy.requestReinvite(message.tenantId, message.contact, operator(), channel(), operatorIp())
+    }
 }

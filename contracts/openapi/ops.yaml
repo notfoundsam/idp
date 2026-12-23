@@ -73,12 +73,10 @@ paths:
     delete:
       operationId: logout
       summary: End the session
-      description: Answers the same without a session.
+      description: Answers the same without a session, or with one that ended.
       responses:
         "204":
           description: Logged out
-        "401":
-          $ref: "#/components/responses/SessionEnded"
         "403":
           $ref: "#/components/responses/Forbidden"
   /api/enrolment/options:
@@ -244,13 +242,13 @@ paths:
   /api/operator-changes:
     get:
       operationId: listOperatorChanges
-      summary: List the newest 100 operator changes, of one status or of all
+      summary: List every waiting operator change and the newest 100 decided ones, of one status or of all
       parameters:
         - name: status
           in: query
           required: false
           schema:
-            $ref: "#/components/schemas/RequestStatus"
+            $ref: "#/components/schemas/OperatorChangeStatus"
       responses:
         "200":
           description: The changes, newest first
@@ -283,7 +281,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RequestCreated"
+                $ref: "#/components/schemas/OperatorChangeCreated"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -989,9 +987,20 @@ components:
           type: [string, "null"]
           format: uuid
           description: Required for `REENROL` and `REMOVE`
+    OperatorChangeCreated:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
     OperatorChangeKind:
       type: string
       enum: [ADD, REENROL, REMOVE]
+    OperatorChangeStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, CANCELLED]
     OperatorChangeList:
       type: object
       additionalProperties: false
@@ -1029,7 +1038,7 @@ components:
         kind:
           $ref: "#/components/schemas/OperatorChangeKind"
         status:
-          $ref: "#/components/schemas/RequestStatus"
+          $ref: "#/components/schemas/OperatorChangeStatus"
         author:
           type: string
           format: uuid

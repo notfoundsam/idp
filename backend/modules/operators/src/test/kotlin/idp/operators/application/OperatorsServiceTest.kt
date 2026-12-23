@@ -25,6 +25,7 @@ import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.tenant.PlatformTransaction
+import idp.sharedkernel.testing.LOCK_WAIT_SECONDS
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
 import io.kotest.assertions.throwables.shouldThrow
@@ -436,6 +437,21 @@ class OperatorsServiceTest :
                     shouldThrow<EnrolmentNotValid> { ops.enrol(token, Device().attestation(options), options.challenge, HOST) }
 
                     passkeyCount(id) shouldBe 0
+                }
+            }
+
+            test("refuses a token of an earlier invitation that a re-enrolment left behind, while one of the new invitation enrols") {
+                Accounts().run {
+                    val id = invite()
+                    val earlier = token(id)
+                    val options = ops.enrolmentOptions(earlier)
+                    sql.update("UPDATE platform.operators SET invited_until = invited_until + interval '1 minute' WHERE id = ?", id)
+
+                    shouldThrow<EnrolmentNotValid> { ops.enrolmentOptions(earlier) }
+                    shouldThrow<EnrolmentNotValid> { ops.enrol(earlier, Device().attestation(options), options.challenge, HOST) }
+
+                    status(id) shouldBe "INVITED"
+                    enrol(token(id), Device()) shouldBe id
                 }
             }
 

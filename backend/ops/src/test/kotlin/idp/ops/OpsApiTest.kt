@@ -96,6 +96,12 @@ class OpsApiTest :
 
         fun names(node: JsonNode) = node.values().map { it.asString() }
 
+        fun submitChange(client: OpsClient): String {
+            val name = "ida-${UUID.randomUUID()}"
+            val body = """{"kind":"ADD","displayName":"$name","email":"$name@platform.example"}"""
+            return idOf(client.post("/api/operator-changes", body)).toString()
+        }
+
         fun tenantCount() = sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java)
 
         context("tenant requests") {
@@ -610,6 +616,58 @@ class OpsApiTest :
                     .get("approvals")
                     .isEmpty shouldBe true
                 first.post("/api/requests/$id/approve").status shouldBe 204
+            }
+        }
+
+        context("a session that ends while a write waits for the row of its operator") {
+            val tenant = activeTenant()
+            val writes: Map<String, (OpsClient) -> () -> OpsResponse> =
+                mapOf(
+                    "a tenant request" to { client ->
+                        { client.post("/api/requests/tenants", """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE"}""") }
+                    },
+                    "an entitlements request" to { client -> { requestEntitlements(tenant, """{"plan":"HUB"}""", client) } },
+                    "a re-invite request" to { client ->
+                        { client.post("/api/tenants/$tenant/requests/admin-reinvite", """{"contact":"$CONTACT"}""") }
+                    },
+                    "a rejection of a request" to { client ->
+                        val id = api.submit()
+                        val reject: () -> OpsResponse = { client.post("/api/requests/$id/reject", """{"reason":"no"}""") }
+                        reject
+                    },
+                    "a cancellation of a request" to { client ->
+                        val id = client.submit()
+                        val cancel: () -> OpsResponse = { client.post("/api/requests/$id/cancel") }
+                        cancel
+                    },
+                    "a suspension" to { client -> { client.post("/api/tenants/$tenant/suspend") } },
+                    "a resumption" to { client -> { client.post("/api/tenants/$tenant/resume") } },
+                    "an offboarding" to { client -> { client.post("/api/tenants/$tenant/offboarding") } },
+                    "a cancelled offboarding" to { client -> { client.delete("/api/tenants/$tenant/offboarding") } },
+                    "an operator change" to { client ->
+                        { client.post("/api/operator-changes", """{"kind":"ADD","displayName":"Ivo","email":"ivo@platform.example"}""") }
+                    },
+                    "a rejection of an operator change" to { client ->
+                        val id = submitChange(api)
+                        val reject: () -> OpsResponse = { client.post("/api/operator-changes/$id/reject", """{"reason":"no"}""") }
+                        reject
+                    },
+                    "a cancellation of an operator change" to { client ->
+                        val id = submitChange(client)
+                        val cancel: () -> OpsResponse = { client.post("/api/operator-changes/$id/cancel") }
+                        cancel
+                    },
+                )
+
+            writes.forEach { (write, prepared) ->
+                test("$write answers 401") {
+                    val leaving = environment.signedIn(port)
+                    val call = prepared(leaving)
+
+                    environment.whileSessionsEnd(leaving.operator, call).status shouldBe 401
+
+                    statusOf(tenant) shouldBe TenantStatus.ACTIVE.name
+                }
             }
         }
 

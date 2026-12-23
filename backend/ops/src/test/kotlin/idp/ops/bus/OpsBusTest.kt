@@ -8,7 +8,7 @@ import idp.audience.operator.application.command.BeginPasskeyAddition
 import idp.audience.operator.application.command.BreakGlassAddOperator
 import idp.audience.operator.application.command.BreakGlassReenrolOperator
 import idp.audience.operator.application.command.CancelOperatorChange
-import idp.audience.operator.application.command.OperatorChangeRequest
+import idp.audience.operator.application.command.OperatorChangeKind
 import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RemovePasskey
@@ -191,7 +191,7 @@ class OpsBusTest :
             val unknown = UUID.randomUUID()
 
             listOf(
-                SubmitOperatorChange(OperatorChangeRequest.ADD, "Mallory", "mallory@platform.example"),
+                SubmitOperatorChange(OperatorChangeKind.ADD, "Mallory", "mallory@platform.example"),
                 CancelOperatorChange(unknown),
                 ApproveOperatorChange(unknown),
                 RejectOperatorChange(unknown, "no"),

@@ -47,7 +47,7 @@ class LocalApprover(
 
     private fun approve(request: TenantRequestView): Boolean =
         try {
-            tenancy.approveRequest(request.id, LOCAL_APPROVER, LOCAL_REQUIRED_APPROVALS)
+            tenancy.approveRequest(request.id, LOCAL_APPROVER, LOCAL_REQUIRED_APPROVALS, counts = EVERY_APPROVAL_COUNTS)
             out.println("approved ${request.kind} ${request.id}")
             true
         } catch (failure: RuntimeException) {

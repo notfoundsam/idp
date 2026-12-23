@@ -66,6 +66,17 @@ class OperatorTest :
             }
         }
 
+        context("an approval") {
+            test("counts while its operator is active and made it after its sessions last ended") {
+                val operator = invited().with(OperatorStatus.ACTIVE)
+
+                operator.countsApprovalAt(NOW.plusMillis(1)) shouldBe true
+                operator.countsApprovalAt(NOW) shouldBe false
+                invited().countsApprovalAt(NOW.plusSeconds(1)) shouldBe false
+                invited().with(OperatorStatus.REMOVED).countsApprovalAt(NOW.plusSeconds(1)) shouldBe false
+            }
+        }
+
         context("a display name") {
             test("is trimmed and may use any script") {
                 Operator.displayName("  Ada Lovelace ") shouldBe "Ada Lovelace"

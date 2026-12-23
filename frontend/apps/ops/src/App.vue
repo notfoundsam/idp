@@ -34,13 +34,13 @@ async function loadSession() {
   }
 }
 
-/** The session ends on the server whatever the answer, and a session that ended already answers the same. */
+/** The session ends on the server, and one that ended already answers the same. */
 async function logOut() {
   leaving.value = true
   try {
     await props.ops.client.logout()
   } catch {
-    // A session that ended answers 401, which leaves the operator logged out as well.
+    // ops out of reach leaves the operator logged out on this page all the same.
   } finally {
     leaving.value = false
     state.value = { phase: 'signed-out' }
@@ -84,7 +84,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  min-height: 44px;
+  min-height: var(--target-min);
   padding: var(--space-2) var(--space-4);
   background: var(--color-text);
   color: var(--color-surface);

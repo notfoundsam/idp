@@ -7,7 +7,7 @@ import { problemOf } from '../api'
 import DecisionPanel from '../components/DecisionPanel.vue'
 import EntitlementsTable from '../components/EntitlementsTable.vue'
 import { useOps } from '../context'
-import { approvalsOf, requestKindOf, statusVariant, timeOf, whoOf } from '../format'
+import { approvalsOf, requestKindOf, requestSubjectOf, statusVariant, timeOf, whoOf } from '../format'
 
 const props = defineProps<{ id: string }>()
 const { ops } = useOps()
@@ -51,7 +51,7 @@ onMounted(load)
   <Banner v-if="problem" variant="danger" data-testid="request-problem">{{ problem }}</Banner>
   <p v-else-if="request === null" class="muted">Loading…</p>
   <template v-else>
-    <PageHeader :title="`${requestKindOf(request.kind)}: ${request.companyName ?? request.subdomain ?? request.tenantId ?? ''}`">
+    <PageHeader :title="`${requestKindOf(request.kind)}: ${requestSubjectOf(request)}`">
       <template #meta>
         <Badge :variant="statusVariant(request.status)" data-testid="request-status">{{ request.status }}</Badge>
       </template>

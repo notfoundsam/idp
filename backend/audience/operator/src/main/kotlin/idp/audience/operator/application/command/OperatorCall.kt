@@ -16,13 +16,18 @@ internal fun operator(): Actor.Operator = checkNotNull(SecurityContext.currentOr
 internal fun operatorId(): UUID = UUID.fromString(operator().name)
 
 /**
- * For an approval or a change of the caller's own passkeys: the session must still be live inside the command's transaction, which
- * then holds the operator's row, since the check before the command ran in a transaction of its own. A session that ended meanwhile
- * is refused as if it had no principal. A command that changes the operator's row holds it [exclusive]ly.
+ * For every write of a session: the session must still be live inside the command's transaction, which then holds the operator's
+ * row, since the check before the command ran in a transaction of its own. A session that ended meanwhile is refused as if it had no
+ * principal. A command that changes the operator's row holds it [exclusive]ly.
  */
 internal fun OperatorsService.holdCallerSession(exclusive: Boolean = false) {
     val validFrom = checkNotNull(checkNotNull(SecurityContext.currentOrNull()).validFrom)
     if (!holdSession(operatorId(), validFrom, exclusive)) throw AccessDeniedException(authenticated = false)
+}
+
+/** As [holdCallerSession] for a session of `ops`. A run of the CLI has no session: IAM let it start, and nothing ends it meanwhile. */
+internal fun OperatorsService.holdCallerSessionUnlessCli() {
+    if (channel() == RequestChannel.API) holdCallerSession()
 }
 
 /** Empty in the CLI, which has no request. */

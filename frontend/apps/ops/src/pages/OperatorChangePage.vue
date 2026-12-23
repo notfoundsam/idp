@@ -6,7 +6,7 @@ import { RouterLink } from 'vue-router'
 import { problemOf } from '../api'
 import DecisionPanel from '../components/DecisionPanel.vue'
 import { useOps } from '../context'
-import { approvalsOf, changeKindOf, statusVariant, timeOf, whoOf } from '../format'
+import { approvalsOf, changeKindOf, changeSubjectOf, statusVariant, timeOf, whoOf } from '../format'
 
 const props = defineProps<{ id: string }>()
 const { ops } = useOps()
@@ -30,7 +30,7 @@ onMounted(load)
   <Banner v-if="problem" variant="danger" data-testid="change-problem">{{ problem }}</Banner>
   <p v-else-if="change === null" class="muted">Loading…</p>
   <template v-else>
-    <PageHeader :title="`${changeKindOf(change.kind)}: ${change.operatorName ?? change.displayName ?? change.operatorId ?? ''}`">
+    <PageHeader :title="`${changeKindOf(change.kind)}: ${changeSubjectOf(change)}`">
       <template #meta>
         <Badge :variant="statusVariant(change.status)" data-testid="change-status">{{ change.status }}</Badge>
       </template>

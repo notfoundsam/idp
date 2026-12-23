@@ -3,6 +3,7 @@ import type { OpsPasskey } from '@idp/api-client'
 import { Badge, Banner, Button, ConfirmDialog, DataList, Field, PageHeader, Section, type DataColumn } from '@idp/ui'
 import { onMounted, ref } from 'vue'
 import { problemOf } from '../api'
+import PasskeysUnsupportedBanner from '../components/PasskeysUnsupportedBanner.vue'
 import { useOps } from '../context'
 import { timeOf } from '../format'
 
@@ -84,7 +85,7 @@ onMounted(load)
   </Section>
   <Section title="Add a passkey" description="You confirm with a passkey you hold first, then create the new one.">
     <form class="form" @submit.prevent="add">
-      <Banner v-if="!ops.supportsPasskeys" variant="danger">This browser has no passkeys. Use a browser that supports them.</Banner>
+      <PasskeysUnsupportedBanner v-if="!ops.supportsPasskeys" />
       <Banner v-if="addProblem" variant="danger" data-testid="add-passkey-problem">{{ addProblem }}</Banner>
       <Banner v-if="added" variant="success" data-testid="passkey-added">The passkey is added.</Banner>
       <Field id="passkey-label" v-model="label" label="Name of the passkey" hint="Optional, such as the device it lives on" maxlength="80" autocomplete="off" />

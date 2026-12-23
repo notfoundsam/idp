@@ -88,17 +88,22 @@ class LoggedInOperator(
     val authenticatedAt: Instant,
 )
 
-/** The address is shown in full, as in [OperatorChangeView]. An approval made until [sessionsValidAfter] no longer counts. */
-class OperatorView(
-    val id: UUID,
-    val displayName: String,
-    val email: String,
-    val status: String,
-    val invitedUntil: Instant?,
-    val addedVia: String,
-    val createdAt: Instant,
-    val sessionsValidAfter: Instant,
-)
+/** The address is shown in full, as in [OperatorChangeView]. */
+class OperatorView internal constructor(
+    private val operator: Operator,
+) {
+    val id: UUID = operator.id
+    val displayName: String = operator.displayName
+    val email: String = operator.email
+    val status: String = operator.status.name
+    val invitedUntil: Instant? = operator.invitedUntil
+    val addedVia: String = operator.addedVia.name
+    val createdAt: Instant = operator.createdAt
+    val removed: Boolean = operator.status == OperatorStatus.REMOVED
+
+    /** Whether this operator's approval made at [approvedAt] still counts, by the rule an operator change counts it by. */
+    fun countsApprovalAt(approvedAt: Instant): Boolean = operator.countsApprovalAt(approvedAt)
+}
 
 class OperatorPasskeyView(
     val id: UUID,
@@ -137,7 +142,8 @@ class OperatorsService(
 
     /**
      * For `worker`, inside the transaction that mails the link, so a failed send leaves no token behind. Null unless the operator is
-     * invited and the invitation runs. Each call issues another token until the invitation ends: enrolling spends them all.
+     * invited and the invitation runs. Each call issues another token until the invitation ends: enrolling spends them all. A token
+     * holds the end of its invitation and opens no later one.
      */
     fun issueEnrolment(operatorId: UUID): IssuedEnrolment? =
         transaction.execute { dsl ->
@@ -155,9 +161,10 @@ class OperatorsService(
     ): OperatorRegistrationOptions =
         transaction.execute { dsl ->
             val now = clock.stored()
-            val owner = enrolments.ownerOf(dsl, hash(token), now) ?: refuseEnrolment(null, Refusal.INVALID_LINK, ip)
+            val found = enrolments.find(dsl, hash(token), now) ?: refuseEnrolment(null, Refusal.INVALID_LINK, ip)
             val operator =
-                operators.find(dsl, owner)?.takeIf { it.hasLiveInvitation(now) } ?: refuseEnrolment(owner, Refusal.INVALID_LINK, ip)
+                operators.find(dsl, found.operatorId)?.takeIf { it.hasLiveInvitation(now) && it.invitedUntil == found.invitedUntil }
+                    ?: refuseEnrolment(found.operatorId, Refusal.INVALID_LINK, ip)
             registrationOptions(operator, excludeCredentials = emptyList())
         }
 
@@ -177,8 +184,9 @@ class OperatorsService(
         val checkedLabel = label?.let(Operator::label)
         return transaction.execute { dsl ->
             val now = clock.stored()
-            val operatorId = enrolments.consume(dsl, hash(token), now) ?: refuseEnrolment(null, Refusal.INVALID_LINK, ip)
-            if (!operators.activate(dsl, operatorId, now)) refuseEnrolment(operatorId, Refusal.INVALID_LINK, ip)
+            val spent = enrolments.consume(dsl, hash(token), now) ?: refuseEnrolment(null, Refusal.INVALID_LINK, ip)
+            val operatorId = spent.operatorId
+            if (!operators.activate(dsl, operatorId, spent.invitedUntil, now)) refuseEnrolment(operatorId, Refusal.INVALID_LINK, ip)
             if (verified == null) refuseEnrolment(operatorId, Refusal.INVALID_PASSKEY, ip)
             enrolments.deleteOf(dsl, operatorId)
             val passkey = store(dsl, operatorId, verified, checkedLabel, now) ?: refuseEnrolment(operatorId, Refusal.INVALID_PASSKEY, ip)
@@ -251,18 +259,7 @@ class OperatorsService(
     /** Every operator, removed ones included, the oldest first. */
     fun operators(): List<OperatorView> =
         transaction.execute { dsl ->
-            operators.list(dsl).map {
-                OperatorView(
-                    it.id,
-                    it.displayName,
-                    it.email,
-                    it.status.name,
-                    it.invitedUntil,
-                    it.addedVia.name,
-                    it.createdAt,
-                    it.sessionsValidAfter,
-                )
-            }
+            operators.list(dsl).map(::OperatorView)
         }
 
     /** The oldest first. */

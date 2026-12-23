@@ -65,9 +65,12 @@ import org.springframework.mail.javamail.JavaMailSenderImpl
 import java.net.URI
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.listDirectoryEntries
+
+private val ALL: (String, Instant) -> Boolean = { _, _ -> true }
 
 private const val BASE_DOMAIN = "idp.test"
 private const val CONTACT = "admin@acme.example"
@@ -153,7 +156,7 @@ private class Provisioning {
     fun approved(subdomain: String = "acme"): UUID {
         val target = Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN))
         val request = ops.submitCreation(TenantCreation("Acme", null, subdomain, CONTACT, target), OPERATOR, RequestChannel.API)
-        ops.approveRequest(request, APPROVER, 1)
+        ops.approveRequest(request, APPROVER, 1, counts = ALL)
         return ops
             .request(request)
             .shouldNotBeNull()

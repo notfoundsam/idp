@@ -1,5 +1,6 @@
 package idp.operators.application
 
+import idp.operators.adapters.persistence.BREAK_GLASS_LOCK
 import idp.operators.adapters.persistence.Operators
 import idp.operators.domain.AddedVia
 import idp.operators.domain.ForbiddenOperatorChange
@@ -18,6 +19,7 @@ import idp.sharedkernel.persistence.VersionConflictException
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
+import idp.sharedkernel.testing.awaitLockWaits
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -811,6 +813,28 @@ class OperatorChangesTest :
                 Board().run {
                     shouldThrow<InvalidOperator> { changes.breakGlassAdd("ada", "no address", CLI, requiredApprovals = 1) }
                     shouldThrow<IllegalArgumentException> { changes.breakGlassAdd("ada", "ada@ops.test", CLI, requiredApprovals = 0) }
+                }
+            }
+
+            test("an approved addition waits for a run in progress, so of the two the later one counts the other") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val id = changes.submitAdd("Grace", "grace@ops.test", author.actor)
+
+                    database.owner().connection.use { run ->
+                        run.autoCommit = false
+                        run.prepareStatement("SELECT pg_advisory_xact_lock(?)").use {
+                            it.setLong(1, BREAK_GLASS_LOCK)
+                            it.execute()
+                        }
+                        val approval = CompletableFuture.supplyAsync { changes.approveChange(id, approver.actor, requiredApprovals = 1) }
+                        val waited = sql.awaitLockWaits { approval.isDone }
+                        run.commit()
+                        approval.get(WAIT_SECONDS, TimeUnit.SECONDS)
+
+                        waited shouldBe true
+                    }
+                    operatorByEmail("grace@ops.test")["status"] shouldBe "INVITED"
                 }
             }
 

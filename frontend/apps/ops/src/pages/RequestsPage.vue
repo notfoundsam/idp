@@ -5,14 +5,12 @@ import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { problemOf } from '../api'
 import { useOps } from '../context'
-import { approvalsOf, pendingFirst, requestKindOf, statusVariant, timeOf, whoOf } from '../format'
+import { approvalsOf, pendingFirst, requestKindOf, requestSubjectOf, statusVariant, timeOf, whoOf } from '../format'
 
 const { ops } = useOps()
 
 const requests = ref<OpsRequest[] | null>(null)
 const problem = ref<string | null>(null)
-
-const subjectOf = (request: OpsRequest) => request.companyName ?? request.subdomain ?? request.tenantId ?? '—'
 
 const columns: DataColumn<OpsRequest>[] = [
   { key: 'status', label: 'Status' },
@@ -55,7 +53,7 @@ onMounted(async () => {
       <Badge :variant="statusVariant(row.status)">{{ row.status }}</Badge>
     </template>
     <template #cell-subject="{ row }">
-      <RouterLink :to="{ name: 'request', params: { id: row.id } }" data-testid="request-link">{{ subjectOf(row) }}</RouterLink>
+      <RouterLink :to="{ name: 'request', params: { id: row.id } }" data-testid="request-link">{{ requestSubjectOf(row) }}</RouterLink>
     </template>
   </DataList>
 </template>

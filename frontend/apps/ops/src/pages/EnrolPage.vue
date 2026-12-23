@@ -2,6 +2,7 @@
 import { Banner, Button, Field } from '@idp/ui'
 import { ref } from 'vue'
 import { problemOf, type Ops } from '../api'
+import PasskeysUnsupportedBanner from '../components/PasskeysUnsupportedBanner.vue'
 
 const props = defineProps<{ ops: Ops; token: string | null }>()
 
@@ -37,7 +38,7 @@ async function enrol() {
     </template>
     <form v-else class="card__form" @submit.prevent="enrol">
       <p class="card__text">The passkey you create here is the only way to log in to ops. The link works once.</p>
-      <Banner v-if="!ops.supportsPasskeys" variant="danger">This browser has no passkeys. Use a browser that supports them.</Banner>
+      <PasskeysUnsupportedBanner v-if="!ops.supportsPasskeys" />
       <Banner v-if="problem" variant="danger" data-testid="enrol-problem">{{ problem }}</Banner>
       <Field id="label" v-model="label" label="Name of the passkey" hint="Optional, such as the device it lives on" maxlength="80" autocomplete="off" />
       <Button type="submit" variant="primary" block :loading="busy" :disabled="!ops.supportsPasskeys" data-testid="enrol">

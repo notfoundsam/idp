@@ -64,6 +64,7 @@ How the project tests its code and with which tools. A change that adds a tool o
 - **ArchUnit** for architecture rules.
 - **OpenTelemetry SDK testing** for `InMemorySpanExporter` and `InMemoryLogRecordExporter`.
 - **`ConsoleCapture`** in the `shared-kernel` test fixtures: copies `System.out` while open, which holds the JSON lines exactly as they leave the service.
+- **`awaitLockWaits`** in the `shared-kernel` test fixtures: polls `pg_locks` until sessions of the database wait for a lock, so a race test holds a row or an advisory lock in a transaction of its own and proves that a call waits for it.
 - **k6** in the `grafana/k6` image under the compose profile `load`, run by `make load SCENARIO=<name>`. Its metrics go to LGTM over OTLP with the tag `testid`, and the IdP overview dashboard shows them.
 - **spring-test** only for its servlet mocks, `MockHttpServletRequest` and `MockFilterChain`.
 - **`OtlpMetricsReceiver`** in the `shared-kernel` test fixtures: the metrics endpoint of a collector on the host, which parses each export with `opentelemetry-proto`. Its `arguments` point a service at it and export every second, so a test sees each metric in the shape it leaves the service, such as the exponential histogram of `http.server.requests`.

@@ -5,7 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { problemOf } from '../api'
 import { useOps } from '../context'
-import { approvalsOf, changeKindOf, pendingFirst, statusVariant, timeOf, whoOf } from '../format'
+import { approvalsOf, changeKindOf, changeSubjectOf, pendingFirst, statusVariant, timeOf, whoOf } from '../format'
 
 const { ops, session } = useOps()
 const router = useRouter()
@@ -27,8 +27,6 @@ const operatorColumns: DataColumn<OpsOperator>[] = [
   { key: 'invited', label: 'Invited until', value: (it) => (it.status === 'INVITED' ? timeOf(it.invitedUntil) : '—') },
   { key: 'created', label: 'Since', value: (it) => timeOf(it.createdAt) },
 ]
-
-const subjectOf = (change: OpsOperatorChange) => change.operatorName ?? change.displayName ?? change.operatorId ?? '—'
 
 const changeColumns: DataColumn<OpsOperatorChange>[] = [
   { key: 'status', label: 'Status' },
@@ -139,7 +137,7 @@ onMounted(load)
         </template>
       </DataList>
     </Section>
-    <Section title="Operator changes" description="The newest 100, waiting ones first.">
+    <Section title="Operator changes" description="Every waiting change first, then the newest decided ones.">
       <DataList
         label="Operator changes"
         :columns="changeColumns"
@@ -154,7 +152,7 @@ onMounted(load)
           <Badge :variant="statusVariant(row.status)">{{ row.status }}</Badge>
         </template>
         <template #cell-subject="{ row }">
-          <RouterLink :to="{ name: 'operator-change', params: { id: row.id } }" data-testid="change-link">{{ subjectOf(row) }}</RouterLink>
+          <RouterLink :to="{ name: 'operator-change', params: { id: row.id } }" data-testid="change-link">{{ changeSubjectOf(row) }}</RouterLink>
         </template>
       </DataList>
     </Section>

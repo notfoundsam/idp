@@ -73,8 +73,8 @@ internal class OperatorChanges {
     }
 
     /**
-     * Stores the change's newest approval, in place of a void earlier one by the same operator. The version moves first, so of two operators approving at once the second fails before its
-     * approval is stored.
+     * Stores the change's newest approval, in place of a void earlier one by the same operator. The version moves first, so of two
+     * operators approving at once the second fails before its approval is stored.
      */
     fun addApproval(
         dsl: DSLContext,

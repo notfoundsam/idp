@@ -22,6 +22,8 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
+private val ALL: (String, Instant) -> Boolean = { _, _ -> true }
+
 private const val CONTACT = "admin@acme.example"
 private val AUTHOR = Actor.Operator("alice")
 
@@ -54,7 +56,7 @@ class LocalApproverTest :
 
         fun activeTenant(): UUID {
             val request = requestCreation()
-            ops.approveRequest(request, Actor.Operator("bob"), 1)
+            ops.approveRequest(request, Actor.Operator("bob"), 1, counts = ALL)
             val tenant = jdbc.queryForObject("SELECT tenant_id FROM platform.tenant_requests WHERE id = ?", UUID::class.java, request)!!
             jdbc.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
             return tenant

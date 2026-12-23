@@ -145,8 +145,8 @@ internal fun OperatorRegistrationOptions.response(rpId: String) =
 private fun LoggedInOperator.response() = SessionResponse(id, displayName)
 
 /**
- * Login and enrolment are the only writes that need no session. The relying party is the host the request came to, which
- * `OpsHostFilter` has already held to the host of `ops`.
+ * Login, enrolment and logout need no session, and the options of a login or an enrolment open one to keep the challenge in. The
+ * relying party is the host the request came to, which `OpsHostFilter` has already held to the host of `ops`.
  */
 @RestController
 @RequestMapping("/api")

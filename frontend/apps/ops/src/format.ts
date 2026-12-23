@@ -1,4 +1,4 @@
-import type { OpsFeature, OpsOperatorChange, OpsPlan, OpsRequest, OpsRequestStatus } from '@idp/api-client'
+import type { OpsFeature, OpsOperatorChange, OpsOperatorChangeStatus, OpsPlan, OpsRequest, OpsRequestStatus } from '@idp/api-client'
 import type { BadgeVariant } from '@idp/ui'
 
 /** Operators work across time zones, so every time reads in UTC and says so. */
@@ -24,7 +24,7 @@ const STATUS_VARIANTS = new Map<string, BadgeVariant>([
 export const statusVariant = (status: string): BadgeVariant => STATUS_VARIANTS.get(status) ?? 'accent'
 
 /** Waiting ones first, so they are what an approver sees; within a status the list keeps the newest first, as the API answers. */
-export function pendingFirst<T extends { status: OpsRequestStatus }>(items: readonly T[]): T[] {
+export function pendingFirst<T extends { status: OpsRequestStatus | OpsOperatorChangeStatus }>(items: readonly T[]): T[] {
   return [...items].sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING'))
 }
 
@@ -43,6 +43,12 @@ const CHANGE_KINDS = new Map<OpsOperatorChange['kind'], string>([
 ])
 
 export const changeKindOf = (kind: OpsOperatorChange['kind']) => CHANGE_KINDS.get(kind) ?? kind
+
+/** Whom a request is about: the tenant it creates or changes. */
+export const requestSubjectOf = (request: OpsRequest) => request.companyName ?? request.subdomain ?? request.tenantId ?? '—'
+
+/** Whom a change is about: the operator it targets, or the name it adds. */
+export const changeSubjectOf = (change: OpsOperatorChange) => change.operatorName ?? change.displayName ?? change.operatorId ?? '—'
 
 /** Who submitted or decided: the name of an operator, or the IAM name of a run of the CLI, which has none. */
 export const whoOf = (id: string | null, name: string | null) => name ?? id ?? '—'

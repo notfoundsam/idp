@@ -215,7 +215,7 @@ class TenancyService(
         actor: Actor.Operator,
         requiredApprovals: Int,
         ip: String? = null,
-        counts: (String, Instant) -> Boolean = { _, _ -> true },
+        counts: (String, Instant) -> Boolean,
     ) {
         transaction.execute { dsl ->
             val request = findRequest(dsl, id)

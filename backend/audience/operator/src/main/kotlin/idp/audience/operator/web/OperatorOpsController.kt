@@ -4,7 +4,7 @@ import idp.audience.operator.application.command.AddPasskey
 import idp.audience.operator.application.command.ApproveOperatorChange
 import idp.audience.operator.application.command.BeginPasskeyAddition
 import idp.audience.operator.application.command.CancelOperatorChange
-import idp.audience.operator.application.command.OperatorChangeRequest
+import idp.audience.operator.application.command.OperatorChangeKind
 import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RemovePasskey
 import idp.audience.operator.application.command.SubmitOperatorChange
@@ -39,7 +39,7 @@ class PasskeyAttestationBody(
 )
 
 data class OperatorChangeBody(
-    val kind: OperatorChangeRequest,
+    val kind: OperatorChangeKind,
     val displayName: String? = null,
     val email: String? = null,
     val operatorId: UUID? = null,
@@ -55,6 +55,10 @@ data class PasskeyListResponse(
 )
 
 data class PasskeyCreatedResponse(
+    val id: UUID,
+)
+
+data class OperatorChangeCreatedResponse(
     val id: UUID,
 )
 
@@ -120,7 +124,7 @@ class OperatorOpsController(
     @ResponseStatus(HttpStatus.CREATED)
     fun submit(
         @RequestBody body: OperatorChangeBody,
-    ) = RequestCreatedResponse(commands.dispatch(SubmitOperatorChange(body.kind, body.displayName, body.email, body.operatorId)))
+    ) = OperatorChangeCreatedResponse(commands.dispatch(SubmitOperatorChange(body.kind, body.displayName, body.email, body.operatorId)))
 
     @GetMapping("/operator-changes/{id}")
     fun change(

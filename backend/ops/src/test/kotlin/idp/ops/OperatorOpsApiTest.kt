@@ -1,7 +1,7 @@
 package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
-import idp.audience.operator.application.command.OperatorChangeRequest
+import idp.audience.operator.application.command.OperatorChangeKind
 import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.SubmitOperatorChange
 import idp.audience.operator.application.query.ListOperators
@@ -555,7 +555,7 @@ class OperatorOpsApiTest :
             test("the role of the CLI reads the operators, and a change it submits never passes Security") {
                 val client = signedIn()
                 forget()
-                val removal = SubmitOperatorChange(OperatorChangeRequest.REMOVE, operatorId = client.operator)
+                val removal = SubmitOperatorChange(OperatorChangeKind.REMOVE, operatorId = client.operator)
 
                 SecurityContext.with(cli) { queries.ask(ListOperators()) }.map { it.id } shouldContain client.operator
                 shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { commands.dispatch(removal) } }.authenticated shouldBe true

@@ -1,5 +1,6 @@
 package idp.audience.operator.application.command
 
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -14,8 +15,12 @@ data class CancelRequest(
 
 class CancelRequestHandler(
     private val tenancy: TenancyService,
+    private val operators: OperatorsService,
 ) : MessageHandler<CancelRequest, Unit> {
     override val messageType = CancelRequest::class
 
-    override fun handle(message: CancelRequest) = tenancy.cancelRequest(message.id, operator(), channel(), operatorIp())
+    override fun handle(message: CancelRequest) {
+        operators.holdCallerSessionUnlessCli()
+        tenancy.cancelRequest(message.id, operator(), channel(), operatorIp())
+    }
 }

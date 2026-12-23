@@ -86,7 +86,7 @@ async function sendRejection() {
         </template>
         <form id="reject-form" class="decision__form" @submit.prevent="sendRejection">
           <Banner v-if="problem" variant="danger" data-testid="reject-problem">{{ problem }}</Banner>
-          <Field id="reason" v-model="reason" label="Reason" hint="Stays with the request, never in the journal" maxlength="500" required autocomplete="off" />
+          <Field id="reason" v-model="reason" label="Reason" :hint="`Stays with the ${noun}, never in the journal`" maxlength="500" required autocomplete="off" />
         </form>
         <template #actions>
           <Button type="submit" form="reject-form" variant="danger" :loading="busy" :disabled="reason.trim() === ''" data-testid="confirm-reject">

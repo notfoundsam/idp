@@ -4,8 +4,7 @@ import idp.operators.application.OperatorView
 import idp.operators.application.OperatorsService
 import java.time.Instant
 
-private const val ACTIVE = "ACTIVE"
-private const val REMOVED = "REMOVED"
+/** The status a tenant request and an operator change both wait in. */
 private const val PENDING = "PENDING"
 
 /**
@@ -17,16 +16,13 @@ internal class OperatorDirectory(
 ) {
     private val byId = operators.associateBy { it.id.toString() }
 
-    fun nameOf(id: String): String? = byId[id]?.let { if (it.status == REMOVED) "${it.displayName} (removed)" else it.displayName }
+    fun nameOf(id: String): String? = byId[id]?.let { if (it.removed) "${it.displayName} (removed)" else it.displayName }
 
-    /**
-     * An approval counts while its operator is active and made it after its sessions last ended, so one made before a re-enrolment, a
-     * removal or a removed passkey stays void.
-     */
+    /** By the rule of `operators`, which knows who is still an operator and since when. */
     fun counts(
         id: String,
         approvedAt: Instant,
-    ): Boolean = byId[id]?.let { it.status == ACTIVE && approvedAt.isAfter(it.sessionsValidAfter) } == true
+    ): Boolean = byId[id]?.countsApprovalAt(approvedAt) == true
 
     /** While a request or change waits, the approvals that count; once decided, every approval it got. */
     fun <T> counted(

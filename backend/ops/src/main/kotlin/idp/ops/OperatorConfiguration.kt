@@ -131,28 +131,49 @@ class OperatorConfiguration(
     fun finishOperatorEnrolmentHandler(operators: OperatorsService) = FinishOperatorEnrolmentHandler(operators)
 
     @Bean
-    fun suspendTenantHandler(tenancy: TenancyService) = SuspendTenantHandler(tenancy)
+    fun suspendTenantHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = SuspendTenantHandler(tenancy, operators)
 
     @Bean
-    fun resumeTenantHandler(tenancy: TenancyService) = ResumeTenantHandler(tenancy)
+    fun resumeTenantHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = ResumeTenantHandler(tenancy, operators)
 
     @Bean
-    fun offboardTenantHandler(tenancy: TenancyService) = OffboardTenantHandler(tenancy)
+    fun offboardTenantHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = OffboardTenantHandler(tenancy, operators)
 
     @Bean
-    fun cancelOffboardingHandler(tenancy: TenancyService) = CancelOffboardingHandler(tenancy)
+    fun cancelOffboardingHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = CancelOffboardingHandler(tenancy, operators)
 
     @Bean
     fun getTenantHandler(tenancy: TenancyService) = GetTenantHandler(tenancy)
 
     @Bean
-    fun submitTenantRequestHandler(tenancy: TenancyService) = SubmitTenantRequestHandler(tenancy)
+    fun submitTenantRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = SubmitTenantRequestHandler(tenancy, operators)
 
     @Bean
-    fun requestEntitlementsHandler(tenancy: TenancyService) = RequestEntitlementsHandler(tenancy)
+    fun requestEntitlementsHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = RequestEntitlementsHandler(tenancy, operators)
 
     @Bean
-    fun requestAdminReinviteHandler(tenancy: TenancyService) = RequestAdminReinviteHandler(tenancy)
+    fun requestAdminReinviteHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = RequestAdminReinviteHandler(tenancy, operators)
 
     @Bean
     fun approveRequestHandler(
@@ -161,10 +182,16 @@ class OperatorConfiguration(
     ) = ApproveRequestHandler(tenancy, operators, requiredApprovals)
 
     @Bean
-    fun rejectRequestHandler(tenancy: TenancyService) = RejectRequestHandler(tenancy)
+    fun rejectRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = RejectRequestHandler(tenancy, operators)
 
     @Bean
-    fun cancelRequestHandler(tenancy: TenancyService) = CancelRequestHandler(tenancy)
+    fun cancelRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = CancelRequestHandler(tenancy, operators)
 
     @Bean
     fun getRequestHandler(
@@ -194,7 +221,10 @@ class OperatorConfiguration(
     ) = GetOperatorChangeHandler(changes, operators, requiredApprovals)
 
     @Bean
-    fun submitOperatorChangeHandler(changes: OperatorChangesService) = SubmitOperatorChangeHandler(changes)
+    fun submitOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = SubmitOperatorChangeHandler(changes, operators)
 
     @Bean
     fun approveOperatorChangeHandler(
@@ -203,10 +233,16 @@ class OperatorConfiguration(
     ) = ApproveOperatorChangeHandler(changes, operators, requiredApprovals)
 
     @Bean
-    fun rejectOperatorChangeHandler(changes: OperatorChangesService) = RejectOperatorChangeHandler(changes)
+    fun rejectOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = RejectOperatorChangeHandler(changes, operators)
 
     @Bean
-    fun cancelOperatorChangeHandler(changes: OperatorChangesService) = CancelOperatorChangeHandler(changes)
+    fun cancelOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = CancelOperatorChangeHandler(changes, operators)
 
     @Bean
     fun breakGlassAddOperatorHandler(changes: OperatorChangesService) = BreakGlassAddOperatorHandler(changes, requiredApprovals)

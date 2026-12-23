@@ -10,6 +10,7 @@ import idp.sharedkernel.security.FeatureRequiredException
 import idp.sharedkernel.security.ReauthenticationRequiredException
 import idp.sharedkernel.tenant.UserLimitReached
 import idp.sharedkernel.throttle.TooManyRequestsException
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -19,8 +20,13 @@ import java.sql.SQLException
 
 private const val MILLIS_PER_SECOND = 1000L
 
-/** A deadlock and a serialization failure: Postgres rolled the whole transaction back, so trying again is safe. */
+/**
+ * A deadlock and a serialization failure: Postgres rolled the failed transaction back whole, and the client may try again. What an
+ * earlier transaction of the same request committed stays, as it would with a 500.
+ */
 private val RETRYABLE_STATES = setOf("40P01", "40001")
+
+private val log = LoggerFactory.getLogger(BusExceptionAdvice::class.java)
 
 @RestControllerAdvice
 class BusExceptionAdvice {
@@ -59,11 +65,12 @@ class BusExceptionAdvice {
     @ExceptionHandler
     fun conflict(failure: Conflict): ResponseEntity<Void> = ResponseEntity.status(HttpStatus.CONFLICT).build()
 
-    /** Any other failure of the database goes on to the 500 of the default handling. */
+    /** Logged with its state alone, as exception texts can carry personal data. Any other failure of the database goes on to the 500. */
     @ExceptionHandler(org.jooq.exception.DataAccessException::class, org.springframework.dao.DataAccessException::class)
     fun rolledBack(failure: RuntimeException): ResponseEntity<Void> {
         val states = generateSequence<Throwable>(failure) { it.cause }.filterIsInstance<SQLException>().map { it.sqlState }
-        if (states.none { it in RETRYABLE_STATES }) throw failure
+        val state = states.firstOrNull { it in RETRYABLE_STATES } ?: throw failure
+        log.warn("event=transaction_rolled_back state={}", state)
         return ResponseEntity.status(HttpStatus.CONFLICT).build()
     }
 

@@ -73,14 +73,21 @@ class OpsSessions(
         keep(OperatorAuthentication(operator.id, operator.displayName, operator.authenticatedAt, expiresAt), request, response)
     }
 
-    /** The operator's row takes a session that started after its end of sessions, so this one counts from a microsecond later. */
+    /**
+     * The operator's row takes a session that started after its end of sessions, so this one counts from a microsecond later. Another
+     * request of the same session may have dropped it for that very end meanwhile, and this one then goes on in a new session.
+     */
     override fun continueAfter(
         request: HttpServletRequest,
         response: HttpServletResponse,
         endedAt: Instant,
     ) {
         val held = authenticationOf() ?: return
-        request.changeSessionId()
+        try {
+            request.changeSessionId()
+        } catch (_: IllegalStateException) {
+            request.getSession(true)
+        }
         val validFrom = endedAt.plus(1, ChronoUnit.MICROS)
         keep(OperatorAuthentication(held.operatorId, held.displayName, held.authenticatedAt, held.expiresAt, validFrom), request, response)
     }

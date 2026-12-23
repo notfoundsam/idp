@@ -38,7 +38,7 @@ export interface paths {
         post: operations["login"];
         /**
          * End the session
-         * @description Answers the same without a session.
+         * @description Answers the same without a session, or with one that ended.
          */
         delete: operations["logout"];
         options?: never;
@@ -193,7 +193,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the newest 100 operator changes, of one status or of all */
+        /** List every waiting operator change and the newest 100 decided ones, of one status or of all */
         get: operations["listOperatorChanges"];
         put?: never;
         /**
@@ -658,8 +658,14 @@ export interface components {
              */
             operatorId?: string | null;
         };
+        OperatorChangeCreated: {
+            /** Format: uuid */
+            id: string;
+        };
         /** @enum {string} */
         OperatorChangeKind: "ADD" | "REENROL" | "REMOVE";
+        /** @enum {string} */
+        OperatorChangeStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
         OperatorChangeList: {
             changes: components["schemas"]["OperatorChange"][];
         };
@@ -667,7 +673,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["OperatorChangeKind"];
-            status: components["schemas"]["RequestStatus"];
+            status: components["schemas"]["OperatorChangeStatus"];
             /** Format: uuid */
             author: string;
             authorName: string | null;
@@ -1013,7 +1019,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            401: components["responses"]["SessionEnded"];
             403: components["responses"]["Forbidden"];
         };
     };
@@ -1225,7 +1230,7 @@ export interface operations {
     listOperatorChanges: {
         parameters: {
             query?: {
-                status?: components["schemas"]["RequestStatus"];
+                status?: components["schemas"]["OperatorChangeStatus"];
             };
             header?: never;
             path?: never;
@@ -1266,7 +1271,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RequestCreated"];
+                    "application/json": components["schemas"]["OperatorChangeCreated"];
                 };
             };
             400: components["responses"]["BadRequest"];

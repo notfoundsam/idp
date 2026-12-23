@@ -29,8 +29,11 @@ import io.kotest.matchers.string.shouldNotContain
 import org.springframework.boot.runApplication
 import org.springframework.context.ConfigurableApplicationContext
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
+
+private val ALL: (String, Instant) -> Boolean = { _, _ -> true }
 
 private const val ADMIN = "new.admin@acme.test"
 private val OPERATOR = Actor.Operator("alice")
@@ -94,7 +97,9 @@ class ReinviteAdminHandlerTest :
 
         /** Submitted by one operator and approved by another, which publishes the event under the request. */
         fun reinvite(tenant: TenantContext): UUID =
-            operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR, RequestChannel.API).also { operator.approveRequest(it, APPROVER, 1) }
+            operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR, RequestChannel.API).also {
+                operator.approveRequest(it, APPROVER, 1, counts = ALL)
+            }
 
         /** Re-invite requests of [tenant] that still hold a contact. */
         fun contacts(tenant: TenantContext): Int =

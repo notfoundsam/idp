@@ -1,6 +1,6 @@
 package idp.ops
 
-import idp.audience.operator.application.command.OperatorChangeRequest
+import idp.audience.operator.application.command.OperatorChangeKind
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
@@ -84,8 +84,9 @@ class OpsContractTest :
                 setOf("kind", "displayName", "email", "operatorId")
             contract.requestSchema("POST", "/api/operator-changes/{id}/reject")["properties"].asMap().keys shouldBe setOf("reason")
             contract.queryParameters("GET", "/api/operator-changes") shouldBe setOf("status")
-            contract.schema("OperatorChangeKind")["enum"] shouldBe OperatorChangeRequest.entries.map { it.name }
+            contract.schema("OperatorChangeKind")["enum"] shouldBe OperatorChangeKind.entries.map { it.name }
             contract.schema("OperatorStatus")["enum"] shouldBe listOf("INVITED", "ACTIVE", "REMOVED")
+            contract.schema("OperatorChangeStatus")["enum"] shouldBe listOf("PENDING", "APPROVED", "REJECTED", "CANCELLED")
         }
 
         test("listing, adding and removing own passkeys conform, a stale login too") {
@@ -219,7 +220,7 @@ class OpsContractTest :
 
             ended.get(environmentPath).conforms("GET", environmentPath).status shouldBe 401
             again.post("/api/session/options").conforms("POST", "/api/session/options").status shouldBe 200
-            third.delete("/api/session").conforms("DELETE", "/api/session").status shouldBe 401
+            third.delete("/api/session").conforms("DELETE", "/api/session").status shouldBe 204
             environment.signedIn(port).also { environment.reenrol(it.operator) }.run {
                 post("/api/enrolment/options", """{"token":"$token"}""").conforms("POST", "/api/enrolment/options").status shouldBe 200
             }

@@ -12,7 +12,7 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /** Any constant does, as long as no other advisory lock of the platform database uses it. */
-private const val BREAK_GLASS_LOCK = 1_832_405_117L
+internal const val BREAK_GLASS_LOCK = 1_832_405_117L
 
 internal class Operators {
     /** False when a non-removed operator already holds the address or the display name. */
@@ -71,10 +71,14 @@ internal class Operators {
             .forShare()
             .fetchOne(::toOperator)
 
-    /** False unless the operator was invited and the invitation still runs, so of two concurrent enrolments only one passes. */
+    /**
+     * False unless the operator was invited, the invitation still runs and it is the one that ends at [invitedUntil], so of two
+     * concurrent enrolments only one passes.
+     */
     fun activate(
         dsl: DSLContext,
         id: UUID,
+        invitedUntil: Instant,
         now: Instant,
     ): Boolean =
         dsl
@@ -85,6 +89,7 @@ internal class Operators {
             .where(
                 OPERATORS.ID.eq(id),
                 OPERATORS.STATUS.eq(OperatorStatus.INVITED.name),
+                OPERATORS.INVITED_UNTIL.eq(invitedUntil.atOffset(ZoneOffset.UTC)),
                 OPERATORS.INVITED_UNTIL.gt(now.atOffset(ZoneOffset.UTC)),
             ).execute() == 1
 
@@ -102,17 +107,15 @@ internal class Operators {
 
     fun countActive(dsl: DSLContext): Int = dsl.fetchCount(OPERATORS, OPERATORS.STATUS.eq(OperatorStatus.ACTIVE.name))
 
-    /** The `sessions_valid_after` of each of [ids] that names an active operator. */
-    fun sessionsValidAfterOfActive(
+    fun findAll(
         dsl: DSLContext,
         ids: Collection<UUID>,
-    ): Map<UUID, Instant> =
+    ): Map<UUID, Operator> =
         dsl
-            .select(OPERATORS.ID, OPERATORS.SESSIONS_VALID_AFTER)
-            .from(OPERATORS)
-            .where(OPERATORS.ID.`in`(ids), OPERATORS.STATUS.eq(OperatorStatus.ACTIVE.name))
-            .fetch()
-            .associate { (id, validAfter) -> checkNotNull(id) to checkNotNull(validAfter).toInstant() }
+            .selectFrom(OPERATORS)
+            .where(OPERATORS.ID.`in`(ids))
+            .fetch(::toOperator)
+            .associateBy { it.id }
 
     fun countLiveInvitations(
         dsl: DSLContext,
@@ -125,8 +128,8 @@ internal class Operators {
         )
 
     /**
-     * Held until the transaction ends, so two runs of the break-glass cannot both count the last free place. Transaction-scoped, so it
-     * stays safe with PgBouncer in transaction mode.
+     * Held until the transaction ends, so two runs of the break-glass, or one and an approved `ADD`, cannot both count the last free
+     * place. Transaction-scoped, so it stays safe with PgBouncer in transaction mode.
      */
     fun lockBreakGlass(dsl: DSLContext) {
         dsl.fetch("SELECT pg_advisory_xact_lock(?)", BREAK_GLASS_LOCK)

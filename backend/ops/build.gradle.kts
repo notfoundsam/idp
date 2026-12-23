@@ -24,6 +24,7 @@ dependencies {
     testImplementation(libs.bouncycastle.pkix)
     testImplementation(libs.webauthn4j.core)
     testImplementation(libs.webauthn4j.test)
+    testImplementation(libs.spring.test)
 }
 
 // The pages of frontend/apps/ops, which `make ops-web` builds, are the static files of the jar. A release passes -PrequireOpsWeb, so

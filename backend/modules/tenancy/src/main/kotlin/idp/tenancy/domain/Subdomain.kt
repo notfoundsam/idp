@@ -76,9 +76,6 @@ internal class Subdomain private constructor(
                     String(CharArray(GENERATED_LENGTH) { GENERATED_ALPHABET[random.nextInt(GENERATED_ALPHABET.length)] }),
             )
 
-        /** The host of `ops` itself, which no tenant may take. */
-        fun ops() = Subdomain(OPS)
-
         fun stored(value: String) = Subdomain(value)
     }
 }

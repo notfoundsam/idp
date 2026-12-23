@@ -11,11 +11,14 @@ export type OpsEnrolmentOptions = Schemas['EnrolmentOptions']
 export type OpsEnrolment = Schemas['Enrolment']
 export type OpsPasskey = Schemas['Passkey']
 export type OpsPasskeyAttestation = Schemas['PasskeyAttestation']
+export type OpsPasskeyCreated = Schemas['PasskeyCreated']
 export type OpsOperator = Schemas['Operator']
 export type OpsOperatorStatus = Schemas['OperatorStatus']
 export type OpsOperatorChange = Schemas['OperatorChange']
 export type OpsOperatorChangeBody = Schemas['OperatorChangeBody']
 export type OpsOperatorChangeKind = Schemas['OperatorChangeKind']
+export type OpsOperatorChangeStatus = Schemas['OperatorChangeStatus']
+export type OpsOperatorChangeCreated = Schemas['OperatorChangeCreated']
 export type OpsRequest = Schemas['Request']
 export type OpsRequestStatus = Schemas['RequestStatus']
 export type OpsRequestedEntitlements = Schemas['RequestedEntitlements']
@@ -28,7 +31,8 @@ export type OpsFeature = Schemas['Feature']
 export type OpsOverrides = Schemas['Overrides']
 export type OpsCreated = Schemas['RequestCreated']
 
-const statusQuery = (status?: OpsRequestStatus) => (status === undefined ? '' : `?status=${encodeURIComponent(status)}`)
+const statusQuery = (status?: OpsRequestStatus | OpsOperatorChangeStatus) =>
+  status === undefined ? '' : `?status=${encodeURIComponent(status)}`
 
 export function createOpsClient(options: ClientOptions) {
   const call = createTransport(options)
@@ -47,13 +51,13 @@ export function createOpsClient(options: ClientOptions) {
 
     listOwnPasskeys: () => call<{ passkeys: OpsPasskey[] }>('GET', '/api/me/passkeys'),
     ownPasskeyOptions: () => call<OpsEnrolmentOptions>('POST', '/api/me/passkeys/options'),
-    addOwnPasskey: (attestation: OpsPasskeyAttestation) => call<OpsCreated>('POST', '/api/me/passkeys', attestation),
+    addOwnPasskey: (attestation: OpsPasskeyAttestation) => call<OpsPasskeyCreated>('POST', '/api/me/passkeys', attestation),
     removeOwnPasskey: (id: string) => call<undefined>('DELETE', `/api/me/passkeys/${encodeURIComponent(id)}`),
 
     listOperators: () => call<{ operators: OpsOperator[] }>('GET', '/api/operators'),
-    listOperatorChanges: (status?: OpsRequestStatus) =>
+    listOperatorChanges: (status?: OpsOperatorChangeStatus) =>
       call<{ changes: OpsOperatorChange[] }>('GET', `/api/operator-changes${statusQuery(status)}`),
-    submitOperatorChange: (body: OpsOperatorChangeBody) => call<OpsCreated>('POST', '/api/operator-changes', body),
+    submitOperatorChange: (body: OpsOperatorChangeBody) => call<OpsOperatorChangeCreated>('POST', '/api/operator-changes', body),
     getOperatorChange: (id: string) => call<OpsOperatorChange>('GET', change(id)),
     approveOperatorChange: (id: string) => call<undefined>('POST', change(id, '/approve')),
     rejectOperatorChange: (id: string, reason: string) => call<undefined>('POST', change(id, '/reject'), { reason }),

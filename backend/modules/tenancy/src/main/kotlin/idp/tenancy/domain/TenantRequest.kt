@@ -169,7 +169,7 @@ internal class TenantRequest(
         operator: String,
         required: Int,
         now: Instant,
-        counts: (Approval) -> Boolean = { true },
+        counts: (Approval) -> Boolean,
     ): ApprovalOutcome {
         require(required >= 1) { "A request needs at least one approval" }
         ensureDecidable(operator, "approve")
