@@ -715,6 +715,62 @@ class OpsCliTest :
                 err.toString().trim() shouldBe "refused: ForbiddenOperatorChange"
             }
 
+            test("every break-glass runs outside the working hours and alerts, while a request there waits for them") {
+                own.moveTo(
+                    LocalDate
+                        .now(ZoneOffset.UTC)
+                        .with(TemporalAdjusters.next(DayOfWeek.SATURDAY))
+                        .atTime(12, 0)
+                        .toInstant(ZoneOffset.UTC),
+                )
+                val closed =
+                    SpringApplicationBuilder(OpsApplication::class.java)
+                        .web(WebApplicationType.NONE)
+                        .initializers(
+                            ApplicationContextInitializer<ConfigurableApplicationContext> {
+                                it.beanFactory.registerSingleton("clock", own.clock)
+                            },
+                        ).run(
+                            *replaced(
+                                own.settings,
+                                "--spring.profiles.active=local",
+                                "--OPS_WORKING_HOURS_START=10:00",
+                                "--OPS_WORKING_HOURS_END=15:00",
+                                "--OPS_WORKING_HOURS_DAYS=MON-FRI",
+                            ),
+                        )
+
+                try {
+                    val late =
+                        OpsCli(
+                            closed.getBean(CommandBus::class.java),
+                            closed.getBean(QueryBus::class.java),
+                            CallerIdentity { IAM_ACTOR },
+                            {},
+                            PrintStream(out),
+                            PrintStream(err),
+                        )
+                    late.run(listOf("request-tenant", "Acme", CONTACT, "FREE")) shouldBe 1
+                    err.toString() shouldContain "refused: OutsideWorkingHours\n"
+
+                    late.run(listOf("break-glass-add", "Olga Operator", "olga@platform.example")) shouldBe 0
+                    val id = printedOperator().also(::enrolled)
+                    late.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 0
+                    late.run(listOf("break-glass-reenrol", id.toString())) shouldBe 0
+
+                    own.audit().map { it["action"] } shouldContainExactlyInAnyOrder
+                        listOf(
+                            "operator.break_glass_added",
+                            "operator.break_glass_approver_granted",
+                            "operator.break_glass_reenrolled",
+                        )
+                    own.events(id).count { it == "operator.alert" } shouldBe 3
+                } finally {
+                    closed.close()
+                    own.clock.offset = Duration.ZERO
+                }
+            }
+
             test("break-glass-reenrol of an unknown operator exits with 1") {
                 glass.run(listOf("break-glass-reenrol", UUID.randomUUID().toString())) shouldBe 1
 
