@@ -1,4 +1,4 @@
-import { createTransport, type ClientOptions, type Csrf } from './client'
+import { createTransport, type ClientOptions } from './client'
 import type { components } from './generated/ops'
 
 type Schemas = components['schemas']
@@ -28,13 +28,10 @@ export type OpsFeature = Schemas['Feature']
 export type OpsOverrides = Schemas['Overrides']
 export type OpsCreated = Schemas['RequestCreated']
 
-/** `ops` keeps the CSRF token of Spring Security under its default names, see `contracts/openapi/ops.yaml`. */
-export const OPS_CSRF: Csrf = { cookie: 'XSRF-TOKEN', header: 'X-XSRF-TOKEN' }
-
 const statusQuery = (status?: OpsRequestStatus) => (status === undefined ? '' : `?status=${encodeURIComponent(status)}`)
 
-export function createOpsClient(options: Omit<ClientOptions, 'csrf'>) {
-  const call = createTransport({ ...options, csrf: OPS_CSRF })
+export function createOpsClient(options: ClientOptions) {
+  const call = createTransport(options)
   const request = (id: string, action = '') => `/api/requests/${encodeURIComponent(id)}${action}`
   const tenant = (id: string, action = '') => `/api/tenants/${encodeURIComponent(id)}${action}`
   const change = (id: string, action = '') => `/api/operator-changes/${encodeURIComponent(id)}${action}`

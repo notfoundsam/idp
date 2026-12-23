@@ -11,7 +11,7 @@ function recording(response: () => Response) {
   const sent: Sent[] = []
   const client = createOpsClient({
     version: '1.4.0',
-    cookies: () => '__Host-csrf=app-token; XSRF-TOKEN=ops-token',
+    cookies: () => 'XSRF-TOKEN=stale; __Host-csrf=ops-token',
     fetch: async (input, init) => {
       sent.push({ path: String(input), init: init ?? {} })
       return response()
@@ -27,13 +27,13 @@ const header = (sent: Sent | undefined, name: string) => new Headers(sent?.init.
 const SESSION = { id: '0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41', displayName: 'Olga Operator' }
 
 describe('the client of ops', () => {
-  test('a call that changes something echoes the CSRF cookie of ops in its header, not the one of app', async () => {
+  test('a call that changes something echoes the CSRF cookie in its header', async () => {
     const { client, sent } = recording(() => new Response(null, { status: 204 }))
     await client.logout()
     expect(sent[0]?.path).toBe('/api/session')
     expect(sent[0]?.init.method).toBe('DELETE')
-    expect(header(sent[0], 'X-XSRF-TOKEN')).toBe('ops-token')
-    expect(header(sent[0], 'X-CSRF-Token')).toBeNull()
+    expect(header(sent[0], 'X-CSRF-Token')).toBe('ops-token')
+    expect(header(sent[0], 'X-XSRF-TOKEN')).toBeNull()
   })
 
   test('a login asks for options, then sends the assertion and answers the operator', async () => {
@@ -59,7 +59,7 @@ describe('the client of ops', () => {
     await expect(client.getEnvironment()).resolves.toEqual({ label: 'staging' })
     await client.getSession()
     expect(sent.map((it) => `${it.init.method} ${it.path}`)).toEqual(['GET /api/environment', 'GET /api/session'])
-    expect(header(sent[0], 'X-XSRF-TOKEN')).toBeNull()
+    expect(header(sent[0], 'X-CSRF-Token')).toBeNull()
   })
 
   test('a session that ended is a refusal with its status', async () => {

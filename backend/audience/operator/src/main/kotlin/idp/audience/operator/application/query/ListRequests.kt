@@ -22,7 +22,7 @@ class ListRequestsHandler(
 
     override fun handle(message: ListRequests): List<RequestResponse> {
         val requests = tenancy.requests(message.status)
-        val names = operators.displayNames()
-        return requests.map { it.response(requiredApprovals, names) }
+        val directory = operators.directory()
+        return requests.map { it.response(requiredApprovals, directory) }
     }
 }

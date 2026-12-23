@@ -507,6 +507,22 @@ class TenancyServiceTest :
                 }
             }
 
+            test("only approvals the caller still counts apply it, so one of an operator who left is void") {
+                Platform().run {
+                    val id = requestCreation()
+                    ops.approveRequest(id, BOB, 2)
+                    val bobLeft: (String) -> Boolean = { it != "bob" }
+
+                    ops.approveRequest(id, CAROL, 2, counts = bobLeft)
+
+                    requestOf(id).status shouldBe "PENDING"
+                    count("tenants") shouldBe 0
+                    audit.changes.last().details["approvals"] shouldBe "1"
+                    ops.approveRequest(id, Actor.Operator("dave"), 2, counts = bobLeft)
+                    requestOf(id).status shouldBe "APPROVED"
+                }
+            }
+
             test("a repeated approval applies the request once a lowered N finds it with enough approvals") {
                 Platform().run {
                     val id = requestCreation()

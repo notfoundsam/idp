@@ -14,6 +14,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import java.time.Duration
 import java.util.UUID
 
@@ -72,6 +73,11 @@ class OpsLoginTest :
                 options.json().get("userVerification").asString() shouldBe "required"
                 browser.cookies[SESSION_COOKIE] shouldNotBe before
                 browser.cookies[CSRF_COOKIE].shouldNotBeNull()
+                answer.cookie(CSRF_COOKIE).shouldNotBeNull().run {
+                    this shouldContain "; Path=/"
+                    this shouldContain "; Secure"
+                    this shouldNotContain "Domain="
+                }
                 browser
                     .get("/api/session")
                     .json()
@@ -102,7 +108,18 @@ class OpsLoginTest :
                 refusalReasons() shouldBe listOf("unknown_credential")
             }
 
-            test("with a passkey of another host is refused") {
+            test("with an assertion made at another host is refused and recorded") {
+                val operator = signedIn()
+                val again = OpsClient(port)
+                sql.update("DELETE FROM platform.operator_audit")
+
+                again.login(operator.passkey.movedTo("https://acme.idp.test")).status shouldBe 422
+
+                again.signedIn() shouldBe false
+                refusalReasons() shouldBe listOf("invalid_assertion")
+            }
+
+            test("is impossible with a passkey enrolled at another host, which enrolment refuses") {
                 val operator = environment.invite(email())
                 val elsewhere = OperatorPasskey("https://acme.idp.test")
                 val browser = browser()

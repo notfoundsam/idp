@@ -1,5 +1,6 @@
 package idp.audience.operator.application.query
 
+import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
@@ -13,14 +14,15 @@ data class ListOperatorChanges(
 }
 
 class ListOperatorChangesHandler(
+    private val changes: OperatorChangesService,
     private val operators: OperatorsService,
     private val requiredApprovals: Int,
 ) : MessageHandler<ListOperatorChanges, List<OperatorChangeResponse>> {
     override val messageType = ListOperatorChanges::class
 
     override fun handle(message: ListOperatorChanges): List<OperatorChangeResponse> {
-        val changes = operators.changes(message.status)
-        val names = operators.displayNames()
-        return changes.map { it.response(requiredApprovals, names) }
+        val listed = changes.changes(message.status)
+        val directory = operators.directory()
+        return listed.map { it.response(requiredApprovals, directory) }
     }
 }

@@ -205,22 +205,25 @@ class TenancyService(
 
     /**
      * The [requiredApprovals]-th approval applies the request in the same transaction, so a request never holds enough approvals
-     * without its effect. Each approval moves the version, so of two operators approving at once one fails and tries again.
+     * without its effect. Only approvals by operators for whom [counts] holds are counted: `tenancy` does not know who is still an
+     * operator, so the caller tells. Each approval moves the version, so of two operators approving at once one fails and tries again.
      */
     fun approveRequest(
         id: UUID,
         actor: Actor.Operator,
         requiredApprovals: Int,
         ip: String? = null,
+        counts: (String) -> Boolean = { true },
     ) {
         transaction.execute { dsl ->
             val request = findRequest(dsl, id)
-            val outcome = request.approve(actor.name, requiredApprovals, clock.instant())
+            val outcome = request.approve(actor.name, requiredApprovals, clock.instant(), counts)
             val version = if (outcome.added) requests.addApproval(dsl, request) else requests.saveDecision(dsl, request)
+            val acting = actor.name.lowercase()
             val details =
                 mapOf(
                     "kind" to request.kind.name,
-                    "approvals" to request.approvals.size.toString(),
+                    "approvals" to request.counted { it == acting || counts(it) }.toString(),
                     "required" to requiredApprovals.toString(),
                 )
             audit.recordChange(AuditRecord(actor, REQUEST_APPROVED, request.auditTarget(), ip, details))

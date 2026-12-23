@@ -681,6 +681,7 @@ export interface components {
             displayName: string | null;
             /** @description The address an `ADD` asks for, in full */
             email: string | null;
+            /** @description While it waits, only the approvals that count, by operators still active. Once decided, every approval */
             approvals: components["schemas"]["Approval"][];
             /** @description The approvals the setting of `ops` asks for now, not when the change was decided */
             requiredApprovals: number;
@@ -752,6 +753,7 @@ export interface components {
             from: components["schemas"]["RequestedEntitlements"] | null;
             /** @description The entitlements a tenant or entitlement request asks for */
             to: components["schemas"]["RequestedEntitlements"] | null;
+            /** @description While it waits, only the approvals that count, by operators still active. Once decided, every approval */
             approvals: components["schemas"]["Approval"][];
             /** @description The approvals the setting of `ops` asks for now, not when the request was decided */
             requiredApprovals: number;
@@ -774,6 +776,7 @@ export interface components {
         Approval: {
             /** @description The id of the operator */
             operator: string;
+            /** @description The display name, followed by ` (removed)` for an operator removed since */
             operatorName: string | null;
             /** Format: date-time */
             approvedAt: string;

@@ -23,7 +23,7 @@ The release stops before anything moves when a dependency comes from another reg
 
 ## Rollback
 
-A failed release rolls back by itself. To leave a release that went out, run the workflow `Rollback` for the environment from `main`: each run goes one release further back, first the pages, then the revision each service ran before, then the one-off tasks with its images. Migrations stay, since expand is compatible with the old code.
+A failed release rolls back by itself. To leave a release that went out, run the workflow `Rollback` for the environment from `main`: each run goes one release further back, first the pages, then the revision each service ran before, then the one-off tasks with its images. Migrations stay, since expand is compatible with the old code. The pages of `ops` live in `ops.jar`, not in S3, so they go back with the revision of `ops`.
 
 ## The synthetic tenant
 

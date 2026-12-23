@@ -15,10 +15,10 @@ export interface OpsAnswer {
 
 /** A call of the operator API with the session of the page, which echoes the CSRF cookie of `ops` as its UI will. */
 export async function opsApi(page: Page, method: string, path: string, body?: unknown): Promise<OpsAnswer> {
-  const csrf = (await page.context().cookies(OPS)).find((it) => it.name === 'XSRF-TOKEN')?.value
+  const csrf = (await page.context().cookies(OPS)).find((it) => it.name === '__Host-csrf')?.value
   const response = await page.request.fetch(`${OPS}${path}`, {
     method,
-    headers: { Accept: 'application/json', ...(csrf === undefined ? {} : { 'X-XSRF-TOKEN': csrf }) },
+    headers: { Accept: 'application/json', ...(csrf === undefined ? {} : { 'X-CSRF-Token': csrf }) },
     data: body,
   })
   return { status: response.status(), body: await response.text() }

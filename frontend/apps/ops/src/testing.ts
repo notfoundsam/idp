@@ -1,4 +1,4 @@
-import { ApiError, type OpsClient, type OpsOperator, type OpsOperatorChange, type OpsRequest, type OpsTenant } from '@idp/api-client'
+import { ApiError, type ClientOptions, type OpsClient, type OpsOperator, type OpsOperatorChange, type OpsRequest, type OpsTenant } from '@idp/api-client'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory } from 'vue-router'
 import { createOps } from './api'
@@ -29,10 +29,14 @@ export const refused = (status: number, error: string | null = null) => new ApiE
 
 type Answer = unknown
 
-/** A client of `ops` whose every operation answers from a queue the test fills, and which records what it was asked. */
+/**
+ * A client of `ops` whose every operation answers from a queue the test fills, and which records what it was asked. Like the
+ * transport, it tells [hooks] of a refusal of 401 before it throws.
+ */
 export function scriptedClient() {
   const answers = new Map<string, Answer[]>()
   const calls: { operation: string; args: unknown[] }[] = []
+  const hooks: Pick<ClientOptions, 'onUnauthorized'> = {}
 
   function answer(operation: keyof OpsClient, ...values: Answer[]) {
     answers.set(operation, [...(answers.get(operation) ?? []), ...values])
@@ -44,11 +48,16 @@ export function scriptedClient() {
         calls.push({ operation, args })
         const next = (answers.get(operation) ?? []).shift()
         if (next === undefined) throw new Error(`No answer for ${operation}`)
+        if (next instanceof ApiError && next.status === 401) hooks.onUnauthorized?.()
         if (next instanceof Error) throw next
         return next === 'empty' ? undefined : next
       },
   })
-  return { client, answer, calls }
+  const connect = (given: Pick<ClientOptions, 'onUnauthorized'>) => {
+    Object.assign(hooks, given)
+    return client
+  }
+  return { client, answer, calls, connect }
 }
 
 /** A platform authenticator that answers every ceremony at once and records what it was asked, or refuses as a cancelled prompt. */
@@ -75,7 +84,7 @@ export function fakeCredentials(options: { cancel?: boolean } = {}) {
 
 export function opsWith(credentials: CredentialsContainer | null = fakeCredentials().credentials) {
   const scripted = scriptedClient()
-  return { ...scripted, ops: createOps(scripted.client, credentials) }
+  return { ...scripted, ops: createOps(scripted.connect, credentials) }
 }
 
 export const OTHER = { id: '5d2a9c7e-1b3f-4e8a-9c6d-2f7e1a0b3c4d', displayName: 'Anton Approver' }

@@ -59,19 +59,16 @@ data class ApprovalResponse(
     val approvedAt: Instant,
 )
 
-/** The display name of each operator by the name it acts under, its id, removed operators included. */
-internal fun OperatorsService.displayNames(): Map<String, String> = operators().associate { it.id.toString() to it.displayName }
-
 /** [requiredApprovals] is the setting of now, not of the decision. */
 internal fun TenantRequestView.response(
     requiredApprovals: Int,
-    names: Map<String, String>,
+    operators: OperatorDirectory,
 ) = RequestResponse(
     id,
     kind,
     status,
     author,
-    names[author],
+    operators.nameOf(author),
     tenantId,
     companyName,
     customerRef,
@@ -79,10 +76,12 @@ internal fun TenantRequestView.response(
     contactMask,
     from?.response(),
     to?.response(),
-    approvals.map { ApprovalResponse(it.operator, names[it.operator], it.approvedAt) },
+    operators.counted(status, approvals) { it.operator }.map {
+        ApprovalResponse(it.operator, operators.nameOf(it.operator), it.approvedAt)
+    },
     requiredApprovals,
     decidedBy,
-    decidedBy?.let(names::get),
+    decidedBy?.let(operators::nameOf),
     decidedAt,
     reason,
     createdAt,
@@ -98,5 +97,5 @@ class GetRequestHandler(
     override val messageType = GetRequest::class
 
     override fun handle(message: GetRequest): RequestResponse =
-        (tenancy.request(message.id) ?: throw TenantRequestNotFound(message.id)).response(requiredApprovals, operators.displayNames())
+        (tenancy.request(message.id) ?: throw TenantRequestNotFound(message.id)).response(requiredApprovals, operators.directory())
 }

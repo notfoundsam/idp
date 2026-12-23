@@ -1,5 +1,7 @@
 package idp.audience.operator.application.command
 
+import idp.audience.operator.application.query.directory
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -12,12 +14,17 @@ data class ApproveRequest(
     override val transaction = TransactionScope.PLATFORM
 }
 
-/** [requiredApprovals] is the setting of now, so lowering it lets the next approval apply a request that waits. */
+/**
+ * [requiredApprovals] is the setting of now, so lowering it lets the next approval apply a request that waits. Only approvals by
+ * operators still active count, as for an operator change: one by an operator removed or re-enrolled since is void.
+ */
 class ApproveRequestHandler(
     private val tenancy: TenancyService,
+    private val operators: OperatorsService,
     private val requiredApprovals: Int,
 ) : MessageHandler<ApproveRequest, Unit> {
     override val messageType = ApproveRequest::class
 
-    override fun handle(message: ApproveRequest) = tenancy.approveRequest(message.id, operator(), requiredApprovals, operatorIp())
+    override fun handle(message: ApproveRequest) =
+        tenancy.approveRequest(message.id, operator(), requiredApprovals, operatorIp(), operators.directory()::isActive)
 }

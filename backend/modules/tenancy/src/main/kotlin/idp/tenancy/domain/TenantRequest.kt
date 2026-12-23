@@ -160,24 +160,29 @@ internal class TenantRequest(
     val kind get() = payload.kind
 
     /**
-     * A request that holds [required] approvals with this one applies, and the caller applies it in the same transaction. A repeated
+     * A request that holds [required] approvals with this one applies, and the caller applies it in the same transaction. Only an
+     * approval for which [counts] holds is one of them, so the caller can void the approvals of an operator who left. A repeated
      * approval is refused unless the request already holds enough.
      */
     fun approve(
         operator: String,
         required: Int,
         now: Instant,
+        counts: (String) -> Boolean = { true },
     ): ApprovalOutcome {
         require(required >= 1) { "A request needs at least one approval" }
         ensureDecidable(operator, "approve")
         val name = operator.lowercase()
         val repeated = approved.any { it.operator == name }
-        if (repeated && approved.size < required) throw ForbiddenRequestChange("$operator already approved request $id")
         if (!repeated) approved += Approval(name, now)
-        if (approved.size < required) return ApprovalOutcome.ADDED
+        val counted = counted { it == name || counts(it) }
+        if (repeated && counted < required) throw ForbiddenRequestChange("$operator already approved request $id")
+        if (counted < required) return ApprovalOutcome.ADDED
         decide(RequestStatus.APPROVED, operator, now)
         return if (repeated) ApprovalOutcome.REPEAT_APPLIES else ApprovalOutcome.ADDED_AND_APPLIES
     }
+
+    fun counted(counts: (String) -> Boolean): Int = approved.count { counts(it.operator) }
 
     fun reject(
         operator: String,

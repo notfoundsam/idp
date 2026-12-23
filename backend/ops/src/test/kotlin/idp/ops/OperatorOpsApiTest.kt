@@ -47,6 +47,7 @@ class OperatorOpsApiTest :
         afterSpec { application.close() }
 
         beforeTest {
+            environment.clock.offset = Duration.ZERO
             sql.update("DELETE FROM platform.operator_audit")
         }
 
@@ -292,21 +293,23 @@ class OperatorOpsApiTest :
             test("an approved REENROL ends the sessions of its operator, who enrols again") {
                 val author = signedIn()
                 val approver = signedIn()
-                val target = signedIn()
+                val name = "Target ${UUID.randomUUID()}"
+                val target = signedIn(name)
 
                 val id = idOf(target(author, "REENROL", target.operator))
                 approver.post("$CHANGES/$id/approve").status shouldBe 204
 
                 target.get("/api/session").status shouldBe 401
                 operatorJson(author, target.operator).get("status").asString() shouldBe "INVITED"
-                changeJson(author, id).get("operatorName").isNull shouldBe false
+                changeJson(author, id).get("operatorName").asString() shouldBe name
                 actions() shouldContain "operator.reenrolled"
             }
 
-            test("an approved REMOVE ends the sessions of its operator for good") {
+            test("an approved REMOVE ends the sessions of its operator for good, whose name then says so") {
                 val author = signedIn()
                 val approver = signedIn()
-                val target = signedIn()
+                val name = "Target ${UUID.randomUUID()}"
+                val target = signedIn(name)
 
                 val id = idOf(target(author, "REMOVE", target.operator))
                 approver.post("$CHANGES/$id/approve").status shouldBe 204
@@ -314,6 +317,7 @@ class OperatorOpsApiTest :
                 target.get("/api/session").status shouldBe 401
                 target.login().status shouldBe 422
                 operatorJson(author, target.operator).get("status").asString() shouldBe "REMOVED"
+                changeJson(author, id).get("operatorName").asString() shouldBe "$name (removed)"
                 actions() shouldContain "operator.removed"
             }
 

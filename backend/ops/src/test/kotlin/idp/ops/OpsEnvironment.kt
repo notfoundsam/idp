@@ -1,6 +1,7 @@
 package idp.ops
 
 import idp.audit.application.OperatorAuditService
+import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
@@ -35,8 +36,8 @@ const val APPROVER_EMAIL = "approver@platform.example"
 const val APPROVER_NAME = "Abe Approver"
 const val OPS_HOST = "ops.idp.test"
 const val SESSION_COOKIE = "__Host-ops-session"
-const val CSRF_COOKIE = "XSRF-TOKEN"
-const val CSRF_HEADER = "X-XSRF-TOKEN"
+const val CSRF_COOKIE = "__Host-csrf"
+const val CSRF_HEADER = "X-CSRF-Token"
 
 /** So many approvals that the break-glass always finds too few operators, and adds whoever a test needs. */
 private const val NO_QUORUM = Int.MAX_VALUE - 1
@@ -75,8 +76,12 @@ class OpsEnvironment {
         database.role("ops_runtime")
     }
 
-    private val operators =
-        PlatformTransaction(owner).let { OperatorsService(it, OperatorAuditService(it), OutboxPublisher(clock), clock) }
+    private val operators = PlatformTransaction(owner).let { OperatorsService(it, OperatorAuditService(it), clock) }
+
+    private val changes =
+        PlatformTransaction(
+            owner,
+        ).let { OperatorChangesService(it, OperatorAuditService(it), OutboxPublisher(clock), clock) }
 
     val settings =
         arrayOf(
@@ -114,14 +119,14 @@ class OpsEnvironment {
         email: String,
         displayName: String = email,
     ): InvitedOperator {
-        val id = operators.breakGlassAdd(displayName, email, Actor.Operator("test"), NO_QUORUM)
+        val id = changes.breakGlassAdd(displayName, email, Actor.Operator("test"), NO_QUORUM)
         return InvitedOperator(id, checkNotNull(operators.issueEnrolment(id)).token)
     }
 
     /** Another link of the same invitation, as a second delivery of the mail would bring. */
     fun anotherLink(operator: UUID): String = checkNotNull(operators.issueEnrolment(operator)).token
 
-    fun reenrol(operator: UUID) = operators.breakGlassReenrol(operator, Actor.Operator("test"), NO_QUORUM)
+    fun reenrol(operator: UUID) = changes.breakGlassReenrol(operator, Actor.Operator("test"), NO_QUORUM)
 
     /** A browser of an operator who enrolled a passkey and logged in with it. */
     fun signedIn(
@@ -150,6 +155,8 @@ class OpsResponse(
     fun json(): JsonNode = JsonMapper().readTree(body)
 
     fun header(name: String): String? = headers.firstValue(name).orElse(null)
+
+    fun cookie(name: String): String? = headers.allValues("Set-Cookie").firstOrNull { it.startsWith("$name=") }
 
     fun headers(name: String): List<String> = headers.allValues(name)
 }

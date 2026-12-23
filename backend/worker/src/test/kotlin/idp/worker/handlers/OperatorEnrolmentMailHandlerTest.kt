@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import idp.audit.application.OperatorAuditService
+import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.outbox.IdempotentHandler
@@ -70,7 +71,8 @@ private class Platform(
     private val opsPlatform = PlatformTransaction(database.pooled("ops_runtime"))
     private val worker = database.pooled("worker_runtime")
     private val workerPlatform = PlatformTransaction(worker)
-    val ops = OperatorsService(opsPlatform, OperatorAuditService(opsPlatform), OutboxPublisher())
+    val ops = OperatorsService(opsPlatform, OperatorAuditService(opsPlatform))
+    val changes = OperatorChangesService(opsPlatform, OperatorAuditService(opsPlatform), OutboxPublisher())
     private val sender =
         JavaMailSenderImpl().apply {
             host = mailpit.host
@@ -79,7 +81,7 @@ private class Platform(
     private val nobody = MailRecipients { _, _ -> error("An operator is no tenant user") }
     private val handler =
         OperatorEnrolmentMailHandler(
-            OperatorsService(workerPlatform, OperatorAuditService(workerPlatform), OutboxPublisher()),
+            OperatorsService(workerPlatform, OperatorAuditService(workerPlatform)),
             workerPlatform,
             MailDispatcher(sender, nobody, MailTemplates(), "no-reply@idp.test"),
             OPS_HOST,
@@ -87,7 +89,7 @@ private class Platform(
     private val outbox =
         OutboxDispatcher(workerPlatform, IdempotentHandler(TenantTransaction(worker)), listOf(handler), retryDelay = Duration.ofSeconds(1))
 
-    fun invite(email: String = EMAIL): UUID = ops.breakGlassAdd(email, email, Actor.Operator(CLI), requiredApprovals = 1)
+    fun invite(email: String = EMAIL): UUID = changes.breakGlassAdd(email, email, Actor.Operator(CLI), requiredApprovals = 1)
 
     fun dispatch() = outbox.dispatch()
 
@@ -195,9 +197,10 @@ class OperatorEnrolmentMailHandlerTest :
                 "--spring.mail.properties.mail.smtp.starttls.required=false",
             ).use {
                 val platform = PlatformTransaction(environment.database.pooled("ops_runtime"))
-                val ops = OperatorsService(platform, OperatorAuditService(platform), OutboxPublisher())
+                val ops = OperatorsService(platform, OperatorAuditService(platform))
+                val changes = OperatorChangesService(platform, OperatorAuditService(platform), OutboxPublisher())
 
-                ops.breakGlassAdd(EMAIL, EMAIL, Actor.Operator(CLI), requiredApprovals = 1)
+                changes.breakGlassAdd(EMAIL, EMAIL, Actor.Operator(CLI), requiredApprovals = 1)
 
                 eventually(30.seconds) { mailpit.messages() shouldHaveSize 1 }
                 val mail = mailpit.messages().single()

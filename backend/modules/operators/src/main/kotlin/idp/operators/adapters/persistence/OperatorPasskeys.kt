@@ -45,16 +45,17 @@ internal class OperatorPasskeys {
             .orderBy(OPERATOR_PASSKEYS.CREATED_AT, OPERATOR_PASSKEYS.ID)
             .fetch(::toPasskey)
 
-    /** False when [operatorId] holds no passkey [id], so an id of someone else's passkey changes nothing. */
+    /** An id of someone else's passkey changes nothing. */
     fun delete(
         dsl: DSLContext,
         operatorId: UUID,
         id: UUID,
-    ): Boolean =
+    ) {
         dsl
             .deleteFrom(OPERATOR_PASSKEYS)
             .where(OPERATOR_PASSKEYS.ID.eq(id), OPERATOR_PASSKEYS.OPERATOR_ID.eq(operatorId))
-            .execute() == 1
+            .execute()
+    }
 
     fun deleteOf(
         dsl: DSLContext,

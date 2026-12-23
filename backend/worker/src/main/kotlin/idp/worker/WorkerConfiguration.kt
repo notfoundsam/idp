@@ -192,7 +192,7 @@ class WorkerConfiguration {
 
     /** Only [OperatorsService.issueEnrolment] runs here. It records nothing, so the log needs no grant of `worker_runtime`. */
     @Bean
-    fun operatorsService(platform: PlatformTransaction) = OperatorsService(platform, OperatorAuditService(platform), OutboxPublisher())
+    fun operatorsService(platform: PlatformTransaction) = OperatorsService(platform, OperatorAuditService(platform))
 
     @Bean
     fun operatorEnrolmentMailHandler(

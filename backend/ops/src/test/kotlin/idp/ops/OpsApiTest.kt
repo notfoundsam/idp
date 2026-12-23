@@ -2,6 +2,7 @@ package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveRequest
+import idp.audience.operator.application.command.BreakGlassAddOperator
 import idp.audience.operator.application.command.CancelRequest
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestEntitlements
@@ -9,6 +10,7 @@ import idp.audience.operator.application.command.SubmitTenantRequest
 import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.ListRequests
 import idp.audience.operator.application.query.RequestResponse
+import idp.operators.application.BreakGlassNotNeeded
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -443,6 +445,73 @@ class OpsApiTest :
                 )
             }
 
+            test("an approval by an operator removed since no longer counts, and a waiting request no longer shows it") {
+                val leaving = two.signedIn(strictPort, "leaving-${UUID.randomUUID()}@platform.example")
+                val id = author.submit()
+                leaving.approve(id)
+                two.sql.update("UPDATE platform.operators SET status = 'REMOVED' WHERE id = ?", leaving.operator)
+
+                author
+                    .get("/api/requests/$id")
+                    .json()
+                    .get("approvals")
+                    .isEmpty shouldBe true
+                first.approve(id)
+                author.get("/api/requests/$id").json().run {
+                    get("status").asString() shouldBe "PENDING"
+                    get("approvals").values().map { it.get("operator").asString() } shouldBe listOf(first.operator.toString())
+                }
+                second.approve(id)
+
+                author.get("/api/requests/$id").json().run {
+                    get("status").asString() shouldBe "APPROVED"
+                    get("approvals").size() shouldBe 3
+                    get("approvals")
+                        .values()
+                        .first()
+                        .get("operatorName")
+                        .asString() shouldContain "(removed)"
+                }
+            }
+
+            test("an operator change asks for two operators other than its author and its target") {
+                val id =
+                    author
+                        .post("/api/operator-changes", """{"kind":"ADD","displayName":"Grace","email":"grace@platform.example"}""")
+                        .json()
+                        .get("id")
+                        .asString()
+
+                first.post("/api/operator-changes/$id/approve").status shouldBe 204
+                author.get("/api/operator-changes/$id").json().run {
+                    get("status").asString() shouldBe "PENDING"
+                    get("requiredApprovals").asInt() shouldBe 2
+                }
+                author
+                    .get("/api/operator-changes?status=PENDING")
+                    .json()
+                    .get("changes")
+                    .values()
+                    .single { it.get("id").asString() == id }
+                    .get("requiredApprovals")
+                    .asInt() shouldBe 2
+                second.post("/api/operator-changes/$id/approve").status shouldBe 204
+
+                author
+                    .get("/api/operator-changes/$id")
+                    .json()
+                    .get("status")
+                    .asString() shouldBe "APPROVED"
+            }
+
+            test("the break-glass counts against two approvals") {
+                val bus = strict.getBean(CommandBus::class.java)
+
+                shouldThrow<BreakGlassNotNeeded> {
+                    SecurityContext.with(cli) { bus.dispatch(BreakGlassAddOperator("Hedy", "hedy@platform.example")) }
+                }.message shouldContain "enough for 2 approvals"
+            }
+
             test("an operator who approved may still reject, as any operator but the author") {
                 val id = author.submit()
                 first.approve(id)
@@ -651,6 +720,10 @@ class OpsApiTest :
                         bus.dispatch(SubmitTenantRequest("Acme", null, null, CONTACT, Plan.FREE, emptySet(), emptyMap()))
                     }
 
+                api.get("/api/requests/$id").json().run {
+                    get("author").asString() shouldBe "cli"
+                    get("authorName").isNull shouldBe true
+                }
                 SecurityContext.with(cli) {
                     queries.ask(GetRequest(id)).author shouldBe "cli"
                     queries.ask(ListRequests("PENDING")).map { it.id } shouldContain id

@@ -6,7 +6,7 @@ import { problemOf } from '../api'
 import { useOps } from '../context'
 import { timeOf } from '../format'
 
-const { ops } = useOps()
+const { ops, session } = useOps()
 
 const passkeys = ref<OpsPasskey[] | null>(null)
 const problem = ref<string | null>(null)
@@ -35,7 +35,7 @@ async function add() {
   addProblem.value = null
   added.value = false
   try {
-    await ops.addPasskey(label.value)
+    await ops.addPasskey(label.value, session.value.id)
     label.value = ''
     added.value = true
     await load()

@@ -1,4 +1,4 @@
-import { ApiError, type OpsClient, type OpsSession } from '@idp/api-client'
+import { ApiError, type ClientOptions, type OpsClient, type OpsSession } from '@idp/api-client'
 import { registerPasskey, signInWithPasskey } from '@idp/ui'
 
 const LABEL_LENGTH = 80
@@ -9,23 +9,18 @@ const labelOf = (label: string) => {
 }
 
 /**
- * The passkey ceremonies of `ops` over its client, with the credentials of the browser, or none where it has no passkeys. Every call
- * that meets an ended session tells the listeners of [onSessionEnded], so the page shows the login whichever call met it.
+ * The passkey ceremonies of `ops` over the client [connect] makes, with the credentials of the browser, or none where it has no
+ * passkeys. Every call that meets an ended session tells the listeners of [onSessionEnded], so the page shows the login whichever call
+ * met it.
  */
-export function createOps(raw: OpsClient, credentials: CredentialsContainer | null) {
+export function createOps(
+  connect: (hooks: Pick<ClientOptions, 'onUnauthorized'>) => OpsClient,
+  credentials: CredentialsContainer | null,
+) {
   const ended = new Set<() => void>()
-  const client = new Proxy(raw, {
-    get(target, name, receiver) {
-      const operation: unknown = Reflect.get(target, name, receiver)
-      if (typeof operation !== 'function') return operation
-      return async (...args: unknown[]) => {
-        try {
-          return await operation(...args)
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 401) for (const listener of ended) listener()
-          throw error
-        }
-      }
+  const client = connect({
+    onUnauthorized: () => {
+      for (const listener of ended) listener()
     },
   })
 
@@ -61,11 +56,12 @@ export function createOps(raw: OpsClient, credentials: CredentialsContainer | nu
 
     /**
      * A new passkey needs a login at most 10 minutes old, so the operator first answers a login again in the same session, the
-     * step-up, and only then creates the passkey.
+     * step-up, and only then creates the passkey. A passkey of another operator logs that one in instead, so nothing is created
+     * once the session names someone other than [operatorId].
      */
-    async addPasskey(label: string): Promise<void> {
+    async addPasskey(label: string, operatorId: string): Promise<void> {
       const credentials = passkeys()
-      await logIn()
+      if ((await logIn()).id !== operatorId) throw new AnotherOperator()
       const options = await client.ownPasskeyOptions()
       const attestation = await registerPasskey(credentials, options, options.name)
       await client.addOwnPasskey({ ...attestation, label: labelOf(label) })
@@ -79,6 +75,14 @@ export class PasskeysUnsupported extends Error {
   constructor() {
     super('This browser has no passkeys')
     this.name = 'PasskeysUnsupported'
+  }
+}
+
+/** The step-up answered with a passkey of another operator, whom `ops` logged in in place of the one the page shows. */
+export class AnotherOperator extends Error {
+  constructor() {
+    super('The passkey belongs to another operator')
+    this.name = 'AnotherOperator'
   }
 }
 
@@ -97,6 +101,7 @@ const BROKEN_RULE = new Map<Action, string>([
 /** What a failed action means to the operator. */
 export function problemOf(error: unknown, action: Action): string {
   if (error instanceof PasskeysUnsupported) return 'This browser has no passkeys. Use a browser that supports them.'
+  if (error instanceof AnotherOperator) return 'That passkey belongs to another operator, who is now logged in instead. Reload the page.'
   if (error instanceof DOMException) return 'The passkey was not used. Try again.'
   if (!(error instanceof ApiError)) return 'ops cannot be reached. Check the connection and try again.'
   if (error.status === 422) return BROKEN_RULE.get(action) ?? 'ops refused this.'

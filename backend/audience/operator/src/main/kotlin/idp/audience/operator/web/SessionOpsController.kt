@@ -2,12 +2,12 @@ package idp.audience.operator.web
 
 import idp.audience.operator.application.command.BeginOperatorEnrolment
 import idp.audience.operator.application.command.BeginOperatorLogin
-import idp.audience.operator.application.command.EnrolmentOptions
 import idp.audience.operator.application.command.FinishOperatorEnrolment
 import idp.audience.operator.application.command.FinishOperatorLogin
-import idp.audience.operator.application.command.SignedInOperator
+import idp.operators.application.LoggedInOperator
 import idp.operators.application.OperatorAssertion
 import idp.operators.application.OperatorAttestation
+import idp.operators.application.OperatorRegistrationOptions
 import idp.sharedkernel.bus.CommandBus
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -47,10 +47,10 @@ interface OperatorSessions {
     fun start(
         request: HttpServletRequest,
         response: HttpServletResponse,
-        operator: SignedInOperator,
+        operator: LoggedInOperator,
     )
 
-    fun current(request: HttpServletRequest): SignedInOperator?
+    fun current(request: HttpServletRequest): LoggedInOperator?
 
     /**
      * Keeps the session of the request alive after [endedAt] ended every session of its operator: it moves to a new id and counts
@@ -128,7 +128,7 @@ private val random = SecureRandom()
 internal fun OperatorSessions.challenge(http: HttpServletRequest): ByteArray =
     takeChallenge(http) ?: ByteArray(UNSIGNED_CHALLENGE_BYTES).also(random::nextBytes)
 
-internal fun EnrolmentOptions.response(rpId: String) =
+internal fun OperatorRegistrationOptions.response(rpId: String) =
     EnrolmentOptionsResponse(
         encoded(challenge),
         rpId,
@@ -142,7 +142,7 @@ internal fun EnrolmentOptions.response(rpId: String) =
         ATTESTATION,
     )
 
-private fun SignedInOperator.response() = SessionResponse(id, displayName)
+private fun LoggedInOperator.response() = SessionResponse(id, displayName)
 
 /**
  * Login and enrolment are the only writes that need no session. The relying party is the host the request came to, which
@@ -157,7 +157,7 @@ class SessionOpsController(
     /** No `allowCredentials`: passkeys are discoverable, and listing them would tell who is an operator. */
     @PostMapping("/session/options")
     fun loginOptions(http: HttpServletRequest): LoginOptionsResponse {
-        val challenge = commands.dispatch(BeginOperatorLogin()).challenge
+        val challenge = commands.dispatch(BeginOperatorLogin())
         sessions.keepChallenge(http, challenge)
         return LoginOptionsResponse(encoded(challenge), http.serverName, USER_VERIFICATION)
     }

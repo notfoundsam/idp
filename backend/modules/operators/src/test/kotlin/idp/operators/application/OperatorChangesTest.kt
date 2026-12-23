@@ -65,8 +65,9 @@ private class Board {
     val audit = HookedAudit()
     val clock = MovableClock()
     val transaction = PlatformTransaction(database.pooled("ops_runtime"))
-    val ops = OperatorsService(transaction, audit, OutboxPublisher(clock), clock)
-    val worker = OperatorsService(PlatformTransaction(database.pooled("worker_runtime")), audit, OutboxPublisher(clock), clock)
+    val ops = OperatorsService(transaction, audit, clock)
+    val changes = OperatorChangesService(transaction, audit, OutboxPublisher(clock), clock)
+    val worker = OperatorsService(PlatformTransaction(database.pooled("worker_runtime")), audit, clock)
 
     fun invited(
         name: String,
@@ -138,6 +139,45 @@ private class Board {
             }.map { it.get(WAIT_SECONDS, TimeUnit.SECONDS) }
     }
 
+    /**
+     * A service whose two calls both read before either writes: an approval reads the clock once, right after it read the change, so
+     * the barrier opens only once both read the same version, however long one of them stalls first.
+     */
+    fun changesReadingTogether(): OperatorChangesService {
+        val bothRead = CyclicBarrier(2)
+        val hooked =
+            object : java.time.Clock() {
+                override fun instant(): Instant = clock.instant().also { bothRead.await(WAIT_SECONDS, TimeUnit.SECONDS) }
+
+                override fun getZone() = clock.zone
+
+                override fun withZone(zone: java.time.ZoneId?) = this
+            }
+        return OperatorChangesService(transaction, audit, OutboxPublisher(clock), hooked)
+    }
+
+    fun activate(id: UUID) {
+        sql.update("UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL WHERE id = ?", id)
+    }
+
+    /** A decided change written directly, so a test can fill the list past its cap. */
+    fun decidedChange(
+        author: UUID,
+        createdAt: Instant,
+    ) {
+        sql.update(
+            """
+            INSERT INTO platform.operator_changes (id, kind, display_name, email, status, submitted_by, created_at)
+            VALUES (?, 'ADD', ?, ?, 'CANCELLED', ?, ?)
+            """,
+            UUID.randomUUID(),
+            "n${createdAt.toEpochMilli()}",
+            "n${createdAt.toEpochMilli()}@ops.test",
+            author.toString(),
+            Timestamp.from(createdAt),
+        )
+    }
+
     /** Each change records after its write and before its commit: both reach the record only if nothing keeps them apart. */
     fun holdUntilBothRecorded() {
         val bothRecorded = CyclicBarrier(2)
@@ -152,9 +192,9 @@ class OperatorChangesTest :
                 Board().run {
                     val author = active("ada")
 
-                    val id = ops.submitAdd(" Grace Hopper ", "Grace@Ops.Test", author.actor, IP)
+                    val id = changes.submitAdd(" Grace Hopper ", "Grace@Ops.Test", author.actor, IP)
 
-                    val change = ops.change(id).shouldNotBeNull()
+                    val change = changes.change(id).shouldNotBeNull()
                     change.kind shouldBe "ADD"
                     change.status shouldBe "PENDING"
                     change.author shouldBe author
@@ -183,11 +223,11 @@ class OperatorChangesTest :
                     val target = active("bob")
                     val other = invited("carol")
 
-                    val reenrol = ops.submitReenrol(target, author.actor)
-                    val remove = ops.submitRemove(other, author.actor)
+                    val reenrol = changes.submitReenrol(target, author.actor)
+                    val remove = changes.submitRemove(other, author.actor)
 
-                    ops.change(reenrol).shouldNotBeNull().targetOperatorId shouldBe target
-                    ops.change(remove).shouldNotBeNull().kind shouldBe "REMOVE"
+                    changes.change(reenrol).shouldNotBeNull().targetOperatorId shouldBe target
+                    changes.change(remove).shouldNotBeNull().kind shouldBe "REMOVE"
                     records("operator_change.submitted").map { it.details } shouldContainExactly
                         listOf(mapOf("kind" to "REENROL", "operator" to "$target"), mapOf("kind" to "REMOVE", "operator" to "$other"))
                 }
@@ -198,10 +238,10 @@ class OperatorChangesTest :
                     val author = active("ada")
                     invited("bob")
 
-                    shouldThrow<OperatorNameTaken> { ops.submitAdd("Robert", "BOB@ops.test", author.actor) }
-                    shouldThrow<OperatorNameTaken> { ops.submitAdd("BOB", "robert@ops.test", author.actor) }
-                    shouldThrow<OperatorNameTaken> { ops.submitAdd("Ada", "ada2@ops.test", author.actor) }
-                    ops.changes(null).shouldBeEmpty()
+                    shouldThrow<OperatorNameTaken> { changes.submitAdd("Robert", "BOB@ops.test", author.actor) }
+                    shouldThrow<OperatorNameTaken> { changes.submitAdd("BOB", "robert@ops.test", author.actor) }
+                    shouldThrow<OperatorNameTaken> { changes.submitAdd("Ada", "ada2@ops.test", author.actor) }
+                    changes.changes(null).shouldBeEmpty()
                 }
             }
 
@@ -210,23 +250,23 @@ class OperatorChangesTest :
                     val author = active("ada")
                     removeDirectly(invited("bob"))
 
-                    ops.submitAdd("bob", "bob@ops.test", author.actor).shouldNotBeNull()
+                    changes.submitAdd("bob", "bob@ops.test", author.actor).shouldNotBeNull()
                 }
             }
 
             test("an added operator is refused while a pending change adds the same address or display name") {
                 Board().run {
                     val author = active("ada")
-                    ops.submitAdd("Grace", "grace@ops.test", author.actor)
+                    changes.submitAdd("Grace", "grace@ops.test", author.actor)
 
-                    shouldThrow<OperatorNameTaken> { ops.submitAdd("Other", "GRACE@ops.test", author.actor) }
-                    shouldThrow<OperatorNameTaken> { ops.submitAdd("grace", "other@ops.test", author.actor) }
+                    shouldThrow<OperatorNameTaken> { changes.submitAdd("Other", "GRACE@ops.test", author.actor) }
+                    shouldThrow<OperatorNameTaken> { changes.submitAdd("grace", "other@ops.test", author.actor) }
                 }
             }
 
             test("an added operator needs a valid name") {
                 Board().run {
-                    shouldThrow<InvalidOperator> { ops.submitAdd("Grace", "no address", active("ada").actor) }
+                    shouldThrow<InvalidOperator> { changes.submitAdd("Grace", "no address", active("ada").actor) }
                 }
             }
 
@@ -236,11 +276,11 @@ class OperatorChangesTest :
                     val removed = invited("bob").also(::removeDirectly)
                     val unknown = UUID.randomUUID()
 
-                    shouldThrow<ForbiddenOperatorChange> { ops.submitReenrol(removed, author.actor) }.message shouldBe
+                    shouldThrow<ForbiddenOperatorChange> { changes.submitReenrol(removed, author.actor) }.message shouldBe
                         "Operator $removed is removed"
-                    shouldThrow<ForbiddenOperatorChange> { ops.submitRemove(removed, author.actor) }
-                    shouldThrow<OperatorNotFound> { ops.submitRemove(unknown, author.actor) }
-                    shouldThrow<OperatorNotFound> { ops.submitReenrol(unknown, author.actor) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.submitRemove(removed, author.actor) }
+                    shouldThrow<OperatorNotFound> { changes.submitRemove(unknown, author.actor) }
+                    shouldThrow<OperatorNotFound> { changes.submitReenrol(unknown, author.actor) }
                 }
             }
 
@@ -248,10 +288,10 @@ class OperatorChangesTest :
                 Board().run {
                     val author = active("ada")
                     val target = active("bob")
-                    ops.submitReenrol(target, author.actor)
+                    changes.submitReenrol(target, author.actor)
 
-                    shouldThrow<PendingOperatorChangeExists> { ops.submitRemove(target, author.actor) }
-                    shouldThrow<PendingOperatorChangeExists> { ops.submitReenrol(target, active("carol").actor) }
+                    shouldThrow<PendingOperatorChangeExists> { changes.submitRemove(target, author.actor) }
+                    shouldThrow<PendingOperatorChangeExists> { changes.submitReenrol(target, active("carol").actor) }
                 }
             }
 
@@ -261,10 +301,10 @@ class OperatorChangesTest :
                     val removed = active("carol").also(::removeDirectly)
 
                     listOf(CLI, invited.actor, removed.actor, UUID.randomUUID().actor).forEach { actor ->
-                        shouldThrow<ForbiddenOperatorChange> { ops.submitAdd("Grace", "grace@ops.test", actor) }.message shouldBe
+                        shouldThrow<ForbiddenOperatorChange> { changes.submitAdd("Grace", "grace@ops.test", actor) }.message shouldBe
                             "Only an active operator acts on operator changes"
                     }
-                    ops.changes(null).shouldBeEmpty()
+                    changes.changes(null).shouldBeEmpty()
                 }
             }
 
@@ -274,11 +314,11 @@ class OperatorChangesTest :
                     val target = active("carol")
                     holdUntilBothRecorded()
 
-                    val outcomes = race({ ops.submitRemove(target, ada.actor) }, { ops.submitReenrol(target, bob.actor) })
+                    val outcomes = race({ changes.submitRemove(target, ada.actor) }, { changes.submitReenrol(target, bob.actor) })
 
                     outcomes.count { it.isSuccess } shouldBe 1
                     outcomes.mapNotNull { it.exceptionOrNull() }.single().shouldBeInstanceOf<PendingOperatorChangeExists>()
-                    ops.changes("PENDING") shouldHaveSize 1
+                    changes.changes("PENDING") shouldHaveSize 1
                 }
             }
 
@@ -288,7 +328,10 @@ class OperatorChangesTest :
                     holdUntilBothRecorded()
 
                     val outcomes =
-                        race({ ops.submitAdd("Grace", "grace@ops.test", ada.actor) }, { ops.submitAdd("G", "grace@ops.test", bob.actor) })
+                        race(
+                            { changes.submitAdd("Grace", "grace@ops.test", ada.actor) },
+                            { changes.submitAdd("G", "grace@ops.test", bob.actor) },
+                        )
 
                     outcomes.count { it.isSuccess } shouldBe 1
                     outcomes.mapNotNull { it.exceptionOrNull() }.single().shouldBeInstanceOf<OperatorNameTaken>()
@@ -300,14 +343,14 @@ class OperatorChangesTest :
             test("the N-th approval adds the operator, invites it and records each step") {
                 Board().run {
                     val (author, first, second) = approvers("ada", "bob", "carol")
-                    val id = ops.submitAdd("Grace", "grace@ops.test", author.actor)
+                    val id = changes.submitAdd("Grace", "grace@ops.test", author.actor)
 
-                    ops.approveChange(id, first.actor, requiredApprovals = 2, IP)
-                    ops.change(id).shouldNotBeNull().status shouldBe "PENDING"
+                    changes.approveChange(id, first.actor, requiredApprovals = 2, IP)
+                    changes.change(id).shouldNotBeNull().status shouldBe "PENDING"
                     events().shouldBeEmpty()
-                    ops.approveChange(id, second.actor, requiredApprovals = 2, IP)
+                    changes.approveChange(id, second.actor, requiredApprovals = 2, IP)
 
-                    val change = ops.change(id).shouldNotBeNull()
+                    val change = changes.change(id).shouldNotBeNull()
                     change.status shouldBe "APPROVED"
                     change.decidedBy shouldBe second
                     change.approvals.map { it.operatorId } shouldContainExactly listOf(first, second)
@@ -362,9 +405,9 @@ class OperatorChangesTest :
                     val target = active("carol")
                     val before = clock.instant()
                     clock.offset = Duration.ofMinutes(1)
-                    val id = ops.submitReenrol(target, author.actor)
+                    val id = changes.submitReenrol(target, author.actor)
 
-                    ops.approveChange(id, approver.actor, requiredApprovals = 1, IP)
+                    changes.approveChange(id, approver.actor, requiredApprovals = 1, IP)
 
                     status(target) shouldBe "INVITED"
                     passkeys(target) shouldBe 0
@@ -383,9 +426,9 @@ class OperatorChangesTest :
                     val (author, approver) = approvers("ada", "bob")
                     val target = invited("carol")
                     val mailed = worker.issueEnrolment(target).shouldNotBeNull()
-                    val id = ops.submitReenrol(target, author.actor)
+                    val id = changes.submitReenrol(target, author.actor)
 
-                    ops.approveChange(id, approver.actor, requiredApprovals = 1)
+                    changes.approveChange(id, approver.actor, requiredApprovals = 1)
 
                     enrolments(target) shouldBe 0
                     shouldThrow<EnrolmentNotValid> { ops.enrolmentOptions(mailed.token) }
@@ -402,8 +445,8 @@ class OperatorChangesTest :
                     val before = clock.instant()
                     clock.offset = Duration.ofMinutes(1)
 
-                    ops.approveChange(ops.submitRemove(target, author.actor), approver.actor, requiredApprovals = 1, IP)
-                    ops.approveChange(ops.submitRemove(invitedTarget, author.actor), approver.actor, requiredApprovals = 1, IP)
+                    changes.approveChange(changes.submitRemove(target, author.actor), approver.actor, requiredApprovals = 1, IP)
+                    changes.approveChange(changes.submitRemove(invitedTarget, author.actor), approver.actor, requiredApprovals = 1, IP)
 
                     status(target) shouldBe "REMOVED"
                     passkeys(target) shouldBe 0
@@ -415,7 +458,7 @@ class OperatorChangesTest :
                     events().shouldBeEmpty()
                     records("operator.removed").map { it.target } shouldContainExactly
                         listOf(AuditTarget.operator(target), AuditTarget.operator(invitedTarget))
-                    ops.submitAdd("carol", "carol@ops.test", author.actor).shouldNotBeNull()
+                    changes.submitAdd("carol", "carol@ops.test", author.actor).shouldNotBeNull()
                 }
             }
 
@@ -423,16 +466,16 @@ class OperatorChangesTest :
                 Board().run {
                     val (author, approver) = approvers("ada", "bob")
                     val target = active("carol")
-                    val id = ops.submitRemove(target, author.actor)
+                    val id = changes.submitRemove(target, author.actor)
 
-                    shouldThrow<ForbiddenOperatorChange> { ops.approveChange(id, author.actor, 2) }
-                    shouldThrow<ForbiddenOperatorChange> { ops.approveChange(id, target.actor, 2) }
-                    shouldThrow<ForbiddenOperatorChange> { ops.approveChange(id, CLI, 2) }
-                    ops.approveChange(id, approver.actor, 2)
-                    shouldThrow<ForbiddenOperatorChange> { ops.approveChange(id, approver.actor, 2) }.message shouldBe
+                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, author.actor, 2) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, target.actor, 2) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, CLI, 2) }
+                    changes.approveChange(id, approver.actor, 2)
+                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, approver.actor, 2) }.message shouldBe
                         "$approver already approved change $id"
 
-                    ops.change(id).shouldNotBeNull().approvals shouldHaveSize 1
+                    changes.change(id).shouldNotBeNull().approvals shouldHaveSize 1
                     records("operator_change.approved") shouldHaveSize 1
                 }
             }
@@ -441,12 +484,12 @@ class OperatorChangesTest :
                 Board().run {
                     val (author, approver) = approvers("ada", "bob")
                     val target = active("carol")
-                    val id = ops.submitRemove(target, author.actor)
-                    ops.approveChange(id, approver.actor, requiredApprovals = 2)
+                    val id = changes.submitRemove(target, author.actor)
+                    changes.approveChange(id, approver.actor, requiredApprovals = 2)
 
-                    ops.approveChange(id, approver.actor, requiredApprovals = 1)
+                    changes.approveChange(id, approver.actor, requiredApprovals = 1)
 
-                    ops.change(id).shouldNotBeNull().run {
+                    changes.change(id).shouldNotBeNull().run {
                         status shouldBe "APPROVED"
                         approvals shouldHaveSize 1
                     }
@@ -458,27 +501,27 @@ class OperatorChangesTest :
             test("two concurrent approvals: one fails on the version and stores nothing") {
                 Board().run {
                     val (author, first, second) = approvers("ada", "bob", "carol")
-                    val id = ops.submitRemove(active("dave"), author.actor)
-                    holdUntilBothRecorded()
+                    val id = changes.submitRemove(active("dave"), author.actor)
+                    val together = changesReadingTogether()
 
-                    val outcomes = race({ ops.approveChange(id, first.actor, 3) }, { ops.approveChange(id, second.actor, 3) })
+                    val outcomes = race({ together.approveChange(id, first.actor, 3) }, { together.approveChange(id, second.actor, 3) })
 
                     outcomes.count { it.isSuccess } shouldBe 1
                     outcomes.mapNotNull { it.exceptionOrNull() }.single().shouldBeInstanceOf<VersionConflictException>()
-                    ops.change(id).shouldNotBeNull().approvals shouldHaveSize 1
+                    changes.change(id).shouldNotBeNull().approvals shouldHaveSize 1
                 }
             }
 
             test("an addition whose name an operator took meanwhile is stale and rolls back") {
                 Board().run {
                     val (author, approver) = approvers("ada", "bob")
-                    val id = ops.submitAdd("Grace", "grace@ops.test", author.actor)
+                    val id = changes.submitAdd("Grace", "grace@ops.test", author.actor)
                     invited("grace")
 
-                    shouldThrow<StaleOperatorChange> { ops.approveChange(id, approver.actor, 1) }.message shouldBe
+                    shouldThrow<StaleOperatorChange> { changes.approveChange(id, approver.actor, 1) }.message shouldBe
                         "Change $id no longer applies: an operator holds the email or display name"
 
-                    ops.change(id).shouldNotBeNull().run {
+                    changes.change(id).shouldNotBeNull().run {
                         status shouldBe "PENDING"
                         approvals.shouldBeEmpty()
                     }
@@ -491,15 +534,50 @@ class OperatorChangesTest :
                     val (author, approver) = approvers("ada", "bob")
                     val reenrolled = active("carol")
                     val removed = active("dave")
-                    val reenrol = ops.submitReenrol(reenrolled, author.actor)
-                    val remove = ops.submitRemove(removed, author.actor)
+                    val reenrol = changes.submitReenrol(reenrolled, author.actor)
+                    val remove = changes.submitRemove(removed, author.actor)
                     removeDirectly(reenrolled)
                     removeDirectly(removed)
 
-                    shouldThrow<StaleOperatorChange> { ops.approveChange(reenrol, approver.actor, 1) }
-                    shouldThrow<StaleOperatorChange> { ops.approveChange(remove, approver.actor, 1) }.message shouldContain "removed"
+                    shouldThrow<StaleOperatorChange> { changes.approveChange(reenrol, approver.actor, 1) }
+                    shouldThrow<StaleOperatorChange> { changes.approveChange(remove, approver.actor, 1) }.message shouldContain "removed"
 
-                    ops.changes("PENDING") shouldHaveSize 2
+                    changes.changes("PENDING") shouldHaveSize 2
+                }
+            }
+
+            test("an approval by an operator removed or re-enrolled since no longer counts") {
+                Board().run {
+                    val (author, removed, reenrolled, third, fourth) = approvers("ada", "bob", "carol", "dave", "erin")
+                    val target = active("frank")
+                    val id = changes.submitRemove(target, author.actor)
+                    changes.approveChange(id, removed.actor, requiredApprovals = 2)
+                    changes.approveChange(id, reenrolled.actor, requiredApprovals = 3)
+                    removeDirectly(removed)
+                    changes.breakGlassReenrol(reenrolled, CLI, requiredApprovals = 10)
+
+                    changes.approveChange(id, third.actor, requiredApprovals = 2, IP)
+
+                    changes.change(id).shouldNotBeNull().status shouldBe "PENDING"
+                    status(target) shouldBe "ACTIVE"
+                    records("operator_change.approved").last().details["approvals"] shouldBe "1"
+                    changes.approveChange(id, fourth.actor, requiredApprovals = 2)
+                    changes.change(id).shouldNotBeNull().status shouldBe "APPROVED"
+                    status(target) shouldBe "REMOVED"
+                }
+            }
+
+            test("an approval counts again once its re-enrolled operator enrolled again") {
+                Board().run {
+                    val (author, approver, other) = approvers("ada", "bob", "carol")
+                    val id = changes.submitRemove(active("dave"), author.actor)
+                    changes.approveChange(id, approver.actor, requiredApprovals = 2)
+                    changes.breakGlassReenrol(approver, CLI, requiredApprovals = 10)
+                    activate(approver)
+
+                    changes.approveChange(id, other.actor, requiredApprovals = 2)
+
+                    changes.change(id).shouldNotBeNull().status shouldBe "APPROVED"
                 }
             }
 
@@ -507,7 +585,7 @@ class OperatorChangesTest :
                 Board().run {
                     val unknown = UUID.randomUUID()
 
-                    shouldThrow<OperatorChangeNotFound> { ops.approveChange(unknown, active("ada").actor, 1) }.message shouldBe
+                    shouldThrow<OperatorChangeNotFound> { changes.approveChange(unknown, active("ada").actor, 1) }.message shouldBe
                         "No operator change $unknown"
                 }
             }
@@ -518,11 +596,11 @@ class OperatorChangesTest :
                 Board().run {
                     val (author, approver) = approvers("ada", "bob")
                     val target = active("carol")
-                    val id = ops.submitRemove(target, author.actor)
+                    val id = changes.submitRemove(target, author.actor)
 
-                    ops.rejectChange(id, "keep carol", approver.actor, IP)
+                    changes.rejectChange(id, "keep carol", approver.actor, IP)
 
-                    ops.change(id).shouldNotBeNull().run {
+                    changes.change(id).shouldNotBeNull().run {
                         status shouldBe "REJECTED"
                         reason shouldBe "keep carol"
                         decidedBy shouldBe approver
@@ -541,7 +619,7 @@ class OperatorChangesTest :
                             ),
                         )
                     status(target) shouldBe "ACTIVE"
-                    ops.submitRemove(target, author.actor).shouldNotBeNull()
+                    changes.submitRemove(target, author.actor).shouldNotBeNull()
                 }
             }
 
@@ -549,24 +627,24 @@ class OperatorChangesTest :
                 Board().run {
                     val author = active("ada")
                     val target = active("carol")
-                    val id = ops.submitRemove(target, author.actor)
+                    val id = changes.submitRemove(target, author.actor)
 
-                    shouldThrow<ForbiddenOperatorChange> { ops.rejectChange(id, "no", author.actor) }
-                    shouldThrow<ForbiddenOperatorChange> { ops.rejectChange(id, "no", target.actor) }
-                    ops.change(id).shouldNotBeNull().status shouldBe "PENDING"
+                    shouldThrow<ForbiddenOperatorChange> { changes.rejectChange(id, "no", author.actor) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.rejectChange(id, "no", target.actor) }
+                    changes.change(id).shouldNotBeNull().status shouldBe "PENDING"
                 }
             }
 
             test("only the author cancels, and a decided change stays as it is") {
                 Board().run {
                     val (author, other) = approvers("ada", "bob")
-                    val id = ops.submitAdd("Grace", "grace@ops.test", author.actor)
+                    val id = changes.submitAdd("Grace", "grace@ops.test", author.actor)
 
-                    shouldThrow<ForbiddenOperatorChange> { ops.cancelChange(id, other.actor) }
-                    ops.cancelChange(id, author.actor, IP)
-                    shouldThrow<ForbiddenOperatorChange> { ops.approveChange(id, other.actor, 1) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.cancelChange(id, other.actor) }
+                    changes.cancelChange(id, author.actor, IP)
+                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, other.actor, 1) }
 
-                    ops.change(id).shouldNotBeNull().status shouldBe "CANCELLED"
+                    changes.change(id).shouldNotBeNull().status shouldBe "CANCELLED"
                     records("operator_change.cancelled") shouldContainExactly
                         listOf(
                             AuditRecord(
@@ -579,7 +657,7 @@ class OperatorChangesTest :
                                 ),
                             ),
                         )
-                    ops.submitAdd("Grace", "grace@ops.test", author.actor).shouldNotBeNull()
+                    changes.submitAdd("Grace", "grace@ops.test", author.actor).shouldNotBeNull()
                 }
             }
         }
@@ -588,21 +666,37 @@ class OperatorChangesTest :
             test("lists the newest first, by status") {
                 Board().run {
                     val author = active("ada")
-                    val first = ops.submitAdd("Grace", "grace@ops.test", author.actor)
+                    val first = changes.submitAdd("Grace", "grace@ops.test", author.actor)
                     clock.offset = Duration.ofSeconds(1)
-                    val second = ops.submitAdd("Hedy", "hedy@ops.test", author.actor)
-                    ops.cancelChange(first, author.actor)
+                    val second = changes.submitAdd("Hedy", "hedy@ops.test", author.actor)
+                    changes.cancelChange(first, author.actor)
 
-                    ops.changes(null).map { it.id } shouldContainExactly listOf(second, first)
-                    ops.changes("PENDING").map { it.id } shouldContainExactly listOf(second)
-                    ops.changes("CANCELLED").map { it.id } shouldContainExactly listOf(first)
-                    ops.change(UUID.randomUUID()).shouldBeNull()
+                    changes.changes(null).map { it.id } shouldContainExactly listOf(second, first)
+                    changes.changes("PENDING").map { it.id } shouldContainExactly listOf(second)
+                    changes.changes("CANCELLED").map { it.id } shouldContainExactly listOf(first)
+                    changes.change(UUID.randomUUID()).shouldBeNull()
+                }
+            }
+
+            test("never leaves out a pending change, however many decided ones came after it") {
+                Board().run {
+                    val author = active("ada")
+                    val pending = changes.submitAdd("Grace", "grace@ops.test", author.actor)
+                    val start = clock.instant()
+                    repeat(101) { decidedChange(author, start.plusSeconds(it + 1L)) }
+
+                    changes.changes(null).run {
+                        size shouldBe 101
+                        last().id shouldBe pending
+                    }
+                    changes.changes("PENDING").map { it.id } shouldContainExactly listOf(pending)
+                    changes.changes("CANCELLED") shouldHaveSize 100
                 }
             }
 
             test("refuses an unknown status") {
                 Board().run {
-                    shouldThrow<InvalidOperatorChange> { ops.changes("pending") }.message shouldBe "No change status 'pending'"
+                    shouldThrow<InvalidOperatorChange> { changes.changes("pending") }.message shouldBe "No change status 'pending'"
                 }
             }
         }
@@ -610,7 +704,7 @@ class OperatorChangesTest :
         context("break-glass add") {
             test("invites the operator, names the CLI run and records it") {
                 Board().run {
-                    val id = ops.breakGlassAdd(" Ada ", "Ada@Ops.test", CLI, requiredApprovals = 1, IP)
+                    val id = changes.breakGlassAdd(" Ada ", "Ada@Ops.test", CLI, requiredApprovals = 1, IP)
 
                     val operator = operatorByEmail("ada@ops.test")
                     operator["id"] shouldBe id
@@ -628,10 +722,10 @@ class OperatorChangesTest :
                 Board().run {
                     approvers("ada", "bob")
 
-                    ops.breakGlassAdd("carol", "carol@ops.test", CLI, requiredApprovals = 2)
+                    changes.breakGlassAdd("carol", "carol@ops.test", CLI, requiredApprovals = 2)
 
                     shouldThrow<BreakGlassNotNeeded> {
-                        ops.breakGlassAdd(
+                        changes.breakGlassAdd(
                             "dave",
                             "dave@ops.test",
                             CLI,
@@ -639,18 +733,18 @@ class OperatorChangesTest :
                         )
                     }.message shouldBe
                         "3 operators can already log in or enrol, enough for 2 approvals: submit an operator change in ops instead"
-                    ops.breakGlassAdd("dave", "dave@ops.test", CLI, requiredApprovals = 3).shouldNotBeNull()
+                    changes.breakGlassAdd("dave", "dave@ops.test", CLI, requiredApprovals = 3).shouldNotBeNull()
                 }
             }
 
             test("expired invitations do not block it") {
                 Board().run {
-                    ops.breakGlassAdd("ada", "ada@ops.test", CLI, requiredApprovals = 1)
-                    ops.breakGlassAdd("bob", "bob@ops.test", CLI, requiredApprovals = 1)
-                    shouldThrow<BreakGlassNotNeeded> { ops.breakGlassAdd("carol", "carol@ops.test", CLI, requiredApprovals = 1) }
+                    changes.breakGlassAdd("ada", "ada@ops.test", CLI, requiredApprovals = 1)
+                    changes.breakGlassAdd("bob", "bob@ops.test", CLI, requiredApprovals = 1)
+                    shouldThrow<BreakGlassNotNeeded> { changes.breakGlassAdd("carol", "carol@ops.test", CLI, requiredApprovals = 1) }
                     clock.offset = INVITATION
 
-                    ops.breakGlassAdd("carol", "carol@ops.test", CLI, requiredApprovals = 1).shouldNotBeNull()
+                    changes.breakGlassAdd("carol", "carol@ops.test", CLI, requiredApprovals = 1).shouldNotBeNull()
                 }
             }
 
@@ -659,15 +753,15 @@ class OperatorChangesTest :
                     removeDirectly(invited("bob"))
                     invited("ada")
 
-                    shouldThrow<OperatorNameTaken> { ops.breakGlassAdd("Other", "ADA@ops.test", CLI, requiredApprovals = 5) }
-                    ops.breakGlassAdd("bob", "bob@ops.test", CLI, requiredApprovals = 5).shouldNotBeNull()
+                    shouldThrow<OperatorNameTaken> { changes.breakGlassAdd("Other", "ADA@ops.test", CLI, requiredApprovals = 5) }
+                    changes.breakGlassAdd("bob", "bob@ops.test", CLI, requiredApprovals = 5).shouldNotBeNull()
                 }
             }
 
             test("checks the name and the number of approvals") {
                 Board().run {
-                    shouldThrow<InvalidOperator> { ops.breakGlassAdd("ada", "no address", CLI, requiredApprovals = 1) }
-                    shouldThrow<IllegalArgumentException> { ops.breakGlassAdd("ada", "ada@ops.test", CLI, requiredApprovals = 0) }
+                    shouldThrow<InvalidOperator> { changes.breakGlassAdd("ada", "no address", CLI, requiredApprovals = 1) }
+                    shouldThrow<IllegalArgumentException> { changes.breakGlassAdd("ada", "ada@ops.test", CLI, requiredApprovals = 0) }
                 }
             }
 
@@ -678,8 +772,8 @@ class OperatorChangesTest :
 
                     val outcomes =
                         race(
-                            { ops.breakGlassAdd("bob", "bob@ops.test", CLI, requiredApprovals = 1) },
-                            { ops.breakGlassAdd("carol", "carol@ops.test", CLI, requiredApprovals = 1) },
+                            { changes.breakGlassAdd("bob", "bob@ops.test", CLI, requiredApprovals = 1) },
+                            { changes.breakGlassAdd("carol", "carol@ops.test", CLI, requiredApprovals = 1) },
                         )
 
                     outcomes.count { it.isSuccess } shouldBe 1
@@ -697,7 +791,7 @@ class OperatorChangesTest :
                     val before = clock.instant()
                     clock.offset = Duration.ofMinutes(1)
 
-                    ops.breakGlassReenrol(id, CLI, requiredApprovals = 2, IP)
+                    changes.breakGlassReenrol(id, CLI, requiredApprovals = 2, IP)
 
                     status(id) shouldBe "INVITED"
                     passkeys(id) shouldBe 0
@@ -708,17 +802,36 @@ class OperatorChangesTest :
                 }
             }
 
-            test("is allowed while fewer than N+1 operators are active, live invitations aside") {
+            test("is allowed while fewer than N+1 operators other than the target are active, live invitations aside") {
                 Board().run {
                     val ada = active("ada")
                     invited("bob")
                     invited("carol")
 
-                    ops.breakGlassReenrol(ada, CLI, requiredApprovals = 1)
-                    val (dave, erin) = approvers("dave", "erin")
+                    changes.breakGlassReenrol(ada, CLI, requiredApprovals = 1)
+                    val (dave, erin) = approvers("dave", "erin", "frank")
 
-                    shouldThrow<BreakGlassNotNeeded> { ops.breakGlassReenrol(dave, CLI, requiredApprovals = 1) }
-                    ops.breakGlassReenrol(erin, CLI, requiredApprovals = 2)
+                    shouldThrow<BreakGlassNotNeeded> { changes.breakGlassReenrol(dave, CLI, requiredApprovals = 1) }.message shouldBe
+                        "2 operators can already log in or enrol, enough for 1 approvals: submit an operator change in ops instead"
+                    changes.breakGlassReenrol(erin, CLI, requiredApprovals = 2)
+                }
+            }
+
+            test("rebuilds a quorum of N+1 when one of them lost every passkey, where no operator change could") {
+                Board().run {
+                    val (ada, bob) = approvers("ada", "bob")
+                    val before = clock.instant()
+                    clock.offset = Duration.ofMinutes(1)
+                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(changes.submitReenrol(bob, ada.actor), bob.actor, 1) }
+                    clock.offset = Duration.ofMinutes(2)
+
+                    changes.breakGlassReenrol(bob, CLI, requiredApprovals = 1)
+
+                    status(bob) shouldBe "INVITED"
+                    passkeys(bob) shouldBe 0
+                    activate(bob)
+                    ops.sessionValid(bob, before) shouldBe false
+                    ops.sessionValid(bob, timestamp("sessions_valid_after", bob)!!.plusNanos(1_000)) shouldBe true
                 }
             }
 
@@ -728,14 +841,14 @@ class OperatorChangesTest :
                     val expiredToo = invited("bob", invitedFor = Duration.ofMinutes(1))
                     clock.offset = Duration.ofMinutes(2)
 
-                    ops.breakGlassReenrol(expired, CLI, requiredApprovals = 1)
+                    changes.breakGlassReenrol(expired, CLI, requiredApprovals = 1)
                     status(expired) shouldBe "INVITED"
                     timestamp("invited_until", expired).shouldNotBeNull() shouldBe
                         timestamp("sessions_valid_after", expired)!!.plus(INVITATION)
                     worker.issueEnrolment(expired).shouldNotBeNull()
                     invited("carol")
 
-                    shouldThrow<BreakGlassNotNeeded> { ops.breakGlassReenrol(expiredToo, CLI, requiredApprovals = 1) }
+                    shouldThrow<BreakGlassNotNeeded> { changes.breakGlassReenrol(expiredToo, CLI, requiredApprovals = 1) }
                 }
             }
 
@@ -745,7 +858,7 @@ class OperatorChangesTest :
                     invited("bob")
                     val mailed = worker.issueEnrolment(live).shouldNotBeNull()
 
-                    ops.breakGlassReenrol(live, CLI, requiredApprovals = 1)
+                    changes.breakGlassReenrol(live, CLI, requiredApprovals = 1)
 
                     enrolments(live) shouldBe 0
                     shouldThrow<EnrolmentNotValid> { ops.enrolmentOptions(mailed.token) }
@@ -756,8 +869,8 @@ class OperatorChangesTest :
                 Board().run {
                     val removed = invited("ada").also(::removeDirectly)
 
-                    shouldThrow<ForbiddenOperatorChange> { ops.breakGlassReenrol(removed, CLI, requiredApprovals = 1) }
-                    shouldThrow<OperatorNotFound> { ops.breakGlassReenrol(UUID.randomUUID(), CLI, requiredApprovals = 1) }
+                    shouldThrow<ForbiddenOperatorChange> { changes.breakGlassReenrol(removed, CLI, requiredApprovals = 1) }
+                    shouldThrow<OperatorNotFound> { changes.breakGlassReenrol(UUID.randomUUID(), CLI, requiredApprovals = 1) }
                     records("operator.break_glass_reenrolled").shouldBeEmpty()
                 }
             }

@@ -55,14 +55,15 @@ describe('requests', () => {
     expect(header(nth(sent, 0), 'X-CSRF-Token')).toBeNull()
   })
 
-  test('a client of another audience names its own CSRF cookie and header', async () => {
-    const { client, sent } = recording(() => json(flow), {
-      cookies: () => '__Host-csrf=app; XSRF-TOKEN=ops',
-      csrf: { cookie: 'XSRF-TOKEN', header: 'X-XSRF-TOKEN' },
-    })
-    await client.submitPassword(flow.id, 'secret')
-    expect(header(nth(sent, 0), 'X-XSRF-TOKEN')).toBe('ops')
-    expect(header(nth(sent, 0), 'X-CSRF-Token')).toBeNull()
+  test('a call that meets no session tells the listener before it fails, and other refusals do not', async () => {
+    let unauthorized = 0
+    let status = 401
+    const { client } = recording(() => new Response(null, { status }), { onUnauthorized: () => unauthorized++ })
+    await expect(client.getFlow(flow.id)).rejects.toEqual(new ApiError(401, null))
+    expect(unauthorized).toBe(1)
+    status = 403
+    await expect(client.getFlow(flow.id)).rejects.toEqual(new ApiError(403, null))
+    expect(unauthorized).toBe(1)
   })
 
   test('a step sends its answer as JSON to the path of the flow', async () => {

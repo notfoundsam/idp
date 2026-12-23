@@ -103,6 +103,15 @@ describe('a tenant request', () => {
     expect(testIds('request-status')[0]?.textContent).toBe('CANCELLED')
   })
 
+  test('of a run of the CLI names the IAM identity it came from', async () => {
+    const cli = 'arn:aws:sts::123456789012:assumed-role/idp-cli/run'
+    const page = await signedInAt('/requests/r1')
+    page.answer('getRequest', requestOf({ id: 'r1', author: cli, authorName: null }))
+    await page.start()
+    expect(testIds('request-author')[0]?.textContent).toBe(cli)
+    expect(exists('approve')).toBe(true)
+  })
+
   test('approved once by the operator waits for the others', async () => {
     const page = await signedInAt('/requests/r1')
     page.answer('getRequest', requestOf({ requiredApprovals: 2, approvals: [{ operator: SESSION.id, operatorName: SESSION.displayName, approvedAt: '2026-12-21T10:00:00Z' }] }))
@@ -335,6 +344,25 @@ describe('the operators', () => {
     expect(testIds('change-row').map((it) => it.dataset.status)).toEqual(['PENDING', 'APPROVED'])
   })
 
+  test('a list that does not load says so', async () => {
+    const page = await signedInAt('/operators')
+    page.answer('listOperators', refused(503))
+    page.answer('listOperatorChanges', { changes: [] })
+    await page.start()
+    expect(testIds('operators-problem')[0]?.textContent).toContain('went wrong')
+  })
+
+  test('a refused re-enrolment is shown in its confirmation and leads nowhere', async () => {
+    const page = await signedInAt('/operators')
+    listed(page)
+    page.answer('submitOperatorChange', refused(409))
+    await page.start()
+    await chooseFrom(`Actions for ${OTHER.displayName}`, 'Re-enrol')
+    await clickInDialog('Submit for approval')
+    expect(dialogText()).toContain('Someone changed this first')
+    expect(page.router.currentRoute.value.fullPath).toBe('/operators')
+  })
+
   test('an addition is submitted from a dialog and shows the change', async () => {
     const page = await signedInAt('/operators')
     listed(page)
@@ -381,6 +409,17 @@ describe('an operator change', () => {
     expect(page.called('approveOperatorChange')[0]?.args).toEqual(['c1'])
     expect(testIds('change-status')[0]?.textContent).toBe('APPROVED')
     expect(exists('decision')).toBe(false)
+  })
+
+  test('a refused approval is shown in the confirmation and changes nothing', async () => {
+    const page = await signedInAt('/operator-changes/c1')
+    page.answer('getOperatorChange', changeOf({ id: 'c1' }))
+    page.answer('approveOperatorChange', refused(422))
+    await page.start()
+    await clickTestId('approve')
+    await clickInDialog('Approve')
+    expect(dialogText()).toContain('you are its author or its target')
+    expect(page.called('getOperatorChange')).toHaveLength(1)
   })
 
   test('about the operator themselves offers them no decision', async () => {
@@ -436,6 +475,25 @@ describe('my passkeys', () => {
     expect(exists('last-passkey')).toBe(true)
   })
 
+  test('a list that does not load says so', async () => {
+    const page = await signedInAt('/me/passkeys')
+    page.answer('listOwnPasskeys', refused(503))
+    await page.start()
+    expect(testIds('passkeys-problem')[0]?.textContent).toContain('went wrong')
+  })
+
+  test('a refused removal is shown in its confirmation and keeps the passkey', async () => {
+    const page = await signedInAt('/me/passkeys')
+    page.answer('listOwnPasskeys', { passkeys: [passkey('p1', 'Laptop'), passkey('p2', null)] })
+    page.answer('removeOwnPasskey', refused(422))
+    await page.start()
+    await chooseFrom('Actions for Unnamed passkey', 'Remove')
+    await clickInDialog('Remove')
+    expect(dialogText()).toContain('it is your last one')
+    expect(page.called('listOwnPasskeys')).toHaveLength(1)
+    expect(testIds('passkey-row')).toHaveLength(2)
+  })
+
   test('another one is removed after a confirmation', async () => {
     const page = await signedInAt('/me/passkeys')
     page.answer('listOwnPasskeys', { passkeys: [passkey('p1', 'Laptop'), passkey('p2', null)] }, { passkeys: [passkey('p1', 'Laptop')] })
@@ -467,7 +525,20 @@ describe('my passkeys', () => {
     expect(testIds('passkey-row')).toHaveLength(2)
   })
 
-  test('a dismissed step-up creates nothing, and a stale login says to log in again', async () => {
+  test('a step-up answered with the passkey of another operator creates nothing and says so', async () => {
+    const authenticator = fakeCredentials()
+    const page = await signedInAt('/me/passkeys', { credentials: authenticator.credentials })
+    page.answer('listOwnPasskeys', { passkeys: [passkey('p1', 'Laptop')] })
+    page.answer('loginOptions', LOGIN_OPTIONS)
+    page.answer('login', OTHER)
+    await page.start()
+    await submitForm('form')
+    expect(testIds('add-passkey-problem')[0]?.textContent).toContain('belongs to another operator')
+    expect(page.called('ownPasskeyOptions')).toHaveLength(0)
+    expect(authenticator.asked.create).toHaveLength(0)
+  })
+
+  test('a dismissed step-up creates nothing', async () => {
     const authenticator = fakeCredentials({ cancel: true })
     const page = await signedInAt('/me/passkeys', { credentials: authenticator.credentials })
     page.answer('listOwnPasskeys', { passkeys: [passkey('p1', 'Laptop')] })

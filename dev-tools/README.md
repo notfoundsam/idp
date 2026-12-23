@@ -130,7 +130,7 @@ dev-tools/local-operators.sh
 docker compose run --rm --no-deps worker java -jar /app/service.jar local-operators ada@ops.test grace@ops.test
 ```
 
-The e2e tests use addresses of their own, so they leave these alone. In an environment the first operators come from the break-glass of the CLI and the later ones from operator changes in the UI, see [infra/terraform/README.md](../infra/terraform/README.md#operators) and [ADR-013](../docs/adr/013-operator-accounts.md). A database from before operator accounts may still hold the tenant `ops-sso`, and Docker the volume `idp_idp-ops-metadata`. Nothing uses either any more: `make clean` removes the tenant, and `docker volume rm idp_idp-ops-metadata` the volume.
+The e2e tests use addresses of their own, so they leave these alone. In an environment the first operators come from the break-glass of the CLI and the later ones from operator changes in the UI, see [infra/terraform/README.md](../infra/terraform/README.md#operators) and [ADR-013](../docs/adr/013-operator-accounts.md). A database from before operator accounts may still hold the tenant `ops-sso`, and Docker the volume `idp_idp-ops-metadata`. Nothing uses either any more: offboard the tenant with the CLI, or let `make clean` drop it with all other local data, and remove the volume with `docker volume rm idp_idp-ops-metadata`.
 
 The CLI is a one-off run of the same image. In production IAM decides who may start it and `sts:GetCallerIdentity` names the actor of each run, session included. Locally the actor is `local-operator`.
 
@@ -164,7 +164,7 @@ An operator approves in the UI of `ops`:
 2. Open a pending tenant request from the list at `/`, or a pending operator change from `/operators`. It shows its target, its approvals and the approvals it needs, the setting of now.
 3. Approve it, or reject it with a reason.
 
-The author never approves or rejects their own request or change, and the target of an operator change never decides it either, so each one needs `OPS_REQUIRED_APPROVALS` other operators, 1 locally and `ops_required_approvals` of Terraform in an environment. Locally the second operator of `dev-tools/local-operators.sh` approves from another browser profile, or `approve-local` approves the tenant requests, never an operator change. The API takes the same calls, such as `POST /api/requests/{id}/approve` and `POST /api/operator-changes/{id}/approve`, each `POST` with the `XSRF-TOKEN` cookie echoed in the header `X-XSRF-TOKEN`. `contracts/openapi/ops.yaml` describes every call.
+The author never approves or rejects their own request or change, and the target of an operator change never decides it either, so each one needs `OPS_REQUIRED_APPROVALS` other operators, 1 locally and `ops_required_approvals` of Terraform in an environment. Locally the second operator of `dev-tools/local-operators.sh` approves from another browser profile, or `approve-local` approves the tenant requests, never an operator change. The API takes the same calls, such as `POST /api/requests/{id}/approve` and `POST /api/operator-changes/{id}/approve`, each `POST` with the `__Host-csrf` cookie echoed in the header `X-CSRF-Token`. `contracts/openapi/ops.yaml` describes every call.
 
 ## Observability
 

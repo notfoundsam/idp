@@ -37,6 +37,7 @@ import idp.audience.operator.web.OperatorSessions
 import idp.audience.operator.web.RequestOpsController
 import idp.audience.operator.web.SessionOpsController
 import idp.audience.operator.web.TenantOpsController
+import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorsService
 import idp.ops.web.LOCAL
 import idp.sharedkernel.audit.AuditLog
@@ -103,7 +104,14 @@ class OperatorConfiguration(
         platform: PlatformTransaction,
         audit: AuditLog,
         clock: Clock,
-    ) = OperatorsService(platform, audit, OutboxPublisher(clock), clock)
+    ) = OperatorsService(platform, audit, clock)
+
+    @Bean
+    fun operatorChangesService(
+        platform: PlatformTransaction,
+        audit: AuditLog,
+        clock: Clock,
+    ) = OperatorChangesService(platform, audit, OutboxPublisher(clock), clock)
 
     @Bean
     fun operatorSecurityConfig(): SecurityConfig = OperatorSecurityConfig
@@ -145,7 +153,10 @@ class OperatorConfiguration(
     fun requestAdminReinviteHandler(tenancy: TenancyService) = RequestAdminReinviteHandler(tenancy)
 
     @Bean
-    fun approveRequestHandler(tenancy: TenancyService) = ApproveRequestHandler(tenancy, requiredApprovals)
+    fun approveRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = ApproveRequestHandler(tenancy, operators, requiredApprovals)
 
     @Bean
     fun rejectRequestHandler(tenancy: TenancyService) = RejectRequestHandler(tenancy)
@@ -169,28 +180,34 @@ class OperatorConfiguration(
     fun listOperatorsHandler(operators: OperatorsService) = ListOperatorsHandler(operators)
 
     @Bean
-    fun listOperatorChangesHandler(operators: OperatorsService) = ListOperatorChangesHandler(operators, requiredApprovals)
+    fun listOperatorChangesHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = ListOperatorChangesHandler(changes, operators, requiredApprovals)
 
     @Bean
-    fun getOperatorChangeHandler(operators: OperatorsService) = GetOperatorChangeHandler(operators, requiredApprovals)
+    fun getOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = GetOperatorChangeHandler(changes, operators, requiredApprovals)
 
     @Bean
-    fun submitOperatorChangeHandler(operators: OperatorsService) = SubmitOperatorChangeHandler(operators)
+    fun submitOperatorChangeHandler(changes: OperatorChangesService) = SubmitOperatorChangeHandler(changes)
 
     @Bean
-    fun approveOperatorChangeHandler(operators: OperatorsService) = ApproveOperatorChangeHandler(operators, requiredApprovals)
+    fun approveOperatorChangeHandler(changes: OperatorChangesService) = ApproveOperatorChangeHandler(changes, requiredApprovals)
 
     @Bean
-    fun rejectOperatorChangeHandler(operators: OperatorsService) = RejectOperatorChangeHandler(operators)
+    fun rejectOperatorChangeHandler(changes: OperatorChangesService) = RejectOperatorChangeHandler(changes)
 
     @Bean
-    fun cancelOperatorChangeHandler(operators: OperatorsService) = CancelOperatorChangeHandler(operators)
+    fun cancelOperatorChangeHandler(changes: OperatorChangesService) = CancelOperatorChangeHandler(changes)
 
     @Bean
-    fun breakGlassAddOperatorHandler(operators: OperatorsService) = BreakGlassAddOperatorHandler(operators, requiredApprovals)
+    fun breakGlassAddOperatorHandler(changes: OperatorChangesService) = BreakGlassAddOperatorHandler(changes, requiredApprovals)
 
     @Bean
-    fun breakGlassReenrolOperatorHandler(operators: OperatorsService) = BreakGlassReenrolOperatorHandler(operators, requiredApprovals)
+    fun breakGlassReenrolOperatorHandler(changes: OperatorChangesService) = BreakGlassReenrolOperatorHandler(changes, requiredApprovals)
 
     @Bean
     fun listPasskeysHandler(operators: OperatorsService) = ListPasskeysHandler(operators)

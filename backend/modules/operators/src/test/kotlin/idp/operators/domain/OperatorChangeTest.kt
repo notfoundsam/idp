@@ -15,6 +15,8 @@ private val TARGET: UUID = UUID.randomUUID()
 private val FIRST: UUID = UUID.randomUUID()
 private val SECOND: UUID = UUID.randomUUID()
 
+private val ALL: (UUID) -> Boolean = { true }
+
 private fun removal() = OperatorChange.remove(AUTHOR, TARGET, NOW)
 
 class OperatorChangeTest :
@@ -51,9 +53,9 @@ class OperatorChangeTest :
             test("adds approvals until the required number, then applies") {
                 val change = removal()
 
-                change.approve(FIRST, 2, NOW) shouldBe ApprovalOutcome.ADDED
+                change.approve(FIRST, 2, NOW, ALL) shouldBe ApprovalOutcome.ADDED
                 change.status shouldBe OperatorChangeStatus.PENDING
-                change.approve(SECOND, 2, LATER) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
+                change.approve(SECOND, 2, LATER, ALL) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
 
                 change.status shouldBe OperatorChangeStatus.APPROVED
                 change.decidedBy shouldBe SECOND
@@ -64,38 +66,62 @@ class OperatorChangeTest :
             test("is refused to the author and to the target") {
                 val change = removal()
 
-                shouldThrow<ForbiddenOperatorChange> { change.approve(AUTHOR, 1, NOW) }.message shouldBe
+                shouldThrow<ForbiddenOperatorChange> { change.approve(AUTHOR, 1, NOW, ALL) }.message shouldBe
                     "The author of change ${change.id} cannot approve it"
-                shouldThrow<ForbiddenOperatorChange> { change.approve(TARGET, 1, NOW) }.message shouldBe
+                shouldThrow<ForbiddenOperatorChange> { change.approve(TARGET, 1, NOW, ALL) }.message shouldBe
                     "The target of change ${change.id} cannot approve it"
                 change.approvals.size shouldBe 0
             }
 
             test("refuses a second approval by the same operator while more are needed") {
-                val change = removal().apply { approve(FIRST, 2, NOW) }
+                val change = removal().apply { approve(FIRST, 2, NOW, ALL) }
 
-                shouldThrow<ForbiddenOperatorChange> { change.approve(FIRST, 2, LATER) }
+                shouldThrow<ForbiddenOperatorChange> { change.approve(FIRST, 2, LATER, ALL) }
                 change.approvals.size shouldBe 1
             }
 
             test("applies on a repeated approval once the required number was lowered") {
-                val change = removal().apply { approve(FIRST, 2, NOW) }
+                val change = removal().apply { approve(FIRST, 2, NOW, ALL) }
 
-                change.approve(FIRST, 1, LATER) shouldBe ApprovalOutcome.REPEAT_APPLIES
+                change.approve(FIRST, 1, LATER, ALL) shouldBe ApprovalOutcome.REPEAT_APPLIES
 
                 change.status shouldBe OperatorChangeStatus.APPROVED
                 change.approvals.size shouldBe 1
             }
 
             test("is refused once the change is decided") {
-                val change = removal().apply { approve(FIRST, 1, NOW) }
+                val change = removal().apply { approve(FIRST, 1, NOW, ALL) }
 
-                shouldThrow<ForbiddenOperatorChange> { change.approve(SECOND, 1, LATER) }.message shouldBe
+                shouldThrow<ForbiddenOperatorChange> { change.approve(SECOND, 1, LATER, ALL) }.message shouldBe
                     "Change ${change.id} is already APPROVED"
             }
 
+            test("counts only approvals that still count, so a void one leaves the change short") {
+                val change = removal().apply { approve(FIRST, 2, NOW, ALL) }
+                val firstLeft: (UUID) -> Boolean = { it != FIRST }
+
+                change.approve(SECOND, 2, LATER, firstLeft) shouldBe ApprovalOutcome.ADDED
+
+                change.status shouldBe OperatorChangeStatus.PENDING
+                change.counted(firstLeft) shouldBe 1
+                change.counted(ALL) shouldBe 2
+            }
+
+            test("counts the approver itself even if the caller left it out") {
+                val change = removal()
+
+                change.approve(FIRST, 1, NOW) { false } shouldBe ApprovalOutcome.ADDED_AND_APPLIES
+            }
+
+            test("refuses a repeated approval while void ones leave the change short") {
+                val change = removal().apply { approve(FIRST, 3, NOW, ALL) }.apply { approve(SECOND, 3, NOW, ALL) }
+
+                shouldThrow<ForbiddenOperatorChange> { change.approve(SECOND, 2, LATER) { it != FIRST } }
+                change.status shouldBe OperatorChangeStatus.PENDING
+            }
+
             test("needs at least one approval") {
-                shouldThrow<IllegalArgumentException> { removal().approve(FIRST, 0, NOW) }
+                shouldThrow<IllegalArgumentException> { removal().approve(FIRST, 0, NOW, ALL) }
             }
         }
 

@@ -1,7 +1,7 @@
 package idp.ops.security
 
-import idp.audience.operator.application.command.SignedInOperator
 import idp.audience.operator.web.OperatorSessions
+import idp.operators.application.LoggedInOperator
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.security.core.context.SecurityContextHolder
@@ -32,7 +32,14 @@ class OpsSessions(
     private val clock: Clock,
 ) : OperatorSessions {
     val contexts = DelegatingSecurityContextRepository(RequestAttributeSecurityContextRepository(), HttpSessionSecurityContextRepository())
-    val csrf: CookieCsrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse()
+
+    /** Named as in `app`, and under `__Host-`, so no other host below the domain can plant a token of its own. */
+    val csrf: CookieCsrfTokenRepository =
+        CookieCsrfTokenRepository.withHttpOnlyFalse().apply {
+            setCookieName("__Host-csrf")
+            setHeaderName("X-CSRF-Token")
+            setCookieCustomizer { it.secure(true).path("/") }
+        }
 
     override fun keepChallenge(
         request: HttpServletRequest,
@@ -52,7 +59,7 @@ class OpsSessions(
     override fun start(
         request: HttpServletRequest,
         response: HttpServletResponse,
-        operator: SignedInOperator,
+        operator: LoggedInOperator,
     ) {
         val held = authenticationOf()
         val continued = held?.operatorId == operator.id
@@ -78,8 +85,8 @@ class OpsSessions(
         keep(OperatorAuthentication(held.operatorId, held.displayName, held.authenticatedAt, held.expiresAt, validFrom), request, response)
     }
 
-    override fun current(request: HttpServletRequest): SignedInOperator? =
-        authenticationOf()?.let { SignedInOperator(it.operatorId, it.displayName, it.authenticatedAt) }
+    override fun current(request: HttpServletRequest): LoggedInOperator? =
+        authenticationOf()?.let { LoggedInOperator(it.operatorId, it.displayName, it.authenticatedAt) }
 
     override fun end(
         request: HttpServletRequest,

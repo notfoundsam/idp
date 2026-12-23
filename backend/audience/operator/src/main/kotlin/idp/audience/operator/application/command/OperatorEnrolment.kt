@@ -1,6 +1,7 @@
 package idp.audience.operator.application.command
 
 import idp.operators.application.OperatorAttestation
+import idp.operators.application.OperatorRegistrationOptions
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
@@ -10,36 +11,17 @@ import java.util.UUID
 /** Not a data class: `toString` must not print the token of the mailed link. */
 class BeginOperatorEnrolment(
     val token: String,
-) : Command<EnrolmentOptions> {
+) : Command<OperatorRegistrationOptions> {
     override val transaction = TransactionScope.NONE
 }
 
-/** [name] is the address and [displayName] the name, as the authenticator shows them when it offers the passkey. */
-class EnrolmentOptions(
-    val challenge: ByteArray,
-    val userHandle: ByteArray,
-    val name: String,
-    val displayName: String,
-    val algorithms: List<Long>,
-    val excludeCredentials: List<ByteArray>,
-)
-
 class BeginOperatorEnrolmentHandler(
     private val operators: OperatorsService,
-) : MessageHandler<BeginOperatorEnrolment, EnrolmentOptions> {
+) : MessageHandler<BeginOperatorEnrolment, OperatorRegistrationOptions> {
     override val messageType = BeginOperatorEnrolment::class
 
-    override fun handle(message: BeginOperatorEnrolment): EnrolmentOptions {
-        val options = operators.enrolmentOptions(message.token)
-        return EnrolmentOptions(
-            options.challenge,
-            options.userHandle,
-            options.name,
-            options.displayName,
-            options.algorithms,
-            options.excludeCredentials,
-        )
-    }
+    override fun handle(message: BeginOperatorEnrolment): OperatorRegistrationOptions =
+        operators.enrolmentOptions(message.token, operatorIp())
 }
 
 /** Not a data class: `toString` must not print the token. [host] is the relying party, as in [FinishOperatorLogin]. */

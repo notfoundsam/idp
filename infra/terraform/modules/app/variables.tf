@@ -255,7 +255,7 @@ variable "ops_client_cidrs" {
 }
 
 variable "ops_required_approvals" {
-  description = "Distinct operators who approve a tenant request before ops applies it, OPS_REQUIRED_APPROVALS of ops and the CLI."
+  description = "Distinct operators who approve a tenant request or an operator change before ops applies it, and below which plus one the break-glass of the CLI acts, OPS_REQUIRED_APPROVALS of ops and the CLI."
   type        = number
   default     = 1
 

@@ -7,7 +7,7 @@ info:
     passkey of the host of `ops` alone: `POST /api/session/options`, then `POST /api/session` with the assertion, which answers with
     the `__Host-ops-session` cookie. Every request checks that the operator can still log in and that its passkeys did not change
     since; a session that fails, or is past 12 hours from its login, answers 401 and ends. It also ends after 30 idle minutes. A
-    call that changes something in a live session echoes the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN`, and gets 403 without it.
+    call that changes something in a live session echoes the `__Host-csrf` cookie in `X-CSRF-Token`, and gets 403 without it.
     Binary values of WebAuthn travel as base64url without padding. Who is an operator changes only by an operator change, which
     waits for the approvals of operators other than its author and its target, as a tenant request does.
 paths:
@@ -1052,6 +1052,7 @@ components:
           description: The address an `ADD` asks for, in full
         approvals:
           type: array
+          description: While it waits, only the approvals that count, by operators still active. Once decided, every approval
           items:
             $ref: "#/components/schemas/Approval"
         requiredApprovals:
@@ -1213,6 +1214,7 @@ components:
             - type: "null"
         approvals:
           type: array
+          description: While it waits, only the approvals that count, by operators still active. Once decided, every approval
           items:
             $ref: "#/components/schemas/Approval"
         requiredApprovals:
@@ -1256,6 +1258,7 @@ components:
           description: The id of the operator
         operatorName:
           type: [string, "null"]
+          description: The display name, followed by ` (removed)` for an operator removed since
         approvedAt:
           type: string
           format: date-time

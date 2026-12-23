@@ -52,43 +52,25 @@ internal class OperatorChanges {
         id: UUID,
     ): OperatorChange? = select(dsl, OPERATOR_CHANGES.ID.eq(id)).singleOrNull()
 
-    /** Newest first. */
+    /** Newest first. A pending change is never cut off by the cap: it holds its target and its names until somebody decides it. */
     fun list(
         dsl: DSLContext,
         status: OperatorChangeStatus?,
-    ): List<OperatorChange> = select(dsl, status?.let { OPERATOR_CHANGES.STATUS.eq(it.name) } ?: DSL.noCondition())
-
-    fun pendingAddExists(
-        dsl: DSLContext,
-        email: String,
-        displayName: String,
-    ): Boolean =
-        dsl.fetchExists(
+    ): List<OperatorChange> {
+        val pending = OPERATOR_CHANGES.STATUS.eq(OperatorChangeStatus.PENDING.name)
+        val decided =
             DSL
-                .selectOne()
+                .select(OPERATOR_CHANGES.ID)
                 .from(OPERATOR_CHANGES)
-                .where(
-                    OPERATOR_CHANGES.KIND.eq(OperatorChangeKind.ADD.name),
-                    OPERATOR_CHANGES.STATUS.eq(OperatorChangeStatus.PENDING.name),
-                    DSL.lower(OPERATOR_CHANGES.EMAIL).eq(email.lowercase()).or(
-                        DSL.lower(OPERATOR_CHANGES.DISPLAY_NAME).eq(displayName.lowercase()),
-                    ),
-                ),
-        )
-
-    fun pendingFor(
-        dsl: DSLContext,
-        operatorId: UUID,
-    ): Boolean =
-        dsl.fetchExists(
-            DSL
-                .selectOne()
-                .from(OPERATOR_CHANGES)
-                .where(
-                    OPERATOR_CHANGES.TARGET_OPERATOR_ID.eq(operatorId),
-                    OPERATOR_CHANGES.STATUS.eq(OperatorChangeStatus.PENDING.name),
-                ),
-        )
+                .where(status?.let { OPERATOR_CHANGES.STATUS.eq(it.name) } ?: pending.not())
+                .orderBy(OPERATOR_CHANGES.CREATED_AT.desc(), OPERATOR_CHANGES.ID.desc())
+                .limit(MAX_LISTED)
+        return when (status) {
+            OperatorChangeStatus.PENDING -> select(dsl, pending)
+            null -> select(dsl, pending.or(OPERATOR_CHANGES.ID.`in`(decided)))
+            else -> select(dsl, OPERATOR_CHANGES.ID.`in`(decided))
+        }
+    }
 
     /**
      * Stores the change's newest approval. The version moves first, so of two operators approving at once the second fails before its
@@ -97,22 +79,21 @@ internal class OperatorChanges {
     fun addApproval(
         dsl: DSLContext,
         change: OperatorChange,
-    ): Long {
+    ) {
         val approval = change.approvals.last()
-        val version = saveDecision(dsl, change)
+        saveDecision(dsl, change)
         dsl
             .insertInto(OPERATOR_CHANGE_APPROVALS)
             .set(OPERATOR_CHANGE_APPROVALS.CHANGE_ID, change.id)
             .set(OPERATOR_CHANGE_APPROVALS.APPROVED_BY, approval.operatorId.toString())
             .set(OPERATOR_CHANGE_APPROVALS.APPROVED_AT, approval.approvedAt.atOffset(ZoneOffset.UTC))
             .execute()
-        return version
     }
 
     fun saveDecision(
         dsl: DSLContext,
         change: OperatorChange,
-    ): Long =
+    ) {
         versioned.execute(
             dsl,
             change.id,
@@ -124,6 +105,7 @@ internal class OperatorChanges {
                 OPERATOR_CHANGES.REASON to change.reason,
             ),
         )
+    }
 
     private fun select(
         dsl: DSLContext,
@@ -134,7 +116,6 @@ internal class OperatorChanges {
             .from(OPERATOR_CHANGES)
             .where(condition)
             .orderBy(OPERATOR_CHANGES.CREATED_AT.desc(), OPERATOR_CHANGES.ID.desc())
-            .limit(MAX_LISTED)
             .fetch(::toChange)
 
     private fun toChange(record: Record): OperatorChange {

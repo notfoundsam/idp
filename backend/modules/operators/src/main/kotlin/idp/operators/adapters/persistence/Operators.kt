@@ -88,6 +88,19 @@ internal class Operators {
 
     fun countActive(dsl: DSLContext): Int = dsl.fetchCount(OPERATORS, OPERATORS.STATUS.eq(OperatorStatus.ACTIVE.name))
 
+    /** Which of [ids] name an active operator. */
+    fun activeAmong(
+        dsl: DSLContext,
+        ids: Collection<UUID>,
+    ): Set<UUID> =
+        dsl
+            .select(OPERATORS.ID)
+            .from(OPERATORS)
+            .where(OPERATORS.ID.`in`(ids), OPERATORS.STATUS.eq(OperatorStatus.ACTIVE.name))
+            .fetchSet(OPERATORS.ID)
+            .filterNotNull()
+            .toSet()
+
     fun countLiveInvitations(
         dsl: DSLContext,
         now: Instant,
@@ -114,12 +127,14 @@ internal class Operators {
         now: Instant,
     ): Long = changeStatus(dsl, id, OperatorStatus.INVITED, invitedUntil, now)
 
-    /** Frees the address and the display name. Every session ends. Returns the new version. */
+    /** Frees the address and the display name. Every session ends. */
     fun remove(
         dsl: DSLContext,
         id: UUID,
         now: Instant,
-    ): Long = changeStatus(dsl, id, OperatorStatus.REMOVED, invitedUntil = null, now)
+    ) {
+        changeStatus(dsl, id, OperatorStatus.REMOVED, invitedUntil = null, now)
+    }
 
     /** Every session that started until [now] ends at its next request. */
     fun endSessions(

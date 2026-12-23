@@ -1,6 +1,7 @@
 package idp.audience.operator.application.command
 
 import idp.operators.application.OperatorAttestation
+import idp.operators.application.OperatorRegistrationOptions
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
@@ -10,27 +11,17 @@ import java.util.UUID
 
 /** A fresh login first, so the options of a passkey the operator then cannot add are never handed out. */
 class BeginPasskeyAddition :
-    Command<EnrolmentOptions>,
+    Command<OperatorRegistrationOptions>,
     RequiresFreshAuthentication {
     override val transaction = TransactionScope.PLATFORM
 }
 
 class BeginPasskeyAdditionHandler(
     private val operators: OperatorsService,
-) : MessageHandler<BeginPasskeyAddition, EnrolmentOptions> {
+) : MessageHandler<BeginPasskeyAddition, OperatorRegistrationOptions> {
     override val messageType = BeginPasskeyAddition::class
 
-    override fun handle(message: BeginPasskeyAddition): EnrolmentOptions {
-        val options = operators.passkeyOptions(operatorId())
-        return EnrolmentOptions(
-            options.challenge,
-            options.userHandle,
-            options.name,
-            options.displayName,
-            options.algorithms,
-            options.excludeCredentials,
-        )
-    }
+    override fun handle(message: BeginPasskeyAddition): OperatorRegistrationOptions = operators.passkeyOptions(operatorId())
 }
 
 /** A stolen session alone must not add a way in that outlives it. [host] is the relying party, as in [FinishOperatorLogin]. */

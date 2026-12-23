@@ -1,6 +1,6 @@
 package idp.audience.operator.application.command
 
-import idp.operators.application.OperatorsService
+import idp.operators.application.OperatorChangesService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -14,11 +14,11 @@ data class BreakGlassReenrolOperator(
 
 /** Only while too few operators can log in to approve an operator change. */
 class BreakGlassReenrolOperatorHandler(
-    private val operators: OperatorsService,
+    private val changes: OperatorChangesService,
     private val requiredApprovals: Int,
 ) : MessageHandler<BreakGlassReenrolOperator, Unit> {
     override val messageType = BreakGlassReenrolOperator::class
 
     override fun handle(message: BreakGlassReenrolOperator) =
-        operators.breakGlassReenrol(message.operatorId, operator(), requiredApprovals, operatorIp())
+        changes.breakGlassReenrol(message.operatorId, operator(), requiredApprovals, operatorIp())
 }

@@ -34,6 +34,9 @@ class OperatorPasskey(
     private val client = ClientPlatform(Origin(origin), WebAuthnAuthenticatorAdaptor(NoneAttestationAuthenticator()))
     private val json = JsonMapper()
 
+    /** The same authenticator in a browser that now thinks it is at [origin]. */
+    fun movedTo(origin: String) = apply { client.origin = Origin(origin) }
+
     fun attestation(
         token: String,
         options: JsonNode,

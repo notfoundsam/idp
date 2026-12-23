@@ -1,6 +1,6 @@
 import { ApiError } from '@idp/api-client'
 import { describe, expect, test } from 'vitest'
-import { PasskeysUnsupported, problemOf } from './api'
+import { AnotherOperator, PasskeysUnsupported, problemOf } from './api'
 import { ENROLMENT_OPTIONS, fakeCredentials, LOGIN_OPTIONS, opsWith, refused, SESSION } from './testing'
 
 describe('the login', () => {
@@ -86,7 +86,7 @@ describe('a new passkey', () => {
     answer('login', SESSION)
     answer('ownPasskeyOptions', ENROLMENT_OPTIONS)
     answer('addOwnPasskey', { id: 'p2' })
-    await ops.addPasskey(' Phone ')
+    await ops.addPasskey(' Phone ', SESSION.id)
     expect(calls.map((it) => it.operation)).toEqual(['loginOptions', 'login', 'ownPasskeyOptions', 'addOwnPasskey'])
     expect(authenticator.asked.create[0]?.publicKey?.user.name).toBe('olga@ops.test')
     expect(calls[3]?.args[0]).toEqual({ attestationObject: 'Bw', clientDataJson: 'CA', label: 'Phone' })
@@ -97,14 +97,24 @@ describe('a new passkey', () => {
     const { ops, answer, calls } = opsWith(authenticator.credentials)
     answer('loginOptions', LOGIN_OPTIONS)
     answer('login', refused(422))
-    await expect(ops.addPasskey('')).rejects.toEqual(refused(422))
+    await expect(ops.addPasskey('', SESSION.id)).rejects.toEqual(refused(422))
+    expect(authenticator.asked.create).toEqual([])
+    expect(calls.map((it) => it.operation)).toEqual(['loginOptions', 'login'])
+  })
+
+  test('a step-up that logged in another operator creates nothing', async () => {
+    const authenticator = fakeCredentials()
+    const { ops, answer, calls } = opsWith(authenticator.credentials)
+    answer('loginOptions', LOGIN_OPTIONS)
+    answer('login', { id: 'someone-else', displayName: 'Anton Approver' })
+    await expect(ops.addPasskey('', SESSION.id)).rejects.toThrow(AnotherOperator)
     expect(authenticator.asked.create).toEqual([])
     expect(calls.map((it) => it.operation)).toEqual(['loginOptions', 'login'])
   })
 
   test('calls nothing in a browser without passkeys', async () => {
     const { ops, calls } = opsWith(null)
-    await expect(ops.addPasskey('')).rejects.toThrow(PasskeysUnsupported)
+    await expect(ops.addPasskey('', SESSION.id)).rejects.toThrow(PasskeysUnsupported)
     expect(calls).toEqual([])
   })
 })
@@ -112,6 +122,7 @@ describe('a new passkey', () => {
 describe('problems', () => {
   test.each([
     [new PasskeysUnsupported(), 'login', 'no passkeys'],
+    [new AnotherOperator(), 'passkey', 'belongs to another operator'],
     [new DOMException('x', 'NotAllowedError'), 'login', 'not used'],
     [new TypeError('Failed to fetch'), 'login', 'cannot be reached'],
     [refused(422), 'login', 'does not log in'],

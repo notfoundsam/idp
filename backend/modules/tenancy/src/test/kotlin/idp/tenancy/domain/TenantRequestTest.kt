@@ -294,6 +294,27 @@ class TenantRequestTest :
                 request.approvals shouldContainExactly listOf(Approval("bob", NOW))
             }
 
+            test("only approvals that still count apply it, so one of an operator who left is void") {
+                val request = pending()
+                request.approve("bob", required = 2, NOW)
+                request.approve("carol", required = 3, NOW)
+                val bobLeft: (String) -> Boolean = { it != "bob" }
+
+                request.approve("Dave", required = 3, LATER, bobLeft) shouldBe ApprovalOutcome.ADDED
+                request.counted(bobLeft) shouldBe 2
+                request.approve("erin", required = 3, LATER, bobLeft) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
+            }
+
+            test("a repeated approval is refused while void ones leave the request short") {
+                val request = pending()
+                request.approve("bob", required = 2, NOW)
+                request.approve("carol", required = 3, NOW)
+
+                shouldThrow<ForbiddenRequestChange> { request.approve("carol", required = 2, LATER) { it != "bob" } }
+
+                request.status shouldBe RequestStatus.PENDING
+            }
+
             listOf(0, -1).forEach { required ->
                 test("$required required approvals are refused") {
                     shouldThrow<IllegalArgumentException> { pending().approve("bob", required, NOW) }

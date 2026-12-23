@@ -14,7 +14,10 @@ const token = takeToken(window)
 const router = createOpsRouter(createWebHistory('/'))
 
 const app = createApp(App, {
-  ops: createOps(createOpsClient({ version: __APP_VERSION__ }), passkeysSupported(window) ? window.navigator.credentials : null),
+  ops: createOps(
+    (hooks) => createOpsClient({ version: __APP_VERSION__, ...hooks }),
+    passkeysSupported(window) ? window.navigator.credentials : null,
+  ),
   token,
 })
   .use(router)

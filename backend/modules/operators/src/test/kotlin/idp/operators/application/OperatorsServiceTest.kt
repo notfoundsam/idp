@@ -24,7 +24,6 @@ import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
-import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
@@ -72,9 +71,12 @@ private fun sha256(token: String): ByteArray = MessageDigest.getInstance("SHA-25
 
 private fun ByteArray.tampered(): ByteArray = copyOf().also { it[it.lastIndex] = (it.last() + 1).toByte() }
 
-/** The browser and a platform authenticator of one operator. */
-private class Device {
-    private val client = ClientPlatform(https(HOST), WebAuthnAuthenticatorAdaptor(NoneAttestationAuthenticator()))
+/** The browser and a platform authenticator of one operator. A synced passkey keeps no counter: [countsUp] false, it always sends 0. */
+private class Device(
+    countsUp: Boolean = true,
+) {
+    private val client =
+        ClientPlatform(https(HOST), WebAuthnAuthenticatorAdaptor(NoneAttestationAuthenticator().apply { isCountUpEnabled = countsUp }))
 
     fun attestation(
         options: OperatorRegistrationOptions,
@@ -126,8 +128,8 @@ private class Accounts {
     val clock = MovableClock()
     val opsTransaction = PlatformTransaction(database.pooled("ops_runtime"))
     val workerTransaction = PlatformTransaction(database.pooled("worker_runtime"))
-    val ops = OperatorsService(opsTransaction, audit, OutboxPublisher(clock), clock)
-    val worker = OperatorsService(workerTransaction, audit, OutboxPublisher(clock), clock)
+    val ops = OperatorsService(opsTransaction, audit, clock)
+    val worker = OperatorsService(workerTransaction, audit, clock)
 
     fun invite(
         email: String = "ada@ops.test",
@@ -161,7 +163,7 @@ private class Accounts {
         device: Device,
         origin: Origin = https(HOST),
     ): LoggedInOperator {
-        val challenge = ops.loginOptions().challenge
+        val challenge = ops.loginOptions()
         return ops.login(device.assertion(challenge, origin), challenge, HOST, IP)
     }
 
@@ -461,6 +463,45 @@ class OperatorsServiceTest :
                 }
             }
 
+            test("records each refusal with its reason, naming the operator once the link does") {
+                Accounts().run {
+                    val id = invite()
+                    val token = token(id)
+                    val options = ops.enrolmentOptions(token)
+
+                    shouldThrow<EnrolmentNotValid> { ops.enrolmentOptions("unknown", IP) }
+                    shouldThrow<EnrolmentNotValid> { ops.enrol("unknown", Device().attestation(options), options.challenge, HOST, ip = IP) }
+                    shouldThrow<OperatorPasskeyNotValid> {
+                        ops.enrol(token, Device().attestation(options, https(OTHER_HOST)), options.challenge, HOST, ip = IP)
+                    }
+                    clock.offset = INVITATION
+                    shouldThrow<EnrolmentNotValid> { ops.enrolmentOptions(token, IP) }
+                    shouldThrow<EnrolmentNotValid> { ops.enrol(token, Device().attestation(options), options.challenge, HOST, ip = IP) }
+
+                    fun refused(
+                        target: UUID?,
+                        reason: String,
+                    ) = AuditRecord(
+                        Actor.Anonymous,
+                        "operator.enrolment_refused",
+                        target?.let(AuditTarget::operator),
+                        IP,
+                        mapOf(
+                            "reason" to reason,
+                        ),
+                    )
+                    audit.denials shouldContainExactly
+                        listOf(
+                            refused(null, "invalid_link"),
+                            refused(null, "invalid_link"),
+                            refused(id, "invalid_passkey"),
+                            refused(null, "invalid_link"),
+                            refused(null, "invalid_link"),
+                        )
+                    changes("operator.enrolled").shouldBeEmpty()
+                }
+            }
+
             test("refuses a passkey another operator already enrolled, and the operator stays invited") {
                 Accounts().run {
                     val ada = invite()
@@ -521,8 +562,8 @@ class OperatorsServiceTest :
 
             test("hands out a new challenge each time") {
                 Accounts().run {
-                    ops.loginOptions().challenge.size shouldBe 32
-                    ops.loginOptions().challenge.contentEquals(ops.loginOptions().challenge) shouldBe false
+                    ops.loginOptions().size shouldBe 32
+                    ops.loginOptions().contentEquals(ops.loginOptions()) shouldBe false
                 }
             }
 
@@ -542,7 +583,7 @@ class OperatorsServiceTest :
                 Accounts().run {
                     val device = Device()
                     enrolled(device)
-                    val challenge = ops.loginOptions().challenge
+                    val challenge = ops.loginOptions()
                     val assertion = device.assertion(challenge)
                     val unknown =
                         OperatorAssertion(
@@ -561,7 +602,7 @@ class OperatorsServiceTest :
                 Accounts().run {
                     val device = Device()
                     enrolled(device)
-                    val challenge = ops.loginOptions().challenge
+                    val challenge = ops.loginOptions()
                     val assertion = device.assertion(challenge)
                     val foreign =
                         OperatorAssertion(
@@ -590,7 +631,7 @@ class OperatorsServiceTest :
                 Accounts().run {
                     val device = Device()
                     val id = enrolled(device)
-                    val challenge = ops.loginOptions().challenge
+                    val challenge = ops.loginOptions()
                     val assertion = device.assertion(challenge)
                     val forged =
                         OperatorAssertion(
@@ -618,9 +659,9 @@ class OperatorsServiceTest :
                 Accounts().run {
                     val device = Device()
                     val id = enrolled(device)
-                    val assertion = device.assertion(ops.loginOptions().challenge)
+                    val assertion = device.assertion(ops.loginOptions())
 
-                    refusedWith("invalid_assertion", id) { ops.login(assertion, ops.loginOptions().challenge, HOST, IP) }
+                    refusedWith("invalid_assertion", id) { ops.login(assertion, ops.loginOptions(), HOST, IP) }
                 }
             }
 
@@ -637,11 +678,34 @@ class OperatorsServiceTest :
                 }
             }
 
+            test("logs in again and again with a passkey that keeps no counter, as a synced passkey does") {
+                Accounts().run {
+                    val device = Device(countsUp = false)
+                    val id = enrolled(device)
+
+                    login(device).id shouldBe id
+                    login(device).id shouldBe id
+
+                    sql.queryForObject("SELECT sign_count FROM platform.operator_passkeys", Long::class.java) shouldBe 0L
+                    changes("operator.logged_in").size shouldBe 2
+                }
+            }
+
+            test("refuses a passkey that sends no counter once it sent one, as a regression") {
+                Accounts().run {
+                    val device = Device(countsUp = false)
+                    val id = enrolled(device)
+                    sql.update("UPDATE platform.operator_passkeys SET sign_count = 5")
+
+                    refusedWith("counter_regressed", id) { login(device) }
+                }
+            }
+
             test("refuses a replayed response, whose counter no longer grows") {
                 Accounts().run {
                     val device = Device()
                     val id = enrolled(device)
-                    val challenge = ops.loginOptions().challenge
+                    val challenge = ops.loginOptions()
                     val assertion = device.assertion(challenge)
                     ops.login(assertion, challenge, HOST, IP)
                     audit.changes.clear()
@@ -693,7 +757,7 @@ class OperatorsServiceTest :
                 Accounts().run {
                     val device = Device()
                     val id = enrolled(device)
-                    val held = device.assertion(ops.loginOptions().challenge).credentialId
+                    val held = device.assertion(ops.loginOptions()).credentialId
 
                     val options = ops.passkeyOptions(id)
 

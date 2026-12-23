@@ -1,6 +1,7 @@
 package idp.worker.seed
 
 import idp.audit.application.OperatorAuditService
+import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.domain.isRefusal
 import idp.sharedkernel.outbox.OutboxPublisher
@@ -32,6 +33,7 @@ private const val NO_QUORUM = Int.MAX_VALUE - 1
  */
 class LocalOperatorsCommand(
     private val operators: OperatorsService,
+    private val changes: OperatorChangesService,
 ) {
     fun run(
         emails: List<String>,
@@ -53,8 +55,8 @@ class LocalOperatorsCommand(
 
     private fun invite(email: String): UUID {
         val held = operators.operators().find { it.status != REMOVED && it.email.equals(email, ignoreCase = true) }
-        if (held == null) return operators.breakGlassAdd(email, email, LOCAL_AUTHOR, NO_QUORUM)
-        operators.breakGlassReenrol(held.id, LOCAL_AUTHOR, NO_QUORUM)
+        if (held == null) return changes.breakGlassAdd(email, email, LOCAL_AUTHOR, NO_QUORUM)
+        changes.breakGlassReenrol(held.id, LOCAL_AUTHOR, NO_QUORUM)
         return held.id
     }
 }
@@ -69,7 +71,8 @@ class LocalOperatorsSetup {
         @Value("\${idp.provisioner.password}") password: String,
     ): LocalOperatorsCommand {
         val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
-        return LocalOperatorsCommand(OperatorsService(platform, OperatorAuditService(platform), OutboxPublisher()))
+        val audit = OperatorAuditService(platform)
+        return LocalOperatorsCommand(OperatorsService(platform, audit), OperatorChangesService(platform, audit, OutboxPublisher()))
     }
 }
 

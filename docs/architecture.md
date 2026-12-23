@@ -61,10 +61,10 @@ No tenant request skips the approvals. Locally `approve-local`, a one-off run of
 
 1. **Accounts:** the context `operators` owns `platform.operators`, their passkeys, the open enrolments and the operator changes, and calls no other context. An operator is `INVITED`, `ACTIVE` with at least one passkey, or `REMOVED`, and is named everywhere by the ID of its row: the journal, tenant requests and approvals store it, and the API shows the display name and email beside it.
 2. **Login:** `ops` serves the operator UI of `frontend/apps/ops` at `/` and the API under `/api`, on the host `ops.<domain>` alone (`OpsHostFilter`), which is also the relying party of every passkey. `POST /api/session/options` keeps a challenge in the HTTP session, and `POST /api/session` checks a discoverable passkey through `OperatorsService.login` and starts the session in `OpsSessions`. `OperatorPrincipalFilter` asks the operator's row on every request and hands the bus a `Principal` with the role `Operator`.
-3. **Changes:** adding, re-enrolling and removing an operator are operator changes, which an operator submits in the UI and N operators other than its author and its target approve, with the rules of tenant requests duplicated in `OperatorChange` so the two contexts stay unlinked. The approval that reaches N applies the change in the same transaction.
+3. **Changes:** adding, re-enrolling and removing an operator are operator changes, which an operator submits in the UI and N operators other than its author and its target approve, with the rules of tenant requests duplicated in `OperatorChange` so the two contexts stay unlinked. Only approvals by operators still active count, which the audience passes to `tenancy` as a predicate for tenant requests. The approval that reaches N applies the change in the same transaction.
 4. **Enrolment:** a new or re-enrolled operator publishes the platform event `operator.enrolment_requested`. `worker` issues a one-time token and mails the link `https://ops.<domain>/enrol#token=…`, and enrolling a passkey from it makes the operator `ACTIVE`.
 
-The CLI never submits an operator change. Its break-glass, `break-glass-add` and `break-glass-reenrol`, adds or re-enrols an operator without approvals while fewer than N+1 operators can log in. Locally `local-operators`, a one-off run of the `worker` image, invites operators through the same break-glass, and their links land in Mailpit. [ADR-013](adr/013-operator-accounts.md) gives the rules and the reasons.
+The CLI never submits an operator change. Its break-glass, `break-glass-add` and `break-glass-reenrol`, adds an operator without approvals while fewer than N+1 operators are active or invited, and re-enrols one while fewer than N+1 others are active. Locally `local-operators`, a one-off run of the `worker` image, invites operators through the same break-glass, and their links land in Mailpit. [ADR-013](adr/013-operator-accounts.md) gives the rules and the reasons.
 
 ## Frontend
 
@@ -87,7 +87,7 @@ A `Principal` pairs an `Actor` with a role. Service methods that write audit rec
 - **Sensitive action:** a record through `AuditLog`.
 - **Security control:** its row in `docs/security/asvs-l2.md`.
 - **Work without a user:** a handler or job in `worker` that calls services.
-- **Text of the frontend:** a key in the `en`, `ru` and `ja` dictionaries of the package or app that shows it.
+- **Text of the frontend:** a key in the `en`, `ru` and `ja` dictionaries of the package or app that shows it. The operator UI, `frontend/apps/ops`, is English only and keeps its texts in its templates.
 - **Paid action in the console:** a `HubAction` in its place while the plan lacks the feature. A new `Feature` fails `vue-tsc` in `SHOWN` of `admin/entitlements.ts` until it is decided how the console shows it.
 
 ## Other documents

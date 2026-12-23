@@ -1,6 +1,6 @@
 package idp.audience.operator.application.command
 
-import idp.operators.application.OperatorsService
+import idp.operators.application.OperatorChangesService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -13,9 +13,9 @@ data class CancelOperatorChange(
 }
 
 class CancelOperatorChangeHandler(
-    private val operators: OperatorsService,
+    private val changes: OperatorChangesService,
 ) : MessageHandler<CancelOperatorChange, Unit> {
     override val messageType = CancelOperatorChange::class
 
-    override fun handle(message: CancelOperatorChange) = operators.cancelChange(message.id, operator(), operatorIp())
+    override fun handle(message: CancelOperatorChange) = changes.cancelChange(message.id, operator(), operatorIp())
 }

@@ -1,6 +1,6 @@
 package idp.audience.operator.application.command
 
-import idp.operators.application.OperatorsService
+import idp.operators.application.OperatorChangesService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -27,16 +27,16 @@ data class SubmitOperatorChange(
 
 /** The service refuses an author who is not an active operator, so a run of the CLI submits nothing even past Security. */
 class SubmitOperatorChangeHandler(
-    private val operators: OperatorsService,
+    private val changes: OperatorChangesService,
 ) : MessageHandler<SubmitOperatorChange, UUID> {
     override val messageType = SubmitOperatorChange::class
 
     override fun handle(message: SubmitOperatorChange): UUID =
         when (message.kind) {
             OperatorChangeRequest.ADD ->
-                operators.submitAdd(missing(message.displayName), missing(message.email), operator(), operatorIp())
-            OperatorChangeRequest.REENROL -> operators.submitReenrol(missing(message.operatorId), operator(), operatorIp())
-            OperatorChangeRequest.REMOVE -> operators.submitRemove(missing(message.operatorId), operator(), operatorIp())
+                changes.submitAdd(missing(message.displayName), missing(message.email), operator(), operatorIp())
+            OperatorChangeRequest.REENROL -> changes.submitReenrol(missing(message.operatorId), operator(), operatorIp())
+            OperatorChangeRequest.REMOVE -> changes.submitRemove(missing(message.operatorId), operator(), operatorIp())
         }
 
     private fun <T> missing(value: T?): T = value ?: throw OperatorChangeIncomplete()

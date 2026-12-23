@@ -17,6 +17,7 @@ import idp.audience.operator.application.query.ListOperators
 import idp.audience.operator.application.query.ListRequests
 import idp.audience.operator.application.query.RequestResponse
 import idp.audience.operator.application.query.RequestedEntitlements
+import idp.operators.application.BreakGlassNotNeeded
 import idp.ops.OpsApplication
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
@@ -214,6 +215,7 @@ class OpsCli(
         } catch (failure: RuntimeException) {
             if (!failure.isRefusal()) throw failure
             err.println("refused: ${failure.javaClass.simpleName}")
+            if (failure is BreakGlassNotNeeded) err.println(failure.message)
             REFUSED
         }
     }

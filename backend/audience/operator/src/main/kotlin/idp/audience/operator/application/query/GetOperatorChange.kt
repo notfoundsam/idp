@@ -2,6 +2,7 @@ package idp.audience.operator.application.query
 
 import idp.operators.application.OperatorChangeNotFound
 import idp.operators.application.OperatorChangeView
+import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
@@ -41,32 +42,35 @@ class OperatorChangeResponse(
 /** [requiredApprovals] is the setting of now, not of the decision. */
 internal fun OperatorChangeView.response(
     requiredApprovals: Int,
-    names: Map<String, String>,
+    operators: OperatorDirectory,
 ) = OperatorChangeResponse(
     id,
     kind,
     status,
     author,
-    names[author.toString()],
+    operators.nameOf(author.toString()),
     targetOperatorId,
-    targetOperatorId?.let { names[it.toString()] },
+    targetOperatorId?.let { operators.nameOf(it.toString()) },
     displayName,
     email,
-    approvals.map { ApprovalResponse(it.operatorId.toString(), names[it.operatorId.toString()], it.approvedAt) },
+    operators.counted(status, approvals) { it.operatorId.toString() }.map {
+        ApprovalResponse(it.operatorId.toString(), operators.nameOf(it.operatorId.toString()), it.approvedAt)
+    },
     requiredApprovals,
     decidedBy,
-    decidedBy?.let { names[it.toString()] },
+    decidedBy?.let { operators.nameOf(it.toString()) },
     decidedAt,
     reason,
     createdAt,
 )
 
 class GetOperatorChangeHandler(
+    private val changes: OperatorChangesService,
     private val operators: OperatorsService,
     private val requiredApprovals: Int,
 ) : MessageHandler<GetOperatorChange, OperatorChangeResponse> {
     override val messageType = GetOperatorChange::class
 
     override fun handle(message: GetOperatorChange): OperatorChangeResponse =
-        (operators.change(message.id) ?: throw OperatorChangeNotFound(message.id)).response(requiredApprovals, operators.displayNames())
+        (changes.change(message.id) ?: throw OperatorChangeNotFound(message.id)).response(requiredApprovals, operators.directory())
 }
