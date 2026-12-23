@@ -13,17 +13,27 @@ BEGIN
 END
 $$;
 
+GRANT USAGE ON SCHEMA platform TO app_runtime, worker_runtime, ops_runtime;
+
+-- A KEK replaced by a move still opens the backups taken before it, so `worker` destroys it only after they expire.
+-- No destruction time means the tenant key is not yet wrapped by the new KEK.
+-- Plans, features and limits are defined in code, so their names carry no CHECK: a new one needs no migration, and a release that
+-- does not know a name ignores it.
 CREATE TABLE tenants (
-    id                uuid PRIMARY KEY,
-    name              text        NOT NULL,
-    status            text        NOT NULL CHECK (status IN (
+    id                         uuid PRIMARY KEY,
+    name                       text        NOT NULL,
+    status                     text        NOT NULL CHECK (status IN (
         'REQUESTED', 'APPROVED', 'PROVISIONING', 'ACTIVE', 'SUSPENDED', 'OFFBOARDING', 'DELETED'
     )),
-    version           bigint      NOT NULL DEFAULT 0,
-    provisioning_step text,
-    kek_uri           text,
-    offboarding_after timestamptz,
-    created_at        timestamptz NOT NULL DEFAULT now()
+    version                    bigint      NOT NULL DEFAULT 0,
+    provisioning_step          text,
+    kek_uri                    text,
+    offboarding_after          timestamptz,
+    created_at                 timestamptz NOT NULL DEFAULT now(),
+    previous_kek_uri           text,
+    previous_kek_destroy_after timestamptz,
+    plan                       text        NOT NULL DEFAULT 'FREE',
+    CHECK (previous_kek_destroy_after IS NULL OR previous_kek_uri IS NOT NULL)
 );
 
 CREATE TABLE tenant_domains (
@@ -33,17 +43,26 @@ CREATE TABLE tenant_domains (
 
 CREATE INDEX tenant_domains_tenant_id ON tenant_domains (tenant_id);
 
-CREATE TABLE tenant_applications (
-    id                  uuid PRIMARY KEY,
-    company_name        text        NOT NULL,
-    requested_subdomain text        NOT NULL,
-    contact_ciphertext  bytea,
-    contact_mask        text,
-    status              text        NOT NULL,
-    tenant_id           uuid REFERENCES tenants (id),
-    version             bigint      NOT NULL DEFAULT 0,
-    created_at          timestamptz NOT NULL DEFAULT now()
+CREATE TABLE tenant_feature_grants (
+    tenant_id  uuid        NOT NULL REFERENCES tenants (id),
+    feature    text        NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, feature)
 );
+
+CREATE TABLE tenant_limit_overrides (
+    tenant_id  uuid        NOT NULL REFERENCES tenants (id),
+    limit_name text        NOT NULL,
+    value      bigint      NOT NULL CHECK (value >= 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, limit_name)
+);
+
+GRANT SELECT ON tenants, tenant_domains, tenant_feature_grants, tenant_limit_overrides TO app_runtime;
+GRANT SELECT, UPDATE ON tenants TO worker_runtime;
+GRANT SELECT ON tenant_domains, tenant_feature_grants, tenant_limit_overrides TO worker_runtime;
+GRANT SELECT, INSERT, UPDATE ON tenants, tenant_domains TO ops_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_feature_grants, tenant_limit_overrides TO ops_runtime;
 
 CREATE TABLE outbox (
     id                uuid PRIMARY KEY,
@@ -63,6 +82,22 @@ CREATE TABLE outbox (
 
 CREATE INDEX outbox_pending ON outbox (available_at) WHERE status = 'PENDING';
 
+ALTER TABLE outbox ENABLE ROW LEVEL SECURITY;
+
+-- One policy for every tenant role: a tenant role name is derived from the tenant id, see TenantSchema.
+CREATE POLICY outbox_tenant_insert ON outbox FOR INSERT TO PUBLIC
+    WITH CHECK ('tenant_' || replace(tenant_id::text, '-', '') = current_user::text);
+
+CREATE POLICY outbox_worker ON outbox FOR ALL TO worker_runtime
+    USING (true)
+    WITH CHECK (true);
+
+CREATE POLICY outbox_ops_insert ON outbox FOR INSERT TO ops_runtime
+    WITH CHECK (true);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON outbox TO worker_runtime;
+GRANT INSERT ON outbox TO ops_runtime;
+
 CREATE TABLE operator_audit (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     actor       text        NOT NULL,
@@ -72,14 +107,177 @@ CREATE TABLE operator_audit (
     occurred_at timestamptz NOT NULL DEFAULT now()
 );
 
-GRANT USAGE ON SCHEMA platform TO app_runtime, worker_runtime, ops_runtime;
-
-GRANT SELECT ON tenants, tenant_domains TO app_runtime;
-
-GRANT SELECT ON tenant_domains TO worker_runtime;
-GRANT SELECT, UPDATE ON tenants, tenant_applications TO worker_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON outbox TO worker_runtime;
-
-GRANT SELECT, INSERT, UPDATE ON tenants, tenant_domains, tenant_applications TO ops_runtime;
-GRANT INSERT ON outbox TO ops_runtime;
 GRANT SELECT, INSERT ON operator_audit TO ops_runtime;
+
+CREATE TABLE scheduled_locks (
+    name         text PRIMARY KEY,
+    locked_until timestamptz NOT NULL,
+    holder       uuid        NOT NULL
+);
+
+GRANT SELECT, INSERT, UPDATE ON scheduled_locks TO worker_runtime;
+
+-- A request changes a tenant only after approvals by operators other than its author. `ops` encrypts the contact of a request
+-- and cannot read it back, because only `worker` holds the key to decrypt it: it reads the contact once and erases it. Column
+-- grants hold this even for a query that asks for more. Each run of the CLI has a name of its own, which the author and the
+-- journal keep. A request the CLI submitted is cancelled by any run of the CLI, so the request records that the CLI submitted it.
+CREATE TABLE tenant_requests (
+    id                 uuid PRIMARY KEY,
+    kind               text        NOT NULL CHECK (kind IN ('CREATE', 'ENTITLEMENTS', 'REINVITE')),
+    status             text        NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    author             text        NOT NULL,
+    tenant_id          uuid REFERENCES tenants (id),
+    company_name       text,
+    customer_ref       text,
+    subdomain          text,
+    plan               text,
+    grants             text[],
+    overrides          jsonb,
+    from_plan          text,
+    from_grants        text[],
+    from_overrides     jsonb,
+    contact_ciphertext bytea,
+    contact_domain     text,
+    decided_by         text,
+    decided_at         timestamptz,
+    reason             text,
+    version            bigint      NOT NULL DEFAULT 0,
+    created_at         timestamptz NOT NULL DEFAULT now(),
+    via_cli            boolean     NOT NULL DEFAULT false,
+    CONSTRAINT tenant_requests_create_fields
+        CHECK (kind <> 'CREATE' OR (company_name IS NOT NULL AND subdomain IS NOT NULL AND plan IS NOT NULL)),
+    CONSTRAINT tenant_requests_tenant CHECK (kind = 'CREATE' OR tenant_id IS NOT NULL),
+    CONSTRAINT tenant_requests_entitlements_fields
+        CHECK (kind <> 'ENTITLEMENTS' OR (plan IS NOT NULL AND from_plan IS NOT NULL)),
+    CONSTRAINT tenant_requests_rejected_reason CHECK (status <> 'REJECTED' OR reason IS NOT NULL)
+);
+
+CREATE UNIQUE INDEX tenant_requests_pending_subdomain ON tenant_requests (subdomain)
+    WHERE kind = 'CREATE' AND status = 'PENDING';
+CREATE UNIQUE INDEX tenant_requests_pending_entitlements ON tenant_requests (tenant_id)
+    WHERE kind = 'ENTITLEMENTS' AND status = 'PENDING';
+
+-- A rejected or cancelled request reaches no `worker` step, so `ops` erases its contact with the decision. It still cannot read it,
+-- and the trigger keeps every role to erasing: a contact never changes after the submit, so approvers see what takes effect.
+CREATE FUNCTION tenant_requests_contact_erased_only() RETURNS trigger LANGUAGE plpgsql AS
+$$
+BEGIN
+    IF (NEW.contact_ciphertext IS NOT NULL AND NEW.contact_ciphertext IS DISTINCT FROM OLD.contact_ciphertext)
+        OR (NEW.contact_domain IS NOT NULL AND NEW.contact_domain IS DISTINCT FROM OLD.contact_domain) THEN
+        RAISE EXCEPTION 'The contact of tenant request % can only be erased', OLD.id;
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER tenant_requests_contact_erased_only
+    BEFORE UPDATE OF contact_ciphertext, contact_domain ON tenant_requests
+    FOR EACH ROW EXECUTE FUNCTION tenant_requests_contact_erased_only();
+
+-- An approval made before its operator's sessions last ended is void, and that operator approves again in its place.
+CREATE TABLE tenant_request_approvals (
+    request_id  uuid        NOT NULL REFERENCES tenant_requests (id),
+    operator    text        NOT NULL CHECK (operator = lower(operator)),
+    approved_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (request_id, operator)
+);
+
+GRANT INSERT ON tenant_requests, tenant_request_approvals TO ops_runtime;
+GRANT SELECT (
+    id, kind, status, author, tenant_id, company_name, customer_ref, subdomain, plan, grants, overrides, from_plan, from_grants,
+    from_overrides, contact_domain, decided_by, decided_at, reason, version, created_at, via_cli
+) ON tenant_requests TO ops_runtime;
+GRANT UPDATE (status, decided_by, decided_at, reason, tenant_id, version, contact_ciphertext, contact_domain)
+    ON tenant_requests TO ops_runtime;
+GRANT SELECT, UPDATE (approved_at) ON tenant_request_approvals TO ops_runtime;
+
+GRANT SELECT (id, kind, tenant_id, status, contact_ciphertext, contact_domain) ON tenant_requests TO worker_runtime;
+GRANT UPDATE (contact_ciphertext, contact_domain) ON tenant_requests TO worker_runtime;
+
+-- `ops` owns its operators. An email or a display name names one operator at a time, and a removed operator frees both.
+CREATE TABLE operators (
+    id                   uuid PRIMARY KEY,
+    display_name         text        NOT NULL,
+    email                text        NOT NULL,
+    status               text        NOT NULL CHECK (status IN ('INVITED', 'ACTIVE', 'REMOVED')),
+    invited_until        timestamptz,
+    sessions_valid_after timestamptz NOT NULL DEFAULT now(),
+    added_by             text        NOT NULL,
+    added_via            text        NOT NULL CHECK (added_via IN ('BREAK_GLASS', 'REQUEST')),
+    created_at           timestamptz NOT NULL DEFAULT now(),
+    version              bigint      NOT NULL DEFAULT 0,
+    CONSTRAINT operators_invited_until CHECK (status <> 'INVITED' OR invited_until IS NOT NULL)
+);
+
+CREATE UNIQUE INDEX operators_email ON operators (lower(email)) WHERE status <> 'REMOVED';
+CREATE UNIQUE INDEX operators_display_name ON operators (lower(display_name)) WHERE status <> 'REMOVED';
+
+CREATE TABLE operator_passkeys (
+    id              uuid PRIMARY KEY,
+    operator_id     uuid        NOT NULL REFERENCES operators (id),
+    credential_id   bytea       NOT NULL UNIQUE,
+    attested_data   bytea       NOT NULL,
+    sign_count      bigint      NOT NULL,
+    backup_eligible boolean     NOT NULL,
+    backed_up       boolean     NOT NULL,
+    label           text,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    last_used_at    timestamptz
+);
+
+CREATE INDEX operator_passkeys_operator_id ON operator_passkeys (operator_id);
+
+-- `worker` issues an enrolment and mails its token, `ops` spends it. Only the hash of a token is stored.
+CREATE TABLE operator_enrolments (
+    token_hash  bytea PRIMARY KEY,
+    operator_id uuid        NOT NULL REFERENCES operators (id),
+    expires_at  timestamptz NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX operator_enrolments_operator_id ON operator_enrolments (operator_id);
+
+-- A change of who is an operator applies only after approvals by operators other than its author and its target.
+CREATE TABLE operator_changes (
+    id                 uuid PRIMARY KEY,
+    kind               text        NOT NULL CHECK (kind IN ('ADD', 'REENROL', 'REMOVE')),
+    target_operator_id uuid REFERENCES operators (id),
+    display_name       text,
+    email              text,
+    status             text        NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    submitted_by       text        NOT NULL,
+    decided_by         text,
+    decided_at         timestamptz,
+    reason             text,
+    created_at         timestamptz NOT NULL DEFAULT now(),
+    version            bigint      NOT NULL DEFAULT 0,
+    CONSTRAINT operator_changes_add_fields
+        CHECK (kind <> 'ADD' OR (display_name IS NOT NULL AND email IS NOT NULL AND target_operator_id IS NULL)),
+    CONSTRAINT operator_changes_target CHECK (kind = 'ADD' OR target_operator_id IS NOT NULL),
+    CONSTRAINT operator_changes_rejected_reason CHECK (status <> 'REJECTED' OR reason IS NOT NULL)
+);
+
+CREATE UNIQUE INDEX operator_changes_pending_target ON operator_changes (target_operator_id)
+    WHERE status = 'PENDING' AND target_operator_id IS NOT NULL;
+CREATE UNIQUE INDEX operator_changes_pending_email ON operator_changes (lower(email))
+    WHERE kind = 'ADD' AND status = 'PENDING';
+CREATE UNIQUE INDEX operator_changes_pending_display_name ON operator_changes (lower(display_name))
+    WHERE kind = 'ADD' AND status = 'PENDING';
+
+CREATE TABLE operator_change_approvals (
+    change_id   uuid        NOT NULL REFERENCES operator_changes (id),
+    approved_by text        NOT NULL,
+    approved_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (change_id, approved_by)
+);
+
+-- Who an operator is and how a change was asked for never change after the insert.
+GRANT SELECT, INSERT ON operators, operator_changes, operator_change_approvals, operator_passkeys TO ops_runtime;
+GRANT UPDATE (status, invited_until, sessions_valid_after, version) ON operators TO ops_runtime;
+GRANT UPDATE (status, decided_by, decided_at, reason, version) ON operator_changes TO ops_runtime;
+GRANT UPDATE (approved_at) ON operator_change_approvals TO ops_runtime;
+GRANT UPDATE (sign_count, backed_up, label, last_used_at), DELETE ON operator_passkeys TO ops_runtime;
+GRANT SELECT, DELETE ON operator_enrolments TO ops_runtime;
+
+GRANT SELECT ON operators TO worker_runtime;
+GRANT INSERT, DELETE ON operator_enrolments TO worker_runtime;

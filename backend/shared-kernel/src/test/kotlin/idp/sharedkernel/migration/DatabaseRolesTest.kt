@@ -146,7 +146,7 @@ class DatabaseRolesTest :
                 val app = database.role("app_runtime")
                 app.query("SELECT count(*) FROM platform.tenants") shouldBe "1"
                 app.query("SELECT count(*) FROM platform.tenant_domains") shouldBe "0"
-                denied { app.query("SELECT count(*) FROM platform.tenant_applications") }
+                denied { app.query("SELECT count(*) FROM platform.tenant_requests") }
                 denied { app.query("SELECT count(*) FROM platform.operator_audit") }
                 denied { app.query("SELECT count(*) FROM platform.scheduled_locks") }
                 denied { app.update("UPDATE platform.tenants SET name = 'x'") }
@@ -429,7 +429,7 @@ class DatabaseRolesTest :
         test("ops_runtime stays inside platform") {
             Fixture().run {
                 val ops = database.role("ops_runtime")
-                ops.query("SELECT count(*) FROM platform.tenant_applications") shouldBe "0"
+                ops.query("SELECT count(*) FROM platform.tenant_domains") shouldBe "0"
                 ops.update("INSERT INTO platform.operator_audit (actor, action) VALUES ('operator', 'approved')")
                 denied { ops.update("DELETE FROM platform.operator_audit") }
                 denied { ops.query("SELECT count(*) FROM platform.outbox") }

@@ -369,23 +369,6 @@ class SessionsTest :
                 }
             }
 
-            context("a tenant left with passkeys_locked") {
-                test("may drop the passkeys and reset the policy like any other, since nothing reads the flag") {
-                    val tenant = tenant()
-                    val read = tenant.acting { policy() }
-                    val passkeys = PolicyChange(true, true, read.sessionIdleTimeout, read.sessionAbsoluteTimeout)
-                    val required = tenant.acting { savePolicy(passkeys, read.version, ADMIN) }
-                    sql.update("UPDATE ${tenant.table("tenant_policies")} SET passkeys_locked = true")
-
-                    val dropped = tenant.acting { savePolicy(passkeys.copy(passkeyRequired = false), required, ADMIN) }
-                    tenant.acting { policy() }.passkeyRequired shouldBe false
-                    val again = tenant.acting { savePolicy(passkeys, dropped, ADMIN) }
-                    tenant.acting { resetPolicy(again, ADMIN) }
-                    tenant.acting { policy() }.passkeyRequired shouldBe false
-                    audit.changes.clear()
-                }
-            }
-
             context("resetting the policy") {
                 val defaults = TenantPolicy()
                 val custom = PolicyChange(false, true, Duration.ofMinutes(5), Duration.ofHours(24))

@@ -646,22 +646,6 @@ class FederationServiceTest :
                 }
             }
 
-            test("of an SP left flagged as managed, or a change of its settings, is an admin's like any other") {
-                Federation().run {
-                    val tenant = tenant()
-                    val sp = tenant.register()
-                    sql.update("UPDATE ${tenant.table("service_providers")} SET managed = true WHERE id = ?", sp)
-
-                    tenant.acting { changeSettings(sp, SpSettings(nameIdFormat = NameIdFormat.EMAIL), ADMIN) }
-                    tenant
-                        .acting { serviceProvider(sp) }
-                        .shouldNotBeNull()
-                        .settings.nameIdFormat shouldBe NameIdFormat.EMAIL
-                    tenant.acting { removeServiceProvider(sp, ADMIN) }
-                    tenant.acting { serviceProvider(sp) }.shouldBeNull()
-                }
-            }
-
             test("of a user takes their assignments along") {
                 Federation().run {
                     val tenant = tenant()
