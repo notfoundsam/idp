@@ -258,6 +258,7 @@ services:
       MAIL_HOST: mail
       MAIL_PORT: "1025"
       MAIL_FROM: no-reply@${IDP_DOMAIN:-idp.test}
+      OPS_OPERATOR_EMAIL_DOMAINS: ops.test
       ERASURE_JOURNAL_FILE: /var/lib/idp/erasures/journal
       LOCAL_SP_METADATA: /fixtures/sp-metadata.xml
     depends_on:
@@ -293,6 +294,7 @@ services:
       DB_PASSWORD: ops_runtime
       TENANTS_BASE_DOMAIN: ${IDP_DOMAIN:-idp.test}
       OPS_ENVIRONMENT_LABEL: local
+      OPS_OPERATOR_EMAIL_DOMAINS: ops.test
       # The pages that the frontend service rebuilds on every change, in place of those packed into ops.jar.
       SPRING_WEB_RESOURCES_STATIC_LOCATIONS: file:/srv/ops-web/
       KMS_NEW_KEYS: hcvault

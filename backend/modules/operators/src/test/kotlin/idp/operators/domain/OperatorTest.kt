@@ -132,6 +132,25 @@ class OperatorTest :
             }
         }
 
+        context("a domain of an email") {
+            val domains = setOf("ops.test", "corp.example")
+
+            test("is the part after the at sign, compared in lower case") {
+                Operator.emailIn(" Ada@OPS.Test ", domains) shouldBe true
+                Operator.emailIn("ada@corp.example", domains) shouldBe true
+            }
+
+            test("is matched exactly, so neither a subdomain nor a longer name passes") {
+                listOf("ada@sub.ops.test", "ada@evilops.test", "ada@ops.test.evil", "ada@other.test").forEach {
+                    Operator.emailIn(it, domains) shouldBe false
+                }
+            }
+
+            test("needs a valid address first") {
+                shouldThrow<InvalidOperator> { Operator.emailIn("ada@@ops.test", domains) }
+            }
+        }
+
         test("an invitation validates both the name and the address") {
             shouldThrow<InvalidOperator> { invited(displayName = "") }
             shouldThrow<InvalidOperator> { invited(email = "nobody") }

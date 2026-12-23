@@ -576,6 +576,17 @@ class OpsCliTest :
                 own.audit().shouldBeEmpty()
             }
 
+            test("break-glass-add of an address outside the corporate domains exits with 1, names the rule alone and adds nobody") {
+                listOf("olga@other.example", "olga@sub.platform.example").forEach { email ->
+                    glass.run(listOf("break-glass-add", "Olga Operator", email)) shouldBe 1
+                    err.toString().trim() shouldBe "refused: OperatorEmailDomainRefused"
+                    err.reset()
+                }
+
+                own.sql.queryForObject("SELECT count(*) FROM platform.operators", Int::class.java) shouldBe 0
+                own.audit().shouldBeEmpty()
+            }
+
             test("break-glass-add is refused once as many operators as the quorum can log in or enrol, and points to an operator change") {
                 added("Olga Operator", "olga@platform.example")
                 added("Pavel Operator", "pavel@platform.example")

@@ -91,6 +91,8 @@ The ALBs check the health of `app` and `ops` over HTTPS on the management port 8
 
 `ops_required_approvals` of each environment, 1 by default, is how many distinct operators approve a tenant request, such as a new tenant, a plan change or a re-invite, or an operator change, before `ops` applies it. Neither the author nor the target of an operator change counts. It reaches `ops` and the CLI as `OPS_REQUIRED_APPROVALS`, and `modules/app` refuses anything but a whole number from 1. Set it in `terraform.tfvars` once the environment has that many operators besides the author of a request, so N + 1 in all, and apply. Applied, `ops` takes it with the next release, or at once with the input `full`, as Releases says.
 
+`ops_operator_email_domains` of each environment, required, lists the domains of the company's mailboxes, such as `["example.com"]`. An operator change that adds an operator, and `break-glass-add`, take only an email whose part after the `@` is one of them exactly, so a subdomain needs an entry of its own, and the last approval of an added operator checks it again. It reaches `ops`, the CLI and `worker` as `OPS_OPERATOR_EMAIL_DOMAINS`, none of which starts without it, and `modules/app` refuses an empty list or anything but lowercase DNS names.
+
 The output `one_off_tasks` names the family of each one-off task, whose latest revision the last release or rollback registered with its images. `recovery` is the exception: no release registers it, so before a recovery run apply the environment with `release` set to the image tag that `app` runs. A one-off task runs with its network from the same output and its arguments in `overrides`:
 
 ```bash

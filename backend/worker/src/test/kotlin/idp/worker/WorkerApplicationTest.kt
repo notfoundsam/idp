@@ -175,6 +175,20 @@ class WorkerApplicationTest :
                 "The erasure journal needs either a bucket or a file"
         }
 
+        "worker does not start without the corporate domains of operators, nor with an empty list" {
+            val withoutDomains = arguments.filterNot { it.startsWith("--OPS_OPERATOR_EMAIL_DOMAINS=") }.toTypedArray()
+
+            shouldThrowAny { runApplication<WorkerApplication>(*withoutDomains) }.stackTraceToString() shouldContain
+                "OPS_OPERATOR_EMAIL_DOMAINS"
+            shouldThrowAny {
+                runApplication<WorkerApplication>(
+                    *withoutDomains,
+                    "--OPS_OPERATOR_EMAIL_DOMAINS=",
+                )
+            }.stackTraceToString() shouldContain
+                "idp.ops.operator-email-domains must"
+        }
+
         "the offboarding and the user erasure listen to their events through the beans of worker" {
             runApplication<WorkerApplication>(*arguments).use { context ->
                 context.getBean(TenantOffboardingProcess::class.java).eventType shouldBe TenancyEvents.OFFBOARDING_STARTED

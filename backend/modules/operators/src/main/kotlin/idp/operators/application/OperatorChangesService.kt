@@ -86,6 +86,7 @@ class OperatorChangesService(
     private val transaction: PlatformTransaction,
     private val audit: AuditLog,
     private val outbox: OutboxPublisher,
+    private val emailDomains: OperatorEmailDomains,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val operators = Operators()
@@ -101,6 +102,7 @@ class OperatorChangesService(
     ): UUID =
         transaction.execute { dsl ->
             val change = OperatorChange.add(actingOperator(dsl, actor), displayName, email, clock.stored())
+            emailDomains.ensureAllows(checkNotNull(change.email))
             if (operators.holdsName(dsl, checkNotNull(change.email), checkNotNull(change.displayName))) throw OperatorNameTaken()
             submit(dsl, change, ip)
         }
@@ -196,6 +198,7 @@ class OperatorChangesService(
         ip: String? = null,
     ): UUID =
         transaction.execute { dsl ->
+            emailDomains.ensureAllows(email)
             operators.lockBreakGlass(dsl)
             val now = clock.stored()
             val operator = Operator.invited(displayName, email, actor.name, AddedVia.BREAK_GLASS, now, now.plus(INVITATION))
@@ -305,6 +308,7 @@ class OperatorChangesService(
         val (operatorId, action) =
             when (change.kind) {
                 OperatorChangeKind.ADD -> {
+                    emailDomains.ensureAllows(checkNotNull(change.email))
                     operators.lockBreakGlass(dsl)
                     val now = clock.stored()
                     val operator =

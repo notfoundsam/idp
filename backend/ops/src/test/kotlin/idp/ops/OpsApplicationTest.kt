@@ -134,6 +134,36 @@ class OpsApplicationTest :
                 "idp.ops.required-approvals must be at least 1, not 0"
         }
 
+        fun withoutDomains(settings: Array<String>) = settings.filterNot { it.startsWith("--OPS_OPERATOR_EMAIL_DOMAINS=") }.toTypedArray()
+
+        "neither ops nor the CLI starts without the corporate domains of operators" {
+            val service = shouldThrow<Exception> { runApplication<OpsApplication>(*withoutDomains(arguments)) }
+            val cli =
+                shouldThrow<Exception> {
+                    runCli(
+                        listOf("requests"),
+                        *withoutDomains(environment.settings),
+                        "--spring.profiles.active=local",
+                    )
+                }
+
+            listOf(service, cli).forAll {
+                NestedExceptionUtils.getMostSpecificCause(it).message.shouldNotBeNull() shouldContain "OPS_OPERATOR_EMAIL_DOMAINS"
+            }
+        }
+
+        listOf("", " , ", "ops@platform.example").forEach { domains ->
+            "ops does not start with the corporate domains '$domains'" {
+                val failure =
+                    shouldThrow<Exception> {
+                        runApplication<OpsApplication>(*withoutDomains(arguments), "--OPS_OPERATOR_EMAIL_DOMAINS=$domains")
+                    }
+
+                NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
+                    "idp.ops.operator-email-domains must"
+            }
+        }
+
         "ops does not start without the name of its environment outside the local profile" {
             val unnamed = arguments.filterNot { it.startsWith("--OPS_ENVIRONMENT_LABEL=") }.toTypedArray()
 

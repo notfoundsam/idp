@@ -2,6 +2,7 @@ package idp.worker.seed
 
 import idp.audit.application.OperatorAuditService
 import idp.operators.application.OperatorChangesService
+import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.domain.isRefusal
 import idp.sharedkernel.outbox.OutboxPublisher
@@ -69,10 +70,12 @@ class LocalOperatorsSetup {
         @Value("\${idp.provisioner.url}") url: String,
         @Value("\${idp.provisioner.username}") username: String,
         @Value("\${idp.provisioner.password}") password: String,
+        @Value("\${idp.ops.operator-email-domains}") emailDomains: List<String>,
     ): LocalOperatorsCommand {
         val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
         val audit = OperatorAuditService(platform)
-        return LocalOperatorsCommand(OperatorsService(platform, audit), OperatorChangesService(platform, audit, OutboxPublisher()))
+        val changes = OperatorChangesService(platform, audit, OutboxPublisher(), OperatorEmailDomains(emailDomains))
+        return LocalOperatorsCommand(OperatorsService(platform, audit), changes)
     }
 }
 

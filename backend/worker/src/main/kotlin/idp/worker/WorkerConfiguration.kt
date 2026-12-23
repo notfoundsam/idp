@@ -7,6 +7,7 @@ import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.TotpService
+import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
 import idp.operators.application.OpsHost
 import idp.sharedkernel.audit.AuditLog
@@ -193,6 +194,12 @@ class WorkerConfiguration {
     /** Only [OperatorsService.issueEnrolment] runs here. It records nothing, so the log needs no grant of `worker_runtime`. */
     @Bean
     fun operatorsService(platform: PlatformTransaction) = OperatorsService(platform, OperatorAuditService(platform))
+
+    /** Read at startup, so a task without the domains fails at once rather than when it first applies an added operator. */
+    @Bean
+    fun operatorEmailDomains(
+        @Value("\${idp.ops.operator-email-domains}") domains: List<String>,
+    ) = OperatorEmailDomains(domains)
 
     @Bean
     fun operatorEnrolmentMailHandler(

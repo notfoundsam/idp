@@ -468,6 +468,48 @@ class OperatorOpsApiTest :
                 environment.audit().shouldBeEmpty()
             }
 
+            test("an ADD outside the corporate domains answers 422 with an error of its own and stores nothing") {
+                val author = signedIn()
+                forget()
+
+                listOf("ida@other.example", "ida@sub.platform.example", "ida@notplatform.example").forEach { email ->
+                    add(author, email).run {
+                        status shouldBe 422
+                        json().get("error").asString() shouldBe "operator_email_domain"
+                    }
+                }
+
+                add(author, "not an address").body shouldBe ""
+                sql.queryForObject(
+                    "SELECT count(*) FROM platform.operator_changes WHERE submitted_by = ?",
+                    Int::class.java,
+                    "${author.operator}",
+                ) shouldBe
+                    0
+                environment.audit().shouldBeEmpty()
+            }
+
+            test("an ADD whose domain the approving task no longer allows answers 422 and keeps waiting") {
+                val author = signedIn()
+                val approver = signedIn()
+                val id = idOf(add(author, "ida-${UUID.randomUUID()}@platform.example"))
+                environment.start("--OPS_OPERATOR_EMAIL_DOMAINS=corp.example").use { narrowed ->
+                    val elsewhere = OpsClient(narrowed.environment.getProperty("local.server.port"))
+                    elsewhere.login(approver.passkey).status shouldBe 200
+
+                    elsewhere.post("$CHANGES/$id/approve").run {
+                        status shouldBe 422
+                        json().get("error").asString() shouldBe "operator_email_domain"
+                    }
+                }
+
+                changeJson(author, id).run {
+                    get("status").asString() shouldBe "PENDING"
+                    get("approvals").isEmpty shouldBe true
+                }
+                actions() shouldNotContain "operator.added"
+            }
+
             test("lists the newest first, of one status or of all, and an unknown status answers 422") {
                 val author = signedIn()
                 val waiting = idOf(add(author))

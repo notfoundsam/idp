@@ -131,6 +131,8 @@ describe('problems', () => {
     [new ApiError(500, null), 'login', 'went wrong'],
     [refused(422), 'passkey', 'your last one'],
     [refused(422), 'decide', 'author or its target'],
+    [refused(422, 'operator_email_domain'), 'submit', 'corporate domains'],
+    [refused(422, 'operator_email_domain'), 'decide', 'corporate domains'],
     [refused(422), 'submit', 'Check the fields'],
     [refused(422), 'tenant', 'not in a state'],
     [refused(422), 'load', 'refused this'],

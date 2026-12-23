@@ -75,6 +75,11 @@ variable "ops_required_approvals" {
   default     = 1
 }
 
+variable "ops_operator_email_domains" {
+  description = "Domains of the company's mailboxes. An operator's email must be in one of them, matched exactly, so an enrolment link never leaves the company."
+  type        = list(string)
+}
+
 variable "desired_counts" {
   description = "Tasks of app, worker and ops. Each one left out keeps the default of modules/app."
   type = object({

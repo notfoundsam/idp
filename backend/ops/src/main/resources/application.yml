@@ -39,6 +39,9 @@ idp:
     # The name of the environment on the banner of every page, so an operator never takes production for staging. Required outside
     # the local profile, which falls back to `local`.
     environment-label: ${OPS_ENVIRONMENT_LABEL:}
+    # The domains an operator's email may be in, comma-separated, matched exactly: a subdomain needs an entry of its own. Required,
+    # since an enrolment link mailed outside the company would let its reader become an operator. worker reads the same value.
+    operator-email-domains: ${OPS_OPERATOR_EMAIL_DOMAINS}
   tenants:
     base-domain: ${TENANTS_BASE_DOMAIN}
     # Between the operator's decision and the deletion of the data. The customer can still change their mind.

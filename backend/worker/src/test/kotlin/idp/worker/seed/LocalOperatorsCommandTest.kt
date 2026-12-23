@@ -179,6 +179,14 @@ class LocalOperatorsCommandTest :
             run.out shouldContain "invited fine@ops.test"
             jdbc.queryForList("SELECT id FROM platform.operators WHERE display_name = 'not-an-address'").shouldBeEmpty()
         }
+
+        test("refuses an address outside the domains of the local operators") {
+            val run = run(local, "ada@platform.example")
+
+            run.code shouldBe 1
+            run.err shouldBe "refused ada@platform.example: OperatorEmailDomainRefused"
+            operatorOf("ada@platform.example") shouldBe null
+        }
     })
 
 private fun randomBytes() = UUID.randomUUID().toString().toByteArray()

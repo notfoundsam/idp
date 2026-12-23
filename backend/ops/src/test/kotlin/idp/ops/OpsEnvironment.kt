@@ -3,6 +3,7 @@ package idp.ops
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audit.application.OperatorAuditService
 import idp.operators.application.OperatorChangesService
+import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
@@ -33,8 +34,11 @@ import java.util.concurrent.TimeUnit
 const val CONTACT = "admin@acme.example"
 const val REQUEST_MASK = "***@acme.example"
 
+/** The only domain of `idp.ops.operator-email-domains` in the tests. */
+const val OPERATOR_DOMAIN = "platform.example"
+
 /** The operator of the tests, who requests what [APPROVER_EMAIL] approves. */
-const val OPERATOR_EMAIL = "operator@platform.example"
+const val OPERATOR_EMAIL = "operator@$OPERATOR_DOMAIN"
 const val OPERATOR_NAME = "Olga Operator"
 
 /** The second operator of the tests, who approves what [OPERATOR_EMAIL] requests. */
@@ -88,7 +92,15 @@ class OpsEnvironment {
     private val changes =
         PlatformTransaction(
             owner,
-        ).let { OperatorChangesService(it, OperatorAuditService(it), OutboxPublisher(clock), clock) }
+        ).let {
+            OperatorChangesService(
+                it,
+                OperatorAuditService(it),
+                OutboxPublisher(clock),
+                OperatorEmailDomains(listOf(OPERATOR_DOMAIN)),
+                clock,
+            )
+        }
 
     val settings =
         arrayOf(
@@ -100,6 +112,7 @@ class OpsEnvironment {
             "--PLATFORM_KEK_URI=$platformKekUri",
             "--OPENBAO_ADDRESS=${TestOpenBao.address}",
             "--OPENBAO_TOKEN=$encryptOnly",
+            "--OPS_OPERATOR_EMAIL_DOMAINS=$OPERATOR_DOMAIN",
         )
 
     private val server = settings + arrayOf("--server.port=0", "--management.server.port=0", "--OPS_ENVIRONMENT_LABEL=test")
@@ -115,12 +128,17 @@ class OpsEnvironment {
         server + arrayOf("--SERVER_TLS_CERT=$certificate", "--SERVER_TLS_KEY=$key")
     }
 
-    /** `ops` on [arguments] with [clock] in place of the system clock. */
-    fun start(vararg extra: String): ConfigurableApplicationContext =
-        SpringApplicationBuilder(OpsApplication::class.java)
+    /**
+     * `ops` on [arguments] with [clock] in place of the system clock. A setting in [extra] replaces the one of [arguments], since
+     * Spring would join the two with a comma.
+     */
+    fun start(vararg extra: String): ConfigurableApplicationContext {
+        val replaced = extra.map { it.substringBefore('=') }.toSet()
+        return SpringApplicationBuilder(OpsApplication::class.java)
             .initializers(
                 ApplicationContextInitializer<ConfigurableApplicationContext> { it.beanFactory.registerSingleton("clock", clock) },
-            ).run(*arguments, *extra)
+            ).run(*arguments.filterNot { it.substringBefore('=') in replaced }.toTypedArray(), *extra)
+    }
 
     fun invite(
         email: String,

@@ -243,6 +243,7 @@ module "app" {
   ops_certificate_arn         = module.edge.alb_certificate_arn
   ops_client_cidrs            = var.ops_client_cidrs
   ops_required_approvals      = var.ops_required_approvals
+  ops_operator_email_domains  = var.ops_operator_email_domains
   desired_counts              = var.desired_counts
   server_tls                  = { for name in ["app", "ops"] : name => module.pki.certificates[name] }
   telemetry                   = { endpoint = module.telemetry.endpoint, ca_pem = module.pki.ca_cert_pem }

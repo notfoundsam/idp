@@ -45,6 +45,7 @@ class WorkerEnvironment {
             "--OPENBAO_ADDRESS=${TestOpenBao.address}",
             "--OPENBAO_TOKEN=${TestOpenBao.TOKEN}",
             "--ERASURE_JOURNAL_FILE=$erasureJournal",
+            "--OPS_OPERATOR_EMAIL_DOMAINS=ops.test",
             "--idp.outbox.poll-interval=PT0.05S",
         )
 

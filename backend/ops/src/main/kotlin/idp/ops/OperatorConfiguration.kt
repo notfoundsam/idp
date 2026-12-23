@@ -32,12 +32,14 @@ import idp.audience.operator.application.query.ListOperatorsHandler
 import idp.audience.operator.application.query.ListPasskeysHandler
 import idp.audience.operator.application.query.ListRequestsHandler
 import idp.audience.operator.web.EnvironmentOpsController
+import idp.audience.operator.web.OperatorFailureAdvice
 import idp.audience.operator.web.OperatorOpsController
 import idp.audience.operator.web.OperatorSessions
 import idp.audience.operator.web.RequestOpsController
 import idp.audience.operator.web.SessionOpsController
 import idp.audience.operator.web.TenantOpsController
 import idp.operators.application.OperatorChangesService
+import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
 import idp.ops.web.LOCAL
 import idp.sharedkernel.audit.AuditLog
@@ -112,11 +114,16 @@ class OperatorConfiguration(
     fun operatorChangesService(
         platform: PlatformTransaction,
         audit: AuditLog,
+        @Value("\${idp.ops.operator-email-domains}") emailDomains: List<String>,
         clock: Clock,
-    ) = OperatorChangesService(platform, audit, OutboxPublisher(clock), clock)
+    ) = OperatorChangesService(platform, audit, OutboxPublisher(clock), OperatorEmailDomains(emailDomains), clock)
 
     @Bean
     fun operatorSecurityConfig(): SecurityConfig = OperatorSecurityConfig
+
+    @Bean
+    @ConditionalOnWebApplication
+    fun operatorFailureAdvice() = OperatorFailureAdvice()
 
     @Bean
     fun beginOperatorLoginHandler(operators: OperatorsService) = BeginOperatorLoginHandler(operators)

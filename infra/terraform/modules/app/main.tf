@@ -27,10 +27,13 @@ locals {
     OTLP_TLS_CA                                       = var.telemetry.ca_pem
   }
 
+  operator_email_domains = join(",", var.ops_operator_email_domains)
+
   ops_environment = merge(var.services.ops.environment, local.shared_environment, local.pooled_database, local.telemetry, {
-    DB_USERNAME            = "ops_runtime"
-    TENANTS_BASE_DOMAIN    = var.domain
-    OPS_REQUIRED_APPROVALS = tostring(var.ops_required_approvals)
+    DB_USERNAME                = "ops_runtime"
+    TENANTS_BASE_DOMAIN        = var.domain
+    OPS_REQUIRED_APPROVALS     = tostring(var.ops_required_approvals)
+    OPS_OPERATOR_EMAIL_DOMAINS = local.operator_email_domains
   })
 
   migrator_environment = merge(var.services.migrator.environment, local.shared_environment, {
@@ -72,6 +75,7 @@ locals {
         KMS_AWS_KEY_POLICY      = var.tenant_kek_policy
         # A KEK replaced by a move still opens the backups taken before it.
         KMS_PREVIOUS_KEK_RETENTION = "${var.previous_kek_retention_days}d"
+        OPS_OPERATOR_EMAIL_DOMAINS = local.operator_email_domains
       })
       secrets = merge(var.services.worker.secrets, {
         DB_PASSWORD             = var.database.role_secret_arns["worker_runtime"]

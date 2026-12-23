@@ -125,6 +125,7 @@ variables {
   ops_alb_arn                 = "arn:aws:elasticloadbalancing:eu-central-1:111111111111:loadbalancer/app/idp-test-ops/60dc6c495c0c9188"
   ops_certificate_arn         = "arn:aws:acm:eu-central-1:111111111111:certificate/0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41"
   ops_client_cidrs            = ["10.100.0.0/22"]
+  ops_operator_email_domains  = ["example.com", "corp.example.com"]
   server_tls = {
     app = { cert_pem = "app certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/app-Tl51Ap" }
     ops = { cert_pem = "ops certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/ops-Tl52Op" }
@@ -482,6 +483,71 @@ run "the_root_cannot_override_the_approvals_through_services" {
     condition     = local.tasks.ops.environment.OPS_REQUIRED_APPROVALS == "1" && local.tasks.cli.environment.OPS_REQUIRED_APPROVALS == "1"
     error_message = "The environment of the root overrides ops_required_approvals."
   }
+}
+
+run "ops_the_cli_and_worker_take_the_operator_email_domains" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_OPERATOR_EMAIL_DOMAINS", value = "example.com,corp.example.com" })
+    ])
+    error_message = "ops, the CLI or worker does not get the operator email domains of the root."
+  }
+
+  assert {
+    condition     = alltrue([for name in ["app", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_OPERATOR_EMAIL_DOMAINS")])
+    error_message = "A task that adds no operator gets the operator email domains."
+  }
+}
+
+run "the_root_cannot_override_the_operator_email_domains_through_services" {
+  command = plan
+
+  variables {
+    services = {
+      app      = { environment = {}, secrets = {} }
+      worker   = { environment = { OPS_OPERATOR_EMAIL_DOMAINS = "attacker.example" }, secrets = {} }
+      ops      = { environment = { OPS_OPERATOR_EMAIL_DOMAINS = "attacker.example" }, secrets = {} }
+      migrator = { environment = {}, secrets = {} }
+    }
+  }
+
+  assert {
+    condition     = alltrue([for name in ["ops", "cli", "worker"] : local.tasks[name].environment.OPS_OPERATOR_EMAIL_DOMAINS == "example.com,corp.example.com"])
+    error_message = "The environment of the root overrides ops_operator_email_domains."
+  }
+}
+
+run "no_operator_email_domain_refused" {
+  command = plan
+
+  variables {
+    ops_operator_email_domains = []
+  }
+
+  expect_failures = [var.ops_operator_email_domains]
+}
+
+run "an_operator_email_domain_that_is_no_lowercase_dns_name_refused" {
+  command = plan
+
+  variables {
+    ops_operator_email_domains = ["example.com", "Example.org"]
+  }
+
+  expect_failures = [var.ops_operator_email_domains]
+}
+
+run "an_address_in_place_of_an_operator_email_domain_refused" {
+  command = plan
+
+  variables {
+    ops_operator_email_domains = ["ops@example.com"]
+  }
+
+  expect_failures = [var.ops_operator_email_domains]
 }
 
 run "no_approval_refused" {

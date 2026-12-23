@@ -45,6 +45,7 @@ private const val IP = "198.51.100.7"
 private const val WAIT_SECONDS = 30L
 private val CLI = Actor.Operator("arn:aws:sts::123456789012:assumed-role/idp-cli/0123456789abcdef")
 private val INVITATION: Duration = Duration.ofHours(72)
+private val DOMAINS = OperatorEmailDomains(listOf("ops.test"))
 
 private class HookedAudit : AuditLog {
     val changes = CopyOnWriteArrayList<AuditRecord>()
@@ -69,7 +70,7 @@ private class Board {
     val clock = MovableClock()
     val transaction = PlatformTransaction(database.pooled("ops_runtime"))
     val ops = OperatorsService(transaction, audit, clock)
-    val changes = OperatorChangesService(transaction, audit, OutboxPublisher(clock), clock)
+    val changes = OperatorChangesService(transaction, audit, OutboxPublisher(clock), DOMAINS, clock)
     val worker = OperatorsService(PlatformTransaction(database.pooled("worker_runtime")), audit, clock)
 
     fun invited(
@@ -161,8 +162,14 @@ private class Board {
 
                 override fun withZone(zone: java.time.ZoneId?) = this
             }
-        return OperatorChangesService(transaction, audit, OutboxPublisher(clock), hooked)
+        return OperatorChangesService(transaction, audit, OutboxPublisher(clock), DOMAINS, hooked)
     }
+
+    /** The service of a task whose `idp.ops.operator-email-domains` holds [domains]. */
+    fun changesAllowing(vararg domains: String) =
+        OperatorChangesService(transaction, audit, OutboxPublisher(clock), OperatorEmailDomains(domains.toList()), clock)
+
+    fun count(table: String): Int = sql.queryForObject("SELECT count(*) FROM platform.$table", Int::class.java)!!
 
     fun activate(id: UUID) {
         sql.update("UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL WHERE id = ?", id)
@@ -299,6 +306,30 @@ class OperatorChangesTest :
             test("an added operator needs a valid name") {
                 Board().run {
                     shouldThrow<InvalidOperator> { changes.submitAdd("Grace", "no address", active("ada").actor) }
+                }
+            }
+
+            test("an added operator's address must be in a corporate domain, compared in lower case") {
+                Board().run {
+                    val author = active("ada")
+                    val corporate = changesAllowing("ops.test", "corp.example")
+                    val before = audit.changes.size
+
+                    listOf("grace@other.test", "grace@sub.ops.test", "grace@evilops.test", "grace@ops.test.evil").forEach { email ->
+                        shouldThrow<OperatorEmailDomainRefused> { corporate.submitAdd("Grace", email, author.actor) }
+                    }
+
+                    count("operator_changes") shouldBe 0
+                    audit.changes.size shouldBe before
+                    corporate.change(corporate.submitAdd("Grace", "Grace@OPS.Test", author.actor)).shouldNotBeNull().email shouldBe
+                        "grace@ops.test"
+                    corporate.submitAdd("Linus", "linus@Corp.Example", author.actor).shouldNotBeNull()
+                }
+            }
+
+            test("a malformed address stays an invalid operator, whatever its domain") {
+                Board().run {
+                    shouldThrow<InvalidOperator> { changes.submitAdd("Grace", "grace@@ops.test", active("ada").actor) }
                 }
             }
 
@@ -575,6 +606,22 @@ class OperatorChangesTest :
                 }
             }
 
+            test("an addition whose domain left the setting since it was submitted is refused and rolls back") {
+                Board().run {
+                    val (author, approver) = approvers("ada", "bob")
+                    val id = changes.submitAdd("Grace", "grace@ops.test", author.actor)
+
+                    shouldThrow<OperatorEmailDomainRefused> { changesAllowing("corp.example").approveChange(id, approver.actor, 1) }
+
+                    changes.change(id).shouldNotBeNull().run {
+                        status shouldBe "PENDING"
+                        approvals.shouldBeEmpty()
+                    }
+                    sql.queryForObject("SELECT count(*) FROM platform.operators WHERE email = 'grace@ops.test'", Int::class.java) shouldBe 0
+                    events().shouldBeEmpty()
+                }
+            }
+
             test("a re-enrolment or removal of an operator removed meanwhile is stale") {
                 Board().run {
                     val (author, approver) = approvers("ada", "bob")
@@ -654,7 +701,7 @@ class OperatorChangesTest :
                     val (author, approver) = approvers("ada", "bob")
                     val id = changes.submitRemove(active("carol"), author.actor)
                     val paused = ClockPausedUntilLockWait(clock, sql)
-                    val reenrolling = OperatorChangesService(transaction, audit, OutboxPublisher(clock), paused)
+                    val reenrolling = OperatorChangesService(transaction, audit, OutboxPublisher(clock), DOMAINS, paused)
 
                     val reenrolment = CompletableFuture.supplyAsync { reenrolling.breakGlassReenrol(approver, CLI, requiredApprovals = 10) }
                     paused.reached.await(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe true
@@ -848,6 +895,21 @@ class OperatorChangesTest :
                 }
             }
 
+            test("is refused for an address outside the corporate domains, and writes nothing") {
+                Board().run {
+                    val corporate = changesAllowing("corp.example")
+
+                    listOf("ada@ops.test", "ada@sub.corp.example").forEach { email ->
+                        shouldThrow<OperatorEmailDomainRefused> { corporate.breakGlassAdd("ada", email, CLI, requiredApprovals = 1) }
+                    }
+
+                    count("operators") shouldBe 0
+                    events().shouldBeEmpty()
+                    audit.changes.shouldBeEmpty()
+                    corporate.breakGlassAdd("ada", "Ada@CORP.example", CLI, requiredApprovals = 1).shouldNotBeNull()
+                }
+            }
+
             test("checks the name and the number of approvals") {
                 Board().run {
                     shouldThrow<InvalidOperator> { changes.breakGlassAdd("ada", "no address", CLI, requiredApprovals = 1) }
@@ -964,7 +1026,7 @@ class OperatorChangesTest :
                     val (author, approver) = approvers("ada", "bob")
                     val id = changes.submitAdd("Grace", "grace@ops.test", author.actor)
                     val paused = ClockPausedUntilLockWait(clock, sql)
-                    val approving = OperatorChangesService(transaction, audit, OutboxPublisher(clock), paused)
+                    val approving = OperatorChangesService(transaction, audit, OutboxPublisher(clock), DOMAINS, paused)
 
                     val approval = CompletableFuture.runAsync { approving.approveChange(id, approver.actor, requiredApprovals = 1) }
                     paused.reached.await(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe true

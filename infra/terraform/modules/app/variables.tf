@@ -265,6 +265,16 @@ variable "ops_required_approvals" {
   }
 }
 
+variable "ops_operator_email_domains" {
+  description = "Domains an operator's email may be in, matched exactly, so a subdomain needs an entry of its own. OPS_OPERATOR_EMAIL_DOMAINS of ops, the CLI and worker."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.ops_operator_email_domains) > 0 && alltrue([for domain in var.ops_operator_email_domains : can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", domain))])
+    error_message = "At least one lowercase DNS name such as example.com."
+  }
+}
+
 variable "desired_counts" {
   description = "Tasks of each service. ops keeps its sessions in memory, so its ALB keeps a browser on one task."
   type = object({

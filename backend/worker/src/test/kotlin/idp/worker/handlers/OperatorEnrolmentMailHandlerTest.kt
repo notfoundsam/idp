@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import idp.audit.application.OperatorAuditService
 import idp.operators.application.OperatorChangesService
+import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.outbox.IdempotentHandler
@@ -72,7 +73,8 @@ private class Platform(
     private val worker = database.pooled("worker_runtime")
     private val workerPlatform = PlatformTransaction(worker)
     val ops = OperatorsService(opsPlatform, OperatorAuditService(opsPlatform))
-    val changes = OperatorChangesService(opsPlatform, OperatorAuditService(opsPlatform), OutboxPublisher())
+    val changes =
+        OperatorChangesService(opsPlatform, OperatorAuditService(opsPlatform), OutboxPublisher(), OperatorEmailDomains(listOf("ops.test")))
     private val sender =
         JavaMailSenderImpl().apply {
             host = mailpit.host
@@ -198,7 +200,13 @@ class OperatorEnrolmentMailHandlerTest :
             ).use {
                 val platform = PlatformTransaction(environment.database.pooled("ops_runtime"))
                 val ops = OperatorsService(platform, OperatorAuditService(platform))
-                val changes = OperatorChangesService(platform, OperatorAuditService(platform), OutboxPublisher())
+                val changes =
+                    OperatorChangesService(
+                        platform,
+                        OperatorAuditService(platform),
+                        OutboxPublisher(),
+                        OperatorEmailDomains(listOf("ops.test")),
+                    )
 
                 changes.breakGlassAdd(EMAIL, EMAIL, Actor.Operator(CLI), requiredApprovals = 1)
 

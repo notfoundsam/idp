@@ -40,6 +40,9 @@ spring:
             certificate: ${OTLP_TLS_CA:}
 
 idp:
+  ops:
+    # The same value as for ops: the domains an operator's email may be in, comma-separated, matched exactly.
+    operator-email-domains: ${OPS_OPERATOR_EMAIL_DOMAINS}
   tenants:
     base-domain: ${TENANTS_BASE_DOMAIN}
   local-fixtures:

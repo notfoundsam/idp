@@ -293,7 +293,7 @@ paths:
         "409":
           $ref: "#/components/responses/OperatorConflict"
         "422":
-          $ref: "#/components/responses/OperatorRuleViolated"
+          $ref: "#/components/responses/OperatorChangeRefused"
   /api/operator-changes/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -339,7 +339,7 @@ paths:
         "409":
           $ref: "#/components/responses/OperatorConflict"
         "422":
-          $ref: "#/components/responses/OperatorRuleViolated"
+          $ref: "#/components/responses/OperatorChangeRefused"
   /api/operator-changes/{id}/reject:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -758,6 +758,16 @@ components:
       description: >-
         The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, an operator
         approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid
+    OperatorChangeRefused:
+      description: >-
+        The action breaks a rule, with no body: the caller is not an active operator, the author or the target approves, an operator
+        approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid. Or
+        the email of the operator to add is outside the corporate domains of `ops`, matched exactly, when it is submitted or when
+        the last approval would apply it, with `operator_email_domain` in the body
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OperatorChangeError"
     Conflict:
       description: >-
         Someone changed the same record first, so the action can be repeated; or another entitlement request of the tenant waits;
@@ -880,6 +890,14 @@ components:
         error:
           type: string
           enum: [reauthentication_required]
+    OperatorChangeError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [operator_email_domain]
     PasskeyList:
       type: object
       additionalProperties: false

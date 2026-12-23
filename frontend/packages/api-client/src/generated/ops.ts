@@ -594,6 +594,10 @@ export interface components {
             /** @enum {string} */
             error: "reauthentication_required";
         };
+        OperatorChangeError: {
+            /** @enum {string} */
+            error: "operator_email_domain";
+        };
         PasskeyList: {
             passkeys: components["schemas"]["Passkey"][];
         };
@@ -902,6 +906,15 @@ export interface components {
                 [name: string]: unknown;
             };
             content?: never;
+        };
+        /** @description The action breaks a rule, with no body: the caller is not an active operator, the author or the target approves, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid. Or the email of the operator to add is outside the corporate domains of `ops`, matched exactly, when it is submitted or when the last approval would apply it, with `operator_email_domain` in the body */
+        OperatorChangeRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OperatorChangeError"];
+            };
         };
         /** @description Someone changed the same record first, so the action can be repeated; or another entitlement request of the tenant waits; or the entitlements of the tenant changed since the request was submitted, which then has to be rejected or cancelled */
         Conflict: {
@@ -1285,7 +1298,7 @@ export interface operations {
                 content?: never;
             };
             409: components["responses"]["OperatorConflict"];
-            422: components["responses"]["OperatorRuleViolated"];
+            422: components["responses"]["OperatorChangeRefused"];
         };
     };
     getOperatorChange: {
@@ -1349,7 +1362,7 @@ export interface operations {
                 content?: never;
             };
             409: components["responses"]["OperatorConflict"];
-            422: components["responses"]["OperatorRuleViolated"];
+            422: components["responses"]["OperatorChangeRefused"];
         };
     };
     rejectOperatorChange: {

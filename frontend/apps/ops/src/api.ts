@@ -104,6 +104,9 @@ export function problemOf(error: unknown, action: Action): string {
   if (error instanceof AnotherOperator) return 'That passkey belongs to another operator, who is now logged in instead. Reload the page.'
   if (error instanceof DOMException) return 'The passkey was not used. Try again.'
   if (!(error instanceof ApiError)) return 'ops cannot be reached. Check the connection and try again.'
+  if (error.status === 422 && error.error === 'operator_email_domain') {
+    return 'ops takes only an email in one of the corporate domains of the company.'
+  }
   if (error.status === 422) return BROKEN_RULE.get(action) ?? 'ops refused this.'
   if (error.status === 401) return 'The session ended. Try again.'
   if (error.status === 409) return 'Someone changed this first, or it no longer applies. Reload the page and look again.'

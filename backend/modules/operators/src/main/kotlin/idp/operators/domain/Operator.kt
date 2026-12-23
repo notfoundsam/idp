@@ -101,6 +101,12 @@ internal class Operator(
             return value
         }
 
+        /** The part after the last `@`, matched exactly, so a subdomain of an allowed domain is another domain. */
+        fun emailIn(
+            raw: String,
+            domains: Set<String>,
+        ): Boolean = email(raw).substringAfterLast('@') in domains
+
         /** WebAuthn forbids personal data here, and a random id has none. */
         fun userHandle(operatorId: UUID): ByteArray =
             ByteBuffer

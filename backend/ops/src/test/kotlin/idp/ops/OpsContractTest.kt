@@ -25,12 +25,15 @@ class OpsContractTest :
 
         afterSpec { application.close() }
 
+        /** A refusal may come without the body its status can carry, as most broken rules do. */
         fun OpsResponse.conforms(
             method: String,
             template: String,
         ): OpsResponse {
             contract.statuses(method, template) shouldContain status
-            contract.responseSchema(method, template, status)?.let { contract.shouldMatch(json(), it) }
+            if (status < 300 || body.isNotEmpty()) {
+                contract.responseSchema(method, template, status)?.let { contract.shouldMatch(json(), it) }
+            }
             return this
         }
 
@@ -141,6 +144,13 @@ class OpsContractTest :
             val id = idOf(api.post(changes, add).conforms("POST", changes))
             api.post(changes, add).conforms("POST", changes).status shouldBe 409
             api.post(changes, """{"kind":"ADD"}""").conforms("POST", changes).status shouldBe 422
+            api
+                .post(changes, """{"kind":"ADD","displayName":"Outsider","email":"outsider@other.example"}""")
+                .conforms("POST", changes)
+                .run {
+                    status shouldBe 422
+                    json().get("error").asString() shouldBe "operator_email_domain"
+                }
             api.post(changes, """{"kind":"REMOVE","operatorId":"${UUID.randomUUID()}"}""").conforms("POST", changes).status shouldBe 404
             api.post(changes, """{"kind":"PROMOTE"}""").conforms("POST", changes).status shouldBe 400
             api.get("$changes/$id").conforms("GET", change).status shouldBe 200
