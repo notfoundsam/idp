@@ -219,6 +219,7 @@ module "app" {
   source = "../../modules/app"
 
   name                       = local.name
+  environment                = local.environment
   profile                    = local.profile
   domain                     = var.domain
   release                    = var.release

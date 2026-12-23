@@ -1,0 +1,119 @@
+<script setup lang="ts">
+import type { OpsApproval, OpsRequestStatus } from '@idp/api-client'
+import { Banner, Button, ConfirmDialog, Dialog, Field } from '@idp/ui'
+import { computed, ref } from 'vue'
+import { problemOf } from '../api'
+import { useOps } from '../context'
+
+/**
+ * Approve, reject and cancel of a waiting tenant request or operator change. Only what the operator of the session may do shows:
+ * the author cancels and never approves or rejects, nor does the target of an operator change, and nobody approves twice.
+ */
+const props = defineProps<{
+  noun: 'request' | 'change'
+  item: { status: OpsRequestStatus; author: string; approvals: readonly OpsApproval[]; requiredApprovals: number }
+  /** The operator an operator change is about, who decides nothing of it. */
+  target?: string | null
+  approve: () => Promise<unknown>
+  reject: (reason: string) => Promise<unknown>
+  cancel: () => Promise<unknown>
+}>()
+const emit = defineEmits<{ decided: [] }>()
+
+const { session } = useOps()
+const me = computed(() => session.value.id)
+const own = computed(() => props.item.author === me.value)
+const about = computed(() => props.target !== undefined && props.target !== null && props.target === me.value)
+const approved = computed(() => props.item.approvals.some((it) => it.operator === me.value))
+const left = computed(() => Math.max(props.item.requiredApprovals - props.item.approvals.length, 0))
+
+const rejecting = ref(false)
+const reason = ref('')
+const busy = ref(false)
+const problem = ref<string | null>(null)
+
+async function decide(action: () => Promise<unknown>) {
+  await action()
+  emit('decided')
+}
+
+async function sendRejection() {
+  busy.value = true
+  problem.value = null
+  try {
+    await props.reject(reason.value.trim())
+    rejecting.value = false
+    emit('decided')
+  } catch (error) {
+    problem.value = problemOf(error, 'decide')
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <div v-if="item.status === 'PENDING'" class="decision" data-testid="decision">
+    <template v-if="own">
+      <p class="decision__note" data-testid="own-note">You submitted this {{ noun }}, so other operators approve or reject it.</p>
+      <ConfirmDialog :title="`Withdraw this ${noun}?`" confirm-label="Withdraw" :action="() => decide(cancel)" danger>
+        <template #trigger>
+          <Button variant="secondary" data-testid="cancel">Withdraw</Button>
+        </template>
+        Nothing of it applies, and it cannot be submitted again from here.
+        <template #error="{ error }">
+          <p role="alert">{{ problemOf(error, 'decide') }}</p>
+        </template>
+      </ConfirmDialog>
+    </template>
+    <p v-else-if="about" class="decision__note" data-testid="target-note">This change is about you, so other operators decide it.</p>
+    <template v-else>
+      <p v-if="approved" class="decision__note" data-testid="approved-note">
+        You approved this {{ noun }}. It waits for {{ left }} more approval{{ left === 1 ? '' : 's' }}.
+      </p>
+      <ConfirmDialog v-else :title="`Approve this ${noun}?`" confirm-label="Approve" :action="() => decide(approve)">
+        <template #trigger>
+          <Button variant="primary" data-testid="approve">Approve</Button>
+        </template>
+        An approval cannot be taken back. The approval that reaches the number ops asks for applies the {{ noun }} at once.
+        <template #error="{ error }">
+          <p role="alert">{{ problemOf(error, 'decide') }}</p>
+        </template>
+      </ConfirmDialog>
+      <Dialog v-model:open="rejecting" :title="`Reject this ${noun}`">
+        <template #trigger>
+          <Button variant="danger" data-testid="reject">Reject</Button>
+        </template>
+        <form id="reject-form" class="decision__form" @submit.prevent="sendRejection">
+          <Banner v-if="problem" variant="danger" data-testid="reject-problem">{{ problem }}</Banner>
+          <Field id="reason" v-model="reason" label="Reason" :hint="`Stays with the ${noun}, never in the journal`" maxlength="500" required autocomplete="off" />
+        </form>
+        <template #actions>
+          <Button type="submit" form="reject-form" variant="danger" :loading="busy" :disabled="reason.trim() === ''" data-testid="confirm-reject">
+            Reject
+          </Button>
+        </template>
+      </Dialog>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.decision__note {
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+}
+
+.decision__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+</style>

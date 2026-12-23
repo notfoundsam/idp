@@ -1,5 +1,6 @@
 package idp.audience.operator.application.query
 
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
 import idp.sharedkernel.bus.TransactionScope
@@ -21,13 +22,15 @@ data class GetRequest(
 
 /**
  * What a request holds, without the address of its contact: operators see its domain alone. Not a data class: the reason is what an
- * operator wrote about a customer, and `toString` must not print it.
+ * operator wrote about a customer, and `toString` must not print it. An operator acts under its id, and its display name stands beside
+ * it; a run of the CLI acts under its IAM name and has none.
  */
 class RequestResponse(
     val id: UUID,
     val kind: String,
     val status: String,
     val author: String,
+    val authorName: String?,
     val tenantId: UUID?,
     val companyName: String?,
     val customerRef: String?,
@@ -38,6 +41,7 @@ class RequestResponse(
     val approvals: List<ApprovalResponse>,
     val requiredApprovals: Int,
     val decidedBy: String?,
+    val decidedByName: String?,
     val decidedAt: Instant?,
     val reason: String?,
     val createdAt: Instant,
@@ -51,39 +55,47 @@ data class RequestedEntitlements(
 
 data class ApprovalResponse(
     val operator: String,
+    val operatorName: String?,
     val approvedAt: Instant,
 )
 
 /** [requiredApprovals] is the setting of now, not of the decision. */
-internal fun TenantRequestView.response(requiredApprovals: Int) =
-    RequestResponse(
-        id,
-        kind,
-        status,
-        author,
-        tenantId,
-        companyName,
-        customerRef,
-        subdomain,
-        contactMask,
-        from?.response(),
-        to?.response(),
-        approvals.map { ApprovalResponse(it.operator, it.approvedAt) },
-        requiredApprovals,
-        decidedBy,
-        decidedAt,
-        reason,
-        createdAt,
-    )
+internal fun TenantRequestView.response(
+    requiredApprovals: Int,
+    operators: OperatorDirectory,
+) = RequestResponse(
+    id,
+    kind,
+    status,
+    author,
+    operators.nameOf(author),
+    tenantId,
+    companyName,
+    customerRef,
+    subdomain,
+    contactMask,
+    from?.response(),
+    to?.response(),
+    operators.counted(status, approvals, { it.operator }, { it.approvedAt }).map {
+        ApprovalResponse(it.operator, operators.nameOf(it.operator), it.approvedAt)
+    },
+    requiredApprovals,
+    decidedBy,
+    decidedBy?.let(operators::nameOf),
+    decidedAt,
+    reason,
+    createdAt,
+)
 
 private fun Entitlements.response() = RequestedEntitlements(plan, grants.sorted(), overrides.toSortedMap())
 
 class GetRequestHandler(
     private val tenancy: TenancyService,
+    private val operators: OperatorsService,
     private val requiredApprovals: Int,
 ) : MessageHandler<GetRequest, RequestResponse> {
     override val messageType = GetRequest::class
 
     override fun handle(message: GetRequest): RequestResponse =
-        (tenancy.request(message.id) ?: throw TenantRequestNotFound(message.id)).response(requiredApprovals)
+        (tenancy.request(message.id) ?: throw TenantRequestNotFound(message.id)).response(requiredApprovals, operators.directory())
 }

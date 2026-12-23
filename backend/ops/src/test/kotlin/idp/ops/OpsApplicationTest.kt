@@ -1,5 +1,6 @@
 package idp.ops
 
+import idp.ops.cli.KMS_CHECK
 import idp.ops.cli.runCli
 import idp.sharedkernel.testing.OTLP_EXPORT
 import idp.sharedkernel.testing.OTLP_SSL_BUNDLES
@@ -131,6 +132,27 @@ class OpsApplicationTest :
 
             NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
                 "idp.ops.required-approvals must be at least 1, not 0"
+        }
+
+        "ops does not start without the name of its environment outside the local profile" {
+            val unnamed = arguments.filterNot { it.startsWith("--OPS_ENVIRONMENT_LABEL=") }.toTypedArray()
+
+            val failure = shouldThrow<Exception> { runApplication<OpsApplication>(*unnamed) }
+
+            NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
+                "OPS_ENVIRONMENT_LABEL must name the environment outside the local profile"
+        }
+
+        "the local profile names its environment local, and the CLI needs no name" {
+            val unnamed = arguments.filterNot { it.startsWith("--OPS_ENVIRONMENT_LABEL=") }.toTypedArray()
+
+            runApplication<OpsApplication>(*unnamed, "--spring.profiles.active=local").use { context ->
+                OpsClient(
+                    context.environment.getProperty("local.server.port"),
+                ).get("/api/environment").json().get("label").asString() shouldBe
+                    "local"
+            }
+            runCli(listOf(KMS_CHECK), *environment.settings, "--KMS_AWS_REGION=eu-central-1") shouldBe 0
         }
 
         "one approval is the default" {

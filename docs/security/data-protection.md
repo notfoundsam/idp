@@ -9,10 +9,10 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 | Class | What it holds | Examples |
 |---|---|---|
 | Key material | Keys that open other data | KEKs in KMS, the tenant key, user keys (`user_keys`), SAML signing keys, the platform KEK |
-| Credentials | What proves a person or a browser | Password hashes, TOTP secrets, recovery codes, passkey public keys, session tokens, invitation, reset and email change tokens |
+| Credentials | What proves a person or a browser | Password hashes, TOTP secrets, recovery codes, passkey public keys, session tokens, invitation, reset and email change tokens, operator passkeys and enrolment tokens |
 | Personal data | What names or reaches a person of a customer | Email, name, phone, SP attributes, IP and User-Agent of a session, the login typed into a flow, IP and details of an audit record |
 | Customer configuration | What a tenant admin sets | Policies, SP registrations and their metadata, assignments to SPs |
-| Platform records | What the operator works with | Tenant names and subdomains, statuses, plans, feature grants and limit overrides, tenant requests with their contacts, the operator journal |
+| Platform records | What the operator works with | Tenant names and subdomains, statuses, plans, feature grants and limit overrides, tenant requests with their contacts, operators with their display names and emails, operator changes, the operator journal |
 | Identifiers | Random IDs that name nothing by themselves | Tenant, user and SP IDs, outbox events, the erasure journal |
 
 ## Requirements
@@ -28,7 +28,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 ### Credentials
 
 - Stored only in a form that cannot log anyone in: Argon2id for passwords, SHA-256 for tokens and recovery codes, the TOTP secret encrypted with the user key. Passkeys keep only the public key.
-- Tokens are single use and short lived: invitations 72 hours, reset and email change 1 hour, flows 15 minutes, sessions at most the absolute timeout of the policy. Cleanup jobs delete what has expired.
+- Tokens are single use and short lived: invitations and operator enrolments 72 hours, reset and email change 1 hour, flows 15 minutes, sessions at most the absolute timeout of the policy. Cleanup jobs delete what has expired. An expired enrolment token of an operator stays, refused, until the operator enrols, is re-enrolled or is removed.
 - A token travels in a URL fragment or a request body, never in a query string.
 - Never logged, never in a trace and never in an audit record, not even as a hash.
 
@@ -51,6 +51,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 
 - The contact of a tenant request is encrypted with the platform KEK, and the row keeps its domain beside it. `ops` sees only the domain, and `worker` erases both, for a new tenant once it is active and for a re-invite once the invitation is sent. `ops` erases them when an operator rejects or cancels the request. A trigger lets no role change a contact after the submit, only erase it. The request itself stays as history.
 - The operator journal is append-only for `ops` and holds no customer data.
+- The display names and emails of operators, and those an operator change asks to add, are stored in plain text, unique in lower case among operators not removed. They are staff data of the platform, not personal data of a customer: approvers must see the whole address an enrolment link goes to, and only `ops` and the enrolment mail of `worker` read them. No erasure applies, and a removed operator keeps its row as history, since the journal, tenant requests and approvals name it by its ID.
 - Subdomains of deleted tenants stay taken, so no new tenant inherits the trust of SPs and users in an old host.
 
 ### Identifiers

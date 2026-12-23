@@ -1,47 +1,74 @@
 package idp.ops
 
+import idp.audience.operator.OperatorSecurityConfig
+import idp.audit.application.OperatorAuditService
+import idp.operators.application.OperatorChangesService
+import idp.operators.application.OperatorsService
+import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
+import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.security.Principal
+import idp.sharedkernel.tenant.PlatformTransaction
+import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
+import idp.sharedkernel.testing.awaitLockWaits
+import org.springframework.boot.builder.SpringApplicationBuilder
+import org.springframework.context.ApplicationContextInitializer
+import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.jdbc.core.JdbcTemplate
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
-import java.io.ByteArrayOutputStream
 import java.net.URI
-import java.net.URLDecoder
-import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpHeaders
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.util.Base64
+import java.sql.Timestamp
 import java.util.UUID
-import java.util.zip.Inflater
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 const val CONTACT = "admin@acme.example"
 const val REQUEST_MASK = "***@acme.example"
 
+/** The operator of the tests, who requests what [APPROVER_EMAIL] approves. */
+const val OPERATOR_EMAIL = "operator@platform.example"
+const val OPERATOR_NAME = "Olga Operator"
+
 /** The second operator of the tests, who approves what [OPERATOR_EMAIL] requests. */
 const val APPROVER_EMAIL = "approver@platform.example"
+const val APPROVER_NAME = "Abe Approver"
 const val OPS_HOST = "ops.idp.test"
 const val SESSION_COOKIE = "__Host-ops-session"
-const val CSRF_COOKIE = "XSRF-TOKEN"
-const val CSRF_HEADER = "X-XSRF-TOKEN"
+const val CSRF_COOKIE = "__Host-csrf"
+const val CSRF_HEADER = "X-CSRF-Token"
+
+/** So many approvals that the break-glass always finds too few operators, and adds whoever a test needs. */
+private const val NO_QUORUM = Int.MAX_VALUE - 1
+private const val WAIT_SECONDS = 30L
+
+/** An operator invited as the break-glass would, with the token of the link `worker` would mail. Not a data class: it holds a token. */
+class InvitedOperator(
+    val id: UUID,
+    val token: String,
+)
 
 /**
- * A migrated database of its own, a platform KEK that the token of `ops` may only encrypt with, as in production, and a fake IdP
- * whose metadata `ops` is given.
+ * A migrated database of its own and a platform KEK that the token of `ops` may only encrypt with, as in production. Operators come
+ * from the break-glass on the owner's connection, with links as `worker` issues them, and log in with passkeys of their own.
  */
-class OpsEnvironment(
-    val idp: FakeIdp = FakeIdp(),
-) {
+class OpsEnvironment {
     val database = TestDatabase.migrated()
     val owner = database.owner()
     val sql = JdbcTemplate(owner)
     val root = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
     private val keyName = "platform-${UUID.randomUUID()}"
     val platformKekUri = root.createKey(keyName)
+
+    /** The clock of [start] and of the operators added here, so a test reaches the end of a challenge or a session. */
+    val clock = MovableClock()
 
     private val encryptOnly =
         TestOpenBao.tokenWithPolicy(
@@ -56,6 +83,13 @@ class OpsEnvironment(
         database.role("ops_runtime")
     }
 
+    private val operators = PlatformTransaction(owner).let { OperatorsService(it, OperatorAuditService(it), clock) }
+
+    private val changes =
+        PlatformTransaction(
+            owner,
+        ).let { OperatorChangesService(it, OperatorAuditService(it), OutboxPublisher(clock), clock) }
+
     val settings =
         arrayOf(
             "--DB_URL=${database.pooledUrl()}",
@@ -68,7 +102,7 @@ class OpsEnvironment(
             "--OPENBAO_TOKEN=$encryptOnly",
         )
 
-    private val server = settings + arrayOf("--server.port=0", "--management.server.port=0", "--IDP_METADATA_FILE=${idp.metadataFile}")
+    private val server = settings + arrayOf("--server.port=0", "--management.server.port=0", "--OPS_ENVIRONMENT_LABEL=test")
 
     val arguments = server + "--SERVER_TLS_ENABLED=false"
 
@@ -79,6 +113,94 @@ class OpsEnvironment(
     val tlsArguments: Array<String> by lazy {
         val (certificate, key) = serverCa.issue("localhost")
         server + arrayOf("--SERVER_TLS_CERT=$certificate", "--SERVER_TLS_KEY=$key")
+    }
+
+    /** `ops` on [arguments] with [clock] in place of the system clock. */
+    fun start(vararg extra: String): ConfigurableApplicationContext =
+        SpringApplicationBuilder(OpsApplication::class.java)
+            .initializers(
+                ApplicationContextInitializer<ConfigurableApplicationContext> { it.beanFactory.registerSingleton("clock", clock) },
+            ).run(*arguments, *extra)
+
+    fun invite(
+        email: String,
+        displayName: String = email,
+    ): InvitedOperator {
+        val id = changes.breakGlassAdd(displayName, email, Actor.Operator("test"), NO_QUORUM)
+        return InvitedOperator(id, checkNotNull(operators.issueEnrolment(id)).token)
+    }
+
+    /** Another link of the same invitation, as a second delivery of the mail would bring. */
+    fun anotherLink(operator: UUID): String = checkNotNull(operators.issueEnrolment(operator)).token
+
+    fun reenrol(operator: UUID) = changes.breakGlassReenrol(operator, Actor.Operator("test"), NO_QUORUM)
+
+    /** A browser of an operator who enrolled a passkey and logged in with it. */
+    fun signedIn(
+        port: String?,
+        email: String = "${UUID.randomUUID()}@platform.example",
+        displayName: String = email,
+    ): OpsClient {
+        val client = OpsClient(port)
+        val operator = invite(email, displayName)
+        check(client.enrol(operator.token).status == 204) { "Enrolling $email failed" }
+        check(client.login().status == 200) { "Logging in $email failed" }
+        return client
+    }
+
+    /** A session of an active operator, as a browser would hand it to the bus, for a test that dispatches without one. */
+    fun operatorSession(email: String = "${UUID.randomUUID()}@platform.example"): Principal {
+        val id = invite(email).id
+        sql.update("UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL WHERE id = ?", id)
+        return Principal(Actor.Operator(id.toString()), OperatorSecurityConfig.OPERATOR, clock.instant())
+    }
+
+    /**
+     * Runs [call] while a transaction that ends every session of [operator] is still open, as a removed passkey does, and commits
+     * it only once [call] waits for the operator's row. Fails if [call] never waits.
+     */
+    fun <T> whileSessionsEnd(
+        operator: UUID,
+        call: () -> T,
+    ): T =
+        owner.connection.use { held ->
+            held.autoCommit = false
+            held.prepareStatement("UPDATE platform.operators SET sessions_valid_after = ?, version = version + 1 WHERE id = ?").use {
+                it.setTimestamp(1, Timestamp.from(clock.instant()))
+                it.setObject(2, operator)
+                it.executeUpdate()
+            }
+            val answer = CompletableFuture.supplyAsync(call)
+            val waited = sql.awaitLockWaits { answer.isDone }
+            held.commit()
+            check(waited) { "The call never waited for the row of operator $operator" }
+            answer.get(WAIT_SECONDS, TimeUnit.SECONDS)
+        }
+
+    /** Runs [block] while a transaction of its own holds the row of [operator] FOR SHARE, as an approval by that operator does. */
+    fun <T> whileShared(
+        operator: UUID,
+        block: () -> T,
+    ): T =
+        owner.connection.use { held ->
+            held.autoCommit = false
+            held.prepareStatement("SELECT id FROM platform.operators WHERE id = ? FOR SHARE").use {
+                it.setObject(1, operator)
+                it.executeQuery().close()
+            }
+            try {
+                block()
+            } finally {
+                held.commit()
+            }
+        }
+
+    /** Waits until [count] sessions wait for a lock, or [done] holds. Fails if neither happens in time. */
+    fun awaitLockWaits(
+        count: Int,
+        done: () -> Boolean = { false },
+    ) {
+        check(sql.awaitLockWaits(count, done) || done()) { "Fewer than $count sessions ever waited for a lock" }
     }
 
     fun audit(): List<Map<String, Any?>> = sql.queryForList("SELECT * FROM platform.operator_audit ORDER BY occurred_at, id")
@@ -96,16 +218,10 @@ class OpsResponse(
 
     fun header(name: String): String? = headers.firstValue(name).orElse(null)
 
+    fun cookie(name: String): String? = headers.allValues("Set-Cookie").firstOrNull { it.startsWith("$name=") }
+
     fun headers(name: String): List<String> = headers.allValues(name)
 }
-
-/** The AuthnRequest `ops` sent the browser to the IdP with. */
-class SentRequest(
-    val id: String,
-    val xml: String,
-    val relayState: String?,
-    val location: URI,
-)
 
 /**
  * A browser of `ops`: it names the host of `ops` as Traefik would, keeps the cookies it is given and echoes the CSRF cookie on a
@@ -117,6 +233,12 @@ class OpsClient(
 ) {
     private val http = HttpClient.newHttpClient()
     val cookies = mutableMapOf<String, String>()
+
+    /** The passkey of this browser, which it enrols and logs in with. */
+    val passkey = OperatorPasskey()
+
+    /** The operator this browser logged in as last. */
+    lateinit var operator: UUID
 
     fun get(path: String) = send(request(path).GET())
 
@@ -139,54 +261,34 @@ class OpsClient(
             .method(method, body?.let(HttpRequest.BodyPublishers::ofString) ?: HttpRequest.BodyPublishers.noBody()),
     )
 
-    fun postForm(
-        path: String,
-        fields: Map<String, String?>,
-    ) = send(
-        request(path)
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .POST(
-                HttpRequest.BodyPublishers.ofString(
-                    fields.entries
-                        .filter { it.value != null }
-                        .joinToString("&") { (name, value) -> "$name=${URLEncoder.encode(value, Charsets.UTF_8)}" },
-                ),
-            ),
-    )
-
-    /** Starts a login as a browser would, and reads the AuthnRequest out of the redirect to the IdP. */
-    fun startLogin(): SentRequest {
-        val response = get("/saml2/authenticate/ops-sso")
-        check(response.status == 302) { "Starting a login answered ${response.status}" }
-        val location = URI(checkNotNull(response.header("Location")))
-        val query =
-            location.rawQuery.split("&").associate {
-                val (name, value) = it.split("=", limit = 2)
-                name to URLDecoder.decode(value, Charsets.UTF_8)
-            }
-        val xml = inflate(Base64.getDecoder().decode(query.getValue("SAMLRequest")))
-        val id = checkNotNull(Regex("""ID="([^"]+)"""").find(xml)).groupValues[1]
-        return SentRequest(id, xml, query["RelayState"], location)
-    }
-
-    fun finishLogin(
-        samlResponse: String,
-        relayState: String?,
-    ): OpsResponse = postForm("/login/saml2/sso/ops-sso", mapOf("SAMLResponse" to samlResponse, "RelayState" to relayState))
-
-    /** A full login of [login] through [idp], which answers the AuthnRequest of this browser. */
-    fun login(
-        idp: FakeIdp,
-        login: (SentRequest) -> Login = { Login(inResponseTo = it.id) },
+    /** Asks for the options of [token] and answers them with [passkey], as the enrolment page does. */
+    fun enrol(
+        token: String,
+        label: String? = null,
+        device: OperatorPasskey = passkey,
     ): OpsResponse {
-        val request = startLogin()
-        return finishLogin(idp.response(login(request)), request.relayState)
+        val options = post("/api/enrolment/options", """{"token":"$token"}""")
+        check(options.status == 200) { "The enrolment options answered ${options.status}" }
+        return post("/api/enrolment", device.attestation(token, options.json(), label))
     }
 
-    fun loginAs(
-        idp: FakeIdp,
-        operator: String,
-    ): OpsResponse = login(idp) { Login(inResponseTo = it.id, nameId = operator) }
+    fun login(device: OperatorPasskey = passkey): OpsResponse {
+        val options = post("/api/session/options")
+        check(options.status == 200) { "The login options answered ${options.status}" }
+        return post("/api/session", device.assertion(options.json())).also {
+            if (it.status == 200) operator = UUID.fromString(it.json().get("id").asString())
+        }
+    }
+
+    /** Asks for the options of a new passkey and answers them with [device], as the passkey page does. */
+    fun addPasskey(
+        device: OperatorPasskey,
+        label: String? = null,
+    ): OpsResponse {
+        val options = post("/api/me/passkeys/options")
+        check(options.status == 200) { "The passkey options answered ${options.status}" }
+        return post("/api/me/passkeys", device.addition(options.json(), label))
+    }
 
     /** A request for a FREE tenant, with a generated subdomain unless [subdomain] is chosen, which needs `CUSTOM_SUBDOMAIN`. */
     fun submit(
@@ -232,16 +334,4 @@ class OpsClient(
         val expired = header.split(";").any { it.trim().equals("Max-Age=0", ignoreCase = true) }
         if (expired || value.isEmpty()) cookies.remove(name) else cookies[name] = value
     }
-}
-
-private fun inflate(bytes: ByteArray): String {
-    val inflater = Inflater(true).apply { setInput(bytes) }
-    val out = ByteArrayOutputStream()
-    val buffer = ByteArray(4096)
-    while (!inflater.finished()) {
-        val count = inflater.inflate(buffer)
-        if (count == 0 && inflater.needsInput()) break
-        out.write(buffer, 0, count)
-    }
-    return out.toString(Charsets.UTF_8)
 }

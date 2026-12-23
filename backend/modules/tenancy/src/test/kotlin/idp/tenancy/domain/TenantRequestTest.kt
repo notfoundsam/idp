@@ -6,7 +6,6 @@ import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
-import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.testing.TestOpenBao
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -19,6 +18,8 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import java.security.SecureRandom
 import java.time.Instant
 import java.util.UUID
+
+private val ALL: (Approval) -> Boolean = { true }
 
 private const val CONTACT = "first.admin@acme.example"
 private val NOW: Instant = Instant.parse("2026-12-22T10:00:00Z")
@@ -62,7 +63,7 @@ private fun decided(status: RequestStatus): TenantRequest =
     pending().apply {
         when (status) {
             RequestStatus.PENDING -> Unit
-            RequestStatus.APPROVED -> approve("bob", required = 1, NOW)
+            RequestStatus.APPROVED -> approve("bob", required = 1, NOW, counts = ALL)
             RequestStatus.REJECTED -> reject("bob", "not a customer", NOW)
             RequestStatus.CANCELLED -> cancel("Alice", NOW, viaCli = false)
         }
@@ -233,7 +234,7 @@ class TenantRequestTest :
             test("the only approval needed applies the request") {
                 val request = pending()
 
-                request.approve("bob", required = 1, NOW) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
+                request.approve("bob", required = 1, NOW, counts = ALL) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
 
                 request.status shouldBe RequestStatus.APPROVED
                 request.decidedBy shouldBe "bob"
@@ -244,11 +245,11 @@ class TenantRequestTest :
             test("three approvals are needed when three are required") {
                 val request = pending()
 
-                request.approve("bob", required = 3, NOW) shouldBe ApprovalOutcome.ADDED
-                request.approve("carol", required = 3, NOW) shouldBe ApprovalOutcome.ADDED
+                request.approve("bob", required = 3, NOW, counts = ALL) shouldBe ApprovalOutcome.ADDED
+                request.approve("carol", required = 3, NOW, counts = ALL) shouldBe ApprovalOutcome.ADDED
                 request.status shouldBe RequestStatus.PENDING
                 request.decidedBy.shouldBeNull()
-                request.approve("dave", required = 3, LATER) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
+                request.approve("dave", required = 3, LATER, counts = ALL) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
 
                 request.status shouldBe RequestStatus.APPROVED
                 request.decidedBy shouldBe "dave"
@@ -258,16 +259,16 @@ class TenantRequestTest :
 
             test("a threshold lowered meanwhile applies the request at the next approval") {
                 val request = pending()
-                request.approve("bob", required = 3, NOW)
+                request.approve("bob", required = 3, NOW, counts = ALL)
 
-                request.approve("carol", required = 1, NOW) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
+                request.approve("carol", required = 1, NOW, counts = ALL) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
             }
 
             listOf("Alice", "alice", "ALICE").forEach { name ->
                 test("the author cannot approve as '$name'") {
                     val request = pending(author = "Alice")
 
-                    shouldThrow<ForbiddenRequestChange> { request.approve(name, required = 1, NOW) }
+                    shouldThrow<ForbiddenRequestChange> { request.approve(name, required = 1, NOW, counts = ALL) }
 
                     request.approvals.shouldBeEmpty()
                 }
@@ -275,9 +276,9 @@ class TenantRequestTest :
 
             test("an operator approves once, whatever the case of the name") {
                 val request = pending()
-                request.approve("Bob", required = 2, NOW)
+                request.approve("Bob", required = 2, NOW, counts = ALL)
 
-                shouldThrow<ForbiddenRequestChange> { request.approve("bob", required = 2, NOW) }
+                shouldThrow<ForbiddenRequestChange> { request.approve("bob", required = 2, NOW, counts = ALL) }
 
                 request.approvals shouldContainExactly listOf(Approval("bob", NOW))
                 request.status shouldBe RequestStatus.PENDING
@@ -285,9 +286,9 @@ class TenantRequestTest :
 
             test("a repeated approval applies a request that a lowered threshold finds with enough approvals, and adds none") {
                 val request = pending()
-                request.approve("bob", required = 2, NOW)
+                request.approve("bob", required = 2, NOW, counts = ALL)
 
-                request.approve("Bob", required = 1, LATER) shouldBe ApprovalOutcome.REPEAT_APPLIES
+                request.approve("Bob", required = 1, LATER, counts = ALL) shouldBe ApprovalOutcome.REPEAT_APPLIES
 
                 request.status shouldBe RequestStatus.APPROVED
                 request.decidedBy shouldBe "Bob"
@@ -295,9 +296,44 @@ class TenantRequestTest :
                 request.approvals shouldContainExactly listOf(Approval("bob", NOW))
             }
 
+            test("only approvals that still count apply it, so one of an operator who left is void") {
+                val request = pending()
+                request.approve("bob", required = 2, NOW, counts = ALL)
+                request.approve("carol", required = 3, NOW, counts = ALL)
+                val bobLeft: (Approval) -> Boolean = { it.operator != "bob" }
+
+                request.approve("Dave", required = 3, LATER, bobLeft) shouldBe ApprovalOutcome.ADDED
+                request.counted(bobLeft) shouldBe 2
+                request.approve("erin", required = 3, LATER, bobLeft) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
+            }
+
+            test("a repeated approval is refused while void ones leave the request short") {
+                val request = pending()
+                request.approve("bob", required = 2, NOW, counts = ALL)
+                request.approve("carol", required = 3, NOW, counts = ALL)
+
+                shouldThrow<ForbiddenRequestChange> { request.approve("carol", required = 2, LATER) { it.operator != "bob" } }
+
+                request.status shouldBe RequestStatus.PENDING
+            }
+
+            test("an operator whose approval went void approves again, and the new approval takes the place of the old one") {
+                val request = pending()
+                request.approve("bob", required = 3, NOW, counts = ALL)
+                request.approve("carol", required = 3, NOW, counts = ALL)
+                val voidBefore: (Approval) -> Boolean = { it.approvedAt.isAfter(NOW) }
+
+                request.approve("Bob", required = 2, LATER, voidBefore) shouldBe ApprovalOutcome.ADDED
+
+                request.approvals shouldContainExactly listOf(Approval("carol", NOW), Approval("bob", LATER))
+                request.counted(voidBefore) shouldBe 1
+                request.status shouldBe RequestStatus.PENDING
+                shouldThrow<ForbiddenRequestChange> { request.approve("bob", required = 2, LATER, voidBefore) }
+            }
+
             listOf(0, -1).forEach { required ->
                 test("$required required approvals are refused") {
-                    shouldThrow<IllegalArgumentException> { pending().approve("bob", required, NOW) }
+                    shouldThrow<IllegalArgumentException> { pending().approve("bob", required, NOW, counts = ALL) }
                 }
             }
         }
@@ -334,7 +370,7 @@ class TenantRequestTest :
 
             test("an operator who approved may still reject") {
                 val request = pending()
-                request.approve("bob", required = 2, NOW)
+                request.approve("bob", required = 2, NOW, counts = ALL)
 
                 request.reject("bob", "the contract fell through", LATER)
 
@@ -390,7 +426,7 @@ class TenantRequestTest :
                 test("a request $status takes no approval, rejection or cancellation") {
                     val request = decided(status)
 
-                    shouldThrow<ForbiddenRequestChange> { request.approve("carol", required = 1, LATER) }
+                    shouldThrow<ForbiddenRequestChange> { request.approve("carol", required = 1, LATER, counts = ALL) }
                     shouldThrow<ForbiddenRequestChange> { request.reject("carol", "late", LATER) }
                     shouldThrow<ForbiddenRequestChange> { request.cancel("Alice", LATER, viaCli = false) }
 
@@ -400,108 +436,9 @@ class TenantRequestTest :
             }
         }
 
-        context("the bootstrap of the service tenant") {
-            fun bootstrap() =
-                TenantRequest.creation(
-                    UUID.randomUUID(),
-                    "cli",
-                    "Platform",
-                    null,
-                    Subdomain.serviceTenant(),
-                    CONTACT,
-                    Entitlements(Plan.HUB),
-                    cipher,
-                    NOW,
-                    viaCli = false,
-                )
-
-            test("approves the request of the service tenant without approvals") {
-                val request = bootstrap()
-
-                request.approveAsBootstrap("cli", LATER)
-
-                request.status shouldBe RequestStatus.APPROVED
-                request.decidedBy shouldBe "cli"
-                request.decidedAt shouldBe LATER
-                request.approvals.shouldBeEmpty()
-                request.linkTenant(UUID.randomUUID())
-            }
-
-            test("refuses any other request") {
-                val customer = creation()
-                val change = pending()
-
-                shouldThrow<ForbiddenRequestChange> { customer.approveAsBootstrap("cli", LATER) }
-                shouldThrow<ForbiddenRequestChange> { change.approveAsBootstrap("cli", LATER) }
-
-                customer.status shouldBe RequestStatus.PENDING
-                change.status shouldBe RequestStatus.PENDING
-            }
-
-            test("refuses a decided request") {
-                val request = bootstrap().apply { cancel("cli", NOW, viaCli = false) }
-
-                shouldThrow<ForbiddenRequestChange> { request.approveAsBootstrap("cli", LATER) }
-
-                request.status shouldBe RequestStatus.CANCELLED
-            }
-        }
-
-        context("break-glass") {
-            fun tenant(
-                service: Boolean,
-                id: UUID = UUID.randomUUID(),
-            ) = Tenant(id, "Platform", TenantStatus.ACTIVE, 1, null, null, null, service = service)
-
-            fun reinvite(tenant: Tenant) = TenantRequest.reinvite(UUID.randomUUID(), "cli", tenant.id, CONTACT, cipher, NOW, viaCli = false)
-
-            test("approves a re-invite to the service tenant without approvals") {
-                val service = tenant(service = true)
-                val request = reinvite(service)
-
-                request.approveAsBreakGlass("cli", service, LATER)
-
-                request.status shouldBe RequestStatus.APPROVED
-                request.decidedBy shouldBe "cli"
-                request.decidedAt shouldBe LATER
-                request.approvals.shouldBeEmpty()
-            }
-
-            test("refuses a re-invite to a customer tenant") {
-                val customer = tenant(service = false)
-                val request = reinvite(customer)
-
-                shouldThrow<ForbiddenRequestChange> { request.approveAsBreakGlass("cli", customer, LATER) }
-
-                request.status shouldBe RequestStatus.PENDING
-            }
-
-            test("refuses a re-invite to another tenant than the one given, and a request of another kind") {
-                val service = tenant(service = true)
-                val elsewhere = reinvite(tenant(service = false))
-                val change =
-                    TenantRequest.entitlementChange(UUID.randomUUID(), "cli", service.id, FREE, Entitlements(Plan.HUB), NOW, viaCli = false)
-
-                shouldThrow<ForbiddenRequestChange> { elsewhere.approveAsBreakGlass("cli", service, LATER) }
-                shouldThrow<ForbiddenRequestChange> { change.approveAsBreakGlass("cli", service, LATER) }
-
-                elsewhere.status shouldBe RequestStatus.PENDING
-                change.status shouldBe RequestStatus.PENDING
-            }
-
-            test("refuses a decided request") {
-                val service = tenant(service = true)
-                val request = reinvite(service).apply { cancel("cli", NOW, viaCli = false) }
-
-                shouldThrow<ForbiddenRequestChange> { request.approveAsBreakGlass("cli", service, LATER) }
-
-                request.status shouldBe RequestStatus.CANCELLED
-            }
-        }
-
         context("link the tenant") {
             test("an approved creation links its new tenant once") {
-                val request = creation().apply { approve("bob", required = 1, NOW) }
+                val request = creation().apply { approve("bob", required = 1, NOW, counts = ALL) }
                 val tenant = UUID.randomUUID()
 
                 request.linkTenant(tenant)

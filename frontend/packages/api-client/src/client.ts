@@ -16,7 +16,10 @@ export type StartFlowRequest = Schemas['StartFlowRequest']
 
 export const UPGRADE_REQUIRED = 426
 
+/** The cookie that holds the CSRF token of a session, and the header a call that changes something echoes it in. */
 const CSRF_COOKIE = '__Host-csrf'
+const CSRF_HEADER = 'X-CSRF-Token'
+const UNAUTHORIZED = 401
 
 export class ApiError extends Error {
   constructor(
@@ -35,6 +38,8 @@ export interface ClientOptions {
   cookies?: () => string
   onAppVersion?: (version: string) => void
   onUpgradeRequired?: () => void
+  /** Told before a call that met no session, or an ended one, fails. */
+  onUnauthorized?: () => void
 }
 
 function cookie(cookies: string, name: string): string | null {
@@ -80,8 +85,8 @@ export function createTransport(options: ClientOptions) {
     headers.set('Accept', 'application/json')
     headers.set('X-Client-Version', options.version)
     if (method !== 'GET') {
-      const csrf = cookie(cookies(), CSRF_COOKIE)
-      if (csrf !== null) headers.set('X-CSRF-Token', csrf)
+      const token = cookie(cookies(), CSRF_COOKIE)
+      if (token !== null) headers.set(CSRF_HEADER, token)
     }
     const init: RequestInit = { method, headers, credentials: 'same-origin', cache: 'no-store' }
     if (body instanceof FormData) {
@@ -95,6 +100,7 @@ export function createTransport(options: ClientOptions) {
     const appVersion = response.headers.get('X-App-Version')
     if (appVersion !== null) options.onAppVersion?.(appVersion)
     if (response.status === UPGRADE_REQUIRED) options.onUpgradeRequired?.()
+    if (response.status === UNAUTHORIZED) options.onUnauthorized?.()
     if (!response.ok) throw new ApiError(response.status, retryAfterOf(response), await errorOf(response))
     const etag = response.headers.get('ETag')
     if (response.status === 202 || response.status === 204) return { body: undefined as T, etag }

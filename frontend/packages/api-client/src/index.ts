@@ -7,4 +7,5 @@ export type Schemas = components['schemas']
 export * from './account'
 export * from './admin'
 export * from './client'
+export * from './ops'
 export * from './release'

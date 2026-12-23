@@ -8,24 +8,32 @@ import io.kotest.matchers.string.shouldNotContain
 
 private const val LINK = "https://acme.idp.test/flow?token=secret"
 
+/** Every variable any template asks for, each naming Acme. */
+private val VARIABLES = mapOf("tenant" to "Acme", "host" to "ops.acme.test", "link" to LINK)
+
 class MailTemplatesTest :
     FunSpec({
         val templates = MailTemplates()
 
         MailTemplate.entries.forEach { template ->
             test("$template fills every placeholder") {
-                val mail = templates.render(template, mapOf("tenant" to "Acme", "link" to LINK))
+                val mail = templates.render(template, VARIABLES)
 
                 listOf(mail.subject, mail.text, mail.html).forEach {
-                    it shouldContain "Acme"
+                    it.lowercase() shouldContain "acme"
                     it shouldNotContain "{{"
                 }
             }
         }
 
-        listOf(MailTemplate.INVITATION, MailTemplate.PASSWORD_RESET, MailTemplate.EMAIL_CHANGE_CONFIRMATION).forEach { template ->
+        listOf(
+            MailTemplate.INVITATION,
+            MailTemplate.PASSWORD_RESET,
+            MailTemplate.EMAIL_CHANGE_CONFIRMATION,
+            MailTemplate.OPERATOR_ENROLMENT,
+        ).forEach { template ->
             test("$template carries the link in both bodies") {
-                val mail = templates.render(template, mapOf("tenant" to "Acme", "link" to LINK))
+                val mail = templates.render(template, VARIABLES)
 
                 mail.text shouldContain LINK
                 mail.html shouldContain """href="$LINK""""
@@ -54,6 +62,13 @@ class MailTemplatesTest :
             val mail = templates.render(MailTemplate.EMAIL_CHANGED, mapOf("tenant" to "Acme\r\nBcc: mallory@evil.test"))
 
             mail.subject shouldBe "Your Acme Bcc: mallory@evil.test email was changed"
+        }
+
+        test("the operator enrolment names the host of ops and no tenant") {
+            val mail = templates.render(MailTemplate.OPERATOR_ENROLMENT, mapOf("host" to "ops.idp.test", "link" to LINK))
+
+            mail.subject shouldBe "Enrol your passkey for ops.idp.test"
+            mail.text shouldContain "You are an operator of ops.idp.test."
         }
 
         test("a missing variable names itself and shows no values") {

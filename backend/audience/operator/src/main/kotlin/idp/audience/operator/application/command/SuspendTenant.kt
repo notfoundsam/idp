@@ -1,5 +1,6 @@
 package idp.audience.operator.application.command
 
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -14,8 +15,12 @@ data class SuspendTenant(
 
 class SuspendTenantHandler(
     private val tenancy: TenancyService,
+    private val operators: OperatorsService,
 ) : MessageHandler<SuspendTenant, Unit> {
     override val messageType = SuspendTenant::class
 
-    override fun handle(message: SuspendTenant) = tenancy.suspend(message.id, operator(), operatorIp())
+    override fun handle(message: SuspendTenant) {
+        operators.holdCallerSessionUnlessCli()
+        tenancy.suspend(message.id, operator(), operatorIp())
+    }
 }

@@ -35,6 +35,8 @@ import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Instant
 import java.util.UUID
 
+private val ALL: (Approval) -> Boolean = { true }
+
 private const val CONTACT = "first.admin@acme.example"
 private val NOW: Instant = Instant.parse("2026-12-22T10:00:00.123456Z")
 private val FREE = Entitlements(Plan.FREE)
@@ -230,7 +232,7 @@ class TenantRequestsTest :
                 Requests().run {
                     val request = creation().also(::add)
                     val loaded = find(request.id)
-                    loaded.approve("Bob", required = 2, NOW)
+                    loaded.approve("Bob", required = 2, NOW, counts = ALL)
 
                     ops.execute { requests.addApproval(it, loaded) } shouldBe 1
 
@@ -244,8 +246,8 @@ class TenantRequestsTest :
             test("an approval of a stale version is refused and not stored") {
                 Requests().run {
                     val request = creation().also(::add)
-                    val first = find(request.id).apply { approve("bob", required = 2, NOW) }
-                    val second = find(request.id).apply { approve("carol", required = 2, NOW) }
+                    val first = find(request.id).apply { approve("bob", required = 2, NOW, counts = ALL) }
+                    val second = find(request.id).apply { approve("carol", required = 2, NOW, counts = ALL) }
                     ops.execute { requests.addApproval(it, first) }
 
                     shouldThrow<VersionConflictException> {
@@ -259,7 +261,7 @@ class TenantRequestsTest :
             test("the last approval stores the decision and the new tenant") {
                 Requests().run {
                     val request = creation().also(::add)
-                    val loaded = find(request.id).apply { approve("bob", required = 1, NOW) }
+                    val loaded = find(request.id).apply { approve("bob", required = 1, NOW, counts = ALL) }
                     val tenant = tenant()
 
                     ops.execute { dsl ->
@@ -309,7 +311,7 @@ class TenantRequestsTest :
                     val reinvite = reinvite(tenant()).also(::add)
                     val creation = creation().also(::add)
                     val tenant = tenant()
-                    val loaded = find(creation.id).apply { approve("bob", required = 1, NOW) }
+                    val loaded = find(creation.id).apply { approve("bob", required = 1, NOW, counts = ALL) }
                     ops.execute { dsl ->
                         val version = requests.addApproval(dsl, loaded)
                         requests.saveDecision(dsl, loaded.apply { linkTenant(tenant) }, version)

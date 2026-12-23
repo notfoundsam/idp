@@ -1,5 +1,6 @@
 package idp.ops
 
+import idp.audience.operator.application.command.OperatorChangeKind
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
@@ -11,14 +12,16 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import org.springframework.boot.runApplication
 import java.io.File
+import java.time.Duration
 import java.util.UUID
 
 class OpsContractTest :
     FunSpec({
         val contract = OpenApiContract(File("../../contracts/openapi/ops.yaml"))
         val environment = OpsEnvironment()
-        val application = runApplication<OpsApplication>(*environment.arguments)
-        val api = OpsClient(application.environment.getProperty("local.server.port")).also { it.login(environment.idp) }
+        val application = environment.start()
+        val port = application.environment.getProperty("local.server.port")
+        val api = environment.signedIn(port, OPERATOR_EMAIL, OPERATOR_NAME)
 
         afterSpec { application.close() }
 
@@ -31,10 +34,7 @@ class OpsContractTest :
             return this
         }
 
-        val approver =
-            OpsClient(application.environment.getProperty("local.server.port")).also {
-                it.loginAs(environment.idp, APPROVER_EMAIL)
-            }
+        val approver = environment.signedIn(port, APPROVER_EMAIL, APPROVER_NAME)
         val requestTenant = "/api/requests/tenants"
         val request = "/api/requests/{id}"
 
@@ -70,6 +70,160 @@ class OpsContractTest :
                 setOf("contact")
             contract.requestSchema("POST", "$request/reject")["properties"].asMap().keys shouldBe setOf("reason")
             contract.queryParameters("GET", "/api/requests") shouldBe setOf("status")
+            contract.requestSchema("POST", "/api/session")["properties"].asMap().keys shouldBe
+                setOf("credentialId", "userHandle", "authenticatorData", "clientDataJson", "signature")
+            contract.requestSchema("POST", "/api/enrolment/options")["properties"].asMap().keys shouldBe setOf("token")
+            contract.requestSchema("POST", "/api/enrolment")["properties"].asMap().keys shouldBe
+                setOf("token", "attestationObject", "clientDataJson", "label")
+        }
+
+        test("the bodies of the passkeys and the operator changes name what the controllers read") {
+            contract.requestSchema("POST", "/api/me/passkeys")["properties"].asMap().keys shouldBe
+                setOf("attestationObject", "clientDataJson", "label")
+            contract.requestSchema("POST", "/api/operator-changes")["properties"].asMap().keys shouldBe
+                setOf("kind", "displayName", "email", "operatorId")
+            contract.requestSchema("POST", "/api/operator-changes/{id}/reject")["properties"].asMap().keys shouldBe setOf("reason")
+            contract.queryParameters("GET", "/api/operator-changes") shouldBe setOf("status")
+            contract.schema("OperatorChangeKind")["enum"] shouldBe OperatorChangeKind.entries.map { it.name }
+            contract.schema("OperatorStatus")["enum"] shouldBe listOf("INVITED", "ACTIVE", "REMOVED")
+            contract.schema("OperatorChangeStatus")["enum"] shouldBe listOf("PENDING", "APPROVED", "REJECTED", "CANCELLED")
+        }
+
+        test("listing, adding and removing own passkeys conform, a stale login too") {
+            val passkeys = "/api/me/passkeys"
+            val options = "$passkeys/options"
+            val one = "$passkeys/{id}"
+            val client = environment.signedIn(port)
+
+            client.get(passkeys).conforms("GET", passkeys).status shouldBe 200
+            OpsClient(port).get(passkeys).conforms("GET", passkeys).status shouldBe 401
+            val offered = client.post(options).conforms("POST", options)
+            offered.status shouldBe 200
+            val body = OperatorPasskey().addition(offered.json(), "Backup")
+            val added = client.post(passkeys, body).conforms("POST", passkeys)
+            added.status shouldBe 201
+            client.post(passkeys, body).conforms("POST", passkeys).status shouldBe 422
+            client.post(passkeys, """{"attestationObject":"!","clientDataJson":"!"}""").conforms("POST", passkeys).status shouldBe 400
+            val id = added.json().get("id").asString()
+            client.delete("$passkeys/${UUID.randomUUID()}").conforms("DELETE", one).status shouldBe 404
+            client.delete("$passkeys/nonsense").conforms("DELETE", one).status shouldBe 400
+            client.delete("$passkeys/$id").conforms("DELETE", one).status shouldBe 204
+            val last =
+                client
+                    .get(passkeys)
+                    .json()
+                    .get("passkeys")
+                    .single()
+                    .get("id")
+                    .asString()
+            client.delete("$passkeys/$last").conforms("DELETE", one).status shouldBe 422
+
+            environment.clock.offset += Duration.ofMinutes(11)
+            client.post(options).conforms("POST", options).status shouldBe 403
+            client.post(passkeys, body).conforms("POST", passkeys).status shouldBe 403
+            environment.reenrol(client.operator)
+            client.post(options).conforms("POST", options).status shouldBe 401
+        }
+
+        test("the operators and the whole path of an operator change conform") {
+            val changes = "/api/operator-changes"
+            val change = "$changes/{id}"
+            val other = environment.signedIn(port)
+            val email = "${UUID.randomUUID()}@platform.example"
+            val add = """{"kind":"ADD","displayName":"Contract $email","email":"$email"}"""
+
+            fun idOf(response: OpsResponse): String {
+                response.status shouldBe 201
+                return response.json().get("id").asString()
+            }
+
+            api.get("/api/operators").conforms("GET", "/api/operators").status shouldBe 200
+            val id = idOf(api.post(changes, add).conforms("POST", changes))
+            api.post(changes, add).conforms("POST", changes).status shouldBe 409
+            api.post(changes, """{"kind":"ADD"}""").conforms("POST", changes).status shouldBe 422
+            api.post(changes, """{"kind":"REMOVE","operatorId":"${UUID.randomUUID()}"}""").conforms("POST", changes).status shouldBe 404
+            api.post(changes, """{"kind":"PROMOTE"}""").conforms("POST", changes).status shouldBe 400
+            api.get("$changes/$id").conforms("GET", change).status shouldBe 200
+            api.get("$changes/${UUID.randomUUID()}").conforms("GET", change).status shouldBe 404
+            api.get("$changes/nonsense").conforms("GET", change).status shouldBe 400
+            api.get(changes).conforms("GET", changes).status shouldBe 200
+            api.get("$changes?status=WAITING").conforms("GET", changes).status shouldBe 422
+            contract.schema("RequestStatus")["enum"].let { it as List<*> }.forEach {
+                api.get("$changes?status=$it").conforms("GET", changes).status shouldBe 200
+            }
+            api.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 422
+            other.post("$changes/${UUID.randomUUID()}/approve").conforms("POST", "$change/approve").status shouldBe 404
+            other.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 204
+            other.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 422
+            api.get("$changes/$id").conforms("GET", change).status shouldBe 200
+
+            val target = environment.signedIn(port)
+            val removal = idOf(api.post(changes, """{"kind":"REMOVE","operatorId":"${target.operator}"}""").conforms("POST", changes))
+            val reenrol = idOf(other.post(changes, """{"kind":"REENROL","operatorId":"${api.operator}"}""").conforms("POST", changes))
+            other.post("$changes/$removal/reject", "{}").conforms("POST", "$change/reject").status shouldBe 400
+            other.post("$changes/$removal/reject", """{"reason":" "}""").conforms("POST", "$change/reject").status shouldBe 422
+            other.post("$changes/$removal/reject", """{"reason":"no"}""").conforms("POST", "$change/reject").status shouldBe 204
+            api.get("$changes/$removal").conforms("GET", change).status shouldBe 200
+            other.post("$changes/$reenrol/cancel").conforms("POST", "$change/cancel").status shouldBe 204
+            other.post("$changes/$reenrol/cancel").conforms("POST", "$change/cancel").status shouldBe 422
+            other.post("$changes/${UUID.randomUUID()}/cancel").conforms("POST", "$change/cancel").status shouldBe 404
+        }
+
+        test("an enrolment, a login, a step-up and a logout conform") {
+            val session = "/api/session"
+            val options = "/api/session/options"
+            val enrolment = "/api/enrolment"
+            val operator = environment.invite("contract@platform.example")
+            val browser = OpsClient(port)
+
+            browser.get(session).conforms("GET", session).status shouldBe 401
+            browser.post("$enrolment/options", """{"token":"unknown"}""").conforms("POST", "$enrolment/options").status shouldBe 422
+            browser.post("$enrolment/options", "{}").conforms("POST", "$enrolment/options").status shouldBe 400
+            val offered = browser.post("$enrolment/options", """{"token":"${operator.token}"}""").conforms("POST", "$enrolment/options")
+            offered.status shouldBe 200
+            browser.post(enrolment, """{"token":"${operator.token}"}""").conforms("POST", enrolment).status shouldBe 400
+            val attestation = browser.passkey.attestation(operator.token, offered.json())
+            browser.post(enrolment, attestation).conforms("POST", enrolment).status shouldBe 204
+            browser.post(enrolment, attestation).conforms("POST", enrolment).status shouldBe 422
+
+            val challenge = browser.post(options).conforms("POST", options).json()
+            val assertion = browser.passkey.assertion(challenge)
+            browser.post(session, """{"credentialId":"!"}""").conforms("POST", session).status shouldBe 400
+            browser.post(session, assertion).conforms("POST", session).status shouldBe 200
+            browser.post(session, assertion).conforms("POST", session).status shouldBe 422
+            browser.get(session).conforms("GET", session).status shouldBe 200
+            browser.post(session, browser.passkey.assertion(browser.post(options).json())).conforms("POST", session).status shouldBe 200
+            browser.cookies.remove(CSRF_COOKIE)
+            browser.post(options).conforms("POST", options).status shouldBe 403
+            browser.cookies.remove(CSRF_COOKIE)
+            browser.delete(session).conforms("DELETE", session).status shouldBe 403
+            browser.get(session)
+            browser.delete(session).conforms("DELETE", session).status shouldBe 204
+            browser.delete(session).conforms("DELETE", session).status shouldBe 204
+        }
+
+        test("a session whose operator was invited again ends as the contract says") {
+            val environmentPath = "/api/environment"
+            val ended = environment.signedIn(port)
+            val again = environment.signedIn(port)
+            val third = environment.signedIn(port)
+            val token = environment.invite("late@platform.example").token
+
+            ended
+                .get(environmentPath)
+                .conforms("GET", environmentPath)
+                .json()
+                .get("label")
+                .asString() shouldBe "test"
+            OpsClient(port).get(environmentPath).conforms("GET", environmentPath).status shouldBe 200
+            listOf(ended, again, third).forEach { environment.reenrol(it.operator) }
+
+            ended.get(environmentPath).conforms("GET", environmentPath).status shouldBe 401
+            again.post("/api/session/options").conforms("POST", "/api/session/options").status shouldBe 200
+            third.delete("/api/session").conforms("DELETE", "/api/session").status shouldBe 204
+            environment.signedIn(port).also { environment.reenrol(it.operator) }.run {
+                post("/api/enrolment/options", """{"token":"$token"}""").conforms("POST", "/api/enrolment/options").status shouldBe 200
+            }
         }
 
         test("a required field cannot be left out") {
@@ -220,8 +374,7 @@ class OpsContractTest :
         }
 
         test("a change without the CSRF token answers as the contract says") {
-            val forged = OpsClient(application.environment.getProperty("local.server.port"))
-            forged.login(environment.idp)
+            val forged = environment.signedIn(port)
             forged.get("/api/tenants/${UUID.randomUUID()}")
             forged.cookies.remove(CSRF_COOKIE)
 

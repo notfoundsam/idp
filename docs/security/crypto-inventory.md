@@ -42,9 +42,11 @@ Every key, algorithm and certificate the IdP uses, what each may protect, and ho
 | Passwords | Argon2id `m=19 MiB, t=2, p=1`, 16-byte salt, parameters stored with the hash | `PasswordHasher` |
 | Session, invitation, reset and email change tokens | 256 random bits, stored as SHA-256 | `SsoSession`, `OneTimeToken` |
 | Recovery codes | 128 random bits, stored as SHA-256 | `RecoveryCode` |
+| Operator enrolment tokens | 256 random bits from `SecureRandom`, stored as SHA-256, refused after the invitation ends, 72 hours, and deleted with every other token of the operator by the enrolment, a re-enrolment or the removal | `OperatorsService.issueEnrolment` |
+| WebAuthn challenges of `ops` | 256 random bits, kept in the HTTP session for 5 minutes and taken once | `OperatorsService`, `OpsSessions` |
 | CSRF token | HMAC-SHA-256 keyed by the session token | `CsrfCookie` |
 | TOTP | HMAC-SHA-1 with a 160-bit secret, an ASVS exception | `TotpCredential` |
-| Passkey signatures | Verification of ES256, EdDSA and RS256 | `PasskeyVerifier` |
+| Passkey signatures | Verification of ES256, EdDSA and RS256, for users of a tenant and for operators of `ops`, whose relying party is `ops.<domain>`. Operator passkeys are discoverable, with user verification and no attestation | `PasskeyVerifier` of `shared-kernel` |
 | SAML signatures | RSA-PSS with SHA-256 by default, `rsa-sha256` per SP, SHA-256 digests, exclusive C14N, through OpenSAML and Apache Santuario | `SignatureAlgorithm` |
 | Field encryption | AES-256-GCM through Tink, the field and the row in the associated data. The field names, the HKDF info and purposes and the key version are part of what is stored, so `FieldNamesTest` of each context and `KnownAnswerTest` pin them | `FieldCipher` |
 | Transport | TLS 1.2 or 1.3. A client of an internal service checks the name and trusts one CA alone | Every connection, see [data-protection.md](data-protection.md) and `infra/terraform/README.md` |
@@ -60,7 +62,6 @@ Every key, algorithm and certificate the IdP uses, what each may protect, and ho
 | ElastiCache server certificate | Amazon, under the roots of Amazon Trust Services | Valkey. `app` trusts only those roots, through `VALKEY_TLS_CA`, and checks the name of the endpoint | By ElastiCache |
 | SAML signing certificate of a tenant | Self-signed with `SHA256withRSA` for the tenant host, valid 5 years. SPs pin it from metadata, so its own signature and dates carry no trust | `saml_signing_keys.certificate`, published at `/saml/metadata` | With its key by a rotation |
 | SAML certificates of Service Providers | The SP | `service_providers.signing_certificates`, from uploaded metadata | The tenant admin uploads new metadata |
-| SAML signing certificate of the service tenant, as `ops` trusts it | The service tenant | The metadata file at `IDP_METADATA_FILE`, never fetched by `ops`. Only RSA-PSS with SHA-256 is accepted | An operator replaces the file during a rotation of the service tenant |
 
 ## Rotating a KEK
 

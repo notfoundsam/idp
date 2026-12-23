@@ -2,7 +2,7 @@ package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveRequest
-import idp.audience.operator.application.command.BootstrapServiceTenant
+import idp.audience.operator.application.command.BreakGlassAddOperator
 import idp.audience.operator.application.command.CancelRequest
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestEntitlements
@@ -10,6 +10,7 @@ import idp.audience.operator.application.command.SubmitTenantRequest
 import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.ListRequests
 import idp.audience.operator.application.query.RequestResponse
+import idp.operators.application.BreakGlassNotNeeded
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -45,8 +46,8 @@ class OpsApiTest :
         val environment = OpsEnvironment()
         val application = runApplication<OpsApplication>(*environment.arguments)
         val port = application.environment.getProperty("local.server.port")
-        val api = OpsClient(port).also { it.login(environment.idp) }
-        val approver = OpsClient(port).also { it.loginAs(environment.idp, APPROVER_EMAIL) }
+        val api = environment.signedIn(port, OPERATOR_EMAIL, OPERATOR_NAME)
+        val approver = environment.signedIn(port, APPROVER_EMAIL, APPROVER_NAME)
         val sql = environment.sql
         val cli = Principal(Actor.Operator("cli"), OperatorSecurityConfig.OPERATOR_CLI)
 
@@ -95,6 +96,12 @@ class OpsApiTest :
 
         fun names(node: JsonNode) = node.values().map { it.asString() }
 
+        fun submitChange(client: OpsClient): String {
+            val name = "ida-${UUID.randomUUID()}"
+            val body = """{"kind":"ADD","displayName":"$name","email":"$name@platform.example"}"""
+            return idOf(client.post("/api/operator-changes", body)).toString()
+        }
+
         fun tenantCount() = sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java)
 
         context("tenant requests") {
@@ -106,7 +113,8 @@ class OpsApiTest :
                 requestJson(id).run {
                     get("kind").asString() shouldBe "CREATE"
                     get("status").asString() shouldBe "PENDING"
-                    get("author").asString() shouldBe OPERATOR_EMAIL
+                    get("author").asString() shouldBe api.operator.toString()
+                    get("authorName").asString() shouldBe OPERATOR_NAME
                     get("tenantId").isNull shouldBe true
                     get("companyName").asString() shouldBe "Acme"
                     get("subdomain").asString() shouldContain "t-"
@@ -131,8 +139,10 @@ class OpsApiTest :
                 environment.events(tenant).shouldContainExactly(TenancyEvents.APPROVED)
                 requestJson(id).run {
                     get("status").asString() shouldBe "APPROVED"
-                    get("decidedBy").asString() shouldBe APPROVER_EMAIL
-                    get("approvals").single().get("operator").asString() shouldBe APPROVER_EMAIL
+                    get("decidedBy").asString() shouldBe approver.operator.toString()
+                    get("decidedByName").asString() shouldBe APPROVER_NAME
+                    get("approvals").single().get("operator").asString() shouldBe approver.operator.toString()
+                    get("approvals").single().get("operatorName").asString() shouldBe APPROVER_NAME
                 }
             }
 
@@ -196,7 +206,7 @@ class OpsApiTest :
                 requestJson(id).run {
                     get("status").asString() shouldBe "REJECTED"
                     get("reason").asString() shouldBe "no contract yet"
-                    get("decidedBy").asString() shouldBe APPROVER_EMAIL
+                    get("decidedBy").asString() shouldBe approver.operator.toString()
                     get("tenantId").isNull shouldBe true
                 }
                 tenantCount() shouldBe before
@@ -298,12 +308,12 @@ class OpsApiTest :
                     "tenant.limit_overridden",
                 )
                 records.forEach {
-                    it["actor"] shouldBe APPROVER_EMAIL
+                    it["actor"] shouldBe approver.operator.toString()
                     it["tenant_id"] shouldBe tenant
                 }
                 records.filter { it["action"] != "tenant.request_approved" }.forEach {
                     it["details"].toString() shouldContain "\"request_id\": \"$id\""
-                    it["details"].toString() shouldContain "\"author\": \"$OPERATOR_EMAIL\""
+                    it["details"].toString() shouldContain "\"author\": \"${api.operator}\""
                 }
             }
 
@@ -346,15 +356,9 @@ class OpsApiTest :
                 ).map { requestEntitlements(tenant, it).status } shouldBe List(3) { 422 }
             }
 
-            test("a tenant that is neither active nor suspended, the service tenant and an unknown one are refused") {
-                val bus = application.getBean(CommandBus::class.java)
-                val service = SecurityContext.with(cli) { bus.dispatch(BootstrapServiceTenant("Platform", CONTACT)) }.tenantId
-                activate(service)
-
+            test("a tenant that is neither active nor suspended and an unknown one are refused") {
                 requestEntitlements(created(), """{"plan":"HUB"}""").status shouldBe 422
-                requestEntitlements(service, """{"plan":"FREE"}""").status shouldBe 422
                 requestEntitlements(UUID.randomUUID(), """{"plan":"HUB"}""").status shouldBe 404
-                tenantJson(service).get("plan").asString() shouldBe "HUB"
             }
 
             test("an unknown plan, feature or limit and a malformed body answer 400") {
@@ -412,12 +416,12 @@ class OpsApiTest :
         }
 
         context("approvals") {
-            val two = OpsEnvironment(environment.idp)
+            val two = OpsEnvironment()
             val strict = runApplication<OpsApplication>(*two.arguments, "--OPS_REQUIRED_APPROVALS=2")
             val strictPort = strict.environment.getProperty("local.server.port")
-            val author = OpsClient(strictPort).also { it.login(environment.idp) }
-            val first = OpsClient(strictPort).also { it.loginAs(environment.idp, APPROVER_EMAIL) }
-            val second = OpsClient(strictPort).also { it.loginAs(environment.idp, THIRD_OPERATOR) }
+            val author = two.signedIn(strictPort, OPERATOR_EMAIL, OPERATOR_NAME)
+            val first = two.signedIn(strictPort, APPROVER_EMAIL, APPROVER_NAME)
+            val second = two.signedIn(strictPort, THIRD_OPERATOR, THIRD_OPERATOR)
 
             afterSpec { strict.close() }
 
@@ -429,22 +433,149 @@ class OpsApiTest :
                 author.get("/api/requests/$id").json().run {
                     get("status").asString() shouldBe "PENDING"
                     get("requiredApprovals").asInt() shouldBe 2
-                    get("approvals").single().get("operator").asString() shouldBe APPROVER_EMAIL
+                    get("approvals").single().get("operator").asString() shouldBe first.operator.toString()
                 }
 
                 second.post("/api/requests/$id/approve").status shouldBe 204
 
                 author.get("/api/requests/$id").json().run {
                     get("status").asString() shouldBe "APPROVED"
-                    get("approvals").values().map { it.get("operator").asString() } shouldBe listOf(APPROVER_EMAIL, THIRD_OPERATOR)
-                    get("decidedBy").asString() shouldBe THIRD_OPERATOR
+                    get("approvals").values().map { it.get("operatorName").asString() } shouldBe listOf(APPROVER_NAME, THIRD_OPERATOR)
+                    get("decidedBy").asString() shouldBe second.operator.toString()
                 }
-                two.audit().map { it["action"] }.filter { it != "operator.logged_in" }.shouldContainExactlyInAnyOrder(
+                two.audit().map { it["action"].toString() }.filter { it.startsWith("tenant.") }.shouldContainExactlyInAnyOrder(
                     "tenant.request_submitted",
                     "tenant.request_approved",
                     "tenant.request_approved",
                     "tenant.approved",
                 )
+            }
+
+            test("an approval by an operator removed since no longer counts, and a waiting request no longer shows it") {
+                val leaving = two.signedIn(strictPort, "leaving-${UUID.randomUUID()}@platform.example")
+                val id = author.submit()
+                leaving.approve(id)
+                two.sql.update("UPDATE platform.operators SET status = 'REMOVED' WHERE id = ?", leaving.operator)
+
+                author
+                    .get("/api/requests/$id")
+                    .json()
+                    .get("approvals")
+                    .isEmpty shouldBe true
+                first.approve(id)
+                author.get("/api/requests/$id").json().run {
+                    get("status").asString() shouldBe "PENDING"
+                    get("approvals").values().map { it.get("operator").asString() } shouldBe listOf(first.operator.toString())
+                }
+                second.approve(id)
+
+                author.get("/api/requests/$id").json().run {
+                    get("status").asString() shouldBe "APPROVED"
+                    get("approvals").size() shouldBe 3
+                    get("approvals")
+                        .values()
+                        .first()
+                        .get("operatorName")
+                        .asString() shouldContain "(removed)"
+                }
+            }
+
+            test("an approval made before its operator was re-enrolled stays void once it enrolled again, and it approves anew") {
+                val leaving = two.signedIn(strictPort)
+                val id = author.submit()
+                leaving.approve(id)
+                two.reenrol(leaving.operator)
+                val returning = OpsClient(strictPort)
+                returning.enrol(two.anotherLink(leaving.operator)).status shouldBe 204
+                returning.login().status shouldBe 200
+
+                author
+                    .get("/api/requests/$id")
+                    .json()
+                    .get("approvals")
+                    .isEmpty shouldBe true
+                first.approve(id)
+                author
+                    .get("/api/requests/$id")
+                    .json()
+                    .get("status")
+                    .asString() shouldBe "PENDING"
+                returning.approve(id)
+
+                author.get("/api/requests/$id").json().run {
+                    get("status").asString() shouldBe "APPROVED"
+                    get("approvals").values().map { it.get("operator").asString() } shouldBe
+                        listOf(first.operator, returning.operator).map(UUID::toString)
+                }
+            }
+
+            test("an approval whose session ends while it waits for the row of its operator answers 401 and stores nothing") {
+                val id = author.submit()
+                val leaving = two.signedIn(strictPort)
+
+                two.whileSessionsEnd(leaving.operator) { leaving.post("/api/requests/$id/approve") }.status shouldBe 401
+
+                two.sql.queryForObject(
+                    "SELECT count(*) FROM platform.tenant_request_approvals WHERE request_id = ?",
+                    Int::class.java,
+                    id,
+                ) shouldBe 0
+            }
+
+            test("so does an approval of an operator change") {
+                val change =
+                    author
+                        .post("/api/operator-changes", """{"kind":"ADD","displayName":"Ida","email":"ida@platform.example"}""")
+                        .json()
+                        .get("id")
+                        .asString()
+                val leaving = two.signedIn(strictPort)
+
+                two.whileSessionsEnd(leaving.operator) { leaving.post("/api/operator-changes/$change/approve") }.status shouldBe 401
+
+                two.sql.queryForObject(
+                    "SELECT count(*) FROM platform.operator_change_approvals WHERE change_id = ?::uuid",
+                    Int::class.java,
+                    change,
+                ) shouldBe 0
+            }
+
+            test("an operator change asks for two operators other than its author and its target") {
+                val id =
+                    author
+                        .post("/api/operator-changes", """{"kind":"ADD","displayName":"Grace","email":"grace@platform.example"}""")
+                        .json()
+                        .get("id")
+                        .asString()
+
+                first.post("/api/operator-changes/$id/approve").status shouldBe 204
+                author.get("/api/operator-changes/$id").json().run {
+                    get("status").asString() shouldBe "PENDING"
+                    get("requiredApprovals").asInt() shouldBe 2
+                }
+                author
+                    .get("/api/operator-changes?status=PENDING")
+                    .json()
+                    .get("changes")
+                    .values()
+                    .single { it.get("id").asString() == id }
+                    .get("requiredApprovals")
+                    .asInt() shouldBe 2
+                second.post("/api/operator-changes/$id/approve").status shouldBe 204
+
+                author
+                    .get("/api/operator-changes/$id")
+                    .json()
+                    .get("status")
+                    .asString() shouldBe "APPROVED"
+            }
+
+            test("the break-glass counts against two approvals") {
+                val bus = strict.getBean(CommandBus::class.java)
+
+                shouldThrow<BreakGlassNotNeeded> {
+                    SecurityContext.with(cli) { bus.dispatch(BreakGlassAddOperator("Hedy", "hedy@platform.example")) }
+                }.message shouldContain "enough for 2 approvals"
             }
 
             test("an operator who approved may still reject, as any operator but the author") {
@@ -485,6 +616,58 @@ class OpsApiTest :
                     .get("approvals")
                     .isEmpty shouldBe true
                 first.post("/api/requests/$id/approve").status shouldBe 204
+            }
+        }
+
+        context("a session that ends while a write waits for the row of its operator") {
+            val tenant = activeTenant()
+            val writes: Map<String, (OpsClient) -> () -> OpsResponse> =
+                mapOf(
+                    "a tenant request" to { client ->
+                        { client.post("/api/requests/tenants", """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE"}""") }
+                    },
+                    "an entitlements request" to { client -> { requestEntitlements(tenant, """{"plan":"HUB"}""", client) } },
+                    "a re-invite request" to { client ->
+                        { client.post("/api/tenants/$tenant/requests/admin-reinvite", """{"contact":"$CONTACT"}""") }
+                    },
+                    "a rejection of a request" to { client ->
+                        val id = api.submit()
+                        val reject: () -> OpsResponse = { client.post("/api/requests/$id/reject", """{"reason":"no"}""") }
+                        reject
+                    },
+                    "a cancellation of a request" to { client ->
+                        val id = client.submit()
+                        val cancel: () -> OpsResponse = { client.post("/api/requests/$id/cancel") }
+                        cancel
+                    },
+                    "a suspension" to { client -> { client.post("/api/tenants/$tenant/suspend") } },
+                    "a resumption" to { client -> { client.post("/api/tenants/$tenant/resume") } },
+                    "an offboarding" to { client -> { client.post("/api/tenants/$tenant/offboarding") } },
+                    "a cancelled offboarding" to { client -> { client.delete("/api/tenants/$tenant/offboarding") } },
+                    "an operator change" to { client ->
+                        { client.post("/api/operator-changes", """{"kind":"ADD","displayName":"Ivo","email":"ivo@platform.example"}""") }
+                    },
+                    "a rejection of an operator change" to { client ->
+                        val id = submitChange(api)
+                        val reject: () -> OpsResponse = { client.post("/api/operator-changes/$id/reject", """{"reason":"no"}""") }
+                        reject
+                    },
+                    "a cancellation of an operator change" to { client ->
+                        val id = submitChange(client)
+                        val cancel: () -> OpsResponse = { client.post("/api/operator-changes/$id/cancel") }
+                        cancel
+                    },
+                )
+
+            writes.forEach { (write, prepared) ->
+                test("$write answers 401") {
+                    val leaving = environment.signedIn(port)
+                    val call = prepared(leaving)
+
+                    environment.whileSessionsEnd(leaving.operator, call).status shouldBe 401
+
+                    statusOf(tenant) shouldBe TenantStatus.ACTIVE.name
+                }
             }
         }
 
@@ -655,6 +838,10 @@ class OpsApiTest :
                         bus.dispatch(SubmitTenantRequest("Acme", null, null, CONTACT, Plan.FREE, emptySet(), emptyMap()))
                     }
 
+                api.get("/api/requests/$id").json().run {
+                    get("author").asString() shouldBe "cli"
+                    get("authorName").isNull shouldBe true
+                }
                 SecurityContext.with(cli) {
                     queries.ask(GetRequest(id)).author shouldBe "cli"
                     queries.ask(ListRequests("PENDING")).map { it.id } shouldContain id
@@ -685,6 +872,7 @@ class OpsApiTest :
                         "CREATE",
                         "REJECTED",
                         OPERATOR_EMAIL,
+                        OPERATOR_NAME,
                         tenantId = null,
                         "Acme",
                         customerRef = null,
@@ -695,6 +883,7 @@ class OpsApiTest :
                         approvals = emptyList(),
                         requiredApprovals = 2,
                         APPROVER_EMAIL,
+                        APPROVER_NAME,
                         now,
                         "secret reason",
                         now,
@@ -744,14 +933,14 @@ class OpsApiTest :
                 val records = environment.audit()
 
                 records.map { it["action"] to it["actor"] }.shouldContainExactlyInAnyOrder(
-                    "tenant.request_submitted" to OPERATOR_EMAIL,
-                    "tenant.request_approved" to APPROVER_EMAIL,
-                    "tenant.approved" to APPROVER_EMAIL,
-                    "tenant.suspended" to OPERATOR_EMAIL,
-                    "tenant.resumed" to OPERATOR_EMAIL,
-                    "tenant.suspended" to OPERATOR_EMAIL,
-                    "tenant.offboarding_started" to OPERATOR_EMAIL,
-                    "tenant.offboarding_cancelled" to OPERATOR_EMAIL,
+                    "tenant.request_submitted" to api.operator.toString(),
+                    "tenant.request_approved" to approver.operator.toString(),
+                    "tenant.approved" to approver.operator.toString(),
+                    "tenant.suspended" to api.operator.toString(),
+                    "tenant.resumed" to api.operator.toString(),
+                    "tenant.suspended" to api.operator.toString(),
+                    "tenant.offboarding_started" to api.operator.toString(),
+                    "tenant.offboarding_cancelled" to api.operator.toString(),
                 )
                 val (onRequest, onTenant) = records.partition { it["action"].toString().startsWith("tenant.request_") }
                 onRequest.forEach { it["details"].toString() shouldContain "\"target\": \"tenant_request:$id\"" }
@@ -770,8 +959,8 @@ class OpsApiTest :
 
                 val records = environment.audit()
                 records.map { it["action"] to it["actor"] }.shouldContainExactly(
-                    "tenant.request_rejected" to APPROVER_EMAIL,
-                    "tenant.request_cancelled" to OPERATOR_EMAIL,
+                    "tenant.request_rejected" to approver.operator.toString(),
+                    "tenant.request_cancelled" to api.operator.toString(),
                 )
                 records.first()["details"].toString() shouldContain "tenant_request:$rejected"
                 records.last()["details"].toString() shouldContain "tenant_request:$cancelled"
@@ -805,7 +994,7 @@ class OpsApiTest :
         }
 
         context("principal") {
-            test("a request without a SAML session is refused and recorded, in the local profile too") {
+            test("a request without a session is refused and recorded, in the local profile too") {
                 val other = OpsEnvironment()
                 runApplication<OpsApplication>(*other.arguments, "--spring.profiles.active=local").use { context ->
                     val anonymous = OpsClient(context.environment.getProperty("local.server.port"))

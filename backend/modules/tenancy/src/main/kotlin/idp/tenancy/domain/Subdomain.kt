@@ -3,7 +3,6 @@ package idp.tenancy.domain
 import idp.sharedkernel.domain.DomainRuleViolation
 import java.security.SecureRandom
 
-private const val SERVICE_TENANT = "ops-sso"
 private const val OPS = "ops"
 
 private val CHOSEN = Regex("[a-z][a-z0-9-]{1,28}[a-z0-9]")
@@ -12,7 +11,7 @@ private val CHOSEN = Regex("[a-z][a-z0-9-]{1,28}[a-z0-9]")
 private val RESERVED =
     setOf(
         OPS,
-        SERVICE_TENANT,
+        "ops-sso",
         "platform",
         "api",
         "www",
@@ -76,11 +75,6 @@ internal class Subdomain private constructor(
                 GENERATED_PREFIX +
                     String(CharArray(GENERATED_LENGTH) { GENERATED_ALPHABET[random.nextInt(GENERATED_ALPHABET.length)] }),
             )
-
-        fun serviceTenant() = Subdomain(SERVICE_TENANT)
-
-        /** The host of `ops` itself, which no tenant may take. */
-        fun ops() = Subdomain(OPS)
 
         fun stored(value: String) = Subdomain(value)
     }

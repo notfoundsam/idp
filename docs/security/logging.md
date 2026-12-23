@@ -32,11 +32,12 @@ The store is apart from the services. Their task roles deny every call of CloudW
 | Layer | Logger | What a line holds |
 |---|---|---|
 | Bus | `LoggerDecorator` | The message type, the outcome as `OK` or an exception class, the duration and the correlation. Never the message |
-| Security events | `idp.security` | `event=throttle.rejected` with the scope, the dimension and the tenant. `event=saml.request_rejected` with the reason and the tenant. `event=ops.login_refused` with the reason of Spring Security. `event=passkey.response_rejected` with the class of an exception WebAuthn4J threw on a passkey response outside its own exception types |
+| Security events | `idp.security` | `event=throttle.rejected` with the scope, the dimension and the tenant. `event=saml.request_rejected` with the reason and the tenant. `event=ops.session_ended` with the operator ID, when `ops` drops a session whose operator is no longer active, whose passkeys or status changed after its login, or which passed its absolute end. `event=passkey.response_rejected` with the class of an exception WebAuthn4J threw on a passkey response outside its own exception types, of a user or of an operator. A refused operator login or enrolment is no line but a record `operator.login_refused` or `operator.enrolment_refused` of the operator journal, with its reason. `event=operator.enrolment_mailed` with the operator ID, since the operator journal takes no system actor |
 | Failures | `Failures` | `event=failure`, where it surfaced (`http`, `outbox`, `job`), the failed job, whether TLS failed, and the class and frames of each cause. Never an exception text. A failed job logs only this line |
+| Rolled back | `BusExceptionAdvice` | At `WARN`, `event=transaction_rolled_back` with the SQLSTATE of a deadlock or a serialization failure, which the request answers with 409. Never an exception text |
 | Outbox | `OutboxDispatcher`, `IdempotentHandler` | The event ID and the attempt, a dead event, a skipped handler of a deleted tenant |
 | Jobs | `TenantJobRunner`, the key jobs | The job and a lost lease, the tenant as a field of the line |
-| Mail | `MailDispatcher` | The template and the user ID, never the address |
+| Mail | `MailDispatcher` | The template and the user ID, or the operator ID of a mail to `ops`, never the address |
 | Throttle | `ValkeyRateLimiter` | That limits are off and the class of the Valkey failure |
 | Migrator | `ReapplyErasuresJob` | How many tenants and users it erased again |
 | Libraries | Spring, Tomcat, Hikari, Flyway, OpenSAML | Start, stop and pool state at `INFO`. No access log: the load balancer and the edge keep those |

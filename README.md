@@ -4,7 +4,7 @@ A multi-tenant SAML Identity Provider for B2B customers.
 
 - **Users** sign in through a Service Provider of their company or directly at the IdP, with a password, TOTP, recovery codes or a passkey, and manage their factors and sessions in the console.
 - **Tenant admins** manage the users of their tenant, its login policy, its Service Providers and who may use them, and read its audit journal. The plan of the tenant decides which of these they may change: on `FREE` they keep every protective action, on `HUB` they get every part. A paid action the plan lacks opens an explanation with the sales contact instead, and the Plan page shows what the plan includes. The pages speak English, Russian and Japanese.
-- **The operator** of the platform requests tenants, their plans and new first admins through a CLI and an API, other operators approve each request through the API, and none of them has access to the data of a customer.
+- **Operators** of the platform log in to an operator UI of their own with a passkey, request tenants, their plans and new first admins there or through a CLI, and approve each other's requests, and none of them has access to the data of a customer. Adding, re-enrolling and removing an operator need the same approvals, and the CLI adds the first ones.
 
 Each tenant lives in a Postgres schema of its own, and its personal data is encrypted under a key of its own in a KMS. [ADR-001](docs/adr/001-record-architecture-decisions.md) gives the baseline.
 
@@ -12,7 +12,7 @@ Each tenant lives in a Postgres schema of its own, and its personal data is encr
 
 ```
 backend/      Kotlin and Spring Boot: one monolith built into app, worker, ops and migrator
-frontend/     Vue 3 pnpm workspace: the login and console apps in English, Russian and Japanese, their design system, the API client, end-to-end tests
+frontend/     Vue 3 pnpm workspace: the login and console apps in English, Russian and Japanese, the operator UI, their design system, the API client, end-to-end tests
 contracts/    OpenAPI contracts, one per audience
 infra/        Terraform for AWS, the release scripts, the headers and routes of the static files, the images of PgBouncer, the database bootstrap and the collector
 dev-tools/    The local environment of docker-compose.yml
@@ -29,7 +29,7 @@ make up        # builds the jars, starts everything, opens https://dashboard.idp
 make smoke     # checks every service
 ```
 
-`make up` provisions the tenants `acme` on `HUB`, `globex` on `FREE` and the service tenant `ops-sso`, and adds the users `alice@acme.test` and `bob@acme.test` to `acme` with SimpleSAMLphp as a test SP. Their passwords, TOTP secret and the other services are in [dev-tools/README.md](dev-tools/README.md).
+`make up` provisions the tenants `acme` on `HUB` and `globex` on `FREE`, and adds the users `alice@acme.test` and `bob@acme.test` to `acme` with SimpleSAMLphp as a test SP. `dev-tools/local-operators.sh` invites two operators of `ops`, whose enrolment links land in Mailpit. Their passwords, TOTP secret, the operators and the other services are in [dev-tools/README.md](dev-tools/README.md).
 
 ## Commands
 
@@ -60,14 +60,14 @@ make clean       # removes the containers and the data
 
 ## Status
 
-The first version is complete in the repository and runs locally. It speaks SAML 2.0 with SP-initiated login, without Single Logout, and the operator works through the CLI and the API, without a UI of its own.
+The first version is complete in the repository and runs locally. It speaks SAML 2.0 with SP-initiated login, without Single Logout, and operators work in the operator UI of `ops`, served by `ops` itself, and through the CLI.
 
 Before the first customer:
 
 - **Region and domain:** the AWS region and the product domain are placeholders in the `*.example` files of `infra/terraform`, `eu-central-1` and `idp.example.com`. Passkeys are bound to the domain, so it must not change after the first users. `PasswordPolicy` refuses the product name in a password and still names it `idp`.
 - **DNS host:** not decided, so Terraform creates no records. The validation records of the certificates, the DKIM records of SES and the record of `ops` are created there by hand, see [infra/terraform/README.md](infra/terraform/README.md).
 - **SES:** the domain identity is verified only once its DKIM records exist, and SES sends to unverified addresses only after AWS grants production access in the region. Until then no invitation reaches a customer.
-- **VPN:** `ops` answers only to the ranges of `ops_client_cidrs`, which is empty until a VPN to the VPC exists, so the operator API is unreachable before it.
+- **VPN:** `ops` answers only to the ranges of `ops_client_cidrs`, which is empty until a VPN to the VPC exists, so the operator UI and its API are unreachable before it, and so is the enrolment of the first operators.
 - **Sales contact:** `infra/terraform` does not set `SALES_CONTACT` yet, so the console of an environment names no contact for Hub until it does.
 - **Alarm thresholds:** the metric alarms use the thresholds of the local environment until a load test on staging measures normal traffic.
 - **Staging checks:** seven controls rest in part on AWS Emulator or a mocked AWS provider alone. Their rows in [asvs-l2.md](docs/security/asvs-l2.md) have the status `Staging` and name the check that remains on a staging environment.

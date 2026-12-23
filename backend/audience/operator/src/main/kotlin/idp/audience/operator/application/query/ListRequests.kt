@@ -1,5 +1,6 @@
 package idp.audience.operator.application.query
 
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
 import idp.sharedkernel.bus.TransactionScope
@@ -14,10 +15,14 @@ data class ListRequests(
 
 class ListRequestsHandler(
     private val tenancy: TenancyService,
+    private val operators: OperatorsService,
     private val requiredApprovals: Int,
 ) : MessageHandler<ListRequests, List<RequestResponse>> {
     override val messageType = ListRequests::class
 
-    override fun handle(message: ListRequests): List<RequestResponse> =
-        tenancy.requests(message.status).map { it.response(requiredApprovals) }
+    override fun handle(message: ListRequests): List<RequestResponse> {
+        val requests = tenancy.requests(message.status)
+        val directory = operators.directory()
+        return requests.map { it.response(requiredApprovals, directory) }
+    }
 }

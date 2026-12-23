@@ -31,7 +31,6 @@ import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.crypto.DerivedKey
 import idp.sharedkernel.crypto.FieldContext
 import idp.sharedkernel.crypto.KeyHierarchy
-import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.scheduling.TenantCleanup
 import idp.sharedkernel.security.Principal
@@ -92,8 +91,6 @@ class UserSessionView(
 class SessionNotFound(
     id: UUID,
 ) : NotFound("No live session $id")
-
-class PasskeysLocked : DomainRuleViolation("The platform requires passkeys of this tenant, so the policy keeps them")
 
 /** MFA for `TENANT_ADMIN` has no field: no policy relaxes it. */
 data class PolicyView(
@@ -433,25 +430,17 @@ class AuthenticationService(
         ip: String? = null,
     ): Long =
         transaction.execute { dsl ->
-            if (!change.passkeyRequired && policies.passkeysLocked(dsl)) throw PasskeysLocked()
             val next =
                 TenantPolicy(change.mfaForUsers, change.passkeyRequired, change.sessionIdleTimeout, change.sessionAbsoluteTimeout, version)
             replacePolicy(dsl, next, actor, ip)
         }
 
-    /**
-     * Replaces the policy read at [version] with the defaults of a new tenant, the way [savePolicy] does. A tenant whose passkeys the
-     * platform locked keeps them.
-     */
+    /** Replaces the policy read at [version] with the defaults of a new tenant, the way [savePolicy] does. */
     fun resetPolicy(
         version: Long,
         actor: Actor,
         ip: String? = null,
-    ): Long =
-        transaction.execute { dsl ->
-            val defaults = TenantPolicy(version = version)
-            replacePolicy(dsl, if (policies.passkeysLocked(dsl)) defaults.withPasskeysRequired() else defaults, actor, ip)
-        }
+    ): Long = transaction.execute { dsl -> replacePolicy(dsl, TenantPolicy(version = version), actor, ip) }
 
     private fun replacePolicy(
         dsl: DSLContext,
@@ -479,23 +468,6 @@ class AuthenticationService(
                 put("session_absolute_seconds", "${next.sessionAbsoluteTimeout.seconds}")
             }
         }
-
-    /**
-     * Every role then logs in with a passkey, and the policy can no longer drop it: the service tenant is the IdP of `ops`, which
-     * accepts only a passkey. Records only a change, so a repeat leaves the journal as it was.
-     */
-    fun requirePasskeys(
-        actor: Actor,
-        ip: String? = null,
-    ) {
-        transaction.execute { dsl ->
-            policies.lockPasskeys(dsl)
-            val policy = policies.load(dsl)
-            if (policy.passkeyRequired) return@execute
-            policies.save(dsl, policy.withPasskeysRequired())
-            audit.recordChange(AuditRecord(actor, POLICY_CHANGED, ip = ip, details = mapOf("passkey_required" to "true")))
-        }
-    }
 
     /**
      * Joins the transaction of the caller, because a block or a reset that rolled back must leave the sessions alone. The logins in

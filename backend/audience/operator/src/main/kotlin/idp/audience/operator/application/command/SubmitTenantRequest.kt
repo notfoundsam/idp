@@ -1,5 +1,6 @@
 package idp.audience.operator.application.command
 
+import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -26,11 +27,13 @@ class SubmitTenantRequest(
 
 class SubmitTenantRequestHandler(
     private val tenancy: TenancyService,
+    private val operators: OperatorsService,
 ) : MessageHandler<SubmitTenantRequest, UUID> {
     override val messageType = SubmitTenantRequest::class
 
-    override fun handle(message: SubmitTenantRequest): UUID =
-        tenancy.submitCreation(
+    override fun handle(message: SubmitTenantRequest): UUID {
+        operators.holdCallerSessionUnlessCli()
+        return tenancy.submitCreation(
             TenantCreation(
                 message.companyName,
                 message.customerRef,
@@ -42,4 +45,5 @@ class SubmitTenantRequestHandler(
             channel(),
             operatorIp(),
         )
+    }
 }

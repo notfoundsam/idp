@@ -28,8 +28,8 @@ class OpsAccessBoundaryTest :
         val runtime = JdbcTemplate(environment.database.role("ops_runtime"))
         val application = runApplication<OpsApplication>(*environment.arguments)
         val port = application.environment.getProperty("local.server.port")
-        val api = OpsClient(port).also { it.login(environment.idp) }
-        val approver = OpsClient(port).also { it.loginAs(environment.idp, APPROVER_EMAIL) }
+        val api = environment.signedIn(port, OPERATOR_EMAIL, OPERATOR_NAME)
+        val approver = environment.signedIn(port, APPROVER_EMAIL, APPROVER_NAME)
 
         afterSpec { application.close() }
 
@@ -85,16 +85,6 @@ class OpsAccessBoundaryTest :
         }
 
         context("contact") {
-            test("ops_runtime cannot read the ciphertext of an application") {
-                denied { runtime.queryForList("SELECT contact_ciphertext FROM platform.tenant_applications") }
-                denied { runtime.queryForList("SELECT * FROM platform.tenant_applications") }
-            }
-
-            test("ops_runtime cannot overwrite the ciphertext or the mask of an application") {
-                denied { runtime.update("UPDATE platform.tenant_applications SET contact_ciphertext = NULL") }
-                denied { runtime.update("UPDATE platform.tenant_applications SET contact_mask = NULL") }
-            }
-
             test("ops_runtime reads the domain of the contact of a request") {
                 val id = api.submit()
 
@@ -123,13 +113,6 @@ class OpsAccessBoundaryTest :
                 }.message shouldContain "can only be erased"
                 denied { runtime.update("DELETE FROM platform.tenant_requests") }
                 runtime.update("UPDATE platform.tenant_requests SET contact_ciphertext = NULL, contact_domain = NULL WHERE id = ?", id)
-            }
-
-            test("ops_runtime cannot read, erase or overwrite the address of a new admin of the old table") {
-                denied { runtime.queryForList("SELECT * FROM platform.admin_reinvites") }
-                denied { runtime.queryForList("SELECT contact_ciphertext FROM platform.admin_reinvites") }
-                denied { runtime.update("DELETE FROM platform.admin_reinvites") }
-                denied { runtime.update("UPDATE platform.admin_reinvites SET contact_ciphertext = NULL") }
             }
 
             test("the answer to a re-invite request carries only its id, whatever the tenant knows of the address") {

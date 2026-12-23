@@ -108,7 +108,7 @@ internal class Reinvite(
     override val kind get() = RequestKind.REINVITE
 }
 
-/** Whether an approval added a row, and whether the request now applies. */
+/** Whether an approval added or renewed its row, and whether the request now applies. */
 internal enum class ApprovalOutcome(
     val added: Boolean,
     val applies: Boolean,
@@ -160,49 +160,34 @@ internal class TenantRequest(
     val kind get() = payload.kind
 
     /**
-     * A request that holds [required] approvals with this one applies, and the caller applies it in the same transaction. A repeated
-     * approval is refused unless the request already holds enough.
+     * A request that holds [required] approvals with this one applies, and the caller applies it in the same transaction. Only an
+     * approval for which [counts] holds is one of them, so the caller can void the approvals of an operator who left or was
+     * re-enrolled. An operator whose earlier approval went void approves again, and the new approval takes the place of the old one,
+     * last. A repeated approval is refused unless the request already holds enough.
      */
     fun approve(
         operator: String,
         required: Int,
         now: Instant,
+        counts: (Approval) -> Boolean,
     ): ApprovalOutcome {
         require(required >= 1) { "A request needs at least one approval" }
         ensureDecidable(operator, "approve")
         val name = operator.lowercase()
-        val repeated = approved.any { it.operator == name }
-        if (repeated && approved.size < required) throw ForbiddenRequestChange("$operator already approved request $id")
-        if (!repeated) approved += Approval(name, now)
-        if (approved.size < required) return ApprovalOutcome.ADDED
+        val earlier = approved.find { it.operator == name }
+        val repeated = earlier != null && counts(earlier)
+        if (!repeated) {
+            approved.remove(earlier)
+            approved += Approval(name, now)
+        }
+        val counted = counted { it.operator == name || counts(it) }
+        if (repeated && counted < required) throw ForbiddenRequestChange("$operator already approved request $id")
+        if (counted < required) return ApprovalOutcome.ADDED
         decide(RequestStatus.APPROVED, operator, now)
         return if (repeated) ApprovalOutcome.REPEAT_APPLIES else ApprovalOutcome.ADDED_AND_APPLIES
     }
 
-    /** The bootstrap of `ops` creates the service tenant while no operator can log in to approve anything yet. */
-    fun approveAsBootstrap(
-        operator: String,
-        now: Instant,
-    ) {
-        ensurePending()
-        if ((payload as? Creation)?.subdomain?.value != Subdomain.serviceTenant().value) {
-            throw ForbiddenRequestChange("Only the request of the service tenant goes without approvals")
-        }
-        decide(RequestStatus.APPROVED, operator, now)
-    }
-
-    /** The break-glass of the CLI: operators who cannot log in to `ops` cannot approve the re-invite that lets them back in. */
-    fun approveAsBreakGlass(
-        operator: String,
-        tenant: Tenant,
-        now: Instant,
-    ) {
-        ensurePending()
-        if (kind != RequestKind.REINVITE || tenant.id != tenantId || !tenant.service) {
-            throw ForbiddenRequestChange("Only a re-invite to the service tenant goes without approvals")
-        }
-        decide(RequestStatus.APPROVED, operator, now)
-    }
+    fun counted(counts: (Approval) -> Boolean): Int = approved.count(counts)
 
     fun reject(
         operator: String,

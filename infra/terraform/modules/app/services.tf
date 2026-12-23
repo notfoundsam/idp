@@ -21,7 +21,6 @@ locals {
         retries     = 3
         startPeriod = 60
       } : null
-      dependsOn = name == "ops" ? [{ containerName = "idp-metadata", condition = "SUCCESS" }] : null
       # The graceful shutdown of the services stays below it, which their tests read from here.
       stopTimeout = contains(local.services, name) ? 60 : null
       logConfiguration = {
@@ -31,26 +30,6 @@ locals {
           awslogs-region        = data.aws_region.current.region
           awslogs-stream-prefix = name
         }
-      }
-    }
-  }
-
-  # ECS hands the metadata over as a variable, and ops reads a file, so a container of the same image writes it first.
-  idp_metadata_container = {
-    name                   = "idp-metadata"
-    image                  = "${var.repository_urls["ops"]}:${var.release}"
-    essential              = false
-    entryPoint             = ["sh", "-c"]
-    command                = ["printf '%s\\n' \"$IDP_METADATA\" > ${local.metadata_file}"]
-    readonlyRootFilesystem = true
-    mountPoints            = [{ sourceVolume = "run", containerPath = local.run_dir }]
-    secrets                = [{ name = "IDP_METADATA", valueFrom = aws_secretsmanager_secret.idp_metadata.arn }]
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        awslogs-group         = aws_cloudwatch_log_group.this["ops"].name
-        awslogs-region        = data.aws_region.current.region
-        awslogs-stream-prefix = "idp-metadata"
       }
     }
   }
@@ -79,10 +58,7 @@ resource "aws_ecs_task_definition" "this" {
     name = "run"
   }
 
-  container_definitions = jsonencode(concat(
-    each.key == "ops" ? [local.idp_metadata_container] : [],
-    [{ for key, value in local.containers[each.key] : key => value if value != null }],
-  ))
+  container_definitions = jsonencode([{ for key, value in local.containers[each.key] : key => value if value != null }])
 
   lifecycle {
     precondition {

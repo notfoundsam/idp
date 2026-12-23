@@ -21,9 +21,6 @@ private const val SUCCESS = 0
 private const val REFUSED = 1
 private const val NOT_LOCAL = 2
 
-/** A deployed profile beside the local one still keeps it out. */
-private const val LOCAL_ONLY = "local & !prod & !staging"
-
 /**
  * The second operator of local scripts, who has no browser to log in to `ops` with: it approves every pending request as
  * `local-seed-approver`, like [LocalSeed] does, oldest first within each batch the capped list returns. It rejects a request it may not
@@ -50,7 +47,7 @@ class LocalApprover(
 
     private fun approve(request: TenantRequestView): Boolean =
         try {
-            tenancy.approveRequest(request.id, LOCAL_APPROVER, LOCAL_REQUIRED_APPROVALS)
+            tenancy.approveRequest(request.id, LOCAL_APPROVER, LOCAL_REQUIRED_APPROVALS, counts = EVERY_APPROVAL_COUNTS)
             out.println("approved ${request.kind} ${request.id}")
             true
         } catch (failure: RuntimeException) {

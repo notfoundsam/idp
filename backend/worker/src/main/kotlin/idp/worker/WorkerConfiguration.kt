@@ -1,11 +1,14 @@
 package idp.worker
 
 import idp.audit.application.AuditService
+import idp.audit.application.OperatorAuditService
 import idp.authentication.application.AuthenticationService
 import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.TotpService
+import idp.operators.application.OperatorsService
+import idp.operators.application.OpsHost
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.crypto.KeyHierarchy
@@ -28,7 +31,7 @@ import idp.worker.handlers.EmailChangeMailHandler
 import idp.worker.handlers.EmailChangedMailHandler
 import idp.worker.handlers.ErasureJournalHandler
 import idp.worker.handlers.InvitationMailHandler
-import idp.worker.handlers.OpsServiceProviderHandler
+import idp.worker.handlers.OperatorEnrolmentMailHandler
 import idp.worker.handlers.PasswordResetMailHandler
 import idp.worker.handlers.ReinviteAdminHandler
 import idp.worker.handlers.TenantSuspendedHandler
@@ -187,6 +190,18 @@ class WorkerConfiguration {
         mail: MailDispatcher,
     ) = EmailChangedMailHandler(identity, tenancy, mail)
 
+    /** Only [OperatorsService.issueEnrolment] runs here. It records nothing, so the log needs no grant of `worker_runtime`. */
+    @Bean
+    fun operatorsService(platform: PlatformTransaction) = OperatorsService(platform, OperatorAuditService(platform))
+
+    @Bean
+    fun operatorEnrolmentMailHandler(
+        operators: OperatorsService,
+        platform: PlatformTransaction,
+        mail: MailDispatcher,
+        @Value("\${idp.tenants.base-domain}") baseDomain: String,
+    ) = OperatorEnrolmentMailHandler(operators, platform, mail, OpsHost.of(baseDomain))
+
     @Bean
     fun reinviteAdminHandler(
         tenancy: TenancyService,
@@ -194,14 +209,6 @@ class WorkerConfiguration {
         authentication: AuthenticationService,
         transaction: TenantTransaction,
     ) = ReinviteAdminHandler(tenancy, identity, authentication, transaction)
-
-    @Bean
-    fun opsServiceProviderHandler(
-        federation: FederationService,
-        authentication: AuthenticationService,
-        identity: IdentityService,
-        @Value("\${idp.tenants.base-domain}") baseDomain: String,
-    ) = OpsServiceProviderHandler(federation, authentication, identity, baseDomain)
 
     @Bean
     fun erasureJournal(

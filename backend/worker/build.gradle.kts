@@ -16,6 +16,7 @@ dependencies {
     implementation(project(":modules:authentication"))
     implementation(project(":modules:federation"))
     implementation(project(":modules:audit"))
+    implementation(project(":modules:operators"))
     runtimeOnly(libs.postgresql)
 
     testImplementation(testFixtures(project(":shared-kernel")))

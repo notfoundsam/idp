@@ -14,6 +14,8 @@ data class AuditTarget(
         const val SERVICE_PROVIDER = "service_provider"
         const val SIGNING_KEY = "signing_key"
         const val TENANT_REQUEST = "tenant_request"
+        const val OPERATOR = "operator"
+        const val OPERATOR_CHANGE = "operator_change"
 
         fun user(id: UUID) = AuditTarget(USER, id)
 
@@ -28,6 +30,10 @@ data class AuditTarget(
             id: UUID,
             tenantId: UUID?,
         ) = AuditTarget(TENANT_REQUEST, id, tenantId)
+
+        fun operator(id: UUID) = AuditTarget(OPERATOR, id)
+
+        fun operatorChange(id: UUID) = AuditTarget(OPERATOR_CHANGE, id)
     }
 }
 

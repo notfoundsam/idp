@@ -119,10 +119,6 @@ class SubdomainTest :
             }
         }
 
-        test("only the service tenant takes a reserved name") {
-            Subdomain.serviceTenant().value shouldBe "ops-sso"
-        }
-
         test("the host is the subdomain under the base domain") {
             Subdomain.chosen("acme").host("idp.test") shouldBe "acme.idp.test"
         }

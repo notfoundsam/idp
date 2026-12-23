@@ -55,6 +55,17 @@ describe('requests', () => {
     expect(header(nth(sent, 0), 'X-CSRF-Token')).toBeNull()
   })
 
+  test('a call that meets no session tells the listener before it fails, and other refusals do not', async () => {
+    let unauthorized = 0
+    let status = 401
+    const { client } = recording(() => new Response(null, { status }), { onUnauthorized: () => unauthorized++ })
+    await expect(client.getFlow(flow.id)).rejects.toEqual(new ApiError(401, null))
+    expect(unauthorized).toBe(1)
+    status = 403
+    await expect(client.getFlow(flow.id)).rejects.toEqual(new ApiError(403, null))
+    expect(unauthorized).toBe(1)
+  })
+
   test('a step sends its answer as JSON to the path of the flow', async () => {
     const { client, sent } = recording(() => json(flow))
     await client.submitTotp(flow.id, '123456')

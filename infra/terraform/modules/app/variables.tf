@@ -3,6 +3,16 @@ variable "name" {
   type        = string
 }
 
+variable "environment" {
+  description = "Name of the environment, such as staging, which ops shows in its banner as OPS_ENVIRONMENT_LABEL."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.environment))
+    error_message = "Lowercase letters, digits and hyphens, starting with a letter."
+  }
+}
+
 variable "profile" {
   description = "Spring profile of every task: prod, or staging, which also lets a load test set THROTTLE_ENABLED=false."
   type        = string
@@ -245,7 +255,7 @@ variable "ops_client_cidrs" {
 }
 
 variable "ops_required_approvals" {
-  description = "Distinct operators who approve a tenant request before ops applies it, OPS_REQUIRED_APPROVALS of ops and the CLI."
+  description = "Distinct operators who approve a tenant request or an operator change before ops applies it, and below which plus one the break-glass of the CLI acts, OPS_REQUIRED_APPROVALS of ops and the CLI."
   type        = number
   default     = 1
 

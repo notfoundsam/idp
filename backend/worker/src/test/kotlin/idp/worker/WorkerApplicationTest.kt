@@ -48,7 +48,10 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.security.cert.X509Certificate
 import java.time.Duration
+import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
+
+private val ALL: (String, Instant) -> Boolean = { _, _ -> true }
 
 private fun creation() = TenantCreation("Acme", null, null, "admin@acme.example", Entitlements(Plan.FREE))
 
@@ -185,7 +188,7 @@ class WorkerApplicationTest :
             val request = operator.submitCreation(creation(), Actor.Operator("alice"), RequestChannel.API)
 
             runApplication<WorkerApplication>(*arguments).use { context ->
-                operator.approveRequest(request, Actor.Operator("bob"), 1)
+                operator.approveRequest(request, Actor.Operator("bob"), 1, counts = ALL)
                 val tenant =
                     operator
                         .request(request)
@@ -212,7 +215,7 @@ class WorkerApplicationTest :
                     "--spring.mail.properties.mail.smtp.starttls.enable=false",
                     "--spring.mail.properties.mail.smtp.starttls.required=false",
                 ).use {
-                    operator.approveRequest(request, Actor.Operator("bob"), 1)
+                    operator.approveRequest(request, Actor.Operator("bob"), 1, counts = ALL)
 
                     eventually(30.seconds) {
                         mailpit

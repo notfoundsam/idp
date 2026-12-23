@@ -1,23 +1,45 @@
 package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.command.AddPasskeyHandler
+import idp.audience.operator.application.command.ApproveOperatorChangeHandler
 import idp.audience.operator.application.command.ApproveRequestHandler
-import idp.audience.operator.application.command.BootstrapServiceTenantHandler
+import idp.audience.operator.application.command.BeginOperatorEnrolmentHandler
+import idp.audience.operator.application.command.BeginOperatorLoginHandler
+import idp.audience.operator.application.command.BeginPasskeyAdditionHandler
+import idp.audience.operator.application.command.BreakGlassAddOperatorHandler
+import idp.audience.operator.application.command.BreakGlassReenrolOperatorHandler
 import idp.audience.operator.application.command.CancelOffboardingHandler
+import idp.audience.operator.application.command.CancelOperatorChangeHandler
 import idp.audience.operator.application.command.CancelRequestHandler
+import idp.audience.operator.application.command.FinishOperatorEnrolmentHandler
+import idp.audience.operator.application.command.FinishOperatorLoginHandler
 import idp.audience.operator.application.command.OffboardTenantHandler
-import idp.audience.operator.application.command.ReinviteServiceTenantAdminHandler
+import idp.audience.operator.application.command.RejectOperatorChangeHandler
 import idp.audience.operator.application.command.RejectRequestHandler
+import idp.audience.operator.application.command.RemovePasskeyHandler
 import idp.audience.operator.application.command.RequestAdminReinviteHandler
 import idp.audience.operator.application.command.RequestEntitlementsHandler
 import idp.audience.operator.application.command.ResumeTenantHandler
+import idp.audience.operator.application.command.SubmitOperatorChangeHandler
 import idp.audience.operator.application.command.SubmitTenantRequestHandler
 import idp.audience.operator.application.command.SuspendTenantHandler
+import idp.audience.operator.application.query.GetOperatorChangeHandler
 import idp.audience.operator.application.query.GetRequestHandler
 import idp.audience.operator.application.query.GetTenantHandler
+import idp.audience.operator.application.query.ListOperatorChangesHandler
+import idp.audience.operator.application.query.ListOperatorsHandler
+import idp.audience.operator.application.query.ListPasskeysHandler
 import idp.audience.operator.application.query.ListRequestsHandler
+import idp.audience.operator.web.EnvironmentOpsController
+import idp.audience.operator.web.OperatorOpsController
+import idp.audience.operator.web.OperatorSessions
 import idp.audience.operator.web.RequestOpsController
+import idp.audience.operator.web.SessionOpsController
 import idp.audience.operator.web.TenantOpsController
+import idp.operators.application.OperatorChangesService
+import idp.operators.application.OperatorsService
+import idp.ops.web.LOCAL
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -29,8 +51,13 @@ import idp.sharedkernel.security.SecurityConfig
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.tenancy.application.TenancyService
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.env.Environment
+import org.springframework.core.env.Profiles
+import java.time.Clock
 import java.time.Duration
 
 @Configuration(proxyBeanMethods = false)
@@ -58,62 +85,182 @@ class OperatorConfiguration(
         @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
         @Value("\${idp.tenants.base-domain}") baseDomain: String,
         @Value("\${idp.tenants.offboarding-grace}") offboardingGrace: Duration,
+        clock: Clock,
     ) = TenancyService(
         platform,
         audit,
-        OutboxPublisher(),
+        OutboxPublisher(clock),
         FieldCipher.platform(kms, platformKekUri),
         baseDomain,
-        offboardingGrace = offboardingGrace,
+        clock,
+        offboardingGrace,
     )
+
+    /** Tests move it to reach the end of a challenge or a session. */
+    @Bean
+    @ConditionalOnMissingBean
+    fun clock(): Clock = Clock.systemUTC()
+
+    @Bean
+    fun operatorsService(
+        platform: PlatformTransaction,
+        audit: AuditLog,
+        clock: Clock,
+    ) = OperatorsService(platform, audit, clock)
+
+    @Bean
+    fun operatorChangesService(
+        platform: PlatformTransaction,
+        audit: AuditLog,
+        clock: Clock,
+    ) = OperatorChangesService(platform, audit, OutboxPublisher(clock), clock)
 
     @Bean
     fun operatorSecurityConfig(): SecurityConfig = OperatorSecurityConfig
 
     @Bean
-    fun suspendTenantHandler(tenancy: TenancyService) = SuspendTenantHandler(tenancy)
+    fun beginOperatorLoginHandler(operators: OperatorsService) = BeginOperatorLoginHandler(operators)
 
     @Bean
-    fun resumeTenantHandler(tenancy: TenancyService) = ResumeTenantHandler(tenancy)
+    fun finishOperatorLoginHandler(operators: OperatorsService) = FinishOperatorLoginHandler(operators)
 
     @Bean
-    fun offboardTenantHandler(tenancy: TenancyService) = OffboardTenantHandler(tenancy)
+    fun beginOperatorEnrolmentHandler(operators: OperatorsService) = BeginOperatorEnrolmentHandler(operators)
 
     @Bean
-    fun cancelOffboardingHandler(tenancy: TenancyService) = CancelOffboardingHandler(tenancy)
+    fun finishOperatorEnrolmentHandler(operators: OperatorsService) = FinishOperatorEnrolmentHandler(operators)
 
     @Bean
-    fun bootstrapServiceTenantHandler(tenancy: TenancyService) = BootstrapServiceTenantHandler(tenancy)
+    fun suspendTenantHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = SuspendTenantHandler(tenancy, operators)
 
     @Bean
-    fun reinviteServiceTenantAdminHandler(tenancy: TenancyService) = ReinviteServiceTenantAdminHandler(tenancy)
+    fun resumeTenantHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = ResumeTenantHandler(tenancy, operators)
+
+    @Bean
+    fun offboardTenantHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = OffboardTenantHandler(tenancy, operators)
+
+    @Bean
+    fun cancelOffboardingHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = CancelOffboardingHandler(tenancy, operators)
 
     @Bean
     fun getTenantHandler(tenancy: TenancyService) = GetTenantHandler(tenancy)
 
     @Bean
-    fun submitTenantRequestHandler(tenancy: TenancyService) = SubmitTenantRequestHandler(tenancy)
+    fun submitTenantRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = SubmitTenantRequestHandler(tenancy, operators)
 
     @Bean
-    fun requestEntitlementsHandler(tenancy: TenancyService) = RequestEntitlementsHandler(tenancy)
+    fun requestEntitlementsHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = RequestEntitlementsHandler(tenancy, operators)
 
     @Bean
-    fun requestAdminReinviteHandler(tenancy: TenancyService) = RequestAdminReinviteHandler(tenancy)
+    fun requestAdminReinviteHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = RequestAdminReinviteHandler(tenancy, operators)
 
     @Bean
-    fun approveRequestHandler(tenancy: TenancyService) = ApproveRequestHandler(tenancy, requiredApprovals)
+    fun approveRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = ApproveRequestHandler(tenancy, operators, requiredApprovals)
 
     @Bean
-    fun rejectRequestHandler(tenancy: TenancyService) = RejectRequestHandler(tenancy)
+    fun rejectRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = RejectRequestHandler(tenancy, operators)
 
     @Bean
-    fun cancelRequestHandler(tenancy: TenancyService) = CancelRequestHandler(tenancy)
+    fun cancelRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = CancelRequestHandler(tenancy, operators)
 
     @Bean
-    fun getRequestHandler(tenancy: TenancyService) = GetRequestHandler(tenancy, requiredApprovals)
+    fun getRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = GetRequestHandler(tenancy, operators, requiredApprovals)
 
     @Bean
-    fun listRequestsHandler(tenancy: TenancyService) = ListRequestsHandler(tenancy, requiredApprovals)
+    fun listRequestsHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = ListRequestsHandler(tenancy, operators, requiredApprovals)
+
+    @Bean
+    fun listOperatorsHandler(operators: OperatorsService) = ListOperatorsHandler(operators)
+
+    @Bean
+    fun listOperatorChangesHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = ListOperatorChangesHandler(changes, operators, requiredApprovals)
+
+    @Bean
+    fun getOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = GetOperatorChangeHandler(changes, operators, requiredApprovals)
+
+    @Bean
+    fun submitOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = SubmitOperatorChangeHandler(changes, operators)
+
+    @Bean
+    fun approveOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = ApproveOperatorChangeHandler(changes, operators, requiredApprovals)
+
+    @Bean
+    fun rejectOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = RejectOperatorChangeHandler(changes, operators)
+
+    @Bean
+    fun cancelOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = CancelOperatorChangeHandler(changes, operators)
+
+    @Bean
+    fun breakGlassAddOperatorHandler(changes: OperatorChangesService) = BreakGlassAddOperatorHandler(changes, requiredApprovals)
+
+    @Bean
+    fun breakGlassReenrolOperatorHandler(changes: OperatorChangesService) = BreakGlassReenrolOperatorHandler(changes, requiredApprovals)
+
+    @Bean
+    fun listPasskeysHandler(operators: OperatorsService) = ListPasskeysHandler(operators)
+
+    @Bean
+    fun beginPasskeyAdditionHandler(operators: OperatorsService) = BeginPasskeyAdditionHandler(operators)
+
+    @Bean
+    fun addPasskeyHandler(operators: OperatorsService) = AddPasskeyHandler(operators)
+
+    @Bean
+    fun removePasskeyHandler(operators: OperatorsService) = RemovePasskeyHandler(operators)
 
     @Bean
     fun requestOpsController(
@@ -126,4 +273,31 @@ class OperatorConfiguration(
         commands: CommandBus,
         queries: QueryBus,
     ) = TenantOpsController(commands, queries)
+
+    @Bean
+    @ConditionalOnWebApplication
+    fun sessionOpsController(
+        commands: CommandBus,
+        sessions: OperatorSessions,
+    ) = SessionOpsController(commands, sessions)
+
+    @Bean
+    @ConditionalOnWebApplication
+    fun operatorOpsController(
+        commands: CommandBus,
+        queries: QueryBus,
+        sessions: OperatorSessions,
+    ) = OperatorOpsController(commands, queries, sessions)
+
+    /** Only the service shows a banner, so the CLI starts without the label. */
+    @Bean
+    @ConditionalOnWebApplication
+    fun environmentOpsController(
+        @Value("\${idp.ops.environment-label}") label: String,
+        environment: Environment,
+    ): EnvironmentOpsController {
+        val local = environment.acceptsProfiles(Profiles.of(LOCAL))
+        check(label.isNotBlank() || local) { "OPS_ENVIRONMENT_LABEL must name the environment outside the $LOCAL profile" }
+        return EnvironmentOpsController(label.ifBlank { LOCAL })
+    }
 }

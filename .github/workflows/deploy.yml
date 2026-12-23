@@ -116,9 +116,15 @@ jobs:
       - name: Images of infra
         run: node infra/deploy/images.mjs --config "$RUNNER_TEMP/release-config.json" --set infra
 
+      # ops serves its pages from its jar, so they are built before the jars, and Gradle refuses an ops.jar without them.
+      - name: Pages of ops
+        if: steps.plan.outputs.backend == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: make ops-web APP_VERSION="$VERSION"
       - name: Jars
         if: steps.plan.outputs.backend == 'true'
-        run: ./gradlew bootJar
+        run: ./gradlew bootJar -PrequireOpsWeb
         working-directory: backend
       - name: Images of the backend
         if: steps.plan.outputs.backend == 'true'

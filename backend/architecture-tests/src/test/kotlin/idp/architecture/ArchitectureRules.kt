@@ -23,7 +23,7 @@ import idp.sharedkernel.security.SecurityConfig
 
 /** Every rule takes the root package, so the same rule runs on the code and on its fixture. */
 object ArchitectureRules {
-    val contexts = listOf("tenancy", "identity", "authentication", "federation", "audit")
+    val contexts = listOf("tenancy", "identity", "authentication", "federation", "audit", "operators")
     val audiences = listOf("login", "account", "admin", "operator")
 
     val contextGraph =
@@ -31,6 +31,7 @@ object ArchitectureRules {
             "tenancy" to emptySet(),
             "identity" to emptySet(),
             "audit" to emptySet(),
+            "operators" to emptySet(),
             "authentication" to setOf("identity"),
             "federation" to setOf("authentication", "identity"),
         )
@@ -47,6 +48,11 @@ object ArchitectureRules {
             "TenantRequests" to listOf("tenancy"),
             "TenantRequestApprovals" to listOf("tenancy"),
             "OperatorAudit" to listOf("audit"),
+            "Operators" to listOf("operators"),
+            "OperatorPasskeys" to listOf("operators"),
+            "OperatorEnrolments" to listOf("operators"),
+            "OperatorChanges" to listOf("operators"),
+            "OperatorChangeApprovals" to listOf("operators"),
             "AuditEntries" to listOf("audit"),
             "TenantKeys" to listOf("sharedkernel"),
             "UserKeys" to listOf("sharedkernel"),
@@ -98,6 +104,10 @@ object ArchitectureRules {
             "audience.login.application.command.recovery.ConfirmPasswordReset",
             "audience.login.application.command.recovery.ConfirmEmailChange",
             "audience.account.application.command.Logout",
+            "audience.operator.application.command.BeginOperatorLogin",
+            "audience.operator.application.command.FinishOperatorLogin",
+            "audience.operator.application.command.BeginOperatorEnrolment",
+            "audience.operator.application.command.FinishOperatorEnrolment",
         )
 
     /** Names below the root package of the commands of `admin` and `account` that take an old login, and why. */

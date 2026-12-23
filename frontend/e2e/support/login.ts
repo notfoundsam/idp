@@ -13,7 +13,7 @@ export const SP_WHOAMI = `https://${host('sp')}/simplesaml/whoami.php`
 export const ALICE = { login: 'alice@acme.test', password: 'local-fixture-password-acme', totp: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' }
 export const BOB = { login: 'bob@acme.test', password: 'local-fixture-password-acme', totp: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' }
 
-/** Invited anew by `dev-tools/e2e-invitation.sh` before every run, like the users of `ops-sso`, so they start without factors. */
+/** Invited anew by `dev-tools/e2e-invitation.sh` before every run, so they start without factors. */
 export const INVITEE = 'invitee@acme.test'
 export const PASSKEY_USER = 'passkey@acme.test'
 export const ACCOUNT_USER = 'account@acme.test'

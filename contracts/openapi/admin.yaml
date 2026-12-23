@@ -364,8 +364,7 @@ paths:
           $ref: "#/components/responses/TooLarge"
         "422":
           description: >-
-            A timeout is out of bounds. The idle one is from 300 to 3600 seconds, the absolute one from the idle one to 86400 seconds.
-            Or the policy drops passkeys of the service tenant, which the platform requires there
+            A timeout is out of bounds. The idle one is from 300 to 3600 seconds, the absolute one from the idle one to 86400 seconds
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "428":
@@ -377,7 +376,7 @@ paths:
       operationId: resetPolicy
       summary: >-
         Replace the policy read with the `ETag` sent back in `If-Match` with the defaults of a new tenant, on every plan. A policy saved
-        meanwhile by someone else gets 412. The service tenant keeps the passkeys the platform requires there
+        meanwhile by someone else gets 412
       parameters:
         - name: If-Match
           in: header
@@ -516,8 +515,6 @@ paths:
           $ref: "#/components/responses/Refused"
         "404":
           $ref: "#/components/responses/ServiceProviderNotFound"
-        "422":
-          $ref: "#/components/responses/ServiceProviderManaged"
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
@@ -560,8 +557,6 @@ paths:
           description: The settings changed since the client read them, or `If-Match` names no version of them
         "413":
           $ref: "#/components/responses/TooLarge"
-        "422":
-          $ref: "#/components/responses/ServiceProviderManaged"
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "428":
@@ -819,8 +814,6 @@ components:
       description: The tenant has no such user
     ServiceProviderNotFound:
       description: The tenant has no such Service Provider
-    ServiceProviderManaged:
-      description: The platform manages this Service Provider, such as `ops` at the service tenant, so no admin changes it
     LastAdmin:
       description: The user is the last admin who can act, so the tenant would be left without one
     UserLimit:

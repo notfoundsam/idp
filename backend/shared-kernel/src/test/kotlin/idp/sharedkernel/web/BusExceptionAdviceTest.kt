@@ -1,12 +1,24 @@
 package idp.sharedkernel.web
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import idp.sharedkernel.security.FeatureRequiredException
 import idp.sharedkernel.security.ReauthenticationRequiredException
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.UserLimitReached
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeSameInstanceAs
+import org.jooq.exception.DataAccessException
+import org.slf4j.LoggerFactory
+import org.springframework.dao.CannotAcquireLockException
 import org.springframework.http.HttpStatus
+import java.sql.SQLException
+
+private const val DETAIL = "alice@example.test"
 
 class BusExceptionAdviceTest :
     FunSpec({
@@ -31,5 +43,33 @@ class BusExceptionAdviceTest :
 
             response.statusCode shouldBe HttpStatus.FORBIDDEN
             response.body shouldBe mapOf("error" to "reauthentication_required")
+        }
+
+        test("a transaction Postgres rolled back for a deadlock or a serialization failure is 409, logged with its state alone") {
+            val deadlock = DataAccessException("deadlock", SQLException("deadlock of $DETAIL", "40P01"))
+            val serialization = CannotAcquireLockException("serialization", SQLException("could not serialize $DETAIL", "40001"))
+            val logger = LoggerFactory.getLogger(BusExceptionAdvice::class.java) as Logger
+            val appender = ListAppender<ILoggingEvent>().also { it.start() }
+            logger.addAppender(appender)
+
+            try {
+                advice.rolledBack(deadlock).statusCode shouldBe HttpStatus.CONFLICT
+                advice.rolledBack(serialization).statusCode shouldBe HttpStatus.CONFLICT
+            } finally {
+                logger.detachAppender(appender)
+            }
+
+            appender.list.map { it.level } shouldBe List(2) { Level.WARN }
+            appender.list.map { it.formattedMessage } shouldBe
+                listOf("event=transaction_rolled_back state=40P01", "event=transaction_rolled_back state=40001")
+            appender.list.forEach { it.throwableProxy shouldBe null }
+        }
+
+        test("any other failure of the database goes on unchanged") {
+            val failure = DataAccessException("denied", SQLException("permission denied", "42501"))
+
+            shouldThrow<DataAccessException> { advice.rolledBack(failure) } shouldBeSameInstanceAs failure
+            val bare = DataAccessException("no state")
+            shouldThrow<DataAccessException> { advice.rolledBack(bare) } shouldBeSameInstanceAs bare
         }
     })

@@ -8,8 +8,9 @@ import org.springframework.core.Ordered
 import org.springframework.web.filter.OncePerRequestFilter
 
 /**
- * `ops` answers on its own host only. The session cookie and the ACS belong to it, so a login through any other name of the same
- * service, such as the address of the load balancer, would start a session the browser never sends back where it should.
+ * `ops` answers on its own host only. The session cookie belongs to it, and so does every operator passkey, whose relying party is the
+ * host a request came to: through any other name of the same service, such as the address of the load balancer, a passkey would be
+ * offered for the wrong party or a session started that the browser never sends back where it should.
  */
 class OpsHostFilter(
     private val host: String,

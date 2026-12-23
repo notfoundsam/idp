@@ -14,6 +14,7 @@ enum class MailTemplate(
     PASSWORD_RESET("password-reset", "Reset your {{tenant}} password"),
     EMAIL_CHANGE_CONFIRMATION("email-change-confirmation", "Confirm your new {{tenant}} email"),
     EMAIL_CHANGED("email-changed", "Your {{tenant}} email was changed"),
+    OPERATOR_ENROLMENT("operator-enrolment", "Enrol your passkey for {{host}}"),
 }
 
 class RenderedMail(

@@ -105,8 +105,8 @@ internal class TenantRequests {
     ): List<TenantRequest> = select(dsl, status?.let { TENANT_REQUESTS.STATUS.eq(it.name) } ?: DSL.noCondition())
 
     /**
-     * Stores the request's newest approval. The version moves first, so of two operators approving at once the second fails before
-     * its approval is stored.
+     * Stores the request's newest approval, in place of a void earlier one by the same operator. The version moves first, so of two
+     * operators approving at once the second fails before its approval is stored.
      */
     fun addApproval(
         dsl: DSLContext,
@@ -118,6 +118,9 @@ internal class TenantRequests {
             .insertInto(TENANT_REQUEST_APPROVALS)
             .set(TENANT_REQUEST_APPROVALS.REQUEST_ID, request.id)
             .set(TENANT_REQUEST_APPROVALS.OPERATOR, approval.operator)
+            .set(TENANT_REQUEST_APPROVALS.APPROVED_AT, approval.approvedAt.atOffset(ZoneOffset.UTC))
+            .onConflict(TENANT_REQUEST_APPROVALS.REQUEST_ID, TENANT_REQUEST_APPROVALS.OPERATOR)
+            .doUpdate()
             .set(TENANT_REQUEST_APPROVALS.APPROVED_AT, approval.approvedAt.atOffset(ZoneOffset.UTC))
             .execute()
         return version

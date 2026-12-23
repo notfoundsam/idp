@@ -134,12 +134,19 @@ class DatabaseRolesTest :
             }
         }
 
+        test("a tenant role reaches no table of operators") {
+            Fixture().run {
+                listOf("operators", "operator_passkeys", "operator_enrolments", "operator_changes", "operator_change_approvals")
+                    .forEach { table -> denied { database.role("app_runtime").asRole(tenant.name, "SELECT * FROM platform.$table") } }
+            }
+        }
+
         test("app_runtime reads tenants but not applications") {
             Fixture().run {
                 val app = database.role("app_runtime")
                 app.query("SELECT count(*) FROM platform.tenants") shouldBe "1"
                 app.query("SELECT count(*) FROM platform.tenant_domains") shouldBe "0"
-                denied { app.query("SELECT count(*) FROM platform.tenant_applications") }
+                denied { app.query("SELECT count(*) FROM platform.tenant_requests") }
                 denied { app.query("SELECT count(*) FROM platform.operator_audit") }
                 denied { app.query("SELECT count(*) FROM platform.scheduled_locks") }
                 denied { app.update("UPDATE platform.tenants SET name = 'x'") }
@@ -262,6 +269,9 @@ class DatabaseRolesTest :
                     ops.query("SELECT contact_domain FROM platform.tenant_requests WHERE id = '$id'") shouldBe "acme.com"
                     ops.query("SELECT via_cli FROM platform.tenant_requests WHERE id = '$id'") shouldBe "f"
                     ops.query("SELECT operator FROM platform.tenant_request_approvals") shouldBe "bob@ops.test"
+                    ops.update("UPDATE platform.tenant_request_approvals SET approved_at = now() + interval '1 minute'")
+                    ops.query("SELECT count(*) FROM platform.tenant_request_approvals WHERE approved_at > now()") shouldBe "1"
+                    denied { ops.update("UPDATE platform.tenant_request_approvals SET operator = 'mallory'") }
                     denied { ops.query("SELECT contact_ciphertext FROM platform.tenant_requests") }
                     denied { ops.query("SELECT * FROM platform.tenant_requests") }
                 }
@@ -419,7 +429,7 @@ class DatabaseRolesTest :
         test("ops_runtime stays inside platform") {
             Fixture().run {
                 val ops = database.role("ops_runtime")
-                ops.query("SELECT count(*) FROM platform.tenant_applications") shouldBe "0"
+                ops.query("SELECT count(*) FROM platform.tenant_domains") shouldBe "0"
                 ops.update("INSERT INTO platform.operator_audit (actor, action) VALUES ('operator', 'approved')")
                 denied { ops.update("DELETE FROM platform.operator_audit") }
                 denied { ops.query("SELECT count(*) FROM platform.outbox") }

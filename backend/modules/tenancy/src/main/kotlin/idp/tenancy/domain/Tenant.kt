@@ -27,7 +27,6 @@ internal class Tenant(
     previousKekUri: String? = null,
     previousKekDestroyAfter: Instant? = null,
     entitlements: Entitlements = Entitlements.DEFAULT,
-    val service: Boolean = false,
 ) {
     var status = status
         private set
@@ -127,9 +126,7 @@ internal class Tenant(
         entitlements = target
     }
 
-    /** Operators sign in through the service tenant, so it keeps every feature for good. */
     fun ensureEntitlementsChangeable() {
-        if (service) throw ForbiddenTenantChange("The service tenant keeps its plan")
         if (status != ACTIVE && status != SUSPENDED) throw ForbiddenTenantChange("A tenant in $status keeps its plan")
     }
 

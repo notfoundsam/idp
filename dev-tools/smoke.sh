@@ -41,6 +41,12 @@ login_page_has_policy() {
     grep -qi "^content-security-policy: default-src 'none'; script-src 'self';"
 }
 
+ops_pages_have_policy() {
+  local headers
+  headers="$(curl -s -D - -o /dev/null --cacert "$CA" --resolve ops.$IDP_DOMAIN:443:127.0.0.1 https://ops.$IDP_DOMAIN/enrol)"
+  grep -q '^HTTP/[0-9.]* 200' <<<"$headers" && grep -qi "^content-security-policy: default-src 'none'; script-src 'self';" <<<"$headers"
+}
+
 # The cases the CloudFront Function is tested on, against nginx itself.
 spa_routes_on_nginx() {
   docker compose run --rm --no-deps nginx-config node /infra/web/check-nginx.mjs http://nginx
@@ -150,6 +156,7 @@ check "acme.$IDP_DOMAIN reaches app" reaches_spring acme.$IDP_DOMAIN
 check "globex.$IDP_DOMAIN reaches app" reaches_spring globex.$IDP_DOMAIN
 check "unknown tenant refused" unknown_tenant_refused
 check "ops.$IDP_DOMAIN reaches ops" reaches_spring ops.$IDP_DOMAIN
+check "ops serves its pages with their policy" ops_pages_have_policy
 check "unknown path stays on Traefik" expect_status acme.$IDP_DOMAIN /nothing 404
 check "login page with its policy" login_page_has_policy
 check "deep link of the login falls back to the page" expect_status acme.$IDP_DOMAIN /login/any/path 200

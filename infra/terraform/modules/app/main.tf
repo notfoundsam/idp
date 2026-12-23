@@ -6,7 +6,6 @@ locals {
   http_port       = 8080
   management_port = 8081
   run_dir         = "/run/idp"
-  metadata_file   = "${local.run_dir}/idp-metadata.xml"
 
   shared_environment = {
     SPRING_PROFILES_ACTIVE = var.profile
@@ -84,7 +83,7 @@ locals {
       image       = "ops"
       cpu         = 512
       memory      = 1024
-      environment = merge(local.ops_environment, { IDP_METADATA_FILE = local.metadata_file, SERVER_TLS_CERT = var.server_tls.ops.cert_pem })
+      environment = merge(local.ops_environment, { OPS_ENVIRONMENT_LABEL = var.environment, SERVER_TLS_CERT = var.server_tls.ops.cert_pem })
       secrets = merge(var.services.ops.secrets, {
         DB_PASSWORD    = var.database.role_secret_arns["ops_runtime"]
         SERVER_TLS_KEY = var.server_tls.ops.key_secret_arn
@@ -125,10 +124,9 @@ locals {
 
   # A secret with a JSON key is read through the ARN of the whole secret.
   execution_secrets = {
-    for name, task in local.tasks : name => distinct(concat(
-      [for arn in values(task.secrets) : regex("^arn:[^:]+:secretsmanager:[^:]+:[0-9]+:secret:[^:]+", arn)],
-      name == "ops" ? [aws_secretsmanager_secret.idp_metadata.arn] : [],
-    ))
+    for name, task in local.tasks : name => distinct([
+      for arn in values(task.secrets) : regex("^arn:[^:]+:secretsmanager:[^:]+:[0-9]+:secret:[^:]+", arn)
+    ])
   }
 }
 
@@ -139,14 +137,6 @@ resource "aws_cloudwatch_log_group" "this" {
   name                        = "/${var.name}/${each.key}"
   retention_in_days           = var.log_retention_days
   deletion_protection_enabled = true
-}
-
-# Public, but ops trusts the keys in it, so only those who may change IAM can change it. The operator writes it, see
-# infra/terraform/README.md.
-resource "aws_secretsmanager_secret" "idp_metadata" {
-  name                    = "${var.name}/ops/idp-metadata"
-  description             = "SAML metadata of the service tenant ops-sso, which ops trusts"
-  recovery_window_in_days = 7
 }
 
 data "aws_iam_policy_document" "ecs_tasks" {

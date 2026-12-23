@@ -31,6 +31,11 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Plan, feature, limit | Tenant and entitlement requests of the operator API and the CLI | One of the values the contract lists, in upper case | `400`, a usage error of the CLI |
 | Limit override | Tenant and entitlement requests, `--limit <LIMIT>=<value>` of the CLI | A whole number of at least 0 (`TenantRequest`, and a CHECK of the table) | `400` for no number, `422` for a negative one, a usage error of the CLI |
 | Sales contact | `idp.sales-contact` (`SALES_CONTACT`) of `app` | Blank for none, else an `https:` link with a host or a `mailto:` link with an address, schemes in lower case, not trimmed (`salesContactOf`) | `app` does not start |
+| Display name of an operator, label of a passkey | Operator change `ADD`, break-glass of the CLI, enrolment and own passkeys of `ops` | Trimmed, 1 to 80 code points, none a control, format, private-use, unassigned or separator character (`Operator.displayName`, `Operator.label`) | `422`, a refusal of the CLI |
+| Email of an operator | Operator change `ADD`, break-glass of the CLI | Trimmed and lowercased, at most 254 characters, one `@` with no whitespace and no unprintable character (`Operator.email`) | `422`, a refusal of the CLI |
+| Kind of an operator change | `POST /api/operator-changes` | `ADD`, `REENROL` or `REMOVE`, with the display name and email of an `ADD` or the operator of the others (`OperatorChangeIncomplete`) | `400` for another kind, `422` for missing fields |
+| Enrolment token | `POST /api/enrolment/options`, `POST /api/enrolment` | Any string, looked up by its SHA-256, and only while unspent, unexpired and its operator still invited | `422` alike for every case (`EnrolmentNotValid`), recorded as `operator.enrolment_refused` |
+| Reason of a rejected operator change | `POST /api/operator-changes/{id}/reject` | 1 to 500 characters after trimming (`OperatorChange`) | `422` |
 | SAML messages | `/saml/*` | See [limits.md](limits.md) and `AuthnRequestValidator`: one value per parameter, size, age, issuer, signature and ACS of a registered SP | Error page or SAML error at the ACS |
 
 ## Combinations
@@ -44,6 +49,8 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | ACS endpoints of metadata | At least one for HTTP-POST, each index once | `422` |
 | SP settings | NameID format, signed part, algorithm and attributes are independent, every combination of listed values is valid | |
 | MFA of the policy | No field switches it off for `TENANT_ADMIN`, and a body that names one is refused as an unknown field | `400` |
+| Email and display name of an operator | Each unique in lower case among operators not removed and pending additions, checked again when the addition applies (`Operators.add`, the partial unique indexes of `operator_changes`) | `409`, and an addition that went stale before its last approval stays pending |
+| Target of an operator change | One pending change per operator, never a removed one (`operator_changes_pending_target`) | `409`, `422` for a removed operator |
 
 ## Upload of SP metadata
 

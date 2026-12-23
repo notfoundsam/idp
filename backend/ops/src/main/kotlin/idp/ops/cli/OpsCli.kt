@@ -1,11 +1,11 @@
 package idp.ops.cli
 
 import idp.audience.operator.OperatorSecurityConfig
-import idp.audience.operator.application.command.BootstrapServiceTenant
+import idp.audience.operator.application.command.BreakGlassAddOperator
+import idp.audience.operator.application.command.BreakGlassReenrolOperator
 import idp.audience.operator.application.command.CancelOffboarding
 import idp.audience.operator.application.command.CancelRequest
 import idp.audience.operator.application.command.OffboardTenant
-import idp.audience.operator.application.command.ReinviteServiceTenantAdmin
 import idp.audience.operator.application.command.RequestAdminReinvite
 import idp.audience.operator.application.command.RequestEntitlements
 import idp.audience.operator.application.command.ResumeTenant
@@ -13,9 +13,11 @@ import idp.audience.operator.application.command.SubmitTenantRequest
 import idp.audience.operator.application.command.SuspendTenant
 import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.GetTenant
+import idp.audience.operator.application.query.ListOperators
 import idp.audience.operator.application.query.ListRequests
 import idp.audience.operator.application.query.RequestResponse
 import idp.audience.operator.application.query.RequestedEntitlements
+import idp.operators.application.BreakGlassNotNeeded
 import idp.ops.OpsApplication
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
@@ -92,8 +94,8 @@ private val ENTITLEMENT_OPTIONS = "[$OPTION$GRANT ${choices(Feature.entries)}]..
 /**
  * IAM admits whoever starts this container, so it works while the IdP is down.
  * It takes the same way through the bus as the API: Security decides, and handlers audit under the actor proved by IAM.
- * It submits requests and never approves them; the one change it makes alone besides the lifecycle is the break-glass re-invite of an
- * admin of the service tenant.
+ * It submits tenant requests and never approves them. It never submits an operator change: it adds or re-enrols an operator only by
+ * the break-glass, while too few operators can log in to approve one.
  */
 class OpsCli(
     private val commands: CommandBus,
@@ -180,15 +182,23 @@ class OpsCli(
                         "offboardingAfter=${tenant.offboardingAfter} plan=${tenant.plan} grants=${tenant.grants} " +
                         "overrides=${tenant.overrides} features=${tenant.entitlements.features} limits=${tenant.entitlements.limits}"
                 },
-            "bootstrap" to
-                Operation("<company> <contact>") { arguments ->
-                    val (company, contact) = arguments.positional
-                    val bootstrapped = commands.dispatch(BootstrapServiceTenant(company, contact))
-                    "request ${bootstrapped.requestId} tenant ${bootstrapped.tenantId}"
+            "operators" to
+                Operation("", 0..0) {
+                    queries.ask(ListOperators()).joinToString("\n") {
+                        "id=${it.id} name=${it.displayName} email=${it.email} status=${it.status} invitedUntil=${it.invitedUntil} " +
+                            "addedVia=${it.addedVia} createdAt=${it.createdAt}"
+                    }
                 },
-            "reinvite-service-admin" to
-                Operation("<contact>") { arguments ->
-                    "request ${commands.dispatch(ReinviteServiceTenantAdmin(arguments.positional.single()))}"
+            "break-glass-add" to
+                Operation("<display-name> <email>") { arguments ->
+                    val (displayName, email) = arguments.positional
+                    "operator ${commands.dispatch(BreakGlassAddOperator(displayName, email))} invited"
+                },
+            "break-glass-reenrol" to
+                Operation("<operator-id>") { arguments ->
+                    val id = arguments.positional.single()
+                    commands.dispatch(BreakGlassReenrolOperator(idOf(id)))
+                    "operator $id invited again"
                 },
         )
 
@@ -205,6 +215,7 @@ class OpsCli(
         } catch (failure: RuntimeException) {
             if (!failure.isRefusal()) throw failure
             err.println("refused: ${failure.javaClass.simpleName}")
+            if (failure is BreakGlassNotNeeded) err.println(failure.message)
             REFUSED
         }
     }
@@ -257,7 +268,7 @@ class OpsCli(
 
     private fun usage(): Int {
         err.println("usage:")
-        operations.forEach { (name, operation) -> err.println("  $CLI_COMMAND $name ${operation.arguments}") }
+        operations.forEach { (name, operation) -> err.println("  $CLI_COMMAND $name ${operation.arguments}".trimEnd()) }
         err.println("  $CLI_COMMAND $KMS_CHECK")
         return USAGE
     }
