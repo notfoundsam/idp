@@ -287,6 +287,17 @@ variable "ops_approver_grant_cooldown" {
   }
 }
 
+variable "ops_change_delay" {
+  description = "How long after its last approval worker applies an operator change, so the other operators can still veto it, an ISO-8601 duration of days, hours, minutes and seconds such as PT24H, not zero. OPS_CHANGE_DELAY of ops, the CLI and worker."
+  type        = string
+  default     = "PT24H"
+
+  validation {
+    condition     = can(regex("^P([0-9]+D)?(T([0-9]+H)?([0-9]+M)?([0-9]+S)?)?$", var.ops_change_delay)) && can(regex("[1-9]", var.ops_change_delay)) && !endswith(var.ops_change_delay, "T")
+    error_message = "An ISO-8601 duration of whole days, hours, minutes and seconds longer than zero, such as PT24H or P1D."
+  }
+}
+
 variable "ops_operator_email_domains" {
   description = "Domains an operator's email may be in, matched exactly, so a subdomain needs an entry of its own. OPS_OPERATOR_EMAIL_DOMAINS of ops, the CLI and worker."
   type        = list(string)

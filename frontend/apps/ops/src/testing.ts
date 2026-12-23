@@ -164,6 +164,8 @@ export function changeOf(overrides: Partial<OpsOperatorChange> = {}): OpsOperato
     decidedAt: null,
     reason: null,
     createdAt: '2026-12-21T10:00:00Z',
+    effectiveAt: null,
+    failure: null,
     ...overrides,
   }
 }

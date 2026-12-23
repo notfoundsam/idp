@@ -193,12 +193,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List every waiting operator change and the newest 100 decided ones, of one status or of all */
+        /** List every pending or scheduled operator change and the newest 100 others, of one status or of all */
         get: operations["listOperatorChanges"];
         put?: never;
         /**
          * Ask to add an operator, re-enrol one who lost their passkeys, or remove one
-         * @description Nothing changes until the last approval by approvers other than the author and the target. An added or re-enrolled operator then gets an enrolment link by email, valid for 72 hours, so the author never sees it. A re-enrolment or a removal takes the passkeys of the operator and ends its sessions. `GRANT_APPROVER` makes an active operator an approver, within the cap of approvers of `ops`, which counts every approver not removed and the grant that waits, and only once the cooldown since the last grant that applied ran out. `REVOKE_APPROVER` takes the flag and keeps the operator logged in. One change waits per operator, one per email or display name to add, and one `GRANT_APPROVER` at a time.
+         * @description Nothing changes until the last approval by approvers other than the author and the target schedules the change, and `worker` applies it at its `effectiveAt`, `idp.ops.change-delay` later. An added or re-enrolled operator then gets an enrolment link by email, valid for 72 hours, so the author never sees it. A re-enrolment or a removal takes the passkeys of the operator and ends its sessions. `GRANT_APPROVER` makes an active operator an approver, within the cap of approvers of `ops`, which counts every approver not removed and the grant that waits, and only once the cooldown since the last grant took effect ran out. `REVOKE_APPROVER` takes the flag and keeps the operator logged in. One change waits per operator, one per email or display name to add, and one `GRANT_APPROVER` at a time, pending or scheduled.
          */
         post: operations["submitOperatorChange"];
         delete?: never;
@@ -239,7 +239,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a waiting operator change
-         * @description Each approver but the author and the target approves once, as for a tenant request. An approval counts while its operator is an active approver who approved after becoming one. The approval that reaches the number the change needs now applies the change at once; a `GRANT_APPROVER` checks the cap and the cooldown of approvers again. Of two operators approving at the same moment one gets 409 and tries again.
+         * @description Each approver but the author and the target approves once, as for a tenant request. An approval counts while its operator is an active approver who approved after becoming one. The approval that reaches the number the change needs now schedules the change for `idp.ops.change-delay` later, and is refused if the change could not apply now; a `GRANT_APPROVER` checks the cap and the cooldown of approvers again. At its time `worker` checks everything again, approvals included, and the change becomes `APPROVED` or `FAILED`. Of two operators approving at the same moment one gets 409 and tries again.
          */
         post: operations["approveOperatorChange"];
         delete?: never;
@@ -260,8 +260,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reject a waiting operator change
-         * @description Neither the author nor the target rejects. The reason stays in the change and never goes into the journal.
+         * Reject a pending operator change
+         * @description Neither the author nor the target rejects. The reason stays in the change and never goes into the journal. A scheduled change is no longer pending.
          */
         post: operations["rejectOperatorChange"];
         delete?: never;
@@ -281,7 +281,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Withdraw an own waiting operator change */
+        /** Withdraw an own pending operator change */
         post: operations["cancelOperatorChange"];
         delete?: never;
         options?: never;
@@ -711,8 +711,11 @@ export interface components {
         };
         /** @enum {string} */
         OperatorChangeKind: "ADD" | "REENROL" | "REMOVE" | "GRANT_APPROVER" | "REVOKE_APPROVER";
-        /** @enum {string} */
-        OperatorChangeStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /**
+         * @description `SCHEDULED` reached its approvals and waits for its `effectiveAt`. `APPROVED` took effect. `VETOED` was stopped before its time. `FAILED` no longer applied at its time, see `failure`.
+         * @enum {string}
+         */
+        OperatorChangeStatus: "PENDING" | "SCHEDULED" | "APPROVED" | "REJECTED" | "CANCELLED" | "VETOED" | "FAILED";
         OperatorChangeList: {
             changes: components["schemas"]["OperatorChange"][];
         };
@@ -734,7 +737,7 @@ export interface components {
             displayName: string | null;
             /** @description The address an `ADD` asks for, in full */
             email: string | null;
-            /** @description While it waits, only the approvals that count, by operators still active. Once decided, every approval */
+            /** @description While it is pending or scheduled, only the approvals that count, by approvers still active. Once decided, every approval */
             approvals: components["schemas"]["Approval"][];
             /** @description The approvals the change needs now, not when it was decided: the setting of `ops`, or for a `GRANT_APPROVER` every active approver but its author and its target if they are more */
             requiredApprovals: number;
@@ -747,6 +750,13 @@ export interface components {
             reason: string | null;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description When `worker` applies a change scheduled by its last approval
+             */
+            effectiveAt: string | null;
+            /** @description Why a `FAILED` change no longer applied at its time */
+            failure: string | null;
         };
         TenantRequestBody: {
             companyName: string;
@@ -1423,7 +1433,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Approved, and applied if it was the last approval */
+            /** @description Approved, and scheduled if it was the last approval */
             204: {
                 headers: {
                     [name: string]: unknown;

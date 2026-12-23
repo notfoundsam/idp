@@ -125,13 +125,18 @@ class OperatorConfiguration(
         clock: Clock,
     ) = OperatorsService(platform, audit, clock)
 
+    /** Positive, so every change waits long enough for a veto before `worker` applies it. */
     @Bean
     fun operatorChangesService(
         platform: PlatformTransaction,
         audit: AuditLog,
         @Value("\${idp.ops.operator-email-domains}") emailDomains: List<String>,
+        @Value("\${idp.ops.change-delay}") changeDelay: Duration,
         clock: Clock,
-    ) = OperatorChangesService(platform, audit, OutboxPublisher(clock), OperatorEmailDomains(emailDomains), clock)
+    ): OperatorChangesService {
+        require(changeDelay.isPositive) { "idp.ops.change-delay must be positive, not $changeDelay" }
+        return OperatorChangesService(platform, audit, OutboxPublisher(clock), OperatorEmailDomains(emailDomains), changeDelay, clock)
+    }
 
     /** `start` before `end`, or `ops` does not start. */
     @Bean

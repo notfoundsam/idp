@@ -87,6 +87,12 @@ variable "ops_approver_grant_cooldown" {
   default     = "P30D"
 }
 
+variable "ops_change_delay" {
+  description = "How long after its last approval an operator change takes effect, such as PT24H, so any other operator can still veto it."
+  type        = string
+  default     = "PT24H"
+}
+
 variable "ops_operator_email_domains" {
   description = "Domains of the company's mailboxes. An operator's email must be in one of them, matched exactly, so an enrolment link never leaves the company."
   type        = list(string)

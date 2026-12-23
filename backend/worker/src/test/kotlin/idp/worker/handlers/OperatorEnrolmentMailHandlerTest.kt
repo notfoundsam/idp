@@ -74,7 +74,13 @@ private class Platform(
     private val workerPlatform = PlatformTransaction(worker)
     val ops = OperatorsService(opsPlatform, OperatorAuditService(opsPlatform))
     val changes =
-        OperatorChangesService(opsPlatform, OperatorAuditService(opsPlatform), OutboxPublisher(), OperatorEmailDomains(listOf("ops.test")))
+        OperatorChangesService(
+            opsPlatform,
+            OperatorAuditService(opsPlatform),
+            OutboxPublisher(),
+            OperatorEmailDomains(listOf("ops.test")),
+            Duration.ofHours(24),
+        )
     private val sender =
         JavaMailSenderImpl().apply {
             host = mailpit.host
@@ -206,6 +212,7 @@ class OperatorEnrolmentMailHandlerTest :
                         OperatorAuditService(platform),
                         OutboxPublisher(),
                         OperatorEmailDomains(listOf("ops.test")),
+                        Duration.ofHours(24),
                     )
 
                 changes.breakGlassAdd(EMAIL, EMAIL, Actor.Operator(CLI), requiredApprovals = 1)

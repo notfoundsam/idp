@@ -7,6 +7,8 @@ import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.TotpService
+import idp.operators.application.ApproverGrants
+import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
 import idp.operators.application.OpsHost
@@ -32,6 +34,7 @@ import idp.worker.handlers.EmailChangeMailHandler
 import idp.worker.handlers.EmailChangedMailHandler
 import idp.worker.handlers.ErasureJournalHandler
 import idp.worker.handlers.InvitationMailHandler
+import idp.worker.handlers.OperatorChangeDueHandler
 import idp.worker.handlers.OperatorEnrolmentMailHandler
 import idp.worker.handlers.PasswordResetMailHandler
 import idp.worker.handlers.ReinviteAdminHandler
@@ -191,7 +194,7 @@ class WorkerConfiguration {
         mail: MailDispatcher,
     ) = EmailChangedMailHandler(identity, tenancy, mail)
 
-    /** Only [OperatorsService.issueEnrolment] runs here. It records nothing, so the log needs no grant of `worker_runtime`. */
+    /** Only [OperatorsService.issueEnrolment] runs here, which records nothing. */
     @Bean
     fun operatorsService(platform: PlatformTransaction) = OperatorsService(platform, OperatorAuditService(platform))
 
@@ -200,6 +203,32 @@ class WorkerConfiguration {
     fun operatorEmailDomains(
         @Value("\${idp.ops.operator-email-domains}") domains: List<String>,
     ) = OperatorEmailDomains(domains)
+
+    /** Applies the operator changes `ops` scheduled, recording in the operator journal as `ops` does. */
+    @Bean
+    fun operatorChangesService(
+        platform: PlatformTransaction,
+        domains: OperatorEmailDomains,
+        @Value("\${idp.ops.change-delay}") changeDelay: Duration,
+    ): OperatorChangesService {
+        require(changeDelay.isPositive) { "idp.ops.change-delay must be positive, not $changeDelay" }
+        return OperatorChangesService(platform, OperatorAuditService(platform), OutboxPublisher(), domains, changeDelay)
+    }
+
+    /** The rules of `ops`, checked again when a change applies, and refused at startup as `ops` refuses them. */
+    @Bean
+    fun operatorChangeDueHandler(
+        changes: OperatorChangesService,
+        @Value("\${idp.ops.required-approvals}") requiredApprovals: Int,
+        @Value("\${idp.ops.max-approvers}") maxApprovers: Int,
+        @Value("\${idp.ops.approver-grant-cooldown}") cooldown: Duration,
+    ): OperatorChangeDueHandler {
+        require(requiredApprovals >= 1) { "idp.ops.required-approvals must be at least 1, not $requiredApprovals" }
+        require(maxApprovers >= requiredApprovals + 1) {
+            "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1, ${requiredApprovals + 1}, not $maxApprovers"
+        }
+        return OperatorChangeDueHandler(changes, requiredApprovals, ApproverGrants(maxApprovers, cooldown))
+    }
 
     @Bean
     fun operatorEnrolmentMailHandler(

@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Profile
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import java.io.PrintStream
+import java.time.Duration
 import java.util.UUID
 
 const val LOCAL_OPERATORS = "local-operators"
@@ -80,10 +81,11 @@ class LocalOperatorsSetup {
         @Value("\${idp.provisioner.username}") username: String,
         @Value("\${idp.provisioner.password}") password: String,
         @Value("\${idp.ops.operator-email-domains}") emailDomains: List<String>,
+        @Value("\${idp.ops.change-delay}") changeDelay: Duration,
     ): LocalOperatorsCommand {
         val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
         val audit = OperatorAuditService(platform)
-        val changes = OperatorChangesService(platform, audit, OutboxPublisher(), OperatorEmailDomains(emailDomains))
+        val changes = OperatorChangesService(platform, audit, OutboxPublisher(), OperatorEmailDomains(emailDomains), changeDelay)
         return LocalOperatorsCommand(OperatorsService(platform, audit), changes)
     }
 }

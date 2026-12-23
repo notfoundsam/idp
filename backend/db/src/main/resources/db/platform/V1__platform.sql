@@ -108,6 +108,8 @@ CREATE TABLE operator_audit (
 );
 
 GRANT SELECT, INSERT ON operator_audit TO ops_runtime;
+-- `worker` records the operator changes it applies.
+GRANT INSERT ON operator_audit TO worker_runtime;
 
 CREATE TABLE scheduled_locks (
     name         text PRIMARY KEY,
@@ -244,34 +246,47 @@ CREATE TABLE operator_enrolments (
 CREATE INDEX operator_enrolments_operator_id ON operator_enrolments (operator_id);
 
 -- A change of who is an operator or an approver applies only after approvals by approvers other than its author and its target.
+-- The last approval schedules it for `effective_at`, when `worker` applies it, or records why it failed. Until then any operator
+-- but its target vetoes it. A scheduled change holds its target and its names as a pending one does.
 CREATE TABLE operator_changes (
     id                 uuid PRIMARY KEY,
     kind               text        NOT NULL CHECK (kind IN ('ADD', 'REENROL', 'REMOVE', 'GRANT_APPROVER', 'REVOKE_APPROVER')),
     target_operator_id uuid REFERENCES operators (id),
     display_name       text,
     email              text,
-    status             text        NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')),
+    status             text        NOT NULL CHECK (status IN (
+        'PENDING', 'SCHEDULED', 'APPROVED', 'REJECTED', 'CANCELLED', 'VETOED', 'FAILED'
+    )),
     submitted_by       text        NOT NULL,
     decided_by         text,
     decided_at         timestamptz,
     reason             text,
     created_at         timestamptz NOT NULL DEFAULT now(),
     version            bigint      NOT NULL DEFAULT 0,
+    effective_at       timestamptz,
+    vetoed_by          text,
+    vetoed_at          timestamptz,
+    veto_reason        text,
+    failure            text,
     CONSTRAINT operator_changes_add_fields
         CHECK (kind <> 'ADD' OR (display_name IS NOT NULL AND email IS NOT NULL AND target_operator_id IS NULL)),
     CONSTRAINT operator_changes_target CHECK (kind = 'ADD' OR target_operator_id IS NOT NULL),
-    CONSTRAINT operator_changes_rejected_reason CHECK (status <> 'REJECTED' OR reason IS NOT NULL)
+    CONSTRAINT operator_changes_rejected_reason CHECK (status <> 'REJECTED' OR reason IS NOT NULL),
+    CONSTRAINT operator_changes_scheduled_effective_at CHECK (status <> 'SCHEDULED' OR effective_at IS NOT NULL),
+    CONSTRAINT operator_changes_vetoed_reason
+        CHECK (status <> 'VETOED' OR (vetoed_by IS NOT NULL AND vetoed_at IS NOT NULL AND veto_reason IS NOT NULL)),
+    CONSTRAINT operator_changes_failed_failure CHECK (status <> 'FAILED' OR failure IS NOT NULL)
 );
 
 CREATE UNIQUE INDEX operator_changes_pending_target ON operator_changes (target_operator_id)
-    WHERE status = 'PENDING' AND target_operator_id IS NOT NULL;
+    WHERE status IN ('PENDING', 'SCHEDULED') AND target_operator_id IS NOT NULL;
 CREATE UNIQUE INDEX operator_changes_pending_email ON operator_changes (lower(email))
-    WHERE kind = 'ADD' AND status = 'PENDING';
+    WHERE kind = 'ADD' AND status IN ('PENDING', 'SCHEDULED');
 CREATE UNIQUE INDEX operator_changes_pending_display_name ON operator_changes (lower(display_name))
-    WHERE kind = 'ADD' AND status = 'PENDING';
+    WHERE kind = 'ADD' AND status IN ('PENDING', 'SCHEDULED');
 -- One new approver at a time, so the cap of approvers never has to weigh two grants against each other.
 CREATE UNIQUE INDEX operator_changes_pending_grant ON operator_changes (kind)
-    WHERE kind = 'GRANT_APPROVER' AND status = 'PENDING';
+    WHERE kind = 'GRANT_APPROVER' AND status IN ('PENDING', 'SCHEDULED');
 
 CREATE TABLE operator_change_approvals (
     change_id   uuid        NOT NULL REFERENCES operator_changes (id),
@@ -283,10 +298,16 @@ CREATE TABLE operator_change_approvals (
 -- Who an operator is and how a change was asked for never change after the insert.
 GRANT SELECT, INSERT ON operators, operator_changes, operator_change_approvals, operator_passkeys TO ops_runtime;
 GRANT UPDATE (status, invited_until, sessions_valid_after, version, approver, approver_since) ON operators TO ops_runtime;
-GRANT UPDATE (status, decided_by, decided_at, reason, version) ON operator_changes TO ops_runtime;
+GRANT UPDATE (status, decided_by, decided_at, reason, version, effective_at, vetoed_by, vetoed_at, veto_reason)
+    ON operator_changes TO ops_runtime;
 GRANT UPDATE (approved_at) ON operator_change_approvals TO ops_runtime;
 GRANT UPDATE (sign_count, backed_up, label, last_used_at), DELETE ON operator_passkeys TO ops_runtime;
 GRANT SELECT, DELETE ON operator_enrolments TO ops_runtime;
 
-GRANT SELECT ON operators TO worker_runtime;
-GRANT INSERT, DELETE ON operator_enrolments TO worker_runtime;
+-- `worker` issues enrolments and applies scheduled changes, under the rules `ops` follows. It never decides a change.
+GRANT SELECT, INSERT ON operators TO worker_runtime;
+GRANT UPDATE (status, invited_until, sessions_valid_after, version, approver, approver_since) ON operators TO worker_runtime;
+GRANT SELECT, DELETE ON operator_passkeys TO worker_runtime;
+GRANT SELECT, INSERT, DELETE ON operator_enrolments TO worker_runtime;
+GRANT SELECT ON operator_changes, operator_change_approvals TO worker_runtime;
+GRANT UPDATE (status, failure, version) ON operator_changes TO worker_runtime;

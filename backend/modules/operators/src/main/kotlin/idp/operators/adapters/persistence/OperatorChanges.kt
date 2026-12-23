@@ -17,6 +17,7 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 private const val MAX_LISTED = 100
+private val WAITING = listOf(OperatorChangeStatus.PENDING.name, OperatorChangeStatus.SCHEDULED.name)
 
 private val APPROVALS =
     DSL
@@ -32,8 +33,8 @@ internal class OperatorChanges {
     private val versioned = VersionedUpdate(OPERATOR_CHANGES, OPERATOR_CHANGES.ID, OPERATOR_CHANGES.VERSION)
 
     /**
-     * False when a partial unique index refuses it: a pending change of the same target, address or display name exists, or another
-     * grant of the approver flag waits.
+     * False when a partial unique index refuses it: a pending or scheduled change of the same target, address or display name exists,
+     * or another grant of the approver flag waits.
      */
     fun add(
         dsl: DSLContext,
@@ -57,26 +58,43 @@ internal class OperatorChanges {
         id: UUID,
     ): OperatorChange? = select(dsl, OPERATOR_CHANGES.ID.eq(id)).singleOrNull()
 
-    /** Newest first. A pending change is never cut off by the cap: it holds its target and its names until somebody decides it. */
+    /** Holds the row to the end of the transaction, so a veto, a second delivery and an apply of one change run one after the other. */
+    fun lock(
+        dsl: DSLContext,
+        id: UUID,
+    ): OperatorChange? =
+        dsl
+            .select(*OPERATOR_CHANGES.fields(), APPROVALS)
+            .from(OPERATOR_CHANGES)
+            .where(OPERATOR_CHANGES.ID.eq(id))
+            .forUpdate()
+            .of(OPERATOR_CHANGES)
+            .fetchOne(::toChange)
+
+    /**
+     * Newest first. A pending or scheduled change is never cut off by the cap: it holds its target and its names until somebody
+     * decides it or it takes effect.
+     */
     fun list(
         dsl: DSLContext,
         status: OperatorChangeStatus?,
     ): List<OperatorChange> {
-        val pending = OPERATOR_CHANGES.STATUS.eq(OperatorChangeStatus.PENDING.name)
+        val waiting = OPERATOR_CHANGES.STATUS.`in`(WAITING)
         val decided =
             DSL
                 .select(OPERATOR_CHANGES.ID)
                 .from(OPERATOR_CHANGES)
-                .where(status?.let { OPERATOR_CHANGES.STATUS.eq(it.name) } ?: pending.not())
+                .where(status?.let { OPERATOR_CHANGES.STATUS.eq(it.name) } ?: waiting.not())
                 .orderBy(OPERATOR_CHANGES.CREATED_AT.desc(), OPERATOR_CHANGES.ID.desc())
                 .limit(MAX_LISTED)
         return when (status) {
-            OperatorChangeStatus.PENDING -> select(dsl, pending)
-            null -> select(dsl, pending.or(OPERATOR_CHANGES.ID.`in`(decided)))
+            OperatorChangeStatus.PENDING, OperatorChangeStatus.SCHEDULED -> select(dsl, OPERATOR_CHANGES.STATUS.eq(status.name))
+            null -> select(dsl, waiting.or(OPERATOR_CHANGES.ID.`in`(decided)))
             else -> select(dsl, OPERATOR_CHANGES.ID.`in`(decided))
         }
     }
 
+    /** Whether a pending or scheduled change holds the operator. */
     fun hasPending(
         dsl: DSLContext,
         operatorId: UUID,
@@ -84,10 +102,10 @@ internal class OperatorChanges {
         dsl.fetchExists(
             OPERATOR_CHANGES,
             OPERATOR_CHANGES.TARGET_OPERATOR_ID.eq(operatorId),
-            OPERATOR_CHANGES.STATUS.eq(OperatorChangeStatus.PENDING.name),
+            OPERATOR_CHANGES.STATUS.`in`(WAITING),
         )
 
-    /** Waiting grants other than [except], which the cap of approvers counts as approvers already. */
+    /** Pending or scheduled grants other than [except], which the cap of approvers counts as approvers already. */
     fun countPendingGrants(
         dsl: DSLContext,
         except: UUID?,
@@ -95,17 +113,17 @@ internal class OperatorChanges {
         dsl.fetchCount(
             OPERATOR_CHANGES,
             OPERATOR_CHANGES.KIND.eq(OperatorChangeKind.GRANT_APPROVER.name),
-            OPERATOR_CHANGES.STATUS.eq(OperatorChangeStatus.PENDING.name),
+            OPERATOR_CHANGES.STATUS.`in`(WAITING),
             except?.let { OPERATOR_CHANGES.ID.ne(it) } ?: DSL.noCondition(),
         )
 
-    /** When the newest grant other than [except] applied, from which the cooldown of approvers counts. */
+    /** When the newest grant other than [except] took effect, from which the cooldown of approvers counts. */
     fun lastGrantApplied(
         dsl: DSLContext,
         except: UUID?,
     ): Instant? =
         dsl
-            .select(DSL.max(OPERATOR_CHANGES.DECIDED_AT))
+            .select(DSL.max(OPERATOR_CHANGES.EFFECTIVE_AT))
             .from(OPERATOR_CHANGES)
             .where(
                 OPERATOR_CHANGES.KIND.eq(OperatorChangeKind.GRANT_APPROVER.name),
@@ -148,7 +166,21 @@ internal class OperatorChanges {
                 OPERATOR_CHANGES.DECIDED_BY to change.decidedBy?.toString(),
                 OPERATOR_CHANGES.DECIDED_AT to change.decidedAt?.atOffset(ZoneOffset.UTC),
                 OPERATOR_CHANGES.REASON to change.reason,
+                OPERATOR_CHANGES.EFFECTIVE_AT to change.effectiveAt?.atOffset(ZoneOffset.UTC),
             ),
+        )
+    }
+
+    /** What `worker` writes once a scheduled change applied or failed: its status and why it failed, nothing of the decision. */
+    fun saveOutcome(
+        dsl: DSLContext,
+        change: OperatorChange,
+    ) {
+        versioned.execute(
+            dsl,
+            change.id,
+            change.version,
+            mapOf(OPERATOR_CHANGES.STATUS to change.status.name, OPERATOR_CHANGES.FAILURE to change.failure),
         )
     }
 
@@ -179,6 +211,8 @@ internal class OperatorChanges {
             record.get(APPROVALS).map { ChangeApproval(UUID.fromString(it.value1()!!), it.value2()!!.toInstant()) },
             row.createdAt!!.toInstant(),
             row.version!!,
+            row.effectiveAt?.toInstant(),
+            row.failure,
         )
     }
 }

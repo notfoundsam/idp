@@ -8,6 +8,7 @@ import idp.audience.operator.application.query.ListOperators
 import idp.audience.operator.application.query.ListPasskeys
 import idp.audience.operator.application.query.OperatorChangeResponse
 import idp.operators.application.OperatorEvents
+import idp.operators.application.ScheduledChangeOutcome
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -30,8 +31,6 @@ import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.TimeUnit
 
 private const val WAIT_SECONDS = 30L
 private const val PASSKEYS = "/api/me/passkeys"
@@ -346,6 +345,18 @@ class OperatorOpsApiTest :
                     get("requiredApprovals").asInt() shouldBe 1
                 }
                 approver.post("$CHANGES/$id/approve").status shouldBe 204
+                changeJson(author, id).run {
+                    get("status").asString() shouldBe "SCHEDULED"
+                    Instant.parse(get("effectiveAt").asString()) shouldBe Instant.parse(get("decidedAt").asString()).plus(CHANGE_DELAY)
+                    get("failure").isNull shouldBe true
+                }
+                author
+                    .get("/api/operators")
+                    .json()
+                    .get("operators")
+                    .values()
+                    .none { it.get("email").asString() == NEWCOMER } shouldBe true
+                environment.applyDue(id) shouldBe ScheduledChangeOutcome.APPLIED
 
                 val change = changeJson(author, id)
                 change.get("status").asString() shouldBe "APPROVED"
@@ -369,10 +380,13 @@ class OperatorOpsApiTest :
                 environment.audit().map { it["action"] to it["actor"] }.shouldContainExactlyInAnyOrder(
                     "operator_change.submitted" to author.operator.toString(),
                     "operator_change.approved" to approver.operator.toString(),
+                    "operator_change.scheduled" to approver.operator.toString(),
                     "operator.added" to approver.operator.toString(),
                     "operator_change.applied" to approver.operator.toString(),
                 )
-                environment.audit().forEach { it["details"].toString() shouldContain "\"ip\": \"127.0.0.1\"" }
+                val (byWorker, byOps) = environment.audit().partition { it["action"] in setOf("operator.added", "operator_change.applied") }
+                byOps.forEach { it["details"].toString() shouldContain "\"ip\": \"127.0.0.1\"" }
+                byWorker.forEach { it["details"].toString() shouldContain "\"applied_by\": \"worker\"" }
             }
 
             test("an approved REENROL ends the sessions of its operator, who enrols again") {
@@ -383,6 +397,8 @@ class OperatorOpsApiTest :
 
                 val id = idOf(target(author, "REENROL", target.operator))
                 approver.post("$CHANGES/$id/approve").status shouldBe 204
+                target.get("/api/session").status shouldBe 200
+                environment.applyDue(id) shouldBe ScheduledChangeOutcome.APPLIED
 
                 target.get("/api/session").status shouldBe 401
                 operatorJson(author, target.operator).get("status").asString() shouldBe "INVITED"
@@ -398,6 +414,7 @@ class OperatorOpsApiTest :
 
                 val id = idOf(target(author, "REMOVE", target.operator))
                 approver.post("$CHANGES/$id/approve").status shouldBe 204
+                environment.applyDue(id) shouldBe ScheduledChangeOutcome.APPLIED
 
                 target.get("/api/session").status shouldBe 401
                 target.login().status shouldBe 422
@@ -406,29 +423,26 @@ class OperatorOpsApiTest :
                 actions() shouldContain "operator.removed"
             }
 
-            test("final approvals that re-enrol each other's approver at once: one applies, the other answers 409 and stores nothing") {
+            test("final approvals that re-enrol each other's approver both schedule, and the second to apply fails on a void approval") {
                 val author = signedIn()
                 val ada = signedIn()
                 val bob = signedIn()
                 val reenrolAda = idOf(target(author, "REENROL", ada.operator))
                 val reenrolBob = idOf(target(author, "REENROL", bob.operator))
 
-                val calls =
-                    environment.whileShared(bob.operator) {
-                        val byAda = CompletableFuture.supplyAsync { ada.post("$CHANGES/$reenrolBob/approve") }
-                        environment.awaitLockWaits(1)
-                        val byBob = CompletableFuture.supplyAsync { bob.post("$CHANGES/$reenrolAda/approve") }
-                        environment.awaitLockWaits(2) { byAda.isDone || byBob.isDone }
-                        listOf(byAda, byBob)
-                    }
-                val answers = calls.map { it.get(WAIT_SECONDS, TimeUnit.SECONDS).status }
+                ada.post("$CHANGES/$reenrolBob/approve").status shouldBe 204
+                bob.post("$CHANGES/$reenrolAda/approve").status shouldBe 204
+                environment.applyDue(reenrolBob) shouldBe ScheduledChangeOutcome.APPLIED
+                environment.applyDue(reenrolAda) shouldBe ScheduledChangeOutcome.FAILED
 
-                answers.sorted() shouldBe listOf(204, 409)
-                val lost = if (answers.first() == 409) reenrolBob else reenrolAda
-                changeJson(author, lost).run {
-                    get("status").asString() shouldBe "PENDING"
-                    get("approvals").isEmpty shouldBe true
+                changeJson(author, reenrolAda).run {
+                    get("status").asString() shouldBe "FAILED"
+                    get("failure").asString() shouldBe "Change $reenrolAda holds 0 of the 1 approvals it needs"
+                    get("approvals").size() shouldBe 1
                 }
+                ada.get("/api/session").status shouldBe 200
+                bob.get("/api/session").status shouldBe 401
+                actions() shouldContain "operator_change.failed"
             }
 
             test("neither the author nor the target approves or rejects") {
@@ -725,6 +739,8 @@ class OperatorOpsApiTest :
                         now,
                         "secret reason",
                         now,
+                        null,
+                        null,
                     )
 
                 RejectOperatorChange(UUID.randomUUID(), "secret reason").toString() shouldNotContain "secret reason"

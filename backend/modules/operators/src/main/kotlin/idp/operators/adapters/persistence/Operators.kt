@@ -119,6 +119,19 @@ internal class Operators {
             .fetch(::toOperator)
             .associateBy { it.id }
 
+    /** As [share] for each of [ids], taken in the order of the ids, so two callers that hold some of the same rows never deadlock. */
+    fun shareAll(
+        dsl: DSLContext,
+        ids: Collection<UUID>,
+    ): Map<UUID, Operator> =
+        dsl
+            .selectFrom(OPERATORS)
+            .where(OPERATORS.ID.`in`(ids))
+            .orderBy(OPERATORS.ID)
+            .forShare()
+            .fetch(::toOperator)
+            .associateBy { it.id }
+
     fun countLiveInvitations(
         dsl: DSLContext,
         now: Instant,

@@ -1355,3 +1355,58 @@ run "a_release_that_is_no_image_tag_refused" {
 
   expect_failures = [var.release]
 }
+
+run "ops_the_cli_and_worker_wait_a_day_before_an_operator_change_applies_by_default" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_CHANGE_DELAY", value = "PT24H" })
+    ])
+    error_message = "ops, the CLI or worker does not wait 24 hours before an operator change applies when the root sets nothing."
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["app", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_CHANGE_DELAY")
+    ])
+    error_message = "A task other than ops, the CLI and worker gets the delay of operator changes."
+  }
+}
+
+run "ops_the_cli_and_worker_take_the_change_delay_of_the_root" {
+  command = plan
+
+  variables {
+    ops_change_delay = "P2DT6H"
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_CHANGE_DELAY", value = "P2DT6H" })
+    ])
+    error_message = "ops, the CLI or worker does not take the delay of operator changes that the root sets."
+  }
+}
+
+run "a_change_delay_of_zero_refused" {
+  command = plan
+
+  variables {
+    ops_change_delay = "PT0S"
+  }
+
+  expect_failures = [var.ops_change_delay]
+}
+
+run "a_change_delay_that_is_no_duration_refused" {
+  command = plan
+
+  variables {
+    ops_change_delay = "24 hours"
+  }
+
+  expect_failures = [var.ops_change_delay]
+}

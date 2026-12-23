@@ -2,6 +2,7 @@ package idp.worker
 
 import idp.audit.application.AuditService
 import idp.identity.application.IdentityEvents
+import idp.operators.application.OperatorEvents
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.erasure.ErasureJournal
@@ -21,6 +22,7 @@ import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
 import idp.tenancy.application.TenantCreation
 import idp.worker.handlers.ErasureJournalHandler
+import idp.worker.handlers.OperatorChangeDueHandler
 import idp.worker.offboarding.TenantOffboardingProcess
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrowAny
@@ -59,6 +61,10 @@ class WorkerApplicationTest :
     StringSpec({
         val environment = WorkerEnvironment()
         val arguments = environment.arguments
+
+        /** [arguments] with [setting] in place of its own, since Spring would join the two with a comma. */
+        fun replaced(setting: String) =
+            arguments.filterNot { it.substringBefore('=') == setting.substringBefore('=') }.toTypedArray() + setting
 
         "health answers on the management port" {
             runApplication<WorkerApplication>(*arguments).use { context ->
@@ -187,6 +193,20 @@ class WorkerApplicationTest :
                 )
             }.stackTraceToString() shouldContain
                 "idp.ops.operator-email-domains must"
+        }
+
+        "worker applies scheduled operator changes under the settings of ops, and refuses to start under ones ops would refuse" {
+            runApplication<WorkerApplication>(*arguments).use { context ->
+                context.getBean(OperatorChangeDueHandler::class.java).eventType shouldBe OperatorEvents.CHANGE_DUE
+            }
+            mapOf(
+                "--OPS_CHANGE_DELAY=PT0S" to "idp.ops.change-delay must be positive",
+                "--OPS_REQUIRED_APPROVALS=0" to "idp.ops.required-approvals must be at least 1",
+                "--OPS_MAX_APPROVERS=1" to "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1",
+                "--OPS_APPROVER_GRANT_COOLDOWN=-P1D" to "idp.ops.approver-grant-cooldown must not be negative",
+            ).forEach { (setting, refusal) ->
+                shouldThrowAny { runApplication<WorkerApplication>(*replaced(setting)) }.stackTraceToString() shouldContain refusal
+            }
         }
 
         "the offboarding and the user erasure listen to their events through the beans of worker" {

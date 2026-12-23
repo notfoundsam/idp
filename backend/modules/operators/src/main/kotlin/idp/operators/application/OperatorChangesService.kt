@@ -16,6 +16,7 @@ import idp.operators.domain.OperatorNameTaken
 import idp.operators.domain.OperatorStatus
 import idp.operators.domain.PendingOperatorChangeExists
 import idp.operators.domain.StaleOperatorChange
+import idp.operators.domain.TooFewApprovals
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
@@ -45,7 +46,11 @@ private const val CHANGE_APPROVED = "operator_change.approved"
 private const val CHANGE_REJECTED = "operator_change.rejected"
 private const val CHANGE_CANCELLED = "operator_change.cancelled"
 private const val CHANGE_APPLIED = "operator_change.applied"
+private const val CHANGE_SCHEDULED = "operator_change.scheduled"
+private const val CHANGE_FAILED = "operator_change.failed"
 private const val KIND = "kind"
+private const val NAME_HELD = "an operator holds the email or display name"
+private val APPLIED_BY_WORKER = mapOf("applied_by" to "worker")
 private val INVITATION: Duration = Duration.ofHours(72)
 
 class OperatorChangeNotFound(
@@ -71,9 +76,19 @@ data class OperatorChangeApprovalView(
     val approvedAt: Instant,
 )
 
+/** What a run of `worker` did with a scheduled change. */
+enum class ScheduledChangeOutcome {
+    APPLIED,
+    FAILED,
+
+    /** The change was vetoed, already applied or failed, or moved on to another version since the event was published. */
+    SKIPPED,
+}
+
 /**
  * The address is shown in full, so approvers see where the enrolment link of an added operator goes. [approversToAgree] is how many
- * approvers the change needs whatever the setting, as [OperatorChangesService.approveChange] counts them now.
+ * approvers the change needs whatever the setting, as [OperatorChangesService.approveChange] counts them now. A scheduled change takes
+ * effect at [effectiveAt], and a failed one says why in [failure].
  */
 class OperatorChangeView(
     val id: UUID,
@@ -89,23 +104,30 @@ class OperatorChangeView(
     val reason: String?,
     val createdAt: Instant,
     private val approversToAgree: Int,
+    val effectiveAt: Instant? = null,
+    val failure: String? = null,
 ) {
     /** What the change needs now under a setting of [required] approvals. */
     fun requiredApprovals(required: Int): Int = maxOf(required, approversToAgree)
 }
 
 /**
- * Who is an operator changes by an operator change, approved by active approvers other than its author and its target, or by the
- * break-glass of the CLI while too few operators or approvers can log in to approve anything. Adding or re-enrolling an operator opens an
- * invitation and asks `worker` to mail the link.
+ * Who is an operator changes by an operator change, approved by active approvers other than its author and its target and applied by
+ * `worker` [changeDelay] after its last approval, or by the break-glass of the CLI while too few operators or approvers can log in to
+ * approve anything. Adding or re-enrolling an operator opens an invitation and asks `worker` to mail the link.
  */
 class OperatorChangesService(
     private val transaction: PlatformTransaction,
     private val audit: AuditLog,
     private val outbox: OutboxPublisher,
     private val emailDomains: OperatorEmailDomains,
+    private val changeDelay: Duration,
     private val clock: Clock = Clock.systemUTC(),
 ) {
+    init {
+        require(!changeDelay.isNegative) { "idp.ops.change-delay must not be negative, not $changeDelay" }
+    }
+
     private val operators = Operators()
     private val passkeys = OperatorPasskeys()
     private val enrolments = OperatorEnrolments()
@@ -179,8 +201,9 @@ class OperatorChangesService(
         }
 
     /**
-     * The [requiredApprovals]-th approval applies the change in the same transaction, so a change never holds enough approvals without
-     * its effect. Only an active approver approves. An approval counts only while its operator is an active approver and made it after
+     * The [requiredApprovals]-th approval schedules the change for [changeDelay] later and asks `worker` to apply it then, see
+     * [applyScheduled]. It is refused while the change could not apply now, so approvers learn at once what would fail at its time.
+     * Only an active approver approves. An approval counts only while its operator is an active approver and made it after
      * `sessions_valid_after` and `approver_since`, so one made before a re-enrolment, a removal, a removed passkey or a lost flag stays
      * void, even once the operator enrols again, and that operator may approve anew. Each approval moves the version, so of two
      * operators approving at once one fails and tries again. The approver's row is held before the approval reads the clock, and a
@@ -200,7 +223,8 @@ class OperatorChangesService(
             val required = change.requiredApprovals(requiredApprovals, operators.activeApprovers(dsl))
             val approvers = operators.findAll(dsl, change.approvals.map { it.operatorId })
             val counts = { approval: ChangeApproval -> approvers[approval.operatorId]?.countsApprovalAt(approval.approvedAt) == true }
-            val outcome = change.approve(approver, required, clock.stored(), counts)
+            val outcome = change.approve(approver, required, clock.stored(), changeDelay, counts)
+            if (outcome.schedules) ensureApplicable(dsl, change, grants)
             if (outcome.added) changes.addApproval(dsl, change) else changes.saveDecision(dsl, change)
             val details =
                 mapOf(
@@ -209,7 +233,41 @@ class OperatorChangesService(
                     "required" to required.toString(),
                 )
             audit.recordChange(AuditRecord(actorOf(approver), CHANGE_APPROVED, AuditTarget.operatorChange(change.id), ip, details))
-            if (outcome.applies) apply(dsl, change, approver, grants, ip)
+            if (outcome.schedules) schedule(dsl, change, approver, ip)
+        }
+    }
+
+    /**
+     * Applies the change `worker` was asked to apply at [version] once its time came, under the rules of now: [requiredApprovals]
+     * approvals that still count, or every other active approver for a grant, and [grants] still leaving room for a new approver. The
+     * change's row is held first, then the rows of its approvers in the order of their ids, then the target's, then the lock of the
+     * break-glass, the order of the approval path and of [breakGlassReenrol]. Too few approvals, a stale target, a held name, a domain
+     * left out of the setting, the cap or the cooldown fail the change for good, written in a transaction of its own and only while it
+     * is still scheduled at [version], so a veto committed meanwhile wins. A change not yet due, a lost lock or any other error goes
+     * back to the outbox to be retried. An event that the outbox gave up on leaves the change scheduled, holding its target and its
+     * names, until an operator vetoes it.
+     */
+    fun applyScheduled(
+        id: UUID,
+        version: Long,
+        requiredApprovals: Int,
+        grants: ApproverGrants,
+    ): ScheduledChangeOutcome {
+        val failure =
+            try {
+                return transaction.execute { dsl -> applyDue(dsl, id, version, requiredApprovals, grants) }
+            } catch (refused: RuntimeException) {
+                if (!failsChange(refused)) throw refused
+                refused
+            }
+        return transaction.execute { dsl ->
+            val change = scheduledAt(dsl, id, version) ?: return@execute ScheduledChangeOutcome.SKIPPED
+            val why = failure.message ?: failure::class.java.simpleName
+            change.fail(why)
+            changes.saveOutcome(dsl, change)
+            val details = mapOf(KIND to change.kind.name, "failure" to why) + APPLIED_BY_WORKER
+            audit.recordChange(AuditRecord(deciderOf(change), CHANGE_FAILED, AuditTarget.operatorChange(id), null, details))
+            ScheduledChangeOutcome.FAILED
         }
     }
 
@@ -408,15 +466,88 @@ class OperatorChangesService(
         }
     }
 
+    /** The audited and published side of a last approval. Nothing about the operator changes before `worker` applies it. */
+    private fun schedule(
+        dsl: DSLContext,
+        change: OperatorChange,
+        approver: UUID,
+        ip: String?,
+    ) {
+        val effectiveAt = checkNotNull(change.effectiveAt)
+        val details = mapOf(KIND to change.kind.name, "effective_at" to effectiveAt.toString())
+        audit.recordChange(AuditRecord(actorOf(approver), CHANGE_SCHEDULED, AuditTarget.operatorChange(change.id), ip, details))
+        val due =
+            NewEvent(OperatorEvents.CHANGE_AGGREGATE, change.id, change.version + 1, OperatorEvents.CHANGE_DUE, availableAt = effectiveAt)
+        outbox.publish(dsl, due)
+    }
+
+    /** What [apply] would refuse now, checked without its locks: [applyScheduled] checks it all again at the change's time. */
+    private fun ensureApplicable(
+        dsl: DSLContext,
+        change: OperatorChange,
+        grants: ApproverGrants,
+    ) {
+        when (change.kind) {
+            OperatorChangeKind.ADD -> {
+                emailDomains.ensureAllows(checkNotNull(change.email))
+                if (operators.holdsName(dsl, checkNotNull(change.email), checkNotNull(change.displayName))) {
+                    throw StaleOperatorChange(change.id, NAME_HELD)
+                }
+            }
+            OperatorChangeKind.REENROL, OperatorChangeKind.REMOVE -> stillTargetable(dsl, change, lock = false)
+            OperatorChangeKind.GRANT_APPROVER -> {
+                grantable(dsl, change, lock = false)
+                ensureRoomForApprover(dsl, grants, except = change.id)
+                ensureCooledDown(dsl, grants, checkNotNull(change.effectiveAt), except = change.id)
+            }
+            OperatorChangeKind.REVOKE_APPROVER -> revocable(dsl, change, lock = false)
+        }
+    }
+
+    private fun applyDue(
+        dsl: DSLContext,
+        id: UUID,
+        version: Long,
+        requiredApprovals: Int,
+        grants: ApproverGrants,
+    ): ScheduledChangeOutcome {
+        val change = scheduledAt(dsl, id, version) ?: return ScheduledChangeOutcome.SKIPPED
+        val approvers = operators.shareAll(dsl, change.approvals.map { it.operatorId })
+        change.ensureDue(clock.stored())
+        val counted = change.counted { approvers[it.operatorId]?.countsApprovalAt(it.approvedAt) == true }
+        val required = change.requiredApprovals(requiredApprovals, operators.activeApprovers(dsl))
+        if (counted < required) throw TooFewApprovals(change.id, counted, required)
+        apply(dsl, change, grants)
+        change.applied()
+        changes.saveOutcome(dsl, change)
+        return ScheduledChangeOutcome.APPLIED
+    }
+
+    /** The change held, while it is still scheduled at [version]: anything else means a veto or another delivery got there first. */
+    private fun scheduledAt(
+        dsl: DSLContext,
+        id: UUID,
+        version: Long,
+    ): OperatorChange? = changes.lock(dsl, id)?.takeIf { it.status == OperatorChangeStatus.SCHEDULED && it.version == version }
+
+    private fun failsChange(refused: RuntimeException): Boolean =
+        refused is TooFewApprovals ||
+            refused is StaleOperatorChange ||
+            refused is OperatorNameTaken ||
+            refused is ApproverCapReached ||
+            refused is ApproverCooldown ||
+            refused is OperatorEmailDomainRefused
+
+    /** The operator journal takes no system actor, so `worker` records under the approver whose approval scheduled the change. */
+    private fun deciderOf(change: OperatorChange) = actorOf(checkNotNull(change.decidedBy))
+
     /** What the approvers saw is checked again, since anything may have moved while the change waited. */
     private fun apply(
         dsl: DSLContext,
         change: OperatorChange,
-        approver: UUID,
         grants: ApproverGrants,
-        ip: String?,
     ) {
-        val origin = mapOf("change_id" to change.id.toString(), "author" to change.author.toString())
+        val origin = mapOf("change_id" to change.id.toString(), "author" to change.author.toString()) + APPLIED_BY_WORKER
         val (operatorId, action) =
             when (change.kind) {
                 OperatorChangeKind.ADD -> {
@@ -432,7 +563,7 @@ class OperatorChangesService(
                             now,
                             now.plus(INVITATION),
                         )
-                    if (!operators.add(dsl, operator)) throw StaleOperatorChange(change.id, "an operator holds the email or display name")
+                    if (!operators.add(dsl, operator)) throw StaleOperatorChange(change.id, NAME_HELD)
                     publishEnrolment(dsl, operator.id, operator.version)
                     operator.id to ADDED
                 }
@@ -446,24 +577,47 @@ class OperatorChangesService(
                 }
                 OperatorChangeKind.GRANT_APPROVER -> grantApprover(dsl, change, grants) to APPROVER_GRANTED
                 OperatorChangeKind.REVOKE_APPROVER -> {
-                    val target = stillTargetable(dsl, change)
-                    if (!target.approver) throw StaleOperatorChange(change.id, "the operator is no approver")
+                    val target = revocable(dsl, change)
                     operators.revokeApprover(dsl, target.id)
                     target.id to APPROVER_REVOKED
                 }
             }
-        audit.recordChange(AuditRecord(actorOf(approver), action, AuditTarget.operator(operatorId), ip, origin))
-        val details = mapOf(KIND to change.kind.name, "operator" to operatorId.toString())
-        audit.recordChange(AuditRecord(actorOf(approver), CHANGE_APPLIED, AuditTarget.operatorChange(change.id), ip, details))
+        val decider = deciderOf(change)
+        audit.recordChange(AuditRecord(decider, action, AuditTarget.operator(operatorId), null, origin))
+        val details = mapOf(KIND to change.kind.name, "operator" to operatorId.toString()) + APPLIED_BY_WORKER
+        audit.recordChange(AuditRecord(decider, CHANGE_APPLIED, AuditTarget.operatorChange(change.id), null, details))
     }
 
     private fun stillTargetable(
         dsl: DSLContext,
         change: OperatorChange,
+        lock: Boolean = true,
     ): Operator {
-        val operator = operators.lock(dsl, checkNotNull(change.targetOperatorId))
+        val target = checkNotNull(change.targetOperatorId)
+        val operator = if (lock) operators.lock(dsl, target) else operators.find(dsl, target)
         if (operator == null || operator.status == OperatorStatus.REMOVED) throw StaleOperatorChange(change.id, "the operator is removed")
         return operator
+    }
+
+    private fun grantable(
+        dsl: DSLContext,
+        change: OperatorChange,
+        lock: Boolean = true,
+    ): Operator {
+        val target = stillTargetable(dsl, change, lock)
+        if (target.status != OperatorStatus.ACTIVE) throw StaleOperatorChange(change.id, "the operator is not active")
+        if (target.approver) throw StaleOperatorChange(change.id, "the operator is an approver already")
+        return target
+    }
+
+    private fun revocable(
+        dsl: DSLContext,
+        change: OperatorChange,
+        lock: Boolean = true,
+    ): Operator {
+        val target = stillTargetable(dsl, change, lock)
+        if (!target.approver) throw StaleOperatorChange(change.id, "the operator is no approver")
+        return target
     }
 
     /**
@@ -475,9 +629,7 @@ class OperatorChangesService(
         change: OperatorChange,
         grants: ApproverGrants,
     ): UUID {
-        val target = stillTargetable(dsl, change)
-        if (target.status != OperatorStatus.ACTIVE) throw StaleOperatorChange(change.id, "the operator is not active")
-        if (target.approver) throw StaleOperatorChange(change.id, "the operator is an approver already")
+        val target = grantable(dsl, change)
         operators.lockBreakGlass(dsl)
         val now = clock.stored()
         ensureRoomForApprover(dsl, grants, except = change.id)
@@ -557,5 +709,7 @@ class OperatorChangesService(
             reason,
             createdAt,
             approversToAgree(activeApprovers),
+            effectiveAt,
+            failure,
         )
 }

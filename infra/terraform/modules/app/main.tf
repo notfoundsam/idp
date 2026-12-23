@@ -35,6 +35,7 @@ locals {
     OPS_REQUIRED_APPROVALS      = tostring(var.ops_required_approvals)
     OPS_MAX_APPROVERS           = tostring(var.ops_max_approvers)
     OPS_APPROVER_GRANT_COOLDOWN = var.ops_approver_grant_cooldown
+    OPS_CHANGE_DELAY            = var.ops_change_delay
     OPS_OPERATOR_EMAIL_DOMAINS  = local.operator_email_domains
     OPS_WORKING_HOURS_ZONE      = var.ops_working_hours.zone
     OPS_WORKING_HOURS_START     = var.ops_working_hours.start
@@ -85,6 +86,7 @@ locals {
         OPS_REQUIRED_APPROVALS      = tostring(var.ops_required_approvals)
         OPS_MAX_APPROVERS           = tostring(var.ops_max_approvers)
         OPS_APPROVER_GRANT_COOLDOWN = var.ops_approver_grant_cooldown
+        OPS_CHANGE_DELAY            = var.ops_change_delay
       })
       secrets = merge(var.services.worker.secrets, {
         DB_PASSWORD             = var.database.role_secret_arns["worker_runtime"]

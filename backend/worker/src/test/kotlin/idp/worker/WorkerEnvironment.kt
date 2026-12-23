@@ -46,6 +46,10 @@ class WorkerEnvironment {
             "--OPENBAO_TOKEN=${TestOpenBao.TOKEN}",
             "--ERASURE_JOURNAL_FILE=$erasureJournal",
             "--OPS_OPERATOR_EMAIL_DOMAINS=ops.test",
+            "--OPS_REQUIRED_APPROVALS=1",
+            "--OPS_MAX_APPROVERS=5",
+            "--OPS_APPROVER_GRANT_COOLDOWN=P30D",
+            "--OPS_CHANGE_DELAY=PT24H",
             "--idp.outbox.poll-interval=PT0.05S",
         )
 

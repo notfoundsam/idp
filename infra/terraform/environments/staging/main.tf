@@ -245,6 +245,7 @@ module "app" {
   ops_required_approvals      = var.ops_required_approvals
   ops_max_approvers           = var.ops_max_approvers
   ops_approver_grant_cooldown = var.ops_approver_grant_cooldown
+  ops_change_delay            = var.ops_change_delay
   ops_operator_email_domains  = var.ops_operator_email_domains
   ops_working_hours           = var.ops_working_hours
   desired_counts              = var.desired_counts

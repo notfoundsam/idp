@@ -5,11 +5,13 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
 private val NOW: Instant = Instant.parse("2026-12-22T10:00:00Z")
 private val LATER: Instant = NOW.plusSeconds(60)
+private val DELAY: Duration = Duration.ofHours(24)
 private val AUTHOR: UUID = UUID.randomUUID()
 private val TARGET: UUID = UUID.randomUUID()
 private val FIRST: UUID = UUID.randomUUID()
@@ -76,57 +78,59 @@ class OperatorChangeTest :
         }
 
         context("approving") {
-            test("adds approvals until the required number, then applies") {
+            test("adds approvals until the required number, then schedules the change for the delay later") {
                 val change = removal()
 
-                change.approve(FIRST, 2, NOW, ALL) shouldBe ApprovalOutcome.ADDED
+                change.approve(FIRST, 2, NOW, DELAY, ALL) shouldBe ApprovalOutcome.ADDED
                 change.status shouldBe OperatorChangeStatus.PENDING
-                change.approve(SECOND, 2, LATER, ALL) shouldBe ApprovalOutcome.ADDED_AND_APPLIES
+                change.effectiveAt.shouldBeNull()
+                change.approve(SECOND, 2, LATER, DELAY, ALL) shouldBe ApprovalOutcome.ADDED_AND_SCHEDULES
 
-                change.status shouldBe OperatorChangeStatus.APPROVED
+                change.status shouldBe OperatorChangeStatus.SCHEDULED
                 change.decidedBy shouldBe SECOND
                 change.decidedAt shouldBe LATER
+                change.effectiveAt shouldBe LATER.plus(DELAY)
                 change.approvals shouldContainExactly listOf(ChangeApproval(FIRST, NOW), ChangeApproval(SECOND, LATER))
             }
 
             test("is refused to the author and to the target") {
                 val change = removal()
 
-                shouldThrow<ForbiddenOperatorChange> { change.approve(AUTHOR, 1, NOW, ALL) }.message shouldBe
+                shouldThrow<ForbiddenOperatorChange> { change.approve(AUTHOR, 1, NOW, DELAY, ALL) }.message shouldBe
                     "The author of change ${change.id} cannot approve it"
-                shouldThrow<ForbiddenOperatorChange> { change.approve(TARGET, 1, NOW, ALL) }.message shouldBe
+                shouldThrow<ForbiddenOperatorChange> { change.approve(TARGET, 1, NOW, DELAY, ALL) }.message shouldBe
                     "The target of change ${change.id} cannot approve it"
                 change.approvals.size shouldBe 0
             }
 
             test("refuses a second approval by the same operator while more are needed") {
-                val change = removal().apply { approve(FIRST, 2, NOW, ALL) }
+                val change = removal().apply { approve(FIRST, 2, NOW, DELAY, ALL) }
 
-                shouldThrow<ForbiddenOperatorChange> { change.approve(FIRST, 2, LATER, ALL) }
+                shouldThrow<ForbiddenOperatorChange> { change.approve(FIRST, 2, LATER, DELAY, ALL) }
                 change.approvals.size shouldBe 1
             }
 
-            test("applies on a repeated approval once the required number was lowered") {
-                val change = removal().apply { approve(FIRST, 2, NOW, ALL) }
+            test("schedules on a repeated approval once the required number was lowered") {
+                val change = removal().apply { approve(FIRST, 2, NOW, DELAY, ALL) }
 
-                change.approve(FIRST, 1, LATER, ALL) shouldBe ApprovalOutcome.REPEAT_APPLIES
+                change.approve(FIRST, 1, LATER, DELAY, ALL) shouldBe ApprovalOutcome.REPEAT_SCHEDULES
 
-                change.status shouldBe OperatorChangeStatus.APPROVED
+                change.status shouldBe OperatorChangeStatus.SCHEDULED
                 change.approvals.size shouldBe 1
             }
 
-            test("is refused once the change is decided") {
-                val change = removal().apply { approve(FIRST, 1, NOW, ALL) }
+            test("is refused once the change is scheduled") {
+                val change = removal().apply { approve(FIRST, 1, NOW, DELAY, ALL) }
 
-                shouldThrow<ForbiddenOperatorChange> { change.approve(SECOND, 1, LATER, ALL) }.message shouldBe
-                    "Change ${change.id} is already APPROVED"
+                shouldThrow<ForbiddenOperatorChange> { change.approve(SECOND, 1, LATER, DELAY, ALL) }.message shouldBe
+                    "Change ${change.id} is already SCHEDULED"
             }
 
             test("counts only approvals that still count, so a void one leaves the change short") {
-                val change = removal().apply { approve(FIRST, 2, NOW, ALL) }
+                val change = removal().apply { approve(FIRST, 2, NOW, DELAY, ALL) }
                 val firstLeft: (ChangeApproval) -> Boolean = { it.operatorId != FIRST }
 
-                change.approve(SECOND, 2, LATER, firstLeft) shouldBe ApprovalOutcome.ADDED
+                change.approve(SECOND, 2, LATER, DELAY, firstLeft) shouldBe ApprovalOutcome.ADDED
 
                 change.status shouldBe OperatorChangeStatus.PENDING
                 change.counted(firstLeft) shouldBe 1
@@ -136,30 +140,75 @@ class OperatorChangeTest :
             test("counts the approver itself even if the caller left it out") {
                 val change = removal()
 
-                change.approve(FIRST, 1, NOW) { false } shouldBe ApprovalOutcome.ADDED_AND_APPLIES
+                change.approve(FIRST, 1, NOW, DELAY) { false } shouldBe ApprovalOutcome.ADDED_AND_SCHEDULES
             }
 
             test("refuses a repeated approval while void ones leave the change short") {
-                val change = removal().apply { approve(FIRST, 3, NOW, ALL) }.apply { approve(SECOND, 3, NOW, ALL) }
+                val change = removal().apply { approve(FIRST, 3, NOW, DELAY, ALL) }.apply { approve(SECOND, 3, NOW, DELAY, ALL) }
 
-                shouldThrow<ForbiddenOperatorChange> { change.approve(SECOND, 2, LATER) { it.operatorId != FIRST } }
+                shouldThrow<ForbiddenOperatorChange> { change.approve(SECOND, 2, LATER, DELAY) { it.operatorId != FIRST } }
                 change.status shouldBe OperatorChangeStatus.PENDING
             }
 
             test("lets an approver whose approval went void approve again, in place of the old approval") {
-                val change = removal().apply { approve(FIRST, 3, NOW, ALL) }.apply { approve(SECOND, 3, NOW, ALL) }
+                val change = removal().apply { approve(FIRST, 3, NOW, DELAY, ALL) }.apply { approve(SECOND, 3, NOW, DELAY, ALL) }
                 val voidBefore: (ChangeApproval) -> Boolean = { it.approvedAt.isAfter(NOW) }
 
-                change.approve(FIRST, 2, LATER, voidBefore) shouldBe ApprovalOutcome.ADDED
+                change.approve(FIRST, 2, LATER, DELAY, voidBefore) shouldBe ApprovalOutcome.ADDED
 
                 change.approvals shouldContainExactly listOf(ChangeApproval(SECOND, NOW), ChangeApproval(FIRST, LATER))
                 change.counted(voidBefore) shouldBe 1
                 change.status shouldBe OperatorChangeStatus.PENDING
-                shouldThrow<ForbiddenOperatorChange> { change.approve(FIRST, 2, LATER, voidBefore) }
+                shouldThrow<ForbiddenOperatorChange> { change.approve(FIRST, 2, LATER, DELAY, voidBefore) }
             }
 
             test("needs at least one approval") {
-                shouldThrow<IllegalArgumentException> { removal().approve(FIRST, 0, NOW, ALL) }
+                shouldThrow<IllegalArgumentException> { removal().approve(FIRST, 0, NOW, DELAY, ALL) }
+            }
+        }
+
+        context("a scheduled change") {
+            fun scheduled() = removal().apply { approve(FIRST, 1, NOW, DELAY, ALL) }
+
+            test("is due only from its effective time on") {
+                val change = scheduled()
+
+                shouldThrow<OperatorChangeNotDue> { change.ensureDue(NOW.plus(DELAY).minusNanos(1_000)) }.message shouldBe
+                    "Change ${change.id} takes effect at ${NOW.plus(DELAY)}"
+                change.ensureDue(NOW.plus(DELAY))
+            }
+
+            test("takes effect, keeping who decided it and when") {
+                val change = scheduled().apply { applied() }
+
+                change.status shouldBe OperatorChangeStatus.APPROVED
+                change.decidedBy shouldBe FIRST
+                change.decidedAt shouldBe NOW
+                change.failure.shouldBeNull()
+            }
+
+            test("fails with the reason it no longer applies") {
+                val change = scheduled().apply { fail("the operator is removed") }
+
+                change.status shouldBe OperatorChangeStatus.FAILED
+                change.failure shouldBe "the operator is removed"
+            }
+
+            test("can be neither rejected nor cancelled, nor applied or failed twice") {
+                val change = scheduled()
+
+                shouldThrow<ForbiddenOperatorChange> { change.reject(SECOND, "no", LATER) }.message shouldBe
+                    "Change ${change.id} is already SCHEDULED"
+                shouldThrow<ForbiddenOperatorChange> { change.cancel(AUTHOR, LATER) }
+                change.applied()
+                shouldThrow<ForbiddenOperatorChange> { change.applied() }.message shouldBe "Change ${change.id} is APPROVED, not scheduled"
+                shouldThrow<ForbiddenOperatorChange> { change.fail("late") }
+                shouldThrow<ForbiddenOperatorChange> { change.ensureDue(LATER) }
+            }
+
+            test("a pending change is not scheduled") {
+                shouldThrow<ForbiddenOperatorChange> { removal().ensureDue(LATER) }
+                shouldThrow<ForbiddenOperatorChange> { removal().applied() }
             }
         }
 

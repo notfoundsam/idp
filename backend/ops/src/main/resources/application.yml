@@ -41,6 +41,9 @@ idp:
     # How long after an operator change made someone an approver the next one may join, so a colluding quorum cannot fill the set
     # at once. The break-glass grant does not count. An ISO-8601 duration, not negative.
     approver-grant-cooldown: ${OPS_APPROVER_GRANT_COOLDOWN:P30D}
+    # How long after its last approval worker applies an operator change, so the other operators can still veto it. worker reads
+    # the same value. An ISO-8601 duration, positive.
+    change-delay: ${OPS_CHANGE_DELAY:PT24H}
     # The name of the environment on the banner of every page, so an operator never takes production for staging. Required outside
     # the local profile, which falls back to `local`.
     environment-label: ${OPS_ENVIRONMENT_LABEL:}

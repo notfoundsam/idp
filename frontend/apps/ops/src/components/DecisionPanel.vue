@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { OpsApproval, OpsRequestStatus } from '@idp/api-client'
+import type { OpsApproval, OpsOperatorChangeStatus, OpsRequestStatus } from '@idp/api-client'
 import { Banner, Button, ConfirmDialog, Dialog, Field } from '@idp/ui'
 import { computed, ref } from 'vue'
 import { problemOf } from '../api'
@@ -11,7 +11,7 @@ import { useOps } from '../context'
  */
 const props = defineProps<{
   noun: 'request' | 'change'
-  item: { status: OpsRequestStatus; author: string; approvals: readonly OpsApproval[]; requiredApprovals: number }
+  item: { status: OpsRequestStatus | OpsOperatorChangeStatus; author: string; approvals: readonly OpsApproval[]; requiredApprovals: number }
   /** The operator an operator change is about, who decides nothing of it. */
   target?: string | null
   approve: () => Promise<unknown>

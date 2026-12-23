@@ -1,5 +1,7 @@
 package idp.ops
 
+import idp.operators.application.ApproverGrants
+import idp.operators.application.ScheduledChangeOutcome
 import idp.sharedkernel.testing.OpenApiContract
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -14,6 +16,9 @@ import java.util.UUID
 
 private const val CHANGES = "/api/operator-changes"
 private const val CHANGE = "$CHANGES/{id}"
+
+/** The settings of `worker` that match those this test starts `ops` with. */
+private val GRANTS = ApproverGrants(4, Duration.ofDays(30))
 
 /**
  * `ops` with room for 4 approvers, a cooldown of 30 days and one approval. A grant needs every other active approver, so each test
@@ -116,6 +121,9 @@ class OpsApproverChangesTest :
             change(first, id).get("status").asString() shouldBe "PENDING"
             isApprover(author, target.operator) shouldBe false
             approve(second, id).status shouldBe 204
+            change(author, id).get("status").asString() shouldBe "SCHEDULED"
+            isApprover(author, target.operator) shouldBe false
+            environment.applyDue(id, grants = GRANTS) shouldBe ScheduledChangeOutcome.APPLIED
 
             change(author, id).get("status").asString() shouldBe "APPROVED"
             isApprover(author, target.operator) shouldBe true
@@ -131,6 +139,7 @@ class OpsApproverChangesTest :
             val id = idOf(submit(author, "REVOKE_APPROVER", revoked.operator))
             change(approver, id).get("requiredApprovals").asInt() shouldBe 1
             approve(approver, id).status shouldBe 204
+            environment.applyDue(id, grants = GRANTS) shouldBe ScheduledChangeOutcome.APPLIED
 
             change(author, id).get("status").asString() shouldBe "APPROVED"
             isApprover(author, revoked.operator) shouldBe false
@@ -175,11 +184,38 @@ class OpsApproverChangesTest :
             actions() shouldNotContain "operator.approver_granted"
         }
 
+        test("a grant that no longer fits the cap by its time fails, and the change says why") {
+            val (author, approver) = List(2) { approver() }
+            val target = operator()
+            val id = idOf(submit(author, "GRANT_APPROVER", target.operator))
+            approve(approver, id).status shouldBe 204
+            repeat(2) { environment.invite("${UUID.randomUUID()}@$OPERATOR_DOMAIN") }
+
+            environment.applyDue(id, grants = GRANTS) shouldBe ScheduledChangeOutcome.FAILED
+
+            change(author, id).run {
+                get("status").asString() shouldBe "FAILED"
+                get("failure").asString() shouldBe "4 operators are approvers already, as many as idp.ops.max-approvers allows"
+                get("approvals").size() shouldBe 1
+            }
+            author
+                .get("$CHANGES?status=FAILED")
+                .conforms("GET", CHANGES)
+                .json()
+                .get("changes")
+                .single()
+                .get("id")
+                .asString() shouldBe "$id"
+            isApprover(author, target.operator) shouldBe false
+            actions() shouldContain "operator_change.failed"
+        }
+
         test("a grant within the cooldown answers 409 with the earliest moment, and one at that moment waits") {
             val (author, approver) = List(2) { approver() }
             val (first, second) = List(2) { operator() }
             val granted = idOf(submit(author, "GRANT_APPROVER", first.operator)).also { approve(approver, it) }
-            val earliest = Instant.parse(change(author, granted).get("decidedAt").asString()).plus(Duration.ofDays(30))
+            environment.applyDue(granted, grants = GRANTS) shouldBe ScheduledChangeOutcome.APPLIED
+            val earliest = Instant.parse(change(author, granted).get("effectiveAt").asString()).plus(Duration.ofDays(30))
 
             submit(author, "GRANT_APPROVER", second.operator).run {
                 status shouldBe 409

@@ -40,9 +40,14 @@ spring:
             certificate: ${OTLP_TLS_CA:}
 
 idp:
+  # The same values as for ops, since worker applies the operator changes ops schedules and checks the rules of ops again.
   ops:
-    # The same value as for ops: the domains an operator's email may be in, comma-separated, matched exactly.
+    # The domains an operator's email may be in, comma-separated, matched exactly.
     operator-email-domains: ${OPS_OPERATOR_EMAIL_DOMAINS}
+    required-approvals: ${OPS_REQUIRED_APPROVALS:1}
+    max-approvers: ${OPS_MAX_APPROVERS:5}
+    approver-grant-cooldown: ${OPS_APPROVER_GRANT_COOLDOWN:P30D}
+    change-delay: ${OPS_CHANGE_DELAY:PT24H}
   tenants:
     base-domain: ${TENANTS_BASE_DOMAIN}
   local-fixtures:

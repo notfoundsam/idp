@@ -2,6 +2,7 @@ package idp.operators.domain
 
 import idp.sharedkernel.domain.Conflict
 import idp.sharedkernel.domain.DomainRuleViolation
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -36,23 +37,43 @@ enum class OperatorChangeKind {
     REVOKE_APPROVER,
 }
 
+/** A change whose time came but whose `worker` cannot apply it yet, so the event comes back later. */
+class OperatorChangeNotDue(
+    id: UUID,
+    effectiveAt: Instant,
+) : Conflict("Change $id takes effect at $effectiveAt")
+
+/** At the time of the apply, too few of the change's approvals still count. */
+class TooFewApprovals(
+    id: UUID,
+    counted: Int,
+    required: Int,
+) : Conflict("Change $id holds $counted of the $required approvals it needs")
+
+/**
+ * `APPROVED` means the change took effect. `SCHEDULED` waits for its time, `VETOED` was stopped by an operator meanwhile, `FAILED` found
+ * at that time that it no longer applies.
+ */
 enum class OperatorChangeStatus {
     PENDING,
+    SCHEDULED,
     APPROVED,
     REJECTED,
     CANCELLED,
+    VETOED,
+    FAILED,
 }
 
-/** Whether an approval added or renewed its row, and whether the change now applies. */
+/** Whether an approval added or renewed its row, and whether the change is now scheduled. */
 internal enum class ApprovalOutcome(
     val added: Boolean,
-    val applies: Boolean,
+    val schedules: Boolean,
 ) {
-    ADDED(added = true, applies = false),
-    ADDED_AND_APPLIES(added = true, applies = true),
+    ADDED(added = true, schedules = false),
+    ADDED_AND_SCHEDULES(added = true, schedules = true),
 
-    /** Lowering the required number left a change with enough approvals, which nothing else would apply. */
-    REPEAT_APPLIES(added = false, applies = true),
+    /** Lowering the required number left a change with enough approvals, which nothing else would schedule. */
+    REPEAT_SCHEDULES(added = false, schedules = true),
 }
 
 internal data class ChangeApproval(
@@ -79,6 +100,8 @@ internal class OperatorChange(
     approvals: List<ChangeApproval>,
     val createdAt: Instant,
     val version: Long,
+    effectiveAt: Instant? = null,
+    failure: String? = null,
 ) {
     var status = status
         private set
@@ -88,19 +111,24 @@ internal class OperatorChange(
         private set
     var reason = reason
         private set
+    var effectiveAt = effectiveAt
+        private set
+    var failure = failure
+        private set
     private val approved = approvals.toMutableList()
     val approvals: List<ChangeApproval> get() = approved.toList()
 
     /**
-     * A change that holds [required] approvals with this one applies, and the caller applies it in the same transaction. Only an
-     * approval for which [counts] holds is one of them, so the caller can void the approvals of an operator re-enrolled or removed
-     * since. An approver whose earlier approval went void approves again, and the new approval takes the place of the old one, last.
-     * A repeated approval is refused unless the change already holds enough.
+     * A change that holds [required] approvals with this one is scheduled to take effect after [delay], with this approver as the
+     * one who decided it. Only an approval for which [counts] holds is one of them, so the caller can void the approvals of an
+     * operator re-enrolled or removed since. An approver whose earlier approval went void approves again, and the new approval takes
+     * the place of the old one, last. A repeated approval is refused unless the change already holds enough.
      */
     fun approve(
         operatorId: UUID,
         required: Int,
         now: Instant,
+        delay: Duration,
         counts: (ChangeApproval) -> Boolean,
     ): ApprovalOutcome {
         require(required >= 1) { "A change needs at least one approval" }
@@ -114,8 +142,29 @@ internal class OperatorChange(
         val counted = counted { it.operatorId == operatorId || counts(it) }
         if (repeated && counted < required) throw ForbiddenOperatorChange("$operatorId already approved change $id")
         if (counted < required) return ApprovalOutcome.ADDED
-        decide(OperatorChangeStatus.APPROVED, operatorId, now)
-        return if (repeated) ApprovalOutcome.REPEAT_APPLIES else ApprovalOutcome.ADDED_AND_APPLIES
+        decide(OperatorChangeStatus.SCHEDULED, operatorId, now)
+        effectiveAt = now.plus(delay)
+        return if (repeated) ApprovalOutcome.REPEAT_SCHEDULES else ApprovalOutcome.ADDED_AND_SCHEDULES
+    }
+
+    /** Refuses until [effectiveAt], so nothing applies a change before its time, whatever delivers it early. */
+    fun ensureDue(now: Instant) {
+        ensureScheduled()
+        val at = checkNotNull(effectiveAt)
+        if (now < at) throw OperatorChangeNotDue(id, at)
+    }
+
+    /** The change took effect. Who decided it and when stays as the last approval left it. */
+    fun applied() {
+        ensureScheduled()
+        status = OperatorChangeStatus.APPROVED
+    }
+
+    /** The change no longer applies at its time, for the reason [why], which `ops` shows beside it. */
+    fun fail(why: String) {
+        ensureScheduled()
+        status = OperatorChangeStatus.FAILED
+        failure = why
     }
 
     fun counted(counts: (ChangeApproval) -> Boolean): Int = approved.count(counts)
@@ -167,6 +216,10 @@ internal class OperatorChange(
         ensurePending()
         if (operatorId == author) throw ForbiddenOperatorChange("The author of change $id cannot $action it")
         if (operatorId == targetOperatorId) throw ForbiddenOperatorChange("The target of change $id cannot $action it")
+    }
+
+    private fun ensureScheduled() {
+        if (status != OperatorChangeStatus.SCHEDULED) throw ForbiddenOperatorChange("Change $id is $status, not scheduled")
     }
 
     private fun ensurePending() {

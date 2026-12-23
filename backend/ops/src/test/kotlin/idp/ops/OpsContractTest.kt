@@ -90,7 +90,8 @@ class OpsContractTest :
             contract.queryParameters("GET", "/api/operator-changes") shouldBe setOf("status")
             contract.schema("OperatorChangeKind")["enum"] shouldBe OperatorChangeKind.entries.map { it.name }
             contract.schema("OperatorStatus")["enum"] shouldBe listOf("INVITED", "ACTIVE", "REMOVED")
-            contract.schema("OperatorChangeStatus")["enum"] shouldBe listOf("PENDING", "APPROVED", "REJECTED", "CANCELLED")
+            contract.schema("OperatorChangeStatus")["enum"] shouldBe
+                listOf("PENDING", "SCHEDULED", "APPROVED", "REJECTED", "CANCELLED", "VETOED", "FAILED")
         }
 
         test("listing, adding and removing own passkeys conform, a stale login too") {

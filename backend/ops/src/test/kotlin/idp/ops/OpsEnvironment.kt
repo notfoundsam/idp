@@ -2,9 +2,11 @@ package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audit.application.OperatorAuditService
+import idp.operators.application.ApproverGrants
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
+import idp.operators.application.ScheduledChangeOutcome
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.outbox.OutboxPublisher
@@ -69,6 +71,12 @@ fun replaced(
     return base.filterNot { it.substringBefore('=') in names }.toTypedArray() + extra
 }
 
+/**
+ * The delay of `idp.ops.change-delay` in the tests: short, so [OpsEnvironment.applyDue] moves the clock by at most this much, and a
+ * session never ends on the way.
+ */
+val CHANGE_DELAY: Duration = Duration.ofSeconds(1)
+
 /** So many approvals that the break-glass always finds too few operators, and adds whoever a test needs. */
 private const val NO_QUORUM = Int.MAX_VALUE - 1
 
@@ -121,6 +129,20 @@ class OpsEnvironment {
                 OperatorAuditService(it),
                 OutboxPublisher(clock),
                 OperatorEmailDomains(listOf(OPERATOR_DOMAIN)),
+                CHANGE_DELAY,
+                clock,
+            )
+        }
+
+    /** The service of `worker`, on its role, which applies what `ops` scheduled. */
+    private val worker =
+        PlatformTransaction(database.pooled("worker_runtime")).let {
+            OperatorChangesService(
+                it,
+                OperatorAuditService(it),
+                OutboxPublisher(clock),
+                OperatorEmailDomains(listOf(OPERATOR_DOMAIN)),
+                CHANGE_DELAY,
                 clock,
             )
         }
@@ -137,6 +159,7 @@ class OpsEnvironment {
             "--OPENBAO_TOKEN=$encryptOnly",
             "--OPS_OPERATOR_EMAIL_DOMAINS=$OPERATOR_DOMAIN",
             "--OPS_APPROVER_GRANT_COOLDOWN=P30D",
+            "--OPS_CHANGE_DELAY=$CHANGE_DELAY",
             *ALWAYS_OPEN,
         )
 
@@ -166,6 +189,28 @@ class OpsEnvironment {
     /** Moves [clock] to [instant], which then runs on with the time. */
     fun moveTo(instant: Instant) {
         clock.offset = Duration.between(Instant.now(), instant)
+    }
+
+    /**
+     * What `worker` does once the delay of the scheduled change [id] ran out: [clock] moves on to its `effective_at` if it is not there
+     * yet, and the change applies under the settings of `worker`, by default those of [start].
+     */
+    fun applyDue(
+        id: UUID,
+        requiredApprovals: Int = 1,
+        grants: ApproverGrants = ApproverGrants(5, Duration.ofDays(30)),
+    ): ScheduledChangeOutcome {
+        val (version, effectiveAt) =
+            sql
+                .queryForObject("SELECT version, effective_at FROM platform.operator_changes WHERE id = ? AND status = 'SCHEDULED'", {
+                    row,
+                    _,
+                    ->
+                    row.getLong("version") to row.getTimestamp("effective_at").toInstant()
+                }, id)!!
+        val ahead = Duration.between(clock.instant(), effectiveAt)
+        if (!ahead.isNegative) clock.offset = clock.offset.plus(ahead).plusNanos(1_000)
+        return worker.applyScheduled(id, version, requiredApprovals, grants)
     }
 
     /** An approver unless [approver] says otherwise, so the operators of a test approve what the others submit. */

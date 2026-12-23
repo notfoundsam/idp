@@ -1,6 +1,6 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { randomInt } from 'node:crypto'
-import { approveInUi, enrolAndLogInUi, OPS, opsApi, signedInOperator } from './support/ops'
+import { approveInUi, changeApplied, enrolAndLogInUi, OPS, opsApi, signedInOperator } from './support/ops'
 import { virtualAuthenticator } from './support/passkey'
 import { expect, test } from './support/test'
 
@@ -25,7 +25,8 @@ const changeId = (page: Page) => new URL(page.url()).pathname.split('/').at(-1) 
 /**
  * Who is an operator changes in the UI: one operator asks to add a newcomer and another approves, the newcomer enrols from the mail,
  * and the removal of the newcomer, which neither its author nor the newcomer approves, ends the session of the newcomer. The operators
- * of `local-operators` are approvers, and an operator added by a change is not.
+ * of `local-operators` are approvers, and an operator added by a change is not. The last approval schedules a change, and `worker`
+ * applies it `OPS_CHANGE_DELAY` later.
  */
 test.describe('the operators of ops', () => {
   test.describe.configure({ mode: 'serial', timeout: 180_000 })
@@ -72,8 +73,11 @@ test.describe('the operators of ops', () => {
     expect((await opsApi(author, 'POST', `/api/operator-changes/${added}/approve`)).status).toBe(422)
 
     await approveInUi(reviewer, `${OPS}/operator-changes/${added}`)
-    await expect(reviewer.getByTestId('change-status')).toHaveText('APPROVED')
+    await expect(reviewer.getByTestId('change-status')).toHaveText('SCHEDULED')
     await expect(reviewer.getByTestId('change-decided')).toContainText(REVIEWER)
+    await changeApplied(reviewer, added)
+    await reviewer.reload()
+    await expect(reviewer.getByTestId('change-status')).toHaveText('APPROVED')
 
     await virtualAuthenticator(newcomer)
     await enrolAndLogInUi(newcomer, request, NEWCOMER.email)
@@ -104,8 +108,10 @@ test.describe('the operators of ops', () => {
     expect(JSON.parse(refused.body)).toEqual({ error: 'approver_required' })
 
     await approveInUi(reviewer, `${OPS}/operator-changes/${removal}`)
-    await expect(reviewer.getByTestId('change-status')).toHaveText('APPROVED')
+    await expect(reviewer.getByTestId('change-status')).toHaveText('SCHEDULED')
     newcomerId = ''
+    expect((await opsApi(newcomer, 'GET', '/api/session')).status).toBe(200)
+    await changeApplied(reviewer, removal)
 
     await newcomer.getByTestId('nav-operators').click()
     await expect(newcomer.getByTestId('login')).toBeVisible()

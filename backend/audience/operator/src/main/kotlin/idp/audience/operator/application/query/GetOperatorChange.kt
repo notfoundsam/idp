@@ -37,6 +37,8 @@ class OperatorChangeResponse(
     val decidedAt: Instant?,
     val reason: String?,
     val createdAt: Instant,
+    val effectiveAt: Instant?,
+    val failure: String?,
 )
 
 /** [required] is the setting of now, not of the decision, which a grant of the approver flag may raise. */
@@ -62,6 +64,8 @@ internal fun OperatorChangeView.response(
     decidedAt,
     reason,
     createdAt,
+    effectiveAt,
+    failure,
 )
 
 class GetOperatorChangeHandler(

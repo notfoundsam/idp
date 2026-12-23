@@ -10,7 +10,9 @@ export function timeOf(iso: string | null | undefined): string {
 
 const STATUS_VARIANTS = new Map<string, BadgeVariant>([
   ['PENDING', 'warning'],
+  ['SCHEDULED', 'accent'],
   ['APPROVED', 'success'],
+  ['FAILED', 'danger'],
   ['REJECTED', 'danger'],
   ['CANCELLED', 'neutral'],
   ['INVITED', 'warning'],
@@ -23,9 +25,14 @@ const STATUS_VARIANTS = new Map<string, BadgeVariant>([
 
 export const statusVariant = (status: string): BadgeVariant => STATUS_VARIANTS.get(status) ?? 'accent'
 
-/** Waiting ones first, so they are what an approver sees; within a status the list keeps the newest first, as the API answers. */
+const WAITING: ReadonlySet<string> = new Set(['PENDING', 'SCHEDULED'])
+
+/**
+ * Waiting ones first, for approvals or for their time, so they are what an operator sees; otherwise the list keeps the newest first, as
+ * the API answers.
+ */
 export function pendingFirst<T extends { status: OpsRequestStatus | OpsOperatorChangeStatus }>(items: readonly T[]): T[] {
-  return [...items].sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING'))
+  return [...items].sort((a, b) => Number(WAITING.has(b.status)) - Number(WAITING.has(a.status)))
 }
 
 const REQUEST_KINDS = new Map<OpsRequest['kind'], string>([

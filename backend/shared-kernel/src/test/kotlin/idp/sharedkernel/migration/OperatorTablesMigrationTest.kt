@@ -62,21 +62,25 @@ class OperatorTablesMigrationTest :
                 name: String? = "Grace",
                 status: String = "PENDING",
                 target: UUID? = null,
+                effectiveAt: String = "NULL",
             ): String =
                 """
-                INSERT INTO platform.operator_changes (id, kind, target_operator_id, display_name, email, status, submitted_by)
+                INSERT INTO platform.operator_changes (id, kind, target_operator_id, display_name, email, status, submitted_by,
+                    effective_at)
                 VALUES (gen_random_uuid(), 'ADD', ${literal(target)}, ${literal(name)}, ${literal(email)}, '$status',
-                    '${UUID.randomUUID()}')
+                    '${UUID.randomUUID()}', $effectiveAt)
                 """
 
             fun change(
                 kind: String,
                 target: UUID?,
                 status: String = "PENDING",
+                effectiveAt: String = "NULL",
+                failure: String = "NULL",
             ): String =
                 """
-                INSERT INTO platform.operator_changes (id, kind, target_operator_id, status, submitted_by)
-                VALUES (gen_random_uuid(), '$kind', ${literal(target)}, '$status', '${UUID.randomUUID()}')
+                INSERT INTO platform.operator_changes (id, kind, target_operator_id, status, submitted_by, effective_at, failure)
+                VALUES (gen_random_uuid(), '$kind', ${literal(target)}, '$status', '${UUID.randomUUID()}', $effectiveAt, $failure)
                 """
 
             fun changeId(): String = owner.query("SELECT id FROM platform.operator_changes LIMIT 1")
@@ -183,6 +187,13 @@ class OperatorTablesMigrationTest :
                     )
 
                     ops.query("SELECT status || ' ' || version FROM platform.operator_changes") shouldBe "REJECTED 1"
+                    ops.update(
+                        """
+                        UPDATE platform.operator_changes
+                        SET effective_at = now(), vetoed_by = 'dave', vetoed_at = now(), veto_reason = 'not now'
+                        WHERE id = '$id'
+                        """,
+                    )
                     ops.query("SELECT approved_by FROM platform.operator_change_approvals") shouldBe "bob"
                     ops.update("UPDATE platform.operator_change_approvals SET approved_at = now() + interval '1 minute'")
                     ops.query("SELECT count(*) FROM platform.operator_change_approvals WHERE approved_at > now()") shouldBe "1"
@@ -193,6 +204,7 @@ class OperatorTablesMigrationTest :
                         "email = 'mallory@evil.test'",
                         "submitted_by = 'mallory'",
                         "created_at = now()",
+                        "failure = 'stale'",
                     ).forEach { change -> denied { ops.update("UPDATE platform.operator_changes SET $change WHERE id = '$id'") } }
                     denied { ops.update("DELETE FROM platform.operator_changes") }
                     denied { ops.update("UPDATE platform.operator_change_approvals SET approved_by = 'mallory'") }
@@ -202,34 +214,84 @@ class OperatorTablesMigrationTest :
         }
 
         context("worker_runtime") {
-            test("reads operators and issues an enrolment, but changes no operator") {
+            test("adds an operator and changes its state as an applied change does, but never who it is or how it came") {
                 Tables().run {
                     val id = added(status = "INVITED")
 
                     worker.query("SELECT email FROM platform.operators WHERE id = '$id'") shouldBe "ada@ops.test"
                     worker.update(enrolment(id))
-                    worker.update("DELETE FROM platform.operator_enrolments")
+                    worker.query("SELECT count(*) FROM platform.operator_enrolments WHERE operator_id = '$id'") shouldBe "1"
+                    worker.update("DELETE FROM platform.operator_enrolments WHERE operator_id = '$id'")
+                    worker.update(operator(email = "grace@ops.test", name = "Grace", addedVia = "REQUEST"))
+                    worker.update(
+                        """
+                        UPDATE platform.operators
+                        SET status = 'ACTIVE', invited_until = NULL, sessions_valid_after = now(), approver = true, approver_since = now(),
+                            version = version + 1
+                        WHERE id = '$id'
+                        """,
+                    )
 
                     owner.query("SELECT count(*) FROM platform.operator_enrolments") shouldBe "0"
-                    denied { worker.update(operator(email = "grace@ops.test", name = "Grace")) }
-                    denied { worker.update("UPDATE platform.operators SET status = 'ACTIVE'") }
-                    denied { worker.update("UPDATE platform.operators SET approver = true, approver_since = now()") }
-                    denied { worker.query("SELECT count(*) FROM platform.operator_passkeys") }
-                    denied { worker.update(passkey(id)) }
+                    owner.query("SELECT status || ' ' || approver FROM platform.operators WHERE id = '$id'") shouldBe "ACTIVE true"
+                    listOf("email = 'mallory@evil.test'", "display_name = 'Mallory'", "added_by = 'mallory'", "added_via = 'REQUEST'")
+                        .forEach { change -> denied { worker.update("UPDATE platform.operators SET $change WHERE id = '$id'") } }
+                    denied { worker.update("DELETE FROM platform.operators") }
                 }
             }
 
-            test("reads no change or approval and writes neither") {
+            test("reads and deletes passkeys, but never adds or changes one") {
                 Tables().run {
-                    owner.update(add())
-                    val id = changeId()
+                    val id = added()
+                    owner.update(passkey(id))
 
-                    denied { worker.query("SELECT count(*) FROM platform.operator_changes") }
-                    denied { worker.query("SELECT count(*) FROM platform.operator_change_approvals") }
+                    worker.query("SELECT count(*) FROM platform.operator_passkeys WHERE operator_id = '$id'") shouldBe "1"
+                    denied { worker.update(passkey(id, credential = "\\x0c")) }
+                    denied { worker.update("UPDATE platform.operator_passkeys SET sign_count = 5") }
+                    worker.update("DELETE FROM platform.operator_passkeys WHERE operator_id = '$id'")
+                    owner.query("SELECT count(*) FROM platform.operator_passkeys") shouldBe "0"
+                }
+            }
+
+            test("reads a change and its approvals and settles it, but never submits, decides or approves one") {
+                Tables().run {
+                    owner.update(add(status = "SCHEDULED", effectiveAt = "now()"))
+                    val id = changeId()
+                    owner.update("INSERT INTO platform.operator_change_approvals (change_id, approved_by) VALUES ('$id', 'bob')")
+
+                    worker.query("SELECT status FROM platform.operator_changes FOR UPDATE") shouldBe "SCHEDULED"
+                    worker.query("SELECT approved_by FROM platform.operator_change_approvals") shouldBe "bob"
+                    worker.update(
+                        "UPDATE platform.operator_changes SET status = 'FAILED', failure = 'stale', version = version + 1 WHERE id = '$id'",
+                    )
+
+                    owner.query("SELECT status || ' ' || version FROM platform.operator_changes") shouldBe "FAILED 1"
+                    listOf(
+                        "decided_by = 'mallory'",
+                        "decided_at = now()",
+                        "reason = 'no'",
+                        "effective_at = now()",
+                        "vetoed_by = 'mallory'",
+                        "veto_reason = 'no'",
+                        "email = 'mallory@evil.test'",
+                    ).forEach { change -> denied { worker.update("UPDATE platform.operator_changes SET $change WHERE id = '$id'") } }
                     denied { worker.update(add(email = "linus@ops.test", name = "Linus")) }
+                    denied { worker.update("DELETE FROM platform.operator_changes") }
                     denied {
-                        worker.update("INSERT INTO platform.operator_change_approvals (change_id, approved_by) VALUES ('$id', 'bob')")
+                        worker.update("INSERT INTO platform.operator_change_approvals (change_id, approved_by) VALUES ('$id', 'carol')")
                     }
+                    denied { worker.update("UPDATE platform.operator_change_approvals SET approved_at = now()") }
+                }
+            }
+
+            test("records in the operator journal, but never reads or changes it") {
+                Tables().run {
+                    worker.update("INSERT INTO platform.operator_audit (actor, action) VALUES ('operator', 'operator_change.applied')")
+
+                    owner.query("SELECT action FROM platform.operator_audit") shouldBe "operator_change.applied"
+                    denied { worker.query("SELECT count(*) FROM platform.operator_audit") }
+                    denied { worker.update("UPDATE platform.operator_audit SET action = 'x'") }
+                    denied { worker.update("DELETE FROM platform.operator_audit") }
                 }
             }
         }
@@ -348,6 +410,39 @@ class OperatorTablesMigrationTest :
                         owner.update("UPDATE platform.operator_changes SET status = 'REJECTED'")
                     }
                     owner.update("UPDATE platform.operator_changes SET status = 'REJECTED', reason = 'duplicate'")
+                }
+            }
+
+            test("a scheduled change needs its time, a vetoed one who vetoed it, when and why, a failed one why it failed") {
+                Tables().run {
+                    violates("operator_changes_scheduled_effective_at") { owner.update(add(status = "SCHEDULED")) }
+                    violates("operator_changes_vetoed_reason") { owner.update(add(status = "VETOED")) }
+                    violates("operator_changes_failed_failure") { owner.update(add(status = "FAILED")) }
+                    owner.update(add(status = "SCHEDULED", effectiveAt = "now()"))
+                    violates("operator_changes_vetoed_reason") {
+                        owner.update("UPDATE platform.operator_changes SET status = 'VETOED', vetoed_by = 'bob', vetoed_at = now()")
+                    }
+                    owner.update(
+                        "UPDATE platform.operator_changes SET status = 'VETOED', vetoed_by = 'bob', vetoed_at = now(), veto_reason = 'no'",
+                    )
+                }
+            }
+
+            test("a scheduled change holds its target, its address, its name and the one place of a grant as a pending one does") {
+                Tables().run {
+                    val target = added()
+                    val other = added(email = "bob@ops.test", name = "Bob")
+
+                    owner.update(change("REMOVE", target, status = "SCHEDULED", effectiveAt = "now()"))
+                    violates("operator_changes_pending_target") { owner.update(change("REENROL", target)) }
+                    owner.update(add(status = "SCHEDULED", effectiveAt = "now()"))
+                    violates("operator_changes_pending_email") { owner.update(add(name = "Linus")) }
+                    violates("operator_changes_pending_display_name") { owner.update(add(email = "grace.h@ops.test")) }
+                    owner.update(change("GRANT_APPROVER", other, status = "SCHEDULED", effectiveAt = "now()"))
+                    violates(
+                        "operator_changes_pending_grant",
+                    ) { owner.update(change("GRANT_APPROVER", added(email = "c@ops.test", name = "C"))) }
+                    owner.update(change("REMOVE", target, status = "FAILED", failure = "'stale'"))
                 }
             }
 
