@@ -1,4 +1,13 @@
-import { ApiError, type ClientOptions, type OpsClient, type OpsOperator, type OpsOperatorChange, type OpsRequest, type OpsTenant } from '@idp/api-client'
+import {
+  ApiError,
+  type ClientOptions,
+  type OpsClient,
+  type OpsOperator,
+  type OpsOperatorChange,
+  type OpsRequest,
+  type OpsSession,
+  type OpsTenant,
+} from '@idp/api-client'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory } from 'vue-router'
 import { createOps } from './api'
@@ -8,7 +17,27 @@ import { createOpsRouter } from './router'
 
 const bytes = (...values: number[]) => new Uint8Array(values).buffer
 
-export const SESSION = { id: '0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41', displayName: 'Olga Operator' }
+/** The working hours of the local stack, open all day every day. */
+export const OPEN_HOURS: OpsSession['workingHours'] = {
+  zone: 'UTC',
+  start: '00:00',
+  end: '24:00',
+  days: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'],
+  openNow: true,
+  nextOpening: null,
+}
+
+/** Working hours of a deployed environment, closed until a Monday morning in Berlin far ahead. */
+export const CLOSED_HOURS: OpsSession['workingHours'] = {
+  zone: 'Europe/Berlin',
+  start: '10:00',
+  end: '15:00',
+  days: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
+  openNow: false,
+  nextOpening: '2099-01-05T09:00:00Z',
+}
+
+export const SESSION: OpsSession = { id: '0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41', displayName: 'Olga Operator', workingHours: OPEN_HOURS }
 
 export const LOGIN_OPTIONS = { challenge: 'AQID', rpId: 'ops.idp.test', userVerification: 'required' as const }
 
@@ -88,6 +117,14 @@ export function opsWith(credentials: CredentialsContainer | null = fakeCredentia
 }
 
 export const OTHER = { id: '5d2a9c7e-1b3f-4e8a-9c6d-2f7e1a0b3c4d', displayName: 'Anton Approver' }
+
+/** The operators as the decision of a request or change reads them, the operator of the session an approver or not. */
+export const operatorsWith = (approver: boolean) => ({
+  operators: [
+    operatorOf(),
+    operatorOf({ id: SESSION.id, displayName: SESSION.displayName, email: 'olga@ops.test', approver, approverSince: approver ? '2026-12-01T08:00:00Z' : null }),
+  ],
+})
 
 export const TENANT_ID = '9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a'
 
@@ -203,10 +240,13 @@ export async function opsAt(path: string, options: { credentials?: CredentialsCo
   }
 }
 
-/** The app of an operator signed in as [SESSION] at [path]. */
-export async function signedInAt(path: string, options: { credentials?: CredentialsContainer | null } = {}) {
+/** The app of an operator signed in as [SESSION] at [path], inside the working hours unless [options] give others. */
+export async function signedInAt(
+  path: string,
+  options: { credentials?: CredentialsContainer | null; hours?: OpsSession['workingHours'] } = {},
+) {
   const page = await opsAt(path, options)
-  page.answer('getSession', SESSION)
+  page.answer('getSession', { ...SESSION, workingHours: options.hours ?? OPEN_HOURS })
   return page
 }
 

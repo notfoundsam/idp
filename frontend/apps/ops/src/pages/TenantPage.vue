@@ -9,7 +9,7 @@ import { useOps } from '../context'
 import { statusVariant, timeOf } from '../format'
 
 const props = defineProps<{ id: string }>()
-const { ops } = useOps()
+const { ops, open } = useOps()
 
 const tenant = ref<OpsTenant | null>(null)
 const problem = ref<string | null>(null)
@@ -63,12 +63,13 @@ onMounted(load)
       <template #actions>
         <Button
           v-if="status === 'ACTIVE' || status === 'SUSPENDED'"
+          :disabled="!open"
           data-testid="request-entitlements"
           @click="$router.push({ name: 'new-entitlements', params: { tenantId: tenant.id } })"
         >
           Request other entitlements
         </Button>
-        <Button v-if="status === 'ACTIVE'" data-testid="request-reinvite" @click="$router.push({ name: 'new-reinvite', params: { tenantId: tenant.id } })">
+        <Button v-if="status === 'ACTIVE'" :disabled="!open" data-testid="request-reinvite" @click="$router.push({ name: 'new-reinvite', params: { tenantId: tenant.id } })">
           Request an admin invitation
         </Button>
       </template>

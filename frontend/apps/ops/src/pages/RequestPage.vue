@@ -7,10 +7,10 @@ import { problemOf } from '../api'
 import DecisionPanel from '../components/DecisionPanel.vue'
 import EntitlementsTable from '../components/EntitlementsTable.vue'
 import { useOps } from '../context'
-import { approvalsOf, requestKindOf, requestSubjectOf, statusVariant, timeOf, whoOf } from '../format'
+import { approvalsOf, requestKindOf, requestSubjectOf, statusVariant, timeInZoneOf, timeOf, whoOf } from '../format'
 
 const props = defineProps<{ id: string }>()
-const { ops } = useOps()
+const { ops, session } = useOps()
 
 const request = ref<OpsRequest | null>(null)
 const tenant = ref<OpsTenant | null>(null)
@@ -59,9 +59,11 @@ onMounted(load)
     <DecisionPanel
       noun="request"
       :item="request"
+      :delayed="request.kind === 'REINVITE'"
       :approve="() => ops.client.approveRequest(id)"
       :reject="(reason) => ops.client.rejectRequest(id, reason)"
       :cancel="() => ops.client.cancelRequest(id)"
+      :veto="(reason) => ops.client.vetoRequest(id, reason)"
       @decided="load"
     />
     <Section title="Request">
@@ -80,6 +82,16 @@ onMounted(load)
           <dd data-testid="request-decided">{{ whoOf(request.decidedBy, request.decidedByName) }}, {{ timeOf(request.decidedAt) }}</dd>
         </div>
         <div v-if="request.reason !== null"><dt>Reason</dt><dd data-testid="request-reason">{{ request.reason }}</dd></div>
+        <div v-if="request.effectiveAt !== null">
+          <dt>{{ request.status === 'SCHEDULED' ? 'Takes effect' : 'Scheduled for' }}</dt>
+          <dd data-testid="request-effective">{{ timeInZoneOf(request.effectiveAt, session.workingHours.zone) }}</dd>
+        </div>
+        <div v-if="request.vetoedAt !== null">
+          <dt>Vetoed</dt>
+          <dd data-testid="request-vetoed">{{ whoOf(request.vetoedBy, request.vetoedByName) }}, {{ timeOf(request.vetoedAt) }}</dd>
+        </div>
+        <div v-if="request.vetoReason !== null"><dt>Why vetoed</dt><dd data-testid="request-veto-reason">{{ request.vetoReason }}</dd></div>
+        <div v-if="request.failure !== null"><dt>Why it failed</dt><dd data-testid="request-failure">{{ request.failure }}</dd></div>
         <div v-if="request.companyName !== null"><dt>Company</dt><dd>{{ request.companyName }}</dd></div>
         <div v-if="request.customerRef !== null"><dt>Customer reference</dt><dd>{{ request.customerRef }}</dd></div>
         <div>

@@ -60,6 +60,7 @@ test.describe('the operators of ops', () => {
 
     await author.goto(`${OPS}/operators`)
     await expect(author.getByTestId('operator-row').filter({ hasText: AUTHOR })).toHaveAttribute('data-current', 'true')
+    await expect(author.getByTestId('operator-row').filter({ hasText: AUTHOR }).getByTestId('approver')).toBeVisible()
     await author.getByTestId('add-operator').click()
     await author.getByLabel('Display name').fill(NEWCOMER.displayName)
     await author.getByLabel('Email').fill(NEWCOMER.email)
@@ -86,6 +87,7 @@ test.describe('the operators of ops', () => {
 
     await reviewer.goto(`${OPS}/operators`)
     await expect(reviewer.getByTestId('operator-row').filter({ hasText: NEWCOMER.email })).toHaveAttribute('data-status', 'ACTIVE')
+    await expect(reviewer.getByTestId('operator-row').filter({ hasText: NEWCOMER.email }).getByTestId('approver')).toHaveCount(0)
   })
 
   test('the target of a removal cannot approve it, and is logged out once another approves it', async () => {

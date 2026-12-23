@@ -5,9 +5,9 @@ import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { problemOf } from '../api'
 import { useOps } from '../context'
-import { approvalsOf, pendingFirst, requestKindOf, requestSubjectOf, statusVariant, timeOf, whoOf } from '../format'
+import { pendingFirst, progressOf, requestKindOf, requestSubjectOf, statusVariant, timeOf, whoOf } from '../format'
 
-const { ops } = useOps()
+const { ops, open } = useOps()
 
 const requests = ref<OpsRequest[] | null>(null)
 const problem = ref<string | null>(null)
@@ -17,7 +17,7 @@ const columns: DataColumn<OpsRequest>[] = [
   { key: 'kind', label: 'Kind', value: (it) => requestKindOf(it.kind) },
   { key: 'subject', label: 'Tenant' },
   { key: 'author', label: 'Author', value: (it) => whoOf(it.author, it.authorName) },
-  { key: 'approvals', label: 'Approvals', value: approvalsOf },
+  { key: 'approvals', label: 'Approvals', value: progressOf },
   { key: 'created', label: 'Submitted', value: (it) => timeOf(it.createdAt) },
 ]
 
@@ -33,7 +33,7 @@ onMounted(async () => {
 <template>
   <PageHeader title="Tenant requests" description="The newest 100, waiting ones first. Nothing applies before the approvals.">
     <template #actions>
-      <Button variant="primary" data-testid="new-tenant-request" @click="$router.push({ name: 'new-tenant' })">New tenant request</Button>
+      <Button variant="primary" :disabled="!open" data-testid="new-tenant-request" @click="$router.push({ name: 'new-tenant' })">New tenant request</Button>
     </template>
   </PageHeader>
   <Banner v-if="problem" variant="danger" data-testid="requests-problem">{{ problem }}</Banner>

@@ -6,6 +6,11 @@ export interface OpsContext {
   ops: Ops
   /** The operator of the session, who never approves their own request or a change about themselves. */
   session: Ref<OpsSession>
+  /**
+   * Whether operators submit and approve now. `ops` answers it with the session; the page opens it itself once the next opening it
+   * named has passed, and leaves the closing to the refusal of `ops`, which says why.
+   */
+  open: Ref<boolean>
 }
 
 export const OPS_CONTEXT: InjectionKey<OpsContext> = Symbol('ops')

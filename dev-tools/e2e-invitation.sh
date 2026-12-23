@@ -105,4 +105,4 @@ fi
 approve_local
 await_reinvites "$since"
 
-local_operators operator@ops.test onboarding@ops.test approver@ops.test changes@ops.test reviewer@ops.test
+local_operators operator@ops.test onboarding@ops.test approver@ops.test changes@ops.test reviewer@ops.test vetoer@ops.test scheduler@ops.test

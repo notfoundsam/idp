@@ -5,9 +5,9 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { problemOf } from '../api'
 import { useOps } from '../context'
-import { approvalsOf, changeKindOf, changeSubjectOf, pendingFirst, statusVariant, timeOf, whoOf } from '../format'
+import { changeKindOf, changeSubjectOf, pendingFirst, progressOf, statusVariant, timeOf, whoOf } from '../format'
 
-const { ops, session } = useOps()
+const { ops, session, open } = useOps()
 const router = useRouter()
 
 const operators = ref<OpsOperator[] | null>(null)
@@ -23,6 +23,7 @@ const operatorColumns: DataColumn<OpsOperator>[] = [
   { key: 'name', label: 'Name', value: (it) => it.displayName },
   { key: 'email', label: 'Email', value: (it) => it.email },
   { key: 'status', label: 'Status' },
+  { key: 'approver', label: 'Approver', value: (it) => (it.approver ? `Since ${timeOf(it.approverSince)}` : '—') },
   { key: 'via', label: 'Added by', value: (it) => ADDED_VIA.get(it.addedVia) ?? it.addedVia },
   { key: 'invited', label: 'Invited until', value: (it) => (it.status === 'INVITED' ? timeOf(it.invitedUntil) : '—') },
   { key: 'created', label: 'Since', value: (it) => timeOf(it.createdAt) },
@@ -33,7 +34,7 @@ const changeColumns: DataColumn<OpsOperatorChange>[] = [
   { key: 'kind', label: 'Kind', value: (it) => changeKindOf(it.kind) },
   { key: 'subject', label: 'Operator' },
   { key: 'author', label: 'Author', value: (it) => whoOf(it.author, it.authorName) },
-  { key: 'approvals', label: 'Approvals', value: approvalsOf },
+  { key: 'approvals', label: 'Approvals', value: progressOf },
   { key: 'created', label: 'Submitted', value: (it) => timeOf(it.createdAt) },
 ]
 
@@ -71,8 +72,10 @@ async function add() {
   }
 }
 
-/** The operator a re-enrolment or removal is about, chosen from the menu of its row and confirmed in a dialog. */
-const target = ref<{ kind: 'REENROL' | 'REMOVE'; operator: OpsOperator } | null>(null)
+type TargetKind = Exclude<OpsOperatorChange['kind'], 'ADD'>
+
+/** The operator a change of every kind but `ADD` is about, chosen from the menu of its row and confirmed in a dialog. */
+const target = ref<{ kind: TargetKind; operator: OpsOperator } | null>(null)
 const confirming = computed({
   get: () => target.value !== null,
   set: (open) => {
@@ -87,13 +90,29 @@ async function submitTarget() {
   await submitted(created.id)
 }
 
-const actionsOf = (operator: OpsOperator) =>
-  operator.status === 'REMOVED'
-    ? []
-    : [
-        { label: 'Re-enrol', select: () => (target.value = { kind: 'REENROL', operator }) },
-        { label: 'Remove', danger: true, select: () => (target.value = { kind: 'REMOVE', operator }) },
-      ]
+const QUESTIONS = new Map<TargetKind, (name: string) => string>([
+  ['REENROL', (name) => `Ask to re-enrol ${name}?`],
+  ['REMOVE', (name) => `Ask to remove ${name}?`],
+  ['GRANT_APPROVER', (name) => `Ask to make ${name} an approver?`],
+  ['REVOKE_APPROVER', (name) => `Ask to revoke ${name} as an approver?`],
+])
+
+/** Submitting waits for the working hours, so outside them every item of the menu is there but disabled. */
+function actionsOf(operator: OpsOperator) {
+  if (operator.status === 'REMOVED') return []
+  const ask = (label: string, kind: TargetKind, danger = false) => ({
+    label,
+    danger,
+    disabled: !open.value,
+    select: () => (target.value = { kind, operator }),
+  })
+  const approver = operator.approver
+    ? [ask('Revoke approver', 'REVOKE_APPROVER', true)]
+    : operator.status === 'ACTIVE'
+      ? [ask('Make approver', 'GRANT_APPROVER')]
+      : []
+  return [ask('Re-enrol', 'REENROL'), ...approver, ask('Remove', 'REMOVE', true)]
+}
 
 onMounted(load)
 </script>
@@ -103,7 +122,7 @@ onMounted(load)
     <template #actions>
       <Dialog v-model:open="adding" title="Add an operator" description="The enrolment link goes to this address after the last approval.">
         <template #trigger>
-          <Button variant="primary" data-testid="add-operator">Add an operator</Button>
+          <Button variant="primary" :disabled="!open" data-testid="add-operator">Add an operator</Button>
         </template>
         <form id="add-form" class="form" @submit.prevent="add">
           <Banner v-if="addProblem" variant="danger" data-testid="add-problem">{{ addProblem }}</Banner>
@@ -135,6 +154,13 @@ onMounted(load)
         <template #cell-status="{ row }">
           <Badge :variant="statusVariant(row.status)">{{ row.status }}</Badge>
         </template>
+        <template #cell-approver="{ row }">
+          <span v-if="row.approver" class="approver" data-testid="approver">
+            <Badge variant="accent">Approver</Badge>
+            <span class="muted">since {{ timeOf(row.approverSince) }}</span>
+          </span>
+          <span v-else class="muted">—</span>
+        </template>
       </DataList>
     </Section>
     <Section title="Operator changes" description="Every waiting change first, then the newest decided ones.">
@@ -159,20 +185,38 @@ onMounted(load)
   </template>
   <ConfirmDialog
     v-model:open="confirming"
-    :title="target?.kind === 'REMOVE' ? `Ask to remove ${target.operator.displayName}?` : `Ask to re-enrol ${target?.operator.displayName ?? ''}?`"
+    :title="target === null ? '' : (QUESTIONS.get(target.kind)?.(target.operator.displayName) ?? '')"
     confirm-label="Submit for approval"
     :action="submitTarget"
-    :danger="target?.kind === 'REMOVE'"
+    :danger="target?.kind === 'REMOVE' || target?.kind === 'REVOKE_APPROVER'"
   >
     <template v-if="target?.kind === 'REMOVE'">
-      After the last approval the operator can no longer log in: their passkeys go and their sessions end.
+      Once it takes effect, after the last approval and the delay, the operator can no longer log in: their passkeys go and their
+      sessions end.
+    </template>
+    <template v-else-if="target?.kind === 'GRANT_APPROVER'">
+      It needs every other active approver, and at least as many approvals as ops asks for. Once it takes effect, after the delay,
+      {{ target.operator.displayName }} approves tenant requests and operator changes.
+    </template>
+    <template v-else-if="target?.kind === 'REVOKE_APPROVER'">
+      Once it takes effect, after the last approval and the delay, {{ target.operator.displayName }} no longer approves, and their
+      approvals of waiting requests and changes stop counting.
     </template>
     <template v-else>
-      After the last approval the passkeys of the operator go, their sessions end, and a new enrolment link goes to
-      {{ target?.operator.email }}.
+      Once it takes effect, after the last approval and the delay, the passkeys of the operator go, their sessions end, and a new
+      enrolment link goes to {{ target?.operator.email }}.
     </template>
     <template #error="{ error }"><p role="alert">{{ problemOf(error, 'submit') }}</p></template>
   </ConfirmDialog>
 </template>
 
 <style scoped src="./page.css"></style>
+
+<style scoped>
+.approver {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+</style>

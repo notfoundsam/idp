@@ -12,7 +12,7 @@ import { FEATURES, PLANS } from '../format'
  * request is the whole target, so the form starts from what the tenant holds now.
  */
 const props = defineProps<{ kind: 'CREATE' | 'ENTITLEMENTS' | 'REINVITE'; tenantId?: string }>()
-const { ops } = useOps()
+const { ops, open } = useOps()
 const router = useRouter()
 
 const TITLES = new Map([
@@ -147,7 +147,7 @@ onMounted(async () => {
       />
     </template>
     <div class="actions">
-      <Button type="submit" variant="primary" :loading="busy" data-testid="submit-request">Submit for approval</Button>
+      <Button type="submit" variant="primary" :loading="busy" :disabled="!open" data-testid="submit-request">Submit for approval</Button>
     </div>
   </form>
 </template>

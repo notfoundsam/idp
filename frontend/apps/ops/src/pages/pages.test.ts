@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import {
   changeOf,
   chooseFrom,
+  CLOSED_HOURS,
   clickInDialog,
   clickTestId,
   dialogText,
@@ -11,6 +12,7 @@ import {
   LOGIN_OPTIONS,
   ENROLMENT_OPTIONS,
   operatorOf,
+  operatorsWith,
   OTHER,
   refused,
   requestOf,
@@ -70,6 +72,7 @@ describe('a tenant request', () => {
   test('of another operator is approved after a confirmation and read anew', async () => {
     const page = await signedInAt('/requests/r1')
     page.answer('getRequest', requestOf({ id: 'r1' }))
+    page.answer('listOperators', operatorsWith(true))
     page.answer('approveRequest', 'empty')
     page.answer('getRequest', requestOf({ id: 'r1', status: 'APPROVED', tenantId: TENANT_ID, approvals: [{ operator: SESSION.id, operatorName: SESSION.displayName, approvedAt: '2026-12-21T10:00:00Z' }], decidedBy: SESSION.id, decidedByName: SESSION.displayName, decidedAt: '2026-12-21T10:00:00Z' }))
     page.answer('getTenant', tenantOf())
@@ -107,6 +110,7 @@ describe('a tenant request', () => {
     const cli = 'arn:aws:sts::123456789012:assumed-role/idp-cli/run'
     const page = await signedInAt('/requests/r1')
     page.answer('getRequest', requestOf({ id: 'r1', author: cli, authorName: null }))
+    page.answer('listOperators', operatorsWith(true))
     await page.start()
     expect(testIds('request-author')[0]?.textContent).toBe(cli)
     expect(exists('approve')).toBe(true)
@@ -124,6 +128,7 @@ describe('a tenant request', () => {
   test('a refused approval is shown in the confirmation and changes nothing', async () => {
     const page = await signedInAt('/requests/r1')
     page.answer('getRequest', requestOf({ id: 'r1' }))
+    page.answer('listOperators', operatorsWith(true))
     page.answer('approveRequest', refused(422))
     await page.start()
     await clickTestId('approve')
@@ -403,6 +408,7 @@ describe('an operator change', () => {
     const page = await signedInAt('/operator-changes/c1')
     page.answer('getOperatorChange', changeOf({ id: 'c1' }), changeOf({ id: 'c1', status: 'APPROVED', decidedBy: SESSION.id, decidedByName: SESSION.displayName, decidedAt: '2026-12-21T11:00:00Z' }))
     page.answer('approveOperatorChange', 'empty')
+    page.answer('listOperators', operatorsWith(true))
     await page.start()
     expect(testIds('change-email')[0]?.textContent).toBe('nina@ops.test')
     await clickTestId('approve')
@@ -416,6 +422,7 @@ describe('an operator change', () => {
     const page = await signedInAt('/operator-changes/c1')
     page.answer('getOperatorChange', changeOf({ id: 'c1' }))
     page.answer('approveOperatorChange', refused(422))
+    page.answer('listOperators', operatorsWith(true))
     await page.start()
     await clickTestId('approve')
     await clickInDialog('Approve')
@@ -465,6 +472,288 @@ describe('an operator change', () => {
   })
 })
 
+describe('the approvers', () => {
+  test('are marked in the list of operators with the time they became one', async () => {
+    const page = await signedInAt('/operators')
+    page.answer('listOperators', {
+      operators: [operatorOf({ approverSince: '2026-12-02T09:30:00Z' }), operatorOf({ id: 'plain', displayName: 'Petra Plain', approver: false, approverSince: null })],
+    })
+    page.answer('listOperatorChanges', { changes: [] })
+    await page.start()
+    const rows = testIds('operator-row')
+    expect(rows[0]?.querySelector('[data-testid="approver"]')?.textContent).toContain('since 2026-12-02 09:30 UTC')
+    expect(rows[1]?.querySelector('[data-testid="approver"]')).toBeNull()
+  })
+
+  test.each([
+    ['Make approver', 'GRANT_APPROVER', operatorOf({ approver: false, approverSince: null }), 'needs every other active approver'],
+    ['Revoke approver', 'REVOKE_APPROVER', operatorOf(), 'no longer approves'],
+  ] as const)('%s is asked for after a confirmation', async (item, kind, operator, consequence) => {
+    const page = await signedInAt('/operators')
+    page.answer('listOperators', { operators: [operator] })
+    page.answer('listOperatorChanges', { changes: [] })
+    page.answer('submitOperatorChange', { id: 'c-new' })
+    page.answer('getOperatorChange', changeOf({ id: 'c-new', kind, operatorId: OTHER.id, operatorName: OTHER.displayName }))
+    await page.start()
+    await chooseFrom(`Actions for ${OTHER.displayName}`, item)
+    expect(dialogText()).toContain(consequence)
+    await clickInDialog('Submit for approval')
+    expect(page.called('submitOperatorChange')[0]?.args[0]).toEqual({ kind, operatorId: OTHER.id })
+    expect(page.router.currentRoute.value.fullPath).toBe('/operator-changes/c-new')
+  })
+
+  test('an invited operator who is no approver cannot be made one before enrolling', async () => {
+    const page = await signedInAt('/operators')
+    page.answer('listOperators', { operators: [operatorOf({ status: 'INVITED', approver: false, approverSince: null })] })
+    page.answer('listOperatorChanges', { changes: [] })
+    await page.start()
+    await expect(chooseFrom(`Actions for ${OTHER.displayName}`, 'Make approver')).rejects.toThrow('No item "Make approver"')
+  })
+
+  test('only an approver is offered the approval, with the approvals the request needs now', async () => {
+    const page = await signedInAt('/requests/r1')
+    page.answer('getRequest', requestOf({ id: 'r1', requiredApprovals: 3 }))
+    page.answer('listOperators', operatorsWith(false))
+    await page.start()
+    expect(testIds('needed-note')[0]?.textContent).toContain('It needs 3 approvals now.')
+    expect(exists('approve')).toBe(false)
+    expect(testIds('not-approver-note')[0]?.textContent).toContain('Only approvers approve')
+    expect(exists('reject')).toBe(true)
+  })
+
+  test('operators that do not load leave the approval out and the rejection in', async () => {
+    const page = await signedInAt('/operator-changes/c1')
+    page.answer('getOperatorChange', changeOf({ id: 'c1' }))
+    page.answer('listOperators', refused(503))
+    await page.start()
+    expect(exists('approve')).toBe(false)
+    expect(exists('not-approver-note')).toBe(false)
+    expect(exists('reject')).toBe(true)
+  })
+
+  test('approving a change says that it is scheduled and may be vetoed, a new tenant that it applies at once', async () => {
+    const change = await signedInAt('/operator-changes/c1')
+    change.answer('getOperatorChange', changeOf({ id: 'c1' }))
+    change.answer('listOperators', operatorsWith(true))
+    await change.start()
+    await clickTestId('approve')
+    expect(dialogText()).toContain('schedules the change')
+    document.body.replaceChildren()
+    const request = await signedInAt('/requests/r1')
+    request.answer('getRequest', requestOf({ id: 'r1' }))
+    request.answer('listOperators', operatorsWith(true))
+    await request.start()
+    await clickTestId('approve')
+    expect(dialogText()).toContain('applies the request at once')
+  })
+})
+
+describe('a scheduled change', () => {
+  const BERLIN = { ...CLOSED_HOURS, openNow: true, nextOpening: null }
+  const scheduled = (overrides: Parameters<typeof changeOf>[0] = {}) =>
+    changeOf({
+      id: 'c1',
+      status: 'SCHEDULED',
+      approvals: [{ operator: SESSION.id, operatorName: SESSION.displayName, approvedAt: '2026-12-23T10:00:00Z' }],
+      decidedBy: SESSION.id,
+      decidedByName: SESSION.displayName,
+      decidedAt: '2026-12-23T10:00:00Z',
+      effectiveAt: '2026-12-24T10:00:00Z',
+      ...overrides,
+    })
+
+  test('says when it takes effect in UTC and in the zone of the working hours, and offers only the veto', async () => {
+    const page = await signedInAt('/operator-changes/c1', { hours: BERLIN })
+    page.answer('getOperatorChange', scheduled())
+    page.answer('listOperators', operatorsWith(true))
+    await page.start()
+    expect(testIds('change-status')[0]?.textContent).toBe('SCHEDULED')
+    expect(testIds('effective-at')[0]?.textContent).toBe('2026-12-24 10:00 UTC (2026-12-24 11:00 Europe/Berlin)')
+    expect(testIds('change-effective')[0]?.textContent).toBe('2026-12-24 10:00 UTC (2026-12-24 11:00 Europe/Berlin)')
+    expect(exists('approve')).toBe(false)
+    expect(exists('reject')).toBe(false)
+    expect(exists('cancel')).toBe(false)
+    expect(exists('veto')).toBe(true)
+  })
+
+  test('is vetoed with a reason, and then names who vetoed it and why', async () => {
+    const page = await signedInAt('/operator-changes/c1')
+    page.answer(
+      'getOperatorChange',
+      scheduled(),
+      scheduled({ status: 'VETOED', vetoedBy: SESSION.id, vetoedByName: SESSION.displayName, vetoedAt: '2026-12-23T12:00:00Z', vetoReason: 'Not agreed' }),
+    )
+    page.answer('listOperators', operatorsWith(false))
+    page.answer('vetoOperatorChange', 'empty')
+    await page.start()
+    await clickTestId('veto')
+    expect(dialogText()).toContain('A veto is final')
+    expect(document.getElementById('veto-reason-hint')?.textContent).toBe('Stays with the change, never in the journal')
+    await clickInDialog('Veto')
+    expect(dialogText()).toContain('Give the reason for the veto')
+    expect(page.called('vetoOperatorChange')).toHaveLength(0)
+    fill('#veto-reason', ' Not agreed ')
+    await clickInDialog('Veto')
+    expect(page.called('vetoOperatorChange')[0]?.args).toEqual(['c1', 'Not agreed'])
+    expect(testIds('change-status')[0]?.textContent).toBe('VETOED')
+    expect(testIds('change-vetoed')[0]?.textContent).toBe('Olga Operator, 2026-12-23 12:00 UTC')
+    expect(testIds('change-veto-reason')[0]?.textContent).toBe('Not agreed')
+    expect(exists('veto')).toBe(false)
+  })
+
+  test('a veto that came too late is shown in its confirmation', async () => {
+    const page = await signedInAt('/operator-changes/c1')
+    page.answer('getOperatorChange', scheduled())
+    page.answer('listOperators', operatorsWith(true))
+    page.answer('vetoOperatorChange', refused(409))
+    await page.start()
+    await clickTestId('veto')
+    fill('#veto-reason', 'Too late')
+    await clickInDialog('Veto')
+    expect(dialogText()).toContain('no longer scheduled')
+    expect(page.called('getOperatorChange')).toHaveLength(1)
+  })
+
+  test('about the operator themselves offers them no veto', async () => {
+    const page = await signedInAt('/operator-changes/c1')
+    page.answer('getOperatorChange', scheduled({ kind: 'REMOVE', operatorId: SESSION.id, operatorName: SESSION.displayName, displayName: null, email: null }))
+    page.answer('listOperators', operatorsWith(true))
+    await page.start()
+    expect(exists('veto')).toBe(false)
+    expect(testIds('target-note')[0]?.textContent).toContain('may veto it')
+  })
+
+  test('that failed at its time says why', async () => {
+    const page = await signedInAt('/operator-changes/c1')
+    page.answer('getOperatorChange', scheduled({ status: 'FAILED', failure: 'too few approvals count: 0 of 1' }))
+    page.answer('listOperators', operatorsWith(true))
+    await page.start()
+    expect(testIds('change-failure')[0]?.textContent).toBe('too few approvals count: 0 of 1')
+    expect(testIds('change-effective')[0]?.textContent).toBe('2026-12-24 10:00 UTC')
+    expect(exists('veto')).toBe(false)
+    expect(exists('decision')).toBe(false)
+  })
+
+  test('is listed with the time it takes effect in place of its approvals', async () => {
+    const page = await signedInAt('/operators')
+    page.answer('listOperators', { operators: [] })
+    page.answer('listOperatorChanges', { changes: [scheduled()] })
+    await page.start()
+    expect(testIds('change-row')[0]?.textContent).toContain('Takes effect 2026-12-24 10:00 UTC')
+  })
+
+  test('re-invite of a tenant admin is vetoed like a change, and a failed one says why', async () => {
+    const reinvite = { kind: 'REINVITE' as const, tenantId: TENANT_ID, companyName: null, subdomain: null, to: null, contactMask: null }
+    const page = await signedInAt('/requests/r1')
+    page.answer(
+      'getRequest',
+      requestOf({ id: 'r1', ...reinvite, status: 'SCHEDULED', effectiveAt: '2026-12-24T10:00:00Z' }),
+      requestOf({ id: 'r1', ...reinvite, status: 'VETOED', vetoedBy: SESSION.id, vetoedByName: SESSION.displayName, vetoedAt: '2026-12-23T12:00:00Z', vetoReason: 'Wrong person' }),
+    )
+    page.answer('getTenant', tenantOf(), tenantOf())
+    page.answer('listOperators', operatorsWith(true))
+    page.answer('vetoRequest', 'empty')
+    await page.start()
+    expect(testIds('request-effective')[0]?.textContent).toBe('2026-12-24 10:00 UTC')
+    await clickTestId('veto')
+    fill('#veto-reason', 'Wrong person')
+    await clickInDialog('Veto')
+    expect(page.called('vetoRequest')[0]?.args).toEqual(['r1', 'Wrong person'])
+    expect(testIds('request-vetoed')[0]?.textContent).toContain('Olga Operator')
+    expect(testIds('request-veto-reason')[0]?.textContent).toBe('Wrong person')
+    document.body.replaceChildren()
+    const failed = await signedInAt('/requests/r2')
+    failed.answer('getRequest', requestOf({ id: 'r2', ...reinvite, status: 'FAILED', effectiveAt: '2026-12-24T10:00:00Z', failure: 'the tenant is not active' }))
+    failed.answer('getTenant', tenantOf())
+    failed.answer('listOperators', operatorsWith(true))
+    await failed.start()
+    expect(testIds('request-failure')[0]?.textContent).toBe('the tenant is not active')
+  })
+
+  test('a scheduled request is listed with the time it takes effect', async () => {
+    const page = await signedInAt('/')
+    page.answer('listRequests', { requests: [requestOf({ kind: 'REINVITE', status: 'SCHEDULED', effectiveAt: '2026-12-24T10:00:00Z' })] })
+    await page.start()
+    expect(testIds('request-row')[0]?.textContent).toContain('Takes effect 2026-12-24 10:00 UTC')
+  })
+})
+
+describe('outside the working hours', () => {
+  test('a banner names the next opening and the window, and a new request cannot be started', async () => {
+    const page = await signedInAt('/', { hours: CLOSED_HOURS })
+    page.answer('listRequests', { requests: [] })
+    await page.start()
+    expect(testIds('next-opening')[0]?.textContent).toBe('2099-01-05 09:00 UTC (2099-01-05 10:00 Europe/Berlin)')
+    expect(testIds('working-hours-closed')[0]?.textContent).toContain('10:00–15:00, MON–FRI, Europe/Berlin')
+    expect(testIds('working-hours-closed')[0]?.textContent).toContain('Vetoing, rejecting and withdrawing work at any time')
+    expect(inBody<HTMLButtonElement>('[data-testid="new-tenant-request"]')[0]?.disabled).toBe(true)
+  })
+
+  test('inside them shows no banner', async () => {
+    const page = await signedInAt('/')
+    page.answer('listRequests', { requests: [] })
+    await page.start()
+    expect(exists('working-hours-closed')).toBe(false)
+    expect(inBody<HTMLButtonElement>('[data-testid="new-tenant-request"]')[0]?.disabled).toBe(false)
+  })
+
+  test('a next opening that has passed opens the page without a reload', async () => {
+    const page = await signedInAt('/', { hours: { ...CLOSED_HOURS, nextOpening: '2020-01-06T09:00:00Z' } })
+    page.answer('listRequests', { requests: [] })
+    await page.start()
+    expect(exists('working-hours-closed')).toBe(false)
+  })
+
+  test('no operator change can be submitted', async () => {
+    const page = await signedInAt('/operators', { hours: CLOSED_HOURS })
+    page.answer('listOperators', { operators: [operatorOf()] })
+    page.answer('listOperatorChanges', { changes: [] })
+    await page.start()
+    expect(inBody<HTMLButtonElement>('[data-testid="add-operator"]')[0]?.disabled).toBe(true)
+    await chooseFrom(`Actions for ${OTHER.displayName}`, 'Remove')
+    const items = inBody('[role="menuitem"]')
+    expect(items.map((it) => it.textContent?.trim())).toEqual(['Re-enrol', 'Revoke approver', 'Remove'])
+    expect(items.every((it) => it.hasAttribute('data-disabled'))).toBe(true)
+    expect(dialogText()).not.toContain('Ask to remove')
+  })
+
+  test('no tenant request can be submitted', async () => {
+    const page = await signedInAt(`/tenants/${TENANT_ID}`, { hours: CLOSED_HOURS })
+    page.answer('getTenant', tenantOf())
+    await page.start()
+    expect(inBody<HTMLButtonElement>('[data-testid="request-entitlements"]')[0]?.disabled).toBe(true)
+    expect(inBody<HTMLButtonElement>('[data-testid="request-reinvite"]')[0]?.disabled).toBe(true)
+    document.body.replaceChildren()
+    const form = await signedInAt('/requests/new', { hours: CLOSED_HOURS })
+    await form.start()
+    expect(inBody<HTMLButtonElement>('[data-testid="submit-request"]')[0]?.disabled).toBe(true)
+  })
+
+  test('an approver cannot approve, but rejects', async () => {
+    const page = await signedInAt('/requests/r1', { hours: CLOSED_HOURS })
+    page.answer('getRequest', requestOf({ id: 'r1' }))
+    page.answer('listOperators', operatorsWith(true))
+    await page.start()
+    expect(inBody<HTMLButtonElement>('[data-testid="approve"]')[0]?.disabled).toBe(true)
+    expect(testIds('approve-closed')[0]?.textContent).toContain('waits for the working hours')
+    expect(inBody<HTMLButtonElement>('[data-testid="reject"]')[0]?.disabled).toBe(false)
+  })
+
+  test('the author withdraws, and anyone vetoes', async () => {
+    const own = await signedInAt('/operator-changes/c1', { hours: CLOSED_HOURS })
+    own.answer('getOperatorChange', changeOf({ id: 'c1', author: SESSION.id }))
+    own.answer('listOperators', operatorsWith(true))
+    await own.start()
+    expect(inBody<HTMLButtonElement>('[data-testid="cancel"]')[0]?.disabled).toBe(false)
+    document.body.replaceChildren()
+    const scheduled = await signedInAt('/operator-changes/c2', { hours: CLOSED_HOURS })
+    scheduled.answer('getOperatorChange', changeOf({ id: 'c2', status: 'SCHEDULED', effectiveAt: '2026-12-24T10:00:00Z' }))
+    scheduled.answer('listOperators', operatorsWith(false))
+    await scheduled.start()
+    expect(inBody<HTMLButtonElement>('[data-testid="veto"]')[0]?.disabled).toBe(false)
+  })
+})
+
 describe('my passkeys', () => {
   const passkey = (id: string, label: string | null) => ({ id, label, createdAt: '2026-12-01T08:00:00Z', lastUsedAt: null, backedUp: false })
 
@@ -503,6 +792,7 @@ describe('my passkeys', () => {
     await page.start()
     await chooseFrom('Actions for Unnamed passkey', 'Remove')
     expect(dialogText()).toContain('every other session of yours ends')
+    expect(testIds('approvals-voided')[0]?.textContent).toContain('stops counting')
     await clickInDialog('Remove')
     expect(page.called('removeOwnPasskey')[0]?.args).toEqual(['p2'])
     expect(testIds('passkey-row')).toHaveLength(1)

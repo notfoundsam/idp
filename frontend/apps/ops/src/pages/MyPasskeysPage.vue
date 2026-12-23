@@ -102,7 +102,11 @@ onMounted(load)
     danger
     @update:open="(open) => { if (!open) removing = null }"
   >
-    It no longer logs in to ops, and every other session of yours ends.
+    <p>It no longer logs in to ops, and every other session of yours ends.</p>
+    <p data-testid="approvals-voided">
+      If you are an approver, every approval you gave to a change or request that waits or is scheduled stops counting: approve
+      the waiting ones again, or a scheduled one may fail at its time.
+    </p>
     <template #error="{ error }"><p role="alert">{{ problemOf(error, 'passkey') }}</p></template>
   </ConfirmDialog>
 </template>

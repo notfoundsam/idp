@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import type { OpsSession } from '@idp/api-client'
-import { provide, toRef } from 'vue'
+import { computed, onUnmounted, provide, ref, toRef } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
 import type { Ops } from './api'
 import { OPS_CONTEXT } from './context'
+import WorkingHoursBanner from './WorkingHoursBanner.vue'
 
 const props = defineProps<{ ops: Ops; session: OpsSession }>()
 
-provide(OPS_CONTEXT, { ops: props.ops, session: toRef(props, 'session') })
+const now = ref(Date.now())
+const ticking = setInterval(() => (now.value = Date.now()), 30_000)
+onUnmounted(() => clearInterval(ticking))
+
+const open = computed(() => {
+  const { openNow, nextOpening } = props.session.workingHours
+  return openNow || (nextOpening !== null && now.value >= Date.parse(nextOpening))
+})
+
+provide(OPS_CONTEXT, { ops: props.ops, session: toRef(props, 'session'), open })
 </script>
 
 <template>
@@ -17,6 +27,7 @@ provide(OPS_CONTEXT, { ops: props.ops, session: toRef(props, 'session') })
     <RouterLink class="tabs__link" :to="{ name: 'my-passkeys' }" data-testid="nav-passkeys">My passkeys</RouterLink>
   </nav>
   <div class="page">
+    <WorkingHoursBanner v-if="!open" :hours="session.workingHours" />
     <RouterView :key="$route.fullPath" />
   </div>
 </template>
