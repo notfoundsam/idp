@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { OpsApproval, OpsOperatorChangeStatus, OpsRequestStatus } from '@idp/api-client'
 import { Banner, Button, ConfirmDialog, Dialog, Field } from '@idp/ui'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { type Action, problemOf } from '../api'
 import { useOps } from '../context'
 import { timeInZoneOf } from '../format'
@@ -74,6 +74,14 @@ function withReason(send: (reason: string) => Promise<unknown>, action: Action) 
       }
     },
   })
+  watch(
+    () => dialog.open,
+    (opened) => {
+      if (!opened) return
+      dialog.reason = ''
+      dialog.problem = null
+    },
+  )
   return dialog
 }
 

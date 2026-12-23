@@ -31,6 +31,11 @@ afterEach(() => {
 
 const testIds = (testId: string) => inBody(`[data-testid="${testId}"]`)
 const exists = (testId: string) => testIds(testId).length > 0
+const closeDialog = async () => {
+  inBody<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')[0]?.click()
+  await settle()
+}
+const valueOf = (selector: string) => document.body.querySelector<HTMLInputElement>(selector)?.value
 
 describe('the tenant requests', () => {
   test('list the waiting ones first and lead to each', async () => {
@@ -155,6 +160,22 @@ describe('a tenant request', () => {
       ['r1', 'Unknown customer'],
     ])
     expect(testIds('request-reason')[0]?.textContent).toBe('Unknown customer')
+  })
+
+  test('a reopened rejection starts with no reason and no problem', async () => {
+    const page = await signedInAt('/requests/r1')
+    page.answer('getRequest', requestOf({ id: 'r1' }))
+    page.answer('rejectRequest', refused(409))
+    await page.start()
+    await clickTestId('reject')
+    fill('#reason', 'Unknown customer')
+    await submitForm('#reject-form')
+    expect(exists('reject-problem')).toBe(true)
+    await closeDialog()
+    expect(document.getElementById('reject-form')).toBeNull()
+    await clickTestId('reject')
+    expect(valueOf('#reason')).toBe('')
+    expect(exists('reject-problem')).toBe(false)
   })
 
   test('of other entitlements sets the target beside the tenant now and when submitted', async () => {
@@ -623,6 +644,24 @@ describe('a scheduled change', () => {
     await submitForm('#veto-form')
     expect(testIds('veto-problem')[0]?.textContent).toContain('no longer scheduled')
     expect(page.called('getOperatorChange')).toHaveLength(1)
+  })
+
+  test('a reopened veto starts with no reason and no problem', async () => {
+    const page = await signedInAt('/operator-changes/c1')
+    page.answer('getOperatorChange', scheduled())
+    page.answer('listOperators', operatorsWith(true))
+    page.answer('vetoOperatorChange', refused(409))
+    await page.start()
+    await clickTestId('veto')
+    fill('#veto-reason', 'Too late')
+    await submitForm('#veto-form')
+    expect(exists('veto-problem')).toBe(true)
+    await closeDialog()
+    expect(document.getElementById('veto-form')).toBeNull()
+    await clickTestId('veto')
+    expect(valueOf('#veto-reason')).toBe('')
+    expect(exists('veto-problem')).toBe(false)
+    expect(inBody<HTMLButtonElement>('[data-testid="confirm-veto"]')[0]?.disabled).toBe(true)
   })
 
   test('a refused veto names the bounds of the reason, and the target only for an operator change', async () => {
