@@ -25,6 +25,8 @@ Every session starts from a completed `AuthFlow`, and no other code opens one. T
 | Password, then enrolling a factor | Something known, then a new factor | Multi-factor from then on. Until then the password alone stands behind the enrollment |
 | Invitation and a new password | Access to the mailbox, then a password of one's choice | Single factor. The flow goes on as after a password, so MFA follows unless a tenant relaxed it for the `USER` role |
 | Password reset | Access to the mailbox | Replaces the password and opens no session. Other factors still apply |
+| Operator passkey | A device and a local check, a discoverable passkey of `ops.<domain>` with user verification | Multi-factor, phishing-resistant. The only login of `ops`, see [sessions.md](sessions.md#the-session-of-ops) |
+| Operator enrolment link | Access to the mailbox, a token of 256 bits valid 72 hours | Enrols the first passkey of an invited operator and opens no session |
 | Operator CLI | IAM permission to start the one-off container | Outside the tenant boundary, sees no customer data, leaves `platform.operator_audit` |
 
 ## Login API

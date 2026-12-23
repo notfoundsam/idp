@@ -19,9 +19,9 @@ Every connection of the production environment, who opens it, how it is protecte
 | VPN clients in `ops_client_cidrs` | Internal ALB at `ops.<domain>` on 443 | HTTPS | `ELBSecurityPolicy-TLS13-1-2-Res-2021-06`, the certificate of `*.<domain>`, no other ingress |
 | Internal ALB | `ops` on 8080, its health on 8081 | HTTPS | As for `app`, with the certificate for `ops.idp.internal` |
 
-`ops` has no `CLIENT_IP_HEADER`. The internal ALB adds `X-Forwarded-For`, which keeps what the client sent, and no header that a client cannot forge, so `ops` and its audit record the address of the ALB. The operator is named by the SAML login and, for the CLI, by IAM. `app` reads the client address from `CloudFront-Viewer-Address` alone, which CloudFront overwrites.
+`ops` has no `CLIENT_IP_HEADER`. The internal ALB adds `X-Forwarded-For`, which keeps what the client sent, and no header that a client cannot forge, so `ops` and its audit record the address of the ALB. The operator is named by their passkey login to `ops` and, for the CLI, by IAM. `app` reads the client address from `CloudFront-Viewer-Address` alone, which CloudFront overwrites.
 
-The service tenant `ops-sso`, where operators log in, is a tenant domain like any other and takes the path through CloudFront.
+Operators log in to `ops` itself, on the internal ALB, whose pages come from `ops.jar` and never from S3, so neither the login nor the enrolment of an operator takes the path through CloudFront. The enrolment link that `worker` mails opens `https://ops.<domain>/enrol`, which answers only on the VPN.
 
 ## Inside the VPC
 

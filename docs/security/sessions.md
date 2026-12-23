@@ -97,4 +97,8 @@ Removing access at the SP at once needs the SP's own tools until Single Logout o
 
 ## The session of `ops`
 
-`ops` is an SP of the service tenant `ops-sso` and honours `SessionNotOnOrAfter`: its session ends there, and after 30 idle minutes. The session lives in memory under the `__Host-ops-session` cookie, `SameSite=Strict`, with a new ID after the login. A restart of `ops` ends every operator session, and more than one instance needs sticky sessions. The service tenant requires a passkey for every role, and `ops` refuses an assertion without the passkey class. Blocking an operator in the service tenant takes effect in `ops` at the latest when the IdP session would have ended.
+An operator logs in to `ops` with a passkey of their own, kept in `platform.operator_passkeys`, and with nothing else: `ops` is no SP of any tenant. A login moves the HTTP session to a new ID, or starts a new session when another operator was logged in there, and issues a new CSRF token. The session lives in memory under the `__Host-ops-session` cookie, `SameSite=Strict`, and ends after 30 idle minutes and 12 hours after the login, which `OpsSessions` keeps. A restart of `ops` ends every operator session, and more than one task needs the sticky sessions of the ALB.
+
+Every request asks the operator's row (`OperatorPrincipalFilter`): the session ends unless the operator is `ACTIVE` and the session started after `operators.sessions_valid_after`. Re-enrolling or removing an operator and removing one of their passkeys move that moment to now, so every session of the operator ends at once. Removing an own passkey keeps the session that asked for it, under a new ID, and ends the others. A request whose session ended gets 401 on the API, and the page shows the login.
+
+Adding an own passkey needs a login at most 10 minutes old (`RequiresFreshAuthentication`). A second login in a live session, the step-up, refreshes the login time and keeps the absolute end.

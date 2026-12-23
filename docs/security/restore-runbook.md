@@ -37,6 +37,8 @@ The log ends with `Erasures applied again: <n> tenants, <m> users`. Exit code `0
 
 Start `worker`, `app` and `ops`, then check the dashboards and the dead events in the outbox.
 
+The operators of `ops` and their passkeys come back as the backup held them: an operator removed or re-enrolled after that moment, or a passkey removed, is back. Compare `cli operators` with who should be an operator, and repeat each such change as an operator change in the UI of `ops`.
+
 ## What the journal can and cannot do
 
 `worker` writes the journal. A user goes in when `worker` handles `user.erased`, usually within a second of the erasure. A tenant goes in before its KEK is destroyed, so a backup taken in the middle of offboarding still loses the tenant here.

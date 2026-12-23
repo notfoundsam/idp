@@ -8,12 +8,12 @@ A map of the code: where things live and how a request moves through them. Decis
 |---|---|
 | `backend/shared-kernel` | Tenant context and transactions, bus, outbox, scheduling, crypto and KMS adapters, erasure journal, `AuditLog` port, test fixtures |
 | `backend/db` | Migrations in `db/platform` and `db/tenant`, generated jOOQ code |
-| `backend/modules/<context>` | `tenancy`, `identity`, `authentication`, `federation`, `audit`. Each has `domain`, `application/*Service` and `adapters/persistence`. `federation` also has the SAML endpoints in `adapters/saml` |
+| `backend/modules/<context>` | `tenancy`, `identity`, `authentication`, `federation`, `audit`, `operators`. Each has `domain`, `application/*Service` and `adapters/persistence`. `federation` also has the SAML endpoints in `adapters/saml` |
 | `backend/audience/<audience>` | `login`, `account`, `admin`, `operator`: commands, queries, controllers, `*SecurityConfig`, `*ThrottleConfig`, responses |
 | `backend/{app,ops,worker,migrator}` | Deployables, see below |
 | `backend/architecture-tests` | ArchUnit rules, the build graph and `tableOwners` |
 | `contracts/openapi` | `auth.yaml`, `account.yaml` and `admin.yaml` for `app`, `ops.yaml` for `ops` |
-| `frontend` | Apps `login` and `console`, packages `api-client` with types generated from `contracts/openapi` and `ui` with the design system and the i18n, end-to-end tests in `e2e`, see [Frontend](#frontend) |
+| `frontend` | Apps `login`, `console` and `ops`, packages `api-client` with types generated from `contracts/openapi` and `ui` with the design system and the i18n, end-to-end tests in `e2e`, see [Frontend](#frontend) |
 | `infra/web` | Security headers of the static files in `security-headers.json`, their types in `content-types.mjs`, the local nginx config rendered from both, the CloudFront Function `spa-rewrite.js` and the routes it shares with nginx in `spa-routes.json` |
 | `infra/deploy` | Release scripts that `.github/workflows/deploy.yml` and `rollback.yml` call: the frontend files into S3 with their manifests in `release-assets.mjs`, their pruning in `prune-assets.mjs`, what goes out in `plan-release.mjs` and `changes.mjs`, images in `images.mjs`, revisions in `task-definitions.mjs`, one-off runs and rollouts in `release-tasks.mjs`, the rollback in `rollback.mjs`, the smoke test in `smoke-sso.mjs` and `saml.mjs`, the alarms after it in `alarms.mjs`, the checks of `docs/security/dependencies.md` in `registries.mjs`, `vulnerabilities.mjs` and `updates.mjs`, the jobs a pull request runs in `ci-jobs.mjs`, and the CodeQL gate of pull requests in `code-scanning.mjs`. A pnpm project of its own, see `docs/release.md` |
 | `infra/terraform` | AWS environments, see `infra/terraform/README.md` |
@@ -26,7 +26,7 @@ A map of the code: where things live and how a request moves through them. Decis
 | Deployable | Runs | Database role |
 |---|---|---|
 | `app` | Audiences `login`, `account`, `admin`, the web filters, the bus with Throttle, SAML endpoints | `app_runtime` |
-| `ops` | Audience `operator`, the bus without Throttle, the SAML SP of the service tenant, the operator CLI | `ops_runtime`, `platform` only |
+| `ops` | Audience `operator`, the bus without Throttle, the passkey login of operators, the operator UI packed into `ops.jar`, the operator CLI | `ops_runtime`, `platform` only |
 | `worker` | `OutboxDispatcher`, scheduled jobs, tenant provisioning and offboarding, mail, key rotation | `worker_runtime`, provisioning as `idp_owner` |
 | `migrator` | Migrations, then `ReapplyErasuresJob` after a restore | `idp_owner` |
 
@@ -55,11 +55,20 @@ Handlers and jobs call services directly, without the bus.
 2. **Approve:** another operator of the API sends `ApproveRequest`, with the permission `tenants.approve` that the CLI lacks. `TenancyService.approveRequest` refuses the author and a second approval of one operator unless a lowered N is reached already, bumps the version of the request and adds a row of `platform.tenant_request_approvals`.
 3. **Apply:** the approval that reaches N, `idp.ops.required-approvals`, applies the request in the same transaction: it creates the tenant in `APPROVED` and publishes `tenant.approved`, saves the entitlements and publishes `tenant.entitlements_changed`, or publishes `tenant.admin_reinvite_requested` under the request ID. From there `worker` provisions, serves or re-invites as for any event, and erases the contact of the request once it is used. A rejection or a cancellation erases it in `ops`.
 
-Only `bootstrap` and the break-glass `reinvite-service-admin` of the CLI skip the approvals, both for the service tenant alone. Locally `approve-local`, a one-off run of the `worker` image in the `local` profile, approves as a second operator. [ADR-012](adr/012-operator-requests-and-approvals.md) gives the rules and the reasons.
+No tenant request skips the approvals. Locally `approve-local`, a one-off run of the `worker` image in the `local` profile, approves as a second operator. [ADR-012](adr/012-operator-requests-and-approvals.md) gives the rules and the reasons.
+
+## Operators in `ops`
+
+1. **Accounts:** the context `operators` owns `platform.operators`, their passkeys, the open enrolments and the operator changes, and calls no other context. An operator is `INVITED`, `ACTIVE` with at least one passkey, or `REMOVED`, and is named everywhere by the ID of its row: the journal, tenant requests and approvals store it, and the API shows the display name and email beside it.
+2. **Login:** `ops` serves the operator UI of `frontend/apps/ops` at `/` and the API under `/api`, on the host `ops.<domain>` alone (`OpsHostFilter`), which is also the relying party of every passkey. `POST /api/session/options` keeps a challenge in the HTTP session, and `POST /api/session` checks a discoverable passkey through `OperatorsService.login` and starts the session in `OpsSessions`. `OperatorPrincipalFilter` asks the operator's row on every request and hands the bus a `Principal` with the role `Operator`.
+3. **Changes:** adding, re-enrolling and removing an operator are operator changes, which an operator submits in the UI and N operators other than its author and its target approve, with the rules of tenant requests duplicated in `OperatorChange` so the two contexts stay unlinked. The approval that reaches N applies the change in the same transaction.
+4. **Enrolment:** a new or re-enrolled operator publishes the platform event `operator.enrolment_requested`. `worker` issues a one-time token and mails the link `https://ops.<domain>/enrol#token=…`, and enrolling a passkey from it makes the operator `ACTIVE`.
+
+The CLI never submits an operator change. Its break-glass, `break-glass-add` and `break-glass-reenrol`, adds or re-enrols an operator without approvals while fewer than N+1 operators can log in. Locally `local-operators`, a one-off run of the `worker` image, invites operators through the same break-glass, and their links land in Mailpit. [ADR-013](adr/013-operator-accounts.md) gives the rules and the reasons.
 
 ## Frontend
 
-- **Apps:** `login` shows the sign-in and the pages of mail links in `AuthCard`, on the `CardPage` of `@idp/ui` that the signed-out page of the console shares. `console` shows the account and admin pages in `AppShell`, with a sidebar from 1024px and a drawer below. Each imports `@idp/ui/styles` and its own `layout.css`, the classes its pages lay out with, once in `main.ts`, and a layout lives in the app that uses it.
+- **Apps:** `login` shows the sign-in and the pages of mail links in `AuthCard`, on the `CardPage` of `@idp/ui` that the signed-out page of the console shares. `console` shows the account and admin pages in `AppShell`, with a sidebar from 1024px and a drawer below. Each imports `@idp/ui/styles` and its own `layout.css`, the classes its pages lay out with, once in `main.ts`, and a layout lives in the app that uses it. `ops` is the operator UI, English only, which imports `@idp/ui/styles` with its own `theme.css`, values of its own for the tokens and a denser layout, and shows an `EnvironmentBanner` on every page. Gradle packs its build into `ops.jar`, and it never goes to S3.
 - **`@idp/ui`:** the design tokens as CSS custom properties in `src/styles/tokens.css`, the reset, focus ring and touch targets in `base.css`, the primitives `Button`, `Field`, `Banner`, `Badge`, `Section`, `PageHeader`, `Meter`, `DescriptionList`, `Logo`, `LanguageSwitcher` and `CardPage`, the overlays `Dialog`, `ConfirmDialog`, `Drawer`, `Menu` and `UserMenu`, which share `overlay.css` and `menu.css`, `DataList`, a table from 640px and cards below, and `TotpSetup`, the QR code and key of a new authenticator app. Components style themselves in scoped CSS with the tokens, which Vite extracts into static files, and carry no `style` attribute. The login build carries nothing that only the console uses.
 - **Reka UI:** only Dialog, AlertDialog and DropdownMenu, which style through the CSSOM. Select, Combobox, ScrollArea, Splitter and every part with a Viewport create `<style>` elements, which the CSP blocks, so ESLint refuses their import. A choice of a value is a native `<select>`, except the language in `UserMenu`, a radio group of DropdownMenu.
 - **i18n:** `createI18n` finds the language in `idp:locale`, then in the languages of the browser, else English, and `useI18n(dictionaries)` gives `t`, `n` and `d`. `@idp/ui`, `login` and `console` each have dictionaries `en`, `ru` and `ja` in `src/i18n`, typed from the English one, so a missing key or a wrong placeholder fails `vue-tsc`. Rich text is not supported: a text with a link is split into separate keys, never put through `v-html`. Only `LanguageSwitcher` and `UserMenu` write `idp:locale`.
@@ -69,7 +78,7 @@ Only `bootstrap` and the break-glass `reinvite-service-admin` of the CLI skip th
 
 ## Actors
 
-A `Principal` pairs an `Actor` with a role. Service methods that write audit records take the `Actor` explicitly: `User`, `Operator`, `System` for `worker` and `migrator`, or `Anonymous` for a failed login. In `ops` the API takes the operator from a SAML login at the service tenant `ops-sso`, named by the email in the NameID, and the operator CLI builds the principal from its caller's identity.
+A `Principal` pairs an `Actor` with a role. Service methods that write audit records take the `Actor` explicitly: `User`, `Operator`, `System` for `worker` and `migrator`, or `Anonymous` for a failed login. In `ops` the API takes the operator from a passkey login, named by the ID of its row in `platform.operators`, and the operator CLI builds the principal from its caller's identity.
 
 ## Where things go
 
@@ -83,7 +92,7 @@ A `Principal` pairs an `Actor` with a role. Service methods that write audit rec
 
 ## Other documents
 
-- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n
+- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n, 012 operator requests and approvals, 013 operator accounts
 - `docs/security/`: ASVS map, authorization, authentication, sessions, limits, input validation, data protection, crypto inventory, logging, communications, dependencies and runbooks
 - `docs/testing.md`: test layers, tools and fixtures
 - `docs/release.md`: releases and rollbacks of an environment

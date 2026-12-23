@@ -17,7 +17,7 @@ Who may call which function, reach which data and read which field. A new messag
 | Anonymous | No session cookie, or one that resolves to no live session of the tenant | `app` |
 | `USER` | A live session in the tenant's schema. The role is read from the user on every request | `app` |
 | `TENANT_ADMIN` | The same, with the admin role | `app` |
-| `Operator` | A SAML login at the service tenant `ops-sso` | `ops` |
+| `Operator` | A live session of `ops`, opened with a passkey of an `ACTIVE` operator. The row is read on every request | `ops` |
 | `OperatorCli` | The caller IAM lets start the one-off container | `ops` CLI |
 | System | `worker` and `migrator`, which call services without the bus | `worker`, `migrator` |
 
@@ -30,7 +30,7 @@ Who may call which function, reach which data and read which field. A new messag
 | `account` | `account.own` | `USER`, `TENANT_ADMIN` | Factors, password, sessions of the own account | Changing a factor and ending other sessions need a login at most 10 minutes old, a password change the current password |
 | `account` | public | anyone | Logout | Acts only on the session of the request |
 | `admin` | `admin.users` | `TENANT_ADMIN` | Search by the whole email, the user card, invite, resend the invitation, change the role, block, unblock, erase, reset MFA, end the sessions of a user or of the whole tenant | Inviting, changing a role, erasing and resetting MFA need a login at most 10 minutes old. Inviting and making a user an admin need `CONSOLE_USERS`, taking the admin role away is free. Inviting and unblocking stop at the user limit with `409 user_limit_reached`, see `limits.md` |
-| `admin` | `admin.policy` | `TENANT_ADMIN` | Read, save and reset the policy to the defaults | Saving and resetting need a login at most 10 minutes old and the current `If-Match`. Saving needs `CUSTOM_POLICY`, resetting is free. A reset keeps the passkeys the platform locked at the service tenant |
+| `admin` | `admin.policy` | `TENANT_ADMIN` | Read, save and reset the policy to the defaults | Saving and resetting need a login at most 10 minutes old and the current `If-Match`. Saving needs `CUSTOM_POLICY`, resetting is free |
 | `admin` | `admin.service_providers` | `TENANT_ADMIN` | List, read, register from a metadata file and remove SPs, save their settings, list, assign and revoke their users | Registering an SP, assigning users and removing an SP need a login at most 10 minutes old, saving settings that and the current `If-Match`. Registering and configuring an SP need `CUSTOM_APPS`, assigning users `CONSOLE_USERS`. Revoking users and removing an SP are free, so a tenant on any plan takes access away from an SP it no longer trusts |
 | `admin` | `admin.signing_keys` | `TENANT_ADMIN` | List the SAML signing keys, start and complete a rotation | Completing needs a login at most 10 minutes old |
 | `admin` | `admin.audit` | `TENANT_ADMIN` | Read the journal of the tenant, whole or about one target | |
@@ -39,6 +39,11 @@ Who may call which function, reach which data and read which field. A new messag
 | `operator` | `tenants.manage` | `Operator`, `OperatorCli` | Request a new tenant and the re-invite of an admin, cancel a request, suspend, resume, offboard, cancel offboarding | Only the author cancels, while the request is pending, and any run of the CLI cancels a request that the CLI submitted. A re-invite only for an active tenant. No fresh login, like every operator action: the CLI has none |
 | `operator` | `tenants.entitlements` | `Operator`, `OperatorCli` | Request a plan, grants and limit overrides for a tenant, the whole target state | Only an active or suspended tenant, one pending request per tenant |
 | `operator` | `tenants.approve` | `Operator` | Approve and reject a request | Never by its author, each operator once. The N-th distinct approval, `idp.ops.required-approvals`, applies the request, and a rejection needs a reason. The CLI never holds this permission |
+| `operator` | public | anyone | Passkey login, enrolment from a mailed link | The login answers only an `ACTIVE` operator, enrolment only a live token of an `INVITED` one |
+| `operator` | `operators.read` | `Operator`, `OperatorCli` | List operators, list and read operator changes | |
+| `operator` | `operators.request` | `Operator` | Submit an operator change to add, re-enrol or remove an operator, cancel one | Only the author cancels, while the change is pending. One pending change per target. The CLI never holds this permission |
+| `operator` | `operators.approve` | `Operator` | Approve and reject an operator change | Never by its author or its target, each operator once. The N-th distinct approval applies the change, and a rejection needs a reason. The CLI never holds this permission |
+| `operator` | `operators.own_passkeys` | `Operator` | List, add and remove the own passkeys | Adding needs a login at most 10 minutes old. The last passkey cannot be removed |
 | `operator` | `operators.break_glass` | `OperatorCli` | Add or re-enrol an operator without approvals | The API never holds this role. Refused once N+1 operators can log in or hold a live invitation, a re-enrolment once N+1 are active |
 | SAML | none, outside the bus | anyone | AuthnRequest, resume, metadata | A Response goes only to a user assigned to the SP, checked after the login |
 
@@ -53,7 +58,7 @@ A tenant comes into being, changes its entitlements and gets a new first admin o
 | Anonymous | The flow bound to their browser, the user named by a valid one-time token | Anything else |
 | `USER` | Their own factors and sessions. A message of `account` names no user, the handler takes the one of the session | Other users: a passkey or a session of someone else reads as missing |
 | `TENANT_ADMIN` | Every user of the tenant, themselves too, the policy, the SPs and their assignments, the signing keys, the journal of the tenant, its plan, features and limits with the count of invited and active users | Users and SPs of other tenants read as missing, a session of another tenant counts as none, and a list of users that names one of another tenant assigns nobody |
-| `Operator`, `OperatorCli` | `platform` only, under `ops_runtime`, with the plan, grants and limit overrides of each tenant and the requests with their approvals | Tenant schemas, customer data and the ciphertext of a contact |
+| `Operator`, `OperatorCli` | `platform` only, under `ops_runtime`, with the plan, grants and limit overrides of each tenant, the requests with their approvals, the operators with their emails and the operator changes. An operator reaches only their own passkeys | Tenant schemas, customer data and the ciphertext of a contact |
 | An SP | The NameID and the attributes released to it, for its assigned users | Everyone else and every attribute not released |
 | System | One tenant per transaction, under the role of its job | |
 

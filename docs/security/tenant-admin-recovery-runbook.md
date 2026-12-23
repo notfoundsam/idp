@@ -21,21 +21,23 @@ Refuse if a contact cannot be reached, if the request is urgent and asks to skip
 cli request-reinvite <tenant-id> <address>
 ```
 
-It prints `request <id>`. The API offers the same as `POST /api/tenants/{id}/requests/admin-reinvite`. The tenant must be active: resume a suspended tenant first, or leave this for after the suspension ends.
+It prints `request <id>`. The operator UI at `https://ops.<domain>` offers the same on the page of the tenant, and the API as `POST /api/tenants/{id}/requests/admin-reinvite`. The tenant must be active: resume a suspended tenant first, or leave this for after the suspension ends.
 
-Nothing happens until operators other than the author approve the request in the API of `ops`, `POST /api/requests/{id}/approve`, as many as `ops_required_approvals` of the environment says. Each of them checks the evidence of step 1 in the ticket first, and rejects the request with a reason, `POST /api/requests/{id}/reject`, when it falls short. "Approving a request" in [dev-tools/README.md](../../dev-tools/README.md#approving-a-request) shows the calls. The CLI never approves. The author can cancel a pending request, and `cli cancel <id>` cancels any pending request that a run of the CLI submitted.
+Nothing happens until operators other than the author approve the request on its page in the operator UI, or with `POST /api/requests/{id}/approve`, as many as `ops_required_approvals` of the environment says. Each of them checks the evidence of step 1 in the ticket first, and rejects the request with a reason when it falls short. "Approving a request" in [dev-tools/README.md](../../dev-tools/README.md#approving-a-request) shows the calls. The CLI never approves. The author can cancel a pending request, and `cli cancel <id>` cancels any pending request that a run of the CLI submitted.
 
 The answers are the same whether the tenant knows the address or not, because an operator sees no data of a tenant. The address is sealed with the platform KEK, which `ops` can encrypt with and cannot decrypt, operators see only its domain, and `worker` erases it once the invitation is sent, or `ops` with a rejection or cancellation. The operator journal records who requested and who approved, and for which tenant, without the address.
 
-### The service tenant
+### No operator can approve
 
-When no operator can log in to `ops`, nobody can approve, so the service tenant `ops-sso` has a break-glass of the CLI that needs no approval:
+Approvals need `ops_required_approvals` operators besides the author, so when fewer than N+1 operators can log in to `ops`, nothing gets approved, operator changes included. The CLI has a break-glass for operators that needs no approval:
 
 ```bash
-cli reinvite-service-admin <address>
+cli operators
+cli break-glass-add <display-name> <email>
+cli break-glass-reenrol <operator-id>
 ```
 
-It reaches the service tenant alone, and only the role of the CLI holds it. The journal records it as `tenant.service_admin_reinvited` under the IAM identity that ran it. Prove the operator behind the address as step 1 proves a customer, with a second operator reviewing the evidence, since nothing else checks this path. An admin of `ops-sso` gets no session in `ops` before being assigned to the SP `ops`, and `worker` assigns only the first operator, so someone re-invited at a new address first assigns themselves to that SP in the console of `ops-sso`.
+`break-glass-add` invites a new operator while fewer than N+1 operators are active or hold a live invitation. `break-glass-reenrol` puts an operator who lost every passkey, or whose invitation expired, back to invited while fewer than N+1 are active: their passkeys go and their sessions end. Either way `worker` mails a one-time enrolment link to the address of the operator, valid for 72 hours, so whoever ran the CLI never sees it, and the operator enrols a passkey from it on the VPN. Only the role of the CLI holds `operators.break_glass`, and the operator journal records `operator.break_glass_added` or `operator.break_glass_reenrolled` under the IAM identity that ran it. Prove the person behind the address as step 1 proves a customer, with a second person reviewing the evidence, since nothing else checks this path. Once N+1 operators can log in, the CLI refuses, and operators are added, re-enrolled and removed only through operator changes in the operator UI, see [ADR-013](../adr/013-operator-accounts.md).
 
 ## 3. What happens in the tenant
 

@@ -31,13 +31,13 @@ The region and the domain are variables, and only the `*.example` files hold pla
 
 1. In the account of the environment, apply `bootstrap/` with a copy of `terraform.tfvars.example`. Its state stays local: it holds no secret, and every resource in it can be imported again.
 2. In GitHub, create the environments `<env>-infra` for the `terraform` role and `<env>` for the `deploy` role, both with required reviewers and with the deployment branch `main` alone. The OIDC trust checks only the environment, so this rule and the ref check of `Deploy` and `Rollback` keep a branch with a changed workflow away from the roles. A token of one environment cannot assume the role of the other. Give `<env>` the variables `AWS_REGION` and `AWS_DEPLOY_ROLE_ARN`, the ARN of the role named by the output `deploy_role_name`.
-3. Write `environments/<env>/backend.hcl` from `backend.hcl.example` with the outputs of the bootstrap, and `terraform.tfvars` from its example with `desired_counts = { ops = 0 }`: `ops` cannot start before the service tenant exists, see Services. Then `terraform -chdir=environments/<env> init -backend-config=backend.hcl`.
+3. Write `environments/<env>/backend.hcl` from `backend.hcl.example` with the outputs of the bootstrap, and `terraform.tfvars` from its example. Then `terraform -chdir=environments/<env> init -backend-config=backend.hcl`.
 4. Apply `module.registry` alone with `-target`, build `infra/pgbouncer`, `infra/db-bootstrap` and `infra/otel-collector` for ARM64, and push them to ECR under `infra_image_tag`. Create the certificates as the section Edge describes, then apply the environment. Later releases push a new `infra_image_tag` themselves.
 5. Create the records of the output `dkim_records` at the DNS host, which verify the domain at SES, and request production access for SES in the region of the environment. Until both are done SES sends only to verified addresses, and no invitation reaches a customer.
 6. Run the `owner` step of the database bootstrap, below.
-7. Run the workflow `Deploy` with `skip-smoke`, which only the first release of an environment may set. It runs `migrator` and `role-passwords`, the other two steps of the bootstrap, and replaces the revisions that the apply gave the services. `ops` takes its revision with no task.
-8. Bootstrap the service tenant and store its metadata as Services describes, then remove `ops` from `desired_counts` and apply, which starts `ops`.
-9. Every tenant request needs `ops_required_approvals` operators besides its author, so with the default of 1 two operators must log in to `ops`. In the console of `ops-sso`, invite at least that many more operators and assign them to the SP `ops`, which `worker` assigned only to the first one. An operator is named by the address of their login, so an admin of `ops-sso` can alone invite a user at another address, assign it to `ops` and approve their own request under that name: the approvals give four eyes only against operators who do not administer `ops-sso`, and never against its admins, the first operator included. Invite as admins only the operators who must administer it, and have an operator who does not review the journal of `ops-sso` for invitations and assignments to the SP `ops`. "Approving a request" in [dev-tools/README.md](../../dev-tools/README.md#approving-a-request) shows the calls.
+7. Run the workflow `Deploy` with `skip-smoke`, which only the first release of an environment may set. It runs `migrator` and `role-passwords`, the other two steps of the bootstrap, and replaces the revisions that the apply gave the services.
+8. Add the first operators with the CLI `break-glass-add`, as [Operators](#operators) describes: `ops_required_approvals` + 1 of them, two with the default of 1, so a change can be approved by operators other than its author.
+9. Add every later operator through an operator change in the UI of `ops`, which the others approve. The CLI submits no operator change, and its break-glass refuses once enough operators can log in.
 10. Set up the synthetic tenant of the smoke test as [docs/release.md](../../docs/release.md#the-synthetic-tenant) describes. Every later release signs in there.
 
 ## Edge
@@ -87,17 +87,9 @@ Every task runs the image `<repository>:<release>` with a read-only root. The JV
 
 The ALBs check the health of `app` and `ops` over HTTPS on the management port 8081, which only they reach. `worker` checks its own readiness. Staging runs the Spring profile `staging`, production `prod`: both refuse what the local environment allows, and only `staging` lets a load test set `THROTTLE_ENABLED=false` on `app`. `modules/app` refuses the profile `local`, a profile set through the output `services` and any JDWP option.
 
-`ops` answers only on the internal ALB, whose security group admits HTTPS from `ops_client_cidrs`, the private ranges of the VPN, and nothing while the list is empty. Create the record `ops.<domain>` towards the output `ops_alb_dns_name`, beside the wildcard of the edge: it resolves to private addresses. The service tenant `ops-sso` stays a tenant domain behind CloudFront. The ALB keeps a browser on one task of `ops` for 30 minutes, as `ops` keeps its sessions in memory, and `ops` has no `CLIENT_IP_HEADER`: no header of the ALB carries an address that a client cannot forge, so it records the address of the ALB.
+`ops` answers only on the internal ALB, whose security group admits HTTPS from `ops_client_cidrs`, the private ranges of the VPN, and nothing while the list is empty. Create the record `ops.<domain>` towards the output `ops_alb_dns_name`, beside the wildcard of the edge: it resolves to private addresses. The ALB keeps a browser on one task of `ops` for 30 minutes, as `ops` keeps its sessions in memory, and `ops` has no `CLIENT_IP_HEADER`: no header of the ALB carries an address that a client cannot forge, so it records the address of the ALB.
 
-`ops` trusts the SAML metadata of `ops-sso` in the secret of the output `idp_metadata_secret_arn`, and a first container of its task writes it to the file of `IDP_METADATA_FILE`. Terraform creates the secret empty, so `ops` starts only once the operator has stored the metadata:
-
-1. Run the CLI `bootstrap`, below, and wait until the service tenant is active.
-2. Store its metadata: `aws secretsmanager put-secret-value --secret-id <idp_metadata_secret_arn> --secret-string file://metadata.xml`, with the file from `https://ops-sso.<domain>/saml/metadata`.
-3. Start `ops` again: `aws ecs update-service --cluster <cluster_name> --service ops --force-new-deployment`, or on a new environment apply with the default `desired_counts`.
-
-After a key rotation at the service tenant, store the new metadata and redeploy `ops` between starting and completing the rotation.
-
-`ops_required_approvals` of each environment, 1 by default, is how many distinct operators approve a tenant request, such as a new tenant, a plan change or a re-invite, before `ops` applies it. It reaches `ops` and the CLI as `OPS_REQUIRED_APPROVALS`, and `modules/app` refuses anything but a whole number from 1. Set it in `terraform.tfvars` once the environment has that many operators besides the author of a request, so N + 1 in all, and apply. Against an admin of `ops-sso` no N gives four eyes, see step 9 of Setting up an environment. Applied, `ops` takes it with the next release, or at once with the input `full`, as Releases says.
+`ops_required_approvals` of each environment, 1 by default, is how many distinct operators approve a tenant request, such as a new tenant, a plan change or a re-invite, or an operator change, before `ops` applies it. Neither the author nor the target of an operator change counts. It reaches `ops` and the CLI as `OPS_REQUIRED_APPROVALS`, and `modules/app` refuses anything but a whole number from 1. Set it in `terraform.tfvars` once the environment has that many operators besides the author of a request, so N + 1 in all, and apply. Applied, `ops` takes it with the next release, or at once with the input `full`, as Releases says.
 
 The output `one_off_tasks` names the family of each one-off task, whose latest revision the last release or rollback registered with its images. `recovery` is the exception: no release registers it, so before a recovery run apply the environment with `release` set to the image tag that `app` runs. A one-off task runs with its network from the same output and its arguments in `overrides`:
 
@@ -107,6 +99,16 @@ aws ecs run-task --cluster <cluster_name> --launch-type FARGATE \
   --network-configuration "awsvpcConfiguration={subnets=[...],securityGroups=[...],assignPublicIp=DISABLED}" \
   --overrides '{"containerOverrides":[{"name":"cli","command":["cli","suspend","<tenant-id>"]}]}'
 ```
+
+### Operators
+
+An operator logs in to `ops` with a passkey alone, whose relying party is `ops.<domain>`, and enrols it from a link that `worker` mails through SES. `modules/app` names the environment to `ops` as `OPS_ENVIRONMENT_LABEL`, which its UI shows on a banner on every page. The first operators of an environment come from the break-glass of the CLI, which needs no approval:
+
+1. With the record `ops.<domain>` and `ops_client_cidrs` in place, run the one-off task `cli` with `["cli","break-glass-add","<display-name>","<email>"]` for each operator, `ops_required_approvals` + 1 in all. It prints the ID of the invited operator, and `["cli","operators"]` lists them.
+2. `worker` mails each a one-time link to `https://ops.<domain>/enrol`, valid for 72 hours, so whoever runs the CLI never sees it. The operator opens it on the VPN, enrols a passkey and logs in.
+3. An operator whose invitation expired or who lost every passkey gets a new link through `["cli","break-glass-reenrol","<operator-id>"]`.
+
+`break-glass-add` refuses once `ops_required_approvals` + 1 operators are active or hold a live invitation, and `break-glass-reenrol` once that many are active. From then on operators add, re-enrol and remove each other through operator changes in the UI, and the break-glass acts again only while too few of them can log in, see [the runbook](../../docs/security/tenant-admin-recovery-runbook.md#no-operator-can-approve). The guard protects against mistakes, not against whoever may start the CLI, who reaches the database credentials of `ops` anyway, see [ADR-013](../../docs/adr/013-operator-accounts.md). The approvals of tenant requests and of operator changes are done in the UI, see "Approving a request" in [dev-tools/README.md](../../dev-tools/README.md#approving-a-request).
 
 ## Releases
 

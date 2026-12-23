@@ -33,7 +33,7 @@ Valkey counts these in `app`, one bucket per message, and every key holds the te
 
 SAML does not pass the bus, so `SamlThrottleFilter` counts its requests on the same port, after the tenant and the session are known.
 
-`THROTTLE_ENABLED=false` removes these for load tests, and `THROTTLE_MULTIPLIER` multiplies every capacity in this table and keeps its period. The local environment sets the multiplier to 100, because every local request comes from one address. `app` refuses to start in the `prod` profile with either setting changed, and a multiplier below 1 is refused everywhere. Staging runs the `staging` profile, which checks everything that `prod` does and lets a load test set `THROTTLE_ENABLED=false`, never the multiplier. `ops` and the operator CLI have no such limits: VPN and IAM stand in front of them.
+`THROTTLE_ENABLED=false` removes these for load tests, and `THROTTLE_MULTIPLIER` multiplies every capacity in this table and keeps its period. The local environment sets the multiplier to 100, because every local request comes from one address. `app` refuses to start in the `prod` profile with either setting changed, and a multiplier below 1 is refused everywhere. Staging runs the `staging` profile, which checks everything that `prod` does and lets a load test set `THROTTLE_ENABLED=false`, never the multiplier. `ops` and the operator CLI have no such limits: VPN and IAM stand in front of them. That covers the login and the enrolment of an operator too, the two writes of `ops` without a session: the internal ALB admits only the VPN, a passkey has no secret to guess and every assertion answers a challenge spent before its check, an enrolment needs a token of 256 bits, and a refused login is a record of the operator journal. The rule `throttleOnlyInApp` of `ArchitectureRules` keeps Throttle out of `ops`, `worker`, `migrator` and the audience `operator`.
 
 A mail is limited by the caller and not by the mailbox, because a limit per login would tell that the login exists. So many addresses can still send one person many reset mails, up to the tenant bucket, and each new mail cancels the link of the previous one. Nobody gets into the account this way.
 
@@ -70,13 +70,14 @@ After a downgrade or a lowered override a tenant may hold more users than its li
 | Upload of SP metadata, `POST /api/admin/service-providers` | 160 KiB for the form, kept in memory. The importer refuses a file over 128 KiB | `413`, then `422` |
 | Users in one assignment or revocation | 500 | `400` |
 | Records in one page of the journal, `GET /api/admin/audit` | 100, 50 when not asked | `400` |
-| Requests in one answer of `GET /api/requests` of `ops` and `cli requests` | 100, newest first | Older ones are not listed |
+| Requests in one answer of `GET /api/requests` of `ops` and `cli requests`, operator changes in one answer of `GET /api/operator-changes` | 100, newest first | Older ones are not listed |
+| Reason of a rejected request or operator change | 500 characters | `422` |
 | Body without a length | Refused, a browser always sends one | `411` |
 | Client version | At least `MIN_CLIENT_VERSION`, when set | `426` |
 | AuthnRequest, decoded and inflated | 32 KiB, counted while inflating | Error page |
 | RelayState | 1 KiB | Error page |
-| Depth of an XML element, attributes of one element | 100 levels and 200 attributes, the limits of the JDK parser (`jdk.xml.maxElementDepth`, `jdk.xml.elementAttributeLimit`), in AuthnRequests, metadata and the Responses `ops` reads. Tests hold them, so a change of the JDK or of its JAXP settings fails (`AuthnRequestValidatorTest`, `MetadataImporterTest`, `OpsSamlLoginTest`) | Error page, `422`, or a refused login of `ops` |
-| Body of a request to `ops` | 64 KiB, a SAMLResponse of the IdP is a few KiB. Refused before Tomcat parses a form, by the same `RequestSizeFilter` as the API | `413`, `411` without a length |
+| Depth of an XML element, attributes of one element | 100 levels and 200 attributes, the limits of the JDK parser (`jdk.xml.maxElementDepth`, `jdk.xml.elementAttributeLimit`), in AuthnRequests and metadata. Tests hold them, so a change of the JDK or of its JAXP settings fails (`AuthnRequestValidatorTest`, `MetadataImporterTest`) | Error page or `422` |
+| Body of a request to `ops` | 64 KiB, a passkey response is a few KiB and the API takes small JSON. Refused before Tomcat reads it, by the same `RequestSizeFilter` as the API | `413`, `411` without a length |
 | Age of an AuthnRequest | 3 minutes after IssueInstant, with 3 minutes of skew either way | SAML error at the ACS |
 
 The largest legitimate body is a passkey attestation of a few KiB, and an AuthnRequest is about as large. SAML bindings ask for a RelayState of 80 bytes at most, which SPs that carry a return URL exceed.
