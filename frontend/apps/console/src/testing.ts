@@ -155,7 +155,7 @@ export async function consoleAt(
 
 export const HUB: Entitlements = {
   plan: 'HUB',
-  features: ['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', 'GROUPS', 'OUTBOUND_SCIM', 'DIRECTORY_IMPORT'],
+  features: ['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', 'GROUPS', 'OUTBOUND_SCIM', 'DIRECTORY_IMPORT', 'CUSTOM_SUBDOMAIN'],
   limits: { MAX_USERS: null },
   usage: { MAX_USERS: 12 },
   salesContact: null,

@@ -59,7 +59,12 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
   await page.getByRole('link', { name: 'Plan', exact: true }).click()
   await expect(page).toHaveURL(`${CONSOLE}admin/plan`)
   await expect(page.getByTestId('plan-name')).toHaveText('Free')
-  await expect(page.getByTestId('plan-feature')).toHaveText([/Managing users.*In Hub/, /Your own policy.*In Hub/, /Your own services.*In Hub/])
+  await expect(page.getByTestId('plan-feature')).toHaveText([
+    /Managing users.*In Hub/,
+    /Your own policy.*In Hub/,
+    /Your own services.*In Hub/,
+    /Own address.*Included/,
+  ])
   await expect(page.getByTestId('plan-users')).toContainText(`${read.usage.MAX_USERS} of 1`)
   await expect(page.getByTestId('plan-users')).toHaveAttribute('data-state', 'danger')
   await expect(page.getByTestId('sales-contact')).toHaveAttribute('href', 'mailto:sales@idp.test')

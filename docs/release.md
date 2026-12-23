@@ -31,7 +31,7 @@ The smoke test signs in as a user of the tenant `release-smoke` through the test
 
 Set the tenant up once per environment, after the first release with `skip-smoke`:
 
-1. Submit and approve it with the CLI, as in the section Services of [infra/terraform/README.md](../infra/terraform/README.md#services), with a mailbox of the team as contact: `cli submit "Release smoke test" release-smoke <mailbox>`, then `cli approve <application-id>`, and `cli tenant <tenant-id>` until it says `ACTIVE`. The tenant lives at `release-smoke.<domain>`, the host that `modules/release` hands the release. Then `cli plan <tenant-id> HUB`: a new tenant starts on FREE, which registers no SP, invites nobody and assigns nobody. `app` serves the new plan within 30 seconds.
+1. Request it with the CLI, as in the section Services of [infra/terraform/README.md](../infra/terraform/README.md#services), on the plan `HUB` with its own subdomain and a mailbox of the team as contact: `cli request-tenant "Release smoke test" <mailbox> HUB --subdomain release-smoke`. `FREE` registers no SP, invites nobody and assigns nobody, and only `HUB` or a grant of `CUSTOM_SUBDOMAIN` lets a tenant choose its subdomain. Another operator approves the printed request in the API of `ops`, `POST /api/requests/<request-id>/approve`, as many as `ops_required_approvals` says, since the CLI never approves; "Approving a request" in [dev-tools/README.md](../dev-tools/README.md#approving-a-request) shows how. `cli request <request-id>` then names the tenant, and `cli tenant <tenant-id>` says `ACTIVE` once `worker` has provisioned it. The tenant lives at `release-smoke.<domain>`, the host that `modules/release` hands the release.
 2. Accept the invitation of the first admin from the mailbox, set a password and TOTP. The login of the admin goes to the password manager of the team, never to the secret below.
 3. In the console of the tenant, register the SP from `infra/deploy/smoke-sp-metadata.xml` with the name `Release smoke test` and leave its settings as they come: RSA-PSS, a signed assertion, a persistent NameID and no attributes.
 4. Invite a user with the role `User` at another address of the mailbox, accept the invitation, set a password and TOTP, and note the secret the page shows. Keep the recovery codes in the password manager of the team.
@@ -47,7 +47,7 @@ Set the tenant up once per environment, after the first release with `skip-smoke
 
 The role `deploy` reads that secret alone and changes nothing in it. A changed password or TOTP of the user goes into the secret before the next release. Every failed smoke test counts as a failed login of the user, so after a few of them the delay of the account runs, at most 15 minutes.
 
-Locally `make release-smoke` sets up the same tenant on `release-smoke.idp.test` with the operator CLI and the API, and writes the login to `dev-tools/release-smoke/login.json`. `make smoke-sso` then runs the smoke test against it, see [dev-tools/README.md](../dev-tools/README.md#release-smoke-test).
+Locally `make release-smoke` sets up the same tenant on `release-smoke.idp.test` with the operator CLI, the local approver of `worker` and the API, and writes the login to `dev-tools/release-smoke/login.json`. `make smoke-sso` then runs the smoke test against it, see [dev-tools/README.md](../dev-tools/README.md#release-smoke-test).
 
 ## Why the smoke test has packages
 

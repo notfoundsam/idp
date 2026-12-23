@@ -1270,7 +1270,7 @@ components:
     Feature:
       type: string
       description: A feature of a plan, or one granted on top of it
-      enum: [CONSOLE_USERS, CUSTOM_POLICY, CUSTOM_APPS, GROUPS, OUTBOUND_SCIM, DIRECTORY_IMPORT]
+      enum: [CONSOLE_USERS, CUSTOM_POLICY, CUSTOM_APPS, GROUPS, OUTBOUND_SCIM, DIRECTORY_IMPORT, CUSTOM_SUBDOMAIN]
     UserLimitReached:
       type: object
       additionalProperties: false

@@ -1,21 +1,22 @@
 package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
-import idp.audience.operator.application.command.ApproveApplicationHandler
+import idp.audience.operator.application.command.ApproveRequestHandler
 import idp.audience.operator.application.command.BootstrapServiceTenantHandler
 import idp.audience.operator.application.command.CancelOffboardingHandler
-import idp.audience.operator.application.command.ChangePlanHandler
-import idp.audience.operator.application.command.ClearLimitOverrideHandler
-import idp.audience.operator.application.command.GrantFeatureHandler
+import idp.audience.operator.application.command.CancelRequestHandler
 import idp.audience.operator.application.command.OffboardTenantHandler
-import idp.audience.operator.application.command.OverrideLimitHandler
+import idp.audience.operator.application.command.ReinviteServiceTenantAdminHandler
+import idp.audience.operator.application.command.RejectRequestHandler
+import idp.audience.operator.application.command.RequestAdminReinviteHandler
+import idp.audience.operator.application.command.RequestEntitlementsHandler
 import idp.audience.operator.application.command.ResumeTenantHandler
-import idp.audience.operator.application.command.RevokeFeatureHandler
-import idp.audience.operator.application.command.SubmitApplicationHandler
+import idp.audience.operator.application.command.SubmitTenantRequestHandler
 import idp.audience.operator.application.command.SuspendTenantHandler
-import idp.audience.operator.application.command.reinvite.ReinviteAdminHandler
-import idp.audience.operator.application.query.GetApplicationHandler
+import idp.audience.operator.application.query.GetRequestHandler
 import idp.audience.operator.application.query.GetTenantHandler
+import idp.audience.operator.application.query.ListRequestsHandler
+import idp.audience.operator.web.RequestOpsController
 import idp.audience.operator.web.TenantOpsController
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.bus.CommandBus
@@ -33,7 +34,12 @@ import org.springframework.context.annotation.Configuration
 import java.time.Duration
 
 @Configuration(proxyBeanMethods = false)
-class OperatorConfiguration {
+class OperatorConfiguration(
+    @Value("\${idp.ops.required-approvals}") count: Int,
+) {
+    /** Below one a request would apply without any approval but its author's submission. */
+    private val requiredApprovals = count.also { require(it >= 1) { "idp.ops.required-approvals must be at least 1, not $it" } }
+
     /** The credentials allow `Encrypt` alone, so `FieldCipher` here can store a contact and never read one. */
     @Bean
     fun keyManagement(
@@ -65,12 +71,6 @@ class OperatorConfiguration {
     fun operatorSecurityConfig(): SecurityConfig = OperatorSecurityConfig
 
     @Bean
-    fun submitApplicationHandler(tenancy: TenancyService) = SubmitApplicationHandler(tenancy)
-
-    @Bean
-    fun approveApplicationHandler(tenancy: TenancyService) = ApproveApplicationHandler(tenancy)
-
-    @Bean
     fun suspendTenantHandler(tenancy: TenancyService) = SuspendTenantHandler(tenancy)
 
     @Bean
@@ -83,31 +83,43 @@ class OperatorConfiguration {
     fun cancelOffboardingHandler(tenancy: TenancyService) = CancelOffboardingHandler(tenancy)
 
     @Bean
-    fun reinviteAdminHandler(tenancy: TenancyService) = ReinviteAdminHandler(tenancy)
-
-    @Bean
-    fun changePlanHandler(tenancy: TenancyService) = ChangePlanHandler(tenancy)
-
-    @Bean
-    fun grantFeatureHandler(tenancy: TenancyService) = GrantFeatureHandler(tenancy)
-
-    @Bean
-    fun revokeFeatureHandler(tenancy: TenancyService) = RevokeFeatureHandler(tenancy)
-
-    @Bean
-    fun overrideLimitHandler(tenancy: TenancyService) = OverrideLimitHandler(tenancy)
-
-    @Bean
-    fun clearLimitOverrideHandler(tenancy: TenancyService) = ClearLimitOverrideHandler(tenancy)
-
-    @Bean
     fun bootstrapServiceTenantHandler(tenancy: TenancyService) = BootstrapServiceTenantHandler(tenancy)
+
+    @Bean
+    fun reinviteServiceTenantAdminHandler(tenancy: TenancyService) = ReinviteServiceTenantAdminHandler(tenancy)
 
     @Bean
     fun getTenantHandler(tenancy: TenancyService) = GetTenantHandler(tenancy)
 
     @Bean
-    fun getApplicationHandler(tenancy: TenancyService) = GetApplicationHandler(tenancy)
+    fun submitTenantRequestHandler(tenancy: TenancyService) = SubmitTenantRequestHandler(tenancy)
+
+    @Bean
+    fun requestEntitlementsHandler(tenancy: TenancyService) = RequestEntitlementsHandler(tenancy)
+
+    @Bean
+    fun requestAdminReinviteHandler(tenancy: TenancyService) = RequestAdminReinviteHandler(tenancy)
+
+    @Bean
+    fun approveRequestHandler(tenancy: TenancyService) = ApproveRequestHandler(tenancy, requiredApprovals)
+
+    @Bean
+    fun rejectRequestHandler(tenancy: TenancyService) = RejectRequestHandler(tenancy)
+
+    @Bean
+    fun cancelRequestHandler(tenancy: TenancyService) = CancelRequestHandler(tenancy)
+
+    @Bean
+    fun getRequestHandler(tenancy: TenancyService) = GetRequestHandler(tenancy, requiredApprovals)
+
+    @Bean
+    fun listRequestsHandler(tenancy: TenancyService) = ListRequestsHandler(tenancy, requiredApprovals)
+
+    @Bean
+    fun requestOpsController(
+        commands: CommandBus,
+        queries: QueryBus,
+    ) = RequestOpsController(commands, queries)
 
     @Bean
     fun tenantOpsController(

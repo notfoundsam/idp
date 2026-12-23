@@ -108,9 +108,11 @@ export const en = {
   'hub.name.CONSOLE_USERS': 'Managing users',
   'hub.name.CUSTOM_POLICY': 'Your own policy',
   'hub.name.CUSTOM_APPS': 'Your own services',
+  'hub.name.CUSTOM_SUBDOMAIN': 'Own address',
   'hub.feature.CONSOLE_USERS': 'Inviting users, making them admins and assigning them to services here.',
   'hub.feature.CUSTOM_POLICY': 'Choosing the sign-in and session policy.',
   'hub.feature.CUSTOM_APPS': 'Connecting your own services and changing their settings.',
+  'hub.feature.CUSTOM_SUBDOMAIN': 'Choosing the address of your organisation when it joins, in place of a generated one.',
   'hub.limitTitle': 'The user limit is reached',
   'hub.limit.FREE':
     'Your organisation has as many invited and active users as the Free plan allows. Hub has room for more, or block or erase a user to make room.',

@@ -639,7 +639,7 @@ export interface components {
          * @description A feature of a plan, or one granted on top of it
          * @enum {string}
          */
-        Feature: "CONSOLE_USERS" | "CUSTOM_POLICY" | "CUSTOM_APPS" | "GROUPS" | "OUTBOUND_SCIM" | "DIRECTORY_IMPORT";
+        Feature: "CONSOLE_USERS" | "CUSTOM_POLICY" | "CUSTOM_APPS" | "GROUPS" | "OUTBOUND_SCIM" | "DIRECTORY_IMPORT" | "CUSTOM_SUBDOMAIN";
         UserLimitReached: {
             /** @enum {string} */
             error: "user_limit_reached";

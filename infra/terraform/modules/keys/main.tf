@@ -1,6 +1,6 @@
 # Rotated as AwsKeyManagementService rotates the KEKs of tenants: KMS keeps every backing key, so nothing is wrapped again.
 resource "aws_kms_key" "platform" {
-  description             = "${var.name} platform KEK: contacts of applications and admin reinvites"
+  description             = "${var.name} platform KEK: contacts of tenant requests"
   enable_key_rotation     = true
   rotation_period_in_days = 365
   deletion_window_in_days = 30

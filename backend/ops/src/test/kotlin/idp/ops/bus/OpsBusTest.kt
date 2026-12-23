@@ -1,5 +1,8 @@
 package idp.ops.bus
 
+import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.command.ApproveRequest
+import idp.audience.operator.application.command.RejectRequest
 import idp.ops.OpsApplication
 import idp.ops.OpsClient
 import idp.ops.OpsEnvironment
@@ -16,6 +19,7 @@ import idp.sharedkernel.security.Role
 import idp.sharedkernel.security.SecurityConfig
 import idp.sharedkernel.security.SecurityContext
 import idp.sharedkernel.tenant.TenantContext
+import idp.tenancy.application.TenantRequestNotFound
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
@@ -26,6 +30,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 
@@ -114,5 +119,19 @@ class OpsBusTest :
 
             handled.get() shouldBe 1
             sql.queryForObject("SELECT count(*) FROM platform.operator_audit", Int::class.java) shouldBe 0
+        }
+
+        test("the role of the CLI can neither approve nor reject, and the role of an operator can") {
+            val cli = Principal(Actor.Operator("cli"), OperatorSecurityConfig.OPERATOR_CLI)
+            val operator = Principal(Actor.Operator("oncall"), OperatorSecurityConfig.OPERATOR)
+            val unknown = UUID.randomUUID()
+
+            shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(ApproveRequest(unknown)) } }
+            shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(RejectRequest(unknown, "no")) } }
+            shouldThrow<TenantRequestNotFound> { SecurityContext.with(operator) { bus.dispatch(ApproveRequest(unknown)) } }
+            shouldThrow<TenantRequestNotFound> { SecurityContext.with(operator) { bus.dispatch(RejectRequest(unknown, "no")) } }
+
+            sql.queryForList("SELECT actor, action FROM platform.operator_audit").map { it["actor"] to it["action"] } shouldBe
+                listOf("cli" to "access.denied", "cli" to "access.denied")
         }
     })

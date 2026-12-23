@@ -24,6 +24,9 @@ import idp.sharedkernel.outbox.OutboxEvent
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserStatus
+import idp.sharedkernel.tenant.Entitlements
+import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantStatus
@@ -33,10 +36,11 @@ import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestMailpit
 import idp.sharedkernel.testing.TestOpenBao
 import idp.sharedkernel.testing.scan
-import idp.tenancy.application.NewApplication
+import idp.tenancy.application.RequestChannel
 import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyNotFound
 import idp.tenancy.application.TenancyService
+import idp.tenancy.application.TenantCreation
 import idp.tenancy.application.TenantView
 import idp.worker.SwitchableDataSource
 import idp.worker.handlers.InvitationMailHandler
@@ -71,6 +75,7 @@ private const val FROM = "no-reply@idp.test"
 private const val NEXT_RELEASE = "classpath:fixtures/migrations/next"
 private const val CURRENT_RELEASE = "classpath:db/tenant"
 private val OPERATOR = Actor.Operator("alice")
+private val APPROVER = Actor.Operator("bob")
 
 private class ObservedKms(
     private val delegate: KeyManagementService,
@@ -144,11 +149,26 @@ private class Provisioning {
     fun process(runner: TenantMigrationRunner = TenantMigrationRunner(migrations)) =
         TenantProvisioningProcess(tenancy, TenantSchemaFactory(schemas), runner, kms, keys, identity, federation)
 
+    /** A tenant from a creation request that another operator approved, on the subdomain [subdomain]. */
     fun approved(subdomain: String = "acme"): UUID {
-        val application = ops.submit(NewApplication("Acme", subdomain, CONTACT), OPERATOR)
-        ops.approve(application, OPERATOR)
-        return ops.application(application).shouldNotBeNull().tenantId
+        val target = Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN))
+        val request = ops.submitCreation(TenantCreation("Acme", null, subdomain, CONTACT, target), OPERATOR, RequestChannel.API)
+        ops.approveRequest(request, APPROVER, 1)
+        return ops
+            .request(request)
+            .shouldNotBeNull()
+            .tenantId
+            .shouldNotBeNull()
     }
+
+    fun bootstrapped(): UUID = ops.bootstrapServiceTenant("Platform", CONTACT, OPERATOR, RequestChannel.API).tenantId
+
+    /** The ciphertext and the domain of the contact in the creation request of [tenant]. */
+    fun storedContact(tenant: UUID): Map<String, Any?> =
+        sql.queryForMap(
+            "SELECT contact_ciphertext, contact_domain FROM platform.tenant_requests WHERE tenant_id = ? AND kind = 'CREATE'",
+            tenant,
+        )
 
     fun event(tenant: UUID) =
         OutboxEvent(
@@ -395,7 +415,7 @@ class TenantProvisioningProcessTest :
                     val stored = database.scan(listOf(contact))
                     stored.findings.shouldBeEmpty()
                     stored.rows.getValue("${TenantSchema(tenant).name}.users") shouldBe 1
-                    stored.rows.getValue("platform.tenant_applications") shouldBe 1
+                    stored.rows.getValue("platform.tenant_requests") shouldBe 1
                 }
             }
 
@@ -795,13 +815,56 @@ class TenantProvisioningProcessTest :
             }
         }
 
-        test("the contact is gone once the tenant is active") {
+        test("the contact is gone from the creation request once the tenant is active, and the request stays") {
             Provisioning().run {
                 val tenant = approved()
 
                 deliver(tenant)
 
                 tenancy.contact(tenant).shouldBeNull()
+                storedContact(tenant) shouldBe mapOf("contact_ciphertext" to null, "contact_domain" to null)
+            }
+        }
+
+        context("the contact of the creation request") {
+            test("the service tenant from the bootstrap is provisioned the same way, with its first operator invited") {
+                Provisioning().run {
+                    val tenant = bootstrapped()
+
+                    deliver(tenant)
+
+                    view(tenant).status shouldBe TenantStatus.ACTIVE
+                    entityId(tenant) shouldBe "https://ops-sso.$BASE_DOMAIN/saml/metadata"
+                    inTenant(tenant) { findByEmail(CONTACT) }.shouldNotBeNull().role shouldBe UserRole.TENANT_ADMIN
+                    tenancy.contact(tenant).shouldBeNull()
+                    storedContact(tenant) shouldBe mapOf("contact_ciphertext" to null, "contact_domain" to null)
+                }
+            }
+
+            test("a contact erased before the invitation stops the run before it, and the tenant waits") {
+                Provisioning().run {
+                    val tenant = approved()
+                    sql.update("UPDATE platform.tenant_requests SET contact_ciphertext = NULL WHERE tenant_id = ?", tenant)
+
+                    shouldThrow<IllegalStateException> { deliver(tenant) }.message shouldContain "no contact"
+
+                    view(tenant).status shouldBe TenantStatus.PROVISIONING
+                    view(tenant).provisioningStep shouldBe "saml-keys"
+                    users(tenant) shouldBe 0
+                }
+            }
+
+            test("a tenant without a creation request is not provisioned past the invitation") {
+                Provisioning().run {
+                    val tenant = UUID.randomUUID()
+                    sql.update("INSERT INTO platform.tenants (id, name, status) VALUES (?, 'Acme', 'APPROVED')", tenant)
+                    sql.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES (?, ?)", "legacy.$BASE_DOMAIN", tenant)
+
+                    shouldThrow<IllegalStateException> { deliver(tenant) }
+
+                    view(tenant).status shouldBe TenantStatus.PROVISIONING
+                    view(tenant).provisioningStep shouldBe "saml-keys"
+                }
             }
         }
     })

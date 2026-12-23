@@ -7,23 +7,27 @@ info:
     browser opens `/saml2/authenticate/ops-sso` and comes back with the `__Host-ops-session` cookie. A call that changes something
     echoes the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN`, and gets 403 without it.
 paths:
-  /api/applications:
+  /api/requests/tenants:
     post:
-      operationId: submitApplication
-      summary: Enter an application on behalf of a customer
+      operationId: requestTenant
+      summary: Request a new tenant on behalf of a customer
+      description: >-
+        Nothing of the tenant exists until the last approval, which creates it with the plan, grants and overrides of the request
+        and starts provisioning. Only a target with `CUSTOM_SUBDOMAIN` chooses its subdomain, and must; any other tenant gets a
+        generated one. The subdomain must be free now and still free at the last approval.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SubmitApplicationRequest"
+              $ref: "#/components/schemas/TenantRequestBody"
       responses:
         "201":
-          description: The application is waiting for approval
+          description: The request waits for approvals
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ApplicationCreated"
+                $ref: "#/components/schemas/RequestCreated"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -32,19 +36,29 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/RuleViolated"
-  /api/applications/{id}:
+  /api/tenants/{id}/requests/entitlements:
     parameters:
       - $ref: "#/components/parameters/Id"
-    get:
-      operationId: getApplication
-      summary: Read an application
+    post:
+      operationId: requestTenantEntitlements
+      summary: Request another plan, other grants or other limit overrides for an active or suspended tenant
+      description: >-
+        The body is the whole target: a grant or an override it leaves out goes. The request keeps the entitlements of now, and its
+        approval answers 409 if they changed in between. One such request waits per tenant. Each `app` instance serves the change
+        once its cached tenant expires, within 30 seconds. The service tenant keeps its plan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EntitlementsRequestBody"
       responses:
-        "200":
-          description: The application, with the contact masked until the tenant is active and erased after that
+        "201":
+          description: The request waits for approvals
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Application"
+                $ref: "#/components/schemas/RequestCreated"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -53,15 +67,149 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-  /api/applications/{id}/approve:
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+  /api/tenants/{id}/requests/admin-reinvite:
     parameters:
       - $ref: "#/components/parameters/Id"
     post:
-      operationId: approveApplication
-      summary: Approve an application, which starts provisioning
+      operationId: requestAdminReinvite
+      summary: Request a new admin invitation to an address the customer proved outside the system
+      description: >-
+        The tenant must be active now and at the last approval. The address is sealed for `worker`, which alone can reach the tenant,
+        so the answer says nothing about whether the tenant knows it. A holder of that address starts over as an invited admin. See
+        the runbook first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReinviteAdminRequest"
+      responses:
+        "201":
+          description: The request waits for approvals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+  /api/requests:
+    get:
+      operationId: listRequests
+      summary: List the newest 100 requests, of one status or of all
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/RequestStatus"
+      responses:
+        "200":
+          description: The requests, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+  /api/requests/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getRequest
+      summary: Read a request
+      responses:
+        "200":
+          description: The request, with the domain of its contact alone
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Request"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/requests/{id}/approve:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: approveRequest
+      summary: Approve a waiting request of another operator
+      description: >-
+        Each operator but the author approves once, and an approval cannot be taken back. The approval that reaches the number the
+        `ops` setting asks for now applies the request at once. Of two operators approving at the same moment one gets 409 and tries
+        again.
       responses:
         "204":
-          description: Approved
+          description: Approved, and applied if it was the last approval
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+  /api/requests/{id}/reject:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: rejectRequest
+      summary: Reject a waiting request of another operator
+      description: The reason stays in the request and never goes into the journal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectRequestBody"
+      responses:
+        "204":
+          description: Rejected
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+  /api/requests/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: cancelRequest
+      summary: Withdraw an own waiting request
+      responses:
+        "204":
+          description: Cancelled
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -184,159 +332,6 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/RuleViolated"
-  /api/tenants/{id}/admin-reinvite:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    post:
-      operationId: reinviteAdmin
-      summary: Send a new admin invitation to an address the customer proved outside the system
-      description: >-
-        The tenant must be active. The address is sealed for `worker`, which alone can reach the tenant, so the answer says nothing
-        about whether the tenant knows it. A holder of that address starts over as an invited admin. See the runbook first.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ReinviteAdminRequest"
-      responses:
-        "202":
-          description: The request is on its way to `worker`
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "422":
-          $ref: "#/components/responses/RuleViolated"
-  /api/tenants/{id}/plan:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    put:
-      operationId: changeTenantPlan
-      summary: Move an active or suspended tenant to another plan
-      description: >-
-        Grants and limit overrides stay. Each `app` instance serves the change once its cached tenant expires, within 30 seconds. The
-        service tenant keeps its plan. Moving a tenant to the plan it has changes nothing and records nothing.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ChangePlanRequest"
-      responses:
-        "204":
-          description: Changed
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/RuleViolated"
-  /api/tenants/{id}/features/{feature}:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-      - $ref: "#/components/parameters/Feature"
-    put:
-      operationId: grantTenantFeature
-      summary: Grant a feature on top of the plan
-      description: >-
-        A grant outlasts a change of plan, so a feature of the plan can be granted too. Granting a feature the operator granted already
-        changes nothing and records nothing.
-      responses:
-        "204":
-          description: Granted
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/RuleViolated"
-    delete:
-      operationId: revokeTenantFeature
-      summary: Revoke a feature the operator granted
-      description: >-
-        A feature of the plan stays, only a grant goes. Revoking a feature nobody granted changes nothing and records nothing.
-      responses:
-        "204":
-          description: Revoked
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/RuleViolated"
-  /api/tenants/{id}/limits/{limit}:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-      - $ref: "#/components/parameters/Limit"
-    put:
-      operationId: overrideTenantLimit
-      summary: Replace a limit of the plan, higher or lower
-      description: >-
-        Nobody over a lowered limit is touched, but nothing new is created until the count drops. Repeating the value of an override
-        changes nothing and records nothing.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/OverrideLimitRequest"
-      responses:
-        "204":
-          description: Overridden
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/RuleViolated"
-    delete:
-      operationId: clearTenantLimitOverride
-      summary: Go back to the limit of the plan
-      description: Clearing a limit nobody overrode changes nothing and records nothing.
-      responses:
-        "204":
-          description: Cleared
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "422":
-          $ref: "#/components/responses/RuleViolated"
 components:
   parameters:
     Id:
@@ -346,47 +341,67 @@ components:
       schema:
         type: string
         format: uuid
-    Feature:
-      name: feature
-      in: path
-      required: true
-      schema:
-        $ref: "#/components/schemas/Feature"
-    Limit:
-      name: limit
-      in: path
-      required: true
-      schema:
-        $ref: "#/components/schemas/Limit"
   responses:
     BadRequest:
-      description: The request is malformed, or names a plan, feature or limit the IdP does not know
+      description: The call is malformed, or names a plan, feature or limit the IdP does not know
     Unauthorized:
       description: The request has no live operator session
     Forbidden:
       description: The role of the operator does not allow this action, or the CSRF token is missing
     NotFound:
-      description: No such tenant or application
+      description: No such tenant or request
     Conflict:
-      description: Someone changed the same record first, so the action can be repeated
+      description: >-
+        Someone changed the same record first, so the action can be repeated; or another entitlement request of the tenant waits;
+        or the entitlements of the tenant changed since the request was submitted, which then has to be rejected or cancelled
     RuleViolated:
       description: >-
-        The action breaks a domain rule, for example the subdomain is taken, the plan of a tenant that is neither active nor
-        suspended or of the service tenant changes, or a limit is negative
+        The action breaks a domain rule, for example the author approves or rejects their own request, an operator approves twice,
+        the request is decided already, the subdomain is missing, not allowed or taken, the entitlements of a tenant that is neither
+        active nor suspended or of the service tenant change, a limit is negative, or a field is invalid
   schemas:
-    SubmitApplicationRequest:
+    TenantRequestBody:
       type: object
       additionalProperties: false
-      required: [companyName, subdomain, contact]
+      required: [companyName, contact, plan]
       properties:
         companyName:
           type: string
+          maxLength: 200
+        customerRef:
+          type: [string, "null"]
+          maxLength: 100
+          description: The CRM id or contract number of the customer
         subdomain:
-          type: string
+          type: [string, "null"]
+          minLength: 3
+          maxLength: 30
+          pattern: "^[a-z][a-z0-9-]{1,28}[a-z0-9]$"
+          description: >-
+            Required with `CUSTOM_SUBDOMAIN` in the target and refused without it. Neither `--` nor the prefix `t-` of generated
+            subdomains, and no reserved name
         contact:
           type: string
           format: email
           maxLength: 254
+          description: The first admin
+        plan:
+          $ref: "#/components/schemas/Plan"
+        grants:
+          $ref: "#/components/schemas/Grants"
+        overrides:
+          $ref: "#/components/schemas/Overrides"
+    EntitlementsRequestBody:
+      type: object
+      additionalProperties: false
+      required: [plan]
+      properties:
+        plan:
+          $ref: "#/components/schemas/Plan"
+        grants:
+          $ref: "#/components/schemas/Grants"
+        overrides:
+          $ref: "#/components/schemas/Overrides"
     ReinviteAdminRequest:
       type: object
       additionalProperties: false
@@ -396,7 +411,16 @@ components:
           type: string
           format: email
           maxLength: 254
-    ApplicationCreated:
+    RejectRequestBody:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    RequestCreated:
       type: object
       additionalProperties: false
       required: [id]
@@ -404,26 +428,129 @@ components:
         id:
           type: string
           format: uuid
-    Application:
+    RequestList:
       type: object
       additionalProperties: false
-      required: [id, tenantId, companyName, subdomain, contactMask, status]
+      required: [requests]
+      properties:
+        requests:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Request"
+    Request:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - status
+        - author
+        - tenantId
+        - companyName
+        - customerRef
+        - subdomain
+        - contactMask
+        - from
+        - to
+        - approvals
+        - requiredApprovals
+        - decidedBy
+        - decidedAt
+        - reason
+        - createdAt
       properties:
         id:
           type: string
           format: uuid
+        kind:
+          type: string
+          enum: [CREATE, ENTITLEMENTS, REINVITE]
+        status:
+          $ref: "#/components/schemas/RequestStatus"
+        author:
+          type: string
         tenantId:
-          type: string
+          type: [string, "null"]
           format: uuid
+          description: Null for a tenant request until its last approval creates the tenant
         companyName:
-          type: string
+          type: [string, "null"]
+        customerRef:
+          type: [string, "null"]
         subdomain:
-          type: string
+          type: [string, "null"]
         contactMask:
           type: [string, "null"]
-        status:
+          description: The domain of the contact as `***@domain`, null once `worker` erased it or for an entitlement request
+        from:
+          description: The entitlements of the tenant when an entitlement request was submitted
+          oneOf:
+            - $ref: "#/components/schemas/RequestedEntitlements"
+            - type: "null"
+        to:
+          description: The entitlements a tenant or entitlement request asks for
+          oneOf:
+            - $ref: "#/components/schemas/RequestedEntitlements"
+            - type: "null"
+        approvals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Approval"
+        requiredApprovals:
+          type: integer
+          minimum: 1
+          description: The approvals the setting of `ops` asks for now, not when the request was decided
+        decidedBy:
+          type: [string, "null"]
+        decidedAt:
+          type: [string, "null"]
+          format: date-time
+        reason:
+          type: [string, "null"]
+          description: Why the request was rejected
+        createdAt:
           type: string
-          enum: [SUBMITTED, APPROVED]
+          format: date-time
+    RequestStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, CANCELLED]
+    RequestedEntitlements:
+      type: object
+      additionalProperties: false
+      required: [plan, grants, overrides]
+      properties:
+        plan:
+          $ref: "#/components/schemas/Plan"
+        grants:
+          $ref: "#/components/schemas/Grants"
+        overrides:
+          $ref: "#/components/schemas/Overrides"
+    Approval:
+      type: object
+      additionalProperties: false
+      required: [operator, approvedAt]
+      properties:
+        operator:
+          type: string
+        approvedAt:
+          type: string
+          format: date-time
+    Grants:
+      type: array
+      uniqueItems: true
+      description: Features granted on top of the plan, none of them already in it
+      items:
+        $ref: "#/components/schemas/Feature"
+    Overrides:
+      type: object
+      description: Limits set in place of the plan's, by limit name
+      propertyNames:
+        $ref: "#/components/schemas/Limit"
+      additionalProperties:
+        type: integer
+        format: int64
+        minimum: 0
     Tenant:
       type: object
       additionalProperties: false
@@ -469,22 +596,6 @@ components:
         deletionAfter:
           type: string
           format: date-time
-    ChangePlanRequest:
-      type: object
-      additionalProperties: false
-      required: [plan]
-      properties:
-        plan:
-          $ref: "#/components/schemas/Plan"
-    OverrideLimitRequest:
-      type: object
-      additionalProperties: false
-      required: [value]
-      properties:
-        value:
-          type: integer
-          format: int64
-          minimum: 0
     Entitlements:
       type: object
       additionalProperties: false
@@ -511,7 +622,7 @@ components:
       enum: [FREE, HUB]
     Feature:
       type: string
-      enum: [CONSOLE_USERS, CUSTOM_POLICY, CUSTOM_APPS, GROUPS, OUTBOUND_SCIM, DIRECTORY_IMPORT]
+      enum: [CONSOLE_USERS, CUSTOM_POLICY, CUSTOM_APPS, GROUPS, OUTBOUND_SCIM, DIRECTORY_IMPORT, CUSTOM_SUBDOMAIN]
     Limit:
       type: string
       enum: [MAX_USERS]

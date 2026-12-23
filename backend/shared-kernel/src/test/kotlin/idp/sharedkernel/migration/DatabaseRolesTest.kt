@@ -206,6 +206,216 @@ class DatabaseRolesTest :
             }
         }
 
+        context("tenant requests and approvals") {
+            class Requests {
+                val database = TestDatabase.migrated()
+                val owner = database.owner()
+                val ops = database.role("ops_runtime")
+                val worker = database.role("worker_runtime")
+                val tenantId: UUID = UUID.randomUUID()
+
+                init {
+                    owner.update("INSERT INTO platform.tenants (id, name, status) VALUES ('$tenantId', 'tenant', 'ACTIVE')")
+                }
+
+                fun create(
+                    subdomain: String? = "acme",
+                    status: String = "PENDING",
+                ): String =
+                    """
+                    INSERT INTO platform.tenant_requests (id, kind, status, author, company_name, subdomain, plan, grants, overrides,
+                        contact_ciphertext, contact_domain)
+                    VALUES (gen_random_uuid(), 'CREATE', '$status', 'alice@ops.test', 'Acme', ${subdomain?.let { "'$it'" }}, 'FREE',
+                        '{CUSTOM_SUBDOMAIN}', '{"MAX_USERS": 5}', '\x01', 'acme.com')
+                    """
+
+                fun entitlements(): String =
+                    """
+                    INSERT INTO platform.tenant_requests (id, kind, status, author, tenant_id, plan, grants, overrides, from_plan,
+                        from_grants, from_overrides)
+                    VALUES (gen_random_uuid(), 'ENTITLEMENTS', 'PENDING', 'alice@ops.test', '$tenantId', 'HUB', '{}', '{}', 'FREE',
+                        '{}', '{}')
+                    """
+
+                fun reinvite(): String =
+                    """
+                    INSERT INTO platform.tenant_requests (id, kind, status, author, tenant_id, contact_ciphertext, contact_domain)
+                    VALUES (gen_random_uuid(), 'REINVITE', 'PENDING', 'alice@ops.test', '$tenantId', '\x01', 'acme.com')
+                    """
+
+                fun request(): String = owner.query("SELECT id FROM platform.tenant_requests LIMIT 1")
+            }
+
+            fun violates(
+                constraint: String,
+                block: () -> Unit,
+            ) {
+                shouldThrow<PSQLException>(block).message shouldContain constraint
+            }
+
+            test("ops_runtime stores a request and its approvals but cannot read the contact back") {
+                Requests().run {
+                    ops.update(create())
+                    val id = request()
+                    ops.update("INSERT INTO platform.tenant_request_approvals (request_id, operator) VALUES ('$id', 'bob@ops.test')")
+
+                    ops.query("SELECT contact_domain FROM platform.tenant_requests WHERE id = '$id'") shouldBe "acme.com"
+                    ops.query("SELECT via_cli FROM platform.tenant_requests WHERE id = '$id'") shouldBe "f"
+                    ops.query("SELECT operator FROM platform.tenant_request_approvals") shouldBe "bob@ops.test"
+                    denied { ops.query("SELECT contact_ciphertext FROM platform.tenant_requests") }
+                    denied { ops.query("SELECT * FROM platform.tenant_requests") }
+                }
+            }
+
+            test("ops_runtime decides a request but cannot change what it asks for") {
+                Requests().run {
+                    ops.update(create())
+                    val id = request()
+
+                    ops.update(
+                        """
+                        UPDATE platform.tenant_requests
+                        SET status = 'APPROVED', decided_by = 'bob@ops.test', decided_at = now(), reason = 'ok',
+                            tenant_id = '$tenantId', version = version + 1
+                        WHERE id = '$id' AND version = 0
+                        """,
+                    )
+
+                    owner.query("SELECT status || ' ' || version FROM platform.tenant_requests") shouldBe "APPROVED 1"
+                    listOf(
+                        "kind = 'REINVITE'",
+                        "author = 'mallory'",
+                        "via_cli = true",
+                        "company_name = 'x'",
+                        "customer_ref = 'x'",
+                        "subdomain = 'x'",
+                        "plan = 'HUB'",
+                        "grants = '{}'",
+                        "overrides = '{}'",
+                        "from_plan = 'HUB'",
+                        "from_grants = '{}'",
+                        "from_overrides = '{}'",
+                        "created_at = now()",
+                    ).forEach { change -> denied { ops.update("UPDATE platform.tenant_requests SET $change WHERE id = '$id'") } }
+                    denied { ops.update("DELETE FROM platform.tenant_requests") }
+                    denied { ops.update("UPDATE platform.tenant_request_approvals SET operator = 'x'") }
+                    denied { ops.update("DELETE FROM platform.tenant_request_approvals") }
+                }
+            }
+
+            test("ops_runtime erases the contact of a request it closes, and still cannot read it") {
+                Requests().run {
+                    ops.update(create())
+                    val id = request()
+
+                    ops.update("UPDATE platform.tenant_requests SET contact_ciphertext = NULL, contact_domain = NULL WHERE id = '$id'")
+
+                    owner.query("SELECT count(*) FROM platform.tenant_requests WHERE contact_ciphertext IS NULL") shouldBe "1"
+                    denied { ops.query("SELECT contact_ciphertext FROM platform.tenant_requests") }
+                }
+            }
+
+            test("no role changes a contact after the submit, it only erases it") {
+                Requests().run {
+                    owner.update(reinvite())
+                    val id = request()
+
+                    listOf(ops, worker, owner).forEach { role ->
+                        listOf("contact_ciphertext = '\\x02'", "contact_domain = 'evil.example'").forEach { change ->
+                            shouldThrow<PSQLException> {
+                                role.update("UPDATE platform.tenant_requests SET $change WHERE id = '$id'")
+                            }.message shouldContain "can only be erased"
+                        }
+                    }
+                    owner.update("UPDATE platform.tenant_requests SET contact_domain = 'acme.com', status = 'CANCELLED' WHERE id = '$id'")
+                    owner.query("SELECT status FROM platform.tenant_requests") shouldBe "CANCELLED"
+                }
+            }
+
+            test("worker_runtime reads the contact and erases it, but cannot decide a request") {
+                Requests().run {
+                    owner.update(reinvite())
+                    val id = request()
+
+                    worker.query("SELECT encode(contact_ciphertext, 'hex') FROM platform.tenant_requests WHERE id = '$id'") shouldBe "01"
+                    worker.update(
+                        "UPDATE platform.tenant_requests SET contact_ciphertext = NULL, contact_domain = NULL WHERE id = '$id'",
+                    )
+
+                    owner.query("SELECT count(*) FROM platform.tenant_requests WHERE contact_domain IS NULL") shouldBe "1"
+                    denied { worker.update("UPDATE platform.tenant_requests SET status = 'CANCELLED' WHERE id = '$id'") }
+                    denied { worker.query("SELECT plan FROM platform.tenant_requests") }
+                    denied { worker.update(reinvite()) }
+                    denied { worker.update("DELETE FROM platform.tenant_requests") }
+                    denied { worker.query("SELECT count(*) FROM platform.tenant_request_approvals") }
+                }
+            }
+
+            test("app_runtime reads neither table") {
+                Requests().run {
+                    val app = database.role("app_runtime")
+                    denied { app.query("SELECT count(*) FROM platform.tenant_requests") }
+                    denied { app.query("SELECT count(*) FROM platform.tenant_request_approvals") }
+                    denied { app.update(reinvite()) }
+                }
+            }
+
+            test("a creation needs its subdomain, and another kind needs its tenant") {
+                Requests().run {
+                    violates("tenant_requests_create_fields") { owner.update(create(subdomain = null)) }
+                    violates("tenant_requests_tenant") { owner.update(reinvite().replace("'$tenantId'", "NULL")) }
+                    violates("tenant_requests_entitlements_fields") {
+                        owner.update(entitlements().replace("'FREE'", "NULL"))
+                    }
+                }
+            }
+
+            test("a rejection needs its reason") {
+                Requests().run {
+                    violates("tenant_requests_rejected_reason") { owner.update(create(status = "REJECTED")) }
+                    owner.update(create())
+                    violates("tenant_requests_rejected_reason") {
+                        owner.update("UPDATE platform.tenant_requests SET status = 'REJECTED'")
+                    }
+                    owner.update("UPDATE platform.tenant_requests SET status = 'REJECTED', reason = 'duplicate'")
+                }
+            }
+
+            test("an approver is stored in lower case and approves once") {
+                Requests().run {
+                    owner.update(create())
+                    val id = request()
+                    val approve = { operator: String ->
+                        "INSERT INTO platform.tenant_request_approvals (request_id, operator) VALUES ('$id', '$operator')"
+                    }
+
+                    violates("tenant_request_approvals_operator_check") { owner.update(approve("Bob@ops.test")) }
+                    owner.update(approve("bob@ops.test"))
+                    violates("tenant_request_approvals_pkey") { owner.update(approve("bob@ops.test")) }
+                }
+            }
+
+            test("one tenant has one pending entitlement change, and one subdomain one pending creation") {
+                Requests().run {
+                    owner.update(entitlements())
+                    violates("tenant_requests_pending_entitlements") { owner.update(entitlements()) }
+                    owner.update(create())
+                    violates("tenant_requests_pending_subdomain") { owner.update(create()) }
+                }
+            }
+
+            test("a decided request blocks nothing, and re-invites of one tenant wait side by side") {
+                Requests().run {
+                    owner.update(create(status = "CANCELLED"))
+                    owner.update(create())
+                    owner.update(reinvite())
+                    owner.update(reinvite())
+
+                    owner.query("SELECT count(*) FROM platform.tenant_requests") shouldBe "4"
+                }
+            }
+        }
+
         test("ops_runtime stays inside platform") {
             Fixture().run {
                 val ops = database.role("ops_runtime")

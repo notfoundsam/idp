@@ -13,8 +13,9 @@ import idp.tenancy.application.TenancyNotFound
 import idp.tenancy.application.TenancyService
 
 /**
- * `ops` cannot reach a tenant, so this does the work. It runs in the platform scope, where a tenant role cannot get in the way of
- * reading the contact. The contact goes last: a worker that dies before that repeats the step, which only replaces the invitation.
+ * `ops` cannot reach a tenant, so this does the work once the re-invite request is approved: the event carries the request id, and
+ * the contact is read from the request. It runs in the platform scope, where a tenant role cannot get in the way of reading the
+ * contact. The contact goes last: a worker that dies before that repeats the step, which only replaces the invitation.
  * The invitation itself leaves through the usual `user.invited`.
  */
 class ReinviteAdminHandler(
@@ -28,8 +29,8 @@ class ReinviteAdminHandler(
     override val scope: EventScope = EventScope.PLATFORM
 
     override fun handle(event: OutboxEvent) {
-        val contact = tenancy.reinviteContact(event.aggregateId) ?: return
         val tenantId = checkNotNull(event.tenantId) { "Event ${event.id} has no tenant" }
+        val contact = tenancy.reinviteContact(event.aggregateId, tenantId) ?: return
         val tenant = tenancy.tenant(tenantId) ?: throw TenancyNotFound(tenantId)
         TenantContext.with(TenantContext(tenantId, tenant.kekUri)) {
             transaction.atomically {

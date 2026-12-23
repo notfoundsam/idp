@@ -2,15 +2,18 @@ package idp.sharedkernel.audit
 
 import java.util.UUID
 
+/** [tenantId] files a target that is not a tenant under one in the operator journal. */
 data class AuditTarget(
     val type: String,
     val id: UUID,
+    val tenantId: UUID? = null,
 ) {
     companion object {
         const val USER = "user"
         const val TENANT = "tenant"
         const val SERVICE_PROVIDER = "service_provider"
         const val SIGNING_KEY = "signing_key"
+        const val TENANT_REQUEST = "tenant_request"
 
         fun user(id: UUID) = AuditTarget(USER, id)
 
@@ -19,6 +22,12 @@ data class AuditTarget(
         fun serviceProvider(id: UUID) = AuditTarget(SERVICE_PROVIDER, id)
 
         fun signingKey(id: UUID) = AuditTarget(SIGNING_KEY, id)
+
+        /** A creation request has no tenant until it is approved. */
+        fun tenantRequest(
+            id: UUID,
+            tenantId: UUID?,
+        ) = AuditTarget(TENANT_REQUEST, id, tenantId)
     }
 }
 

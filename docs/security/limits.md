@@ -54,7 +54,7 @@ Postgres counts these, so they hold without Valkey and with `THROTTLE_ENABLED=fa
 |---|---|---|
 | Open flows | 100,000 | `429` |
 | Accepted SAML requests waiting for the browser | 100,000 | `429` |
-| Users, invited and active | `MAX_USERS` of the plan: 100 on `FREE`, none on `HUB`. The operator can override it either way | `409 user_limit_reached` |
+| Users, invited and active | `MAX_USERS` of the plan: 100 on `FREE`, none on `HUB`. An approved entitlement request can override it either way | `409 user_limit_reached` |
 
 A flow lives for 15 minutes and is one of the few rows an anonymous caller can add. The others are the challenge of a passkey, which needs a flow and expires in 5 minutes, and the event and the audit row of a reset request, which only the limits by caller bound. The tenant limit on starting flows lets in 90,000 in that time, so with Valkey up this limit cannot be reached, and nobody can shut logins out by filling it. It exists for the time Valkey is down, when it bounds the rows. Then a botnet can fill it, and every login of that tenant waits until flows expire. Other tenants do not notice, since each counts its own schema.
 
@@ -70,6 +70,7 @@ After a downgrade or a lowered override a tenant may hold more users than its li
 | Upload of SP metadata, `POST /api/admin/service-providers` | 160 KiB for the form, kept in memory. The importer refuses a file over 128 KiB | `413`, then `422` |
 | Users in one assignment or revocation | 500 | `400` |
 | Records in one page of the journal, `GET /api/admin/audit` | 100, 50 when not asked | `400` |
+| Requests in one answer of `GET /api/requests` of `ops` and `cli requests` | 100, newest first | Older ones are not listed |
 | Body without a length | Refused, a browser always sends one | `411` |
 | Client version | At least `MIN_CLIENT_VERSION`, when set | `426` |
 | AuthnRequest, decoded and inflated | 32 KiB, counted while inflating | Error page |

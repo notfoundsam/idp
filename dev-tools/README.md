@@ -38,7 +38,7 @@ In AWS the CloudFront Function `infra/web/spa-rewrite.js` does what `nginx.conf.
 
 The links of mails, `/invite`, `/reset-password` and `/confirm-email`, get the `index.html` of the login app, which reads the token from the URL fragment.
 
-`make test-e2e` runs the Playwright tests of `frontend/e2e` in the `e2e` container against the running environment. It first hands SimpleSAMLphp the metadata of `acme`, copies the mkcert CA into `dev-tools/certs` and runs `dev-tools/e2e-invitation.sh`, which reinvites `invitee@acme.test`, `passkey@acme.test`, `account@acme.test`, `admin@acme.test`, `services@acme.test`, `mobile@acme.test`, `language@acme.test` and `axe@acme.test` as admins of `acme`, `operator@ops-sso.test`, `outsider@ops-sso.test` and `onboarding@ops-sso.test` as admins of `ops-sso`, and `admin@globex.test`, `deputy@globex.test` and `mobile@globex.test` as admins of `globex`, through the operator CLI. The `mobile` users belong to the Playwright project `mobile`, a phone, `language@acme.test` to the language tests and `axe@acme.test` to the accessibility checks. It also sets the user limit of `globex` to 1, below those three, so `frontend/e2e/admin-plans.spec.ts` finds a FREE tenant over its limit, as after a downgrade. So a run removes the password and the passkeys of the first operator, and leaves a fresh invitation for it in Mailpit. `frontend/e2e/acceptance.spec.ts` creates two tenants under random `onb-*` subdomains on every run and leaves them offboarding, so they disappear after the waiting period of `idp.tenants.offboarding-grace`. `frontend/e2e/admin-sp.spec.ts` rotates the signing key of `acme` and writes its new metadata into `dev-tools/simplesamlphp/metadata`, which the `e2e` container mounts. A report of a failed run stays in `frontend/e2e/playwright-report`. CI runs the same steps in the job `e2e`.
+`make test-e2e` runs the Playwright tests of `frontend/e2e` in the `e2e` container against the running environment. It first hands SimpleSAMLphp the metadata of `acme`, copies the mkcert CA into `dev-tools/certs` and runs `dev-tools/e2e-invitation.sh`, which reinvites `invitee@acme.test`, `passkey@acme.test`, `account@acme.test`, `admin@acme.test`, `services@acme.test`, `mobile@acme.test`, `language@acme.test` and `axe@acme.test` as admins of `acme`, and `admin@globex.test`, `deputy@globex.test` and `mobile@globex.test` as admins of `globex`, through re-invite requests of the operator CLI that the local approver of `worker` approves, see [Operator](#operator), and `operator@ops-sso.test`, `outsider@ops-sso.test`, `onboarding@ops-sso.test` and `approver@ops-sso.test` as admins of `ops-sso` through the break-glass of the CLI. The `mobile` users belong to the Playwright project `mobile`, a phone, `language@acme.test` to the language tests and `axe@acme.test` to the accessibility checks. It also sets the user limit of `globex` to 1 through an entitlement request, below those three, so `frontend/e2e/admin-plans.spec.ts` finds a FREE tenant over its limit, as after a downgrade. So a run removes the password and the passkeys of the first operator, and leaves a fresh invitation for it in Mailpit. `frontend/e2e/acceptance.spec.ts` creates two tenants on every run, one under a random `onb-*` subdomain and one under a generated `t-*` subdomain, through requests that `onboarding@ops-sso.test` submits and `approver@ops-sso.test` approves, and leaves them offboarding, so they disappear after the waiting period of `idp.tenants.offboarding-grace`. `frontend/e2e/admin-sp.spec.ts` rotates the signing key of `acme` and writes its new metadata into `dev-tools/simplesamlphp/metadata`, which the `e2e` container mounts. A report of a failed run stays in `frontend/e2e/playwright-report`. CI runs the same steps in the job `e2e`.
 
 Every local request reaches `app` from the one address Traefik sets, so compose raises every limit by caller a hundredfold with `THROTTLE_MULTIPLIER`. To try the real limits, run `THROTTLE_MULTIPLIER=1 docker compose up -d app`. `app` refuses the setting in the `prod` profile.
 
@@ -93,7 +93,7 @@ A machine runs one environment: the compose project is `idp` in every checkout, 
 
 `worker` records erased users and deleted tenants by ID in a file in the `idp-erasures` volume, apart from the database. After restoring the database, apply them again with `docker compose run --rm -e REAPPLY_ERASURES=true migrator`, see [the runbook](../docs/security/restore-runbook.md).
 
-In the `local` profile `worker` applies for the tenants `acme` and `globex` and approves them as `ops` would, bootstraps the service tenant `ops-sso`, see [Operator](#operator), then provisions them from the outbox event like any other tenant. Once they are active it moves `acme` to the plan `HUB`, so its admins see every paid part of the console, and leaves `globex` on `FREE`, where every new tenant starts. `ops-sso` is always `HUB`. Every start of `worker` moves `acme` back to `HUB` if it is not there, so try `FREE` on `globex`. Volumes from before plans need no `make clean`: the migration moves `ops-sso` to `HUB` and the next start of `worker` moves `acme`. `make up` returns after that, because the health check of `worker` waits for it. A new or changed tenant reaches `app` within `idp.tenants.cache-ttl`, 30 seconds by default.
+In the `local` profile `worker` requests the tenants `acme` and `globex` as `local-seed` and approves them as `local-seed-approver`, as two operators of `ops` would, bootstraps the service tenant `ops-sso`, see [Operator](#operator), then provisions them from the outbox event like any other tenant. `acme` starts on the plan `HUB`, so its admins see every paid part of the console, and `globex` on `FREE` with `CUSTOM_SUBDOMAIN` granted, so it keeps its address. `ops-sso` is always `HUB`. A later start of `worker` leaves a tenant that exists as it is, whatever changed on it, so put `acme` back on `HUB` after trying another plan on it, see [Operator](#operator). `make up` returns after the tenants are active, because the health check of `worker` waits for it. A new or changed tenant reaches `app` within `idp.tenants.cache-ttl`, 30 seconds by default.
 
 `worker` then adds fixtures to `acme`, once, so a restart changes nothing:
 
@@ -116,7 +116,7 @@ Then https://sp.idp.test/simplesaml/whoami.php logs in through `acme` and shows 
 
 ## Release smoke test
 
-`make release-smoke` sets up the synthetic tenant of the release smoke test on `release-smoke.idp.test` as [docs/release.md](../docs/release.md#the-synthetic-tenant) does in an environment: the operator CLI submits and approves it and moves it to the plan `HUB`, and `dev-tools/release-smoke.mjs` accepts the invitation of `admin@release-smoke.test` through the API, registers the test SP of `infra/deploy`, invites a synthetic user with TOTP and assigns it. The login of that user lands in `dev-tools/release-smoke/login.json`, outside git. A second run changes nothing while the file exists, so delete it after `make clean`.
+`make release-smoke` sets up the synthetic tenant of the release smoke test on `release-smoke.idp.test` as [docs/release.md](../docs/release.md#the-synthetic-tenant) does in an environment: the operator CLI requests it on the plan `HUB` with its own subdomain and the local approver of `worker` approves it, see [Operator](#operator), and `dev-tools/release-smoke.mjs` accepts the invitation of `admin@release-smoke.test` through the API, registers the test SP of `infra/deploy`, invites a synthetic user with TOTP and assigns it. The login of that user lands in `dev-tools/release-smoke/login.json`, outside git. A second run changes nothing while the file exists, so delete it after `make clean`.
 
 `make smoke-sso` runs `infra/deploy/smoke-sso.mjs` in the `release-smoke` container against that tenant, as the workflow `Deploy` runs it against an environment. Each run takes a TOTP code, so a second run in the same 30 seconds waits for the next one.
 
@@ -128,7 +128,7 @@ The API of `ops` needs a SAML login at the service tenant `ops-sso`: https://ops
 
 In production the operator does the same by hand: run the CLI `bootstrap`, wait until the tenant is active, store its `/saml/metadata` where `IDP_METADATA_FILE` points, and start `ops`. `ops` does not start without the file or with the metadata of another IdP. After a key rotation at the service tenant the file is replaced between starting and completing the rotation.
 
-The CLI is a one-off run of the same image. In production IAM decides who may start it and `sts:GetCallerIdentity` names the actor. Locally the actor is `local-operator`.
+The CLI is a one-off run of the same image. In production IAM decides who may start it and `sts:GetCallerIdentity` names the actor of each run, session included. Locally the actor is `local-operator`.
 
 ```bash
 docker compose run --rm --no-deps ops java -jar /app/service.jar cli
@@ -136,20 +136,31 @@ docker compose run --rm --no-deps ops java -jar /app/service.jar cli
 
 Without an operation it prints the usage. It exits with 1 when an operation is refused and with 2 on wrong arguments.
 
-The CLI also switches the plan of a local tenant, grants or revokes one feature on top of it and overrides a limit, for example to see `acme` as a FREE tenant does:
+The CLI submits requests, lists them, reads them and cancels any pending one that a run of the CLI submitted, but never approves one: another operator does, through the API of `ops`. It shows the contact of a request as `***@<domain>`, and of a rejection reason only whether there is one. Besides `bootstrap`, suspending, resuming, offboarding and cancelling it, its one change without approvals is `reinvite-service-admin <contact>`, the break-glass that re-invites an admin of `ops-sso` when no operator can log in, see the [runbook](../docs/security/tenant-admin-recovery-runbook.md).
+
+Locally the second operator is `worker`: a one-off run of its image approves every pending request as `local-seed-approver`, as `LocalSeed` does, and prints what it approved. A request it may not apply it rejects, so it stops no later run, and it then exits with 1. It runs only in the `local` profile and refuses any other. So a local tenant changes its plan, grants and limits through an entitlement request, which names the whole target state, for example to see `acme` as a FREE tenant does:
 
 ```bash
 acme=$(docker compose exec -T postgres psql -U postgres -d idp -tAc "select tenant_id from platform.tenant_domains where domain like 'acme.%'")
-docker compose run --rm --no-deps ops java -jar /app/service.jar cli plan "$acme" FREE
-docker compose run --rm --no-deps ops java -jar /app/service.jar cli grant "$acme" CUSTOM_APPS
-docker compose run --rm --no-deps ops java -jar /app/service.jar cli limit "$acme" MAX_USERS 5
-docker compose run --rm --no-deps ops java -jar /app/service.jar cli limit "$acme" MAX_USERS clear
-docker compose run --rm --no-deps ops java -jar /app/service.jar cli plan "$acme" HUB
+docker compose run --rm --no-deps ops java -jar /app/service.jar cli request-entitlements "$acme" FREE --grant CUSTOM_APPS --limit MAX_USERS=5
+docker compose run --rm --no-deps worker java -jar /app/service.jar approve-local
+docker compose run --rm --no-deps ops java -jar /app/service.jar cli request-entitlements "$acme" HUB
+docker compose run --rm --no-deps worker java -jar /app/service.jar approve-local
 ```
 
-`app` serves a change within `idp.tenants.cache-ttl`, 30 seconds, and the console reads it on the next page load. Grants and overrides outlive a plan change, and `make test-e2e` expects `acme` on `HUB` without them.
+`app` serves a change within `idp.tenants.cache-ttl`, 30 seconds, and the console reads it on the next page load. `make test-e2e` expects `acme` on `HUB` without grants or overrides.
 
 The console names the sales contact on the Plan page and wherever it explains a Hub feature. `app` reads it from `SALES_CONTACT`, an `https:` or `mailto:` link, and does not start with any other value; without one the console shows no contact. Compose sets `mailto:sales@idp.test`, and another value in `.env` takes effect after `docker compose up -d app`.
+
+### Approving a request
+
+There is no page for operators yet, so an approver calls the API of `ops` from a browser session:
+
+1. Log in at `https://ops.<domain>/saml2/authenticate/ops-sso`. The admin of `ops-sso` must be assigned to the SP `ops` in the console of `ops-sso`.
+2. List what waits with `GET /api/requests?status=PENDING`, and read one with `GET /api/requests/{id}`. A request shows its target, its approvals and `requiredApprovals`, the setting of now.
+3. Send `POST /api/requests/{id}/approve`, or `POST /api/requests/{id}/reject` with the body `{"reason": "..."}`. A `POST` needs the `XSRF-TOKEN` cookie echoed in the header `X-XSRF-TOKEN`.
+
+The author never approves or rejects their own request, so each one needs `OPS_REQUIRED_APPROVALS` operators besides its author, 1 locally and `ops_required_approvals` of Terraform in an environment. `contracts/openapi/ops.yaml` describes every call.
 
 ## Observability
 
@@ -196,4 +207,4 @@ make load SCENARIO=throttle              # 150 flows a second in globex, until T
 
 ## Secrets
 
-Every credential here is for local use only. OpenBao stores its data in a volume and is unsealed by `openbao-init` on every `up`, because keys must survive a restart as long as Postgres keeps data encrypted with them. Its token is `local-dev-token`, and `local-ops-token` given to `ops` can only encrypt with `platform-contacts`. Provisioning gives each tenant a KEK there and `openbao-init` creates the `platform-contacts` KEK, so wiping the OpenBao volume without Postgres leaves tenant keys and application contacts unreadable.
+Every credential here is for local use only. OpenBao stores its data in a volume and is unsealed by `openbao-init` on every `up`, because keys must survive a restart as long as Postgres keeps data encrypted with them. Its token is `local-dev-token`, and `local-ops-token` given to `ops` can only encrypt with `platform-contacts`. Provisioning gives each tenant a KEK there and `openbao-init` creates the `platform-contacts` KEK, so wiping the OpenBao volume without Postgres leaves tenant keys and the contacts of tenant requests unreadable.

@@ -14,7 +14,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 
 | Input | Where | Rule | Otherwise |
 |---|---|---|---|
-| Email | Invitation, change of the own email, contact of an application or a reinvite | Trimmed, at most 254 characters, one `@` with no whitespace (`Email`, `requireContact`) | `422` |
+| Email | Invitation, change of the own email, contact of a tenant request or a re-invite request | At most 254 characters, one `@` with no whitespace. Trimmed for a user (`Email`), not for the contact of a request (`SealedContact`) | `422` |
 | Login, searched email | Login flow, user search | Any string, looked up by its blind index, so it matches a whole address or nobody | An unknown login walks the same steps as a real one, see [authentication.md](authentication.md). A search finds nobody |
 | Password | Invitation, reset, change | 8 to 128 code points, not on the banned list, no word of the user's context or the product (`PasswordPolicy`) | `422`. A login with a longer one is a wrong password and is never hashed |
 | TOTP code, recovery code, mail token | Login, account, recovery | Any string, compared with what is stored | A wrong credential, `422`, or `410` for an expired token |
@@ -26,11 +26,11 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | `If-Match` | Policy, its reset (`POST /api/admin/policy/reset`), SP settings | A quoted version of at most 18 digits | `428` without it, `412` for another version or another form |
 | Users of an assignment | `POST .../users`, `.../users/removal` | 1 to 500 UUIDs, none null | `400` |
 | Name of an SP | Upload | 1 to 200 characters after trimming | `422` |
-| Subdomain | Application | A DNS label in lower case, not punycode, not reserved (`Subdomain`) | `422` |
-| Plan, feature, limit | Operator API (`/api/tenants/{id}/plan`, `.../features/{feature}`, `.../limits/{limit}`) and CLI | One of the values the contract lists, in upper case | `400`, a usage error of the CLI |
-| Limit override | `PUT /api/tenants/{id}/limits/{limit}`, `cli limit` | A whole number of at least 0 (`Tenant.overrideLimit`, and a CHECK of the table) | `400` for no number, `422` for a negative one |
+| Subdomain | Tenant request | 3 to 30 characters of `a-z`, `0-9` and `-`, a letter first, a letter or a digit last, no `--`, no `t-` prefix, not reserved, and only with `CUSTOM_SUBDOMAIN` in the target entitlements, which then requires it (`Subdomain.chosen`) | `422` |
+| Company name, customer reference, reason of a rejection | Tenant request, `POST /api/requests/{id}/reject` | Trimmed, at most 200, 100 and 500 characters. A company name and a reason not blank (`TenantRequest`) | `422` |
+| Plan, feature, limit | Tenant and entitlement requests of the operator API and the CLI | One of the values the contract lists, in upper case | `400`, a usage error of the CLI |
+| Limit override | Tenant and entitlement requests, `--limit <LIMIT>=<value>` of the CLI | A whole number of at least 0 (`TenantRequest`, and a CHECK of the table) | `400` for no number, `422` for a negative one, a usage error of the CLI |
 | Sales contact | `idp.sales-contact` (`SALES_CONTACT`) of `app` | Blank for none, else an `https:` link with a host or a `mailto:` link with an address, schemes in lower case, not trimmed (`salesContactOf`) | `app` does not start |
-| Company name | Application | Any text within the body limit. Only the operator enters it, behind VPN and IAM | |
 | SAML messages | `/saml/*` | See [limits.md](limits.md) and `AuthnRequestValidator`: one value per parameter, size, age, issuer, signature and ACS of a registered SP | Error page or SAML error at the ACS |
 
 ## Combinations

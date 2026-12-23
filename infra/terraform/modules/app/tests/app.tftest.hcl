@@ -440,6 +440,77 @@ run "each_task_gets_its_database_role_and_settings" {
   }
 }
 
+run "ops_and_the_cli_require_one_approval_by_default" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[length(jsondecode(aws_ecs_task_definition.this[name].container_definitions)) - 1].environment, { name = "OPS_REQUIRED_APPROVALS", value = "1" })
+    ])
+    error_message = "ops or the CLI does not require one approval when the root sets none."
+  }
+
+  assert {
+    condition     = alltrue([for name in ["app", "worker", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_REQUIRED_APPROVALS")])
+    error_message = "A task other than ops and the CLI gets the approvals of ops."
+  }
+}
+
+run "ops_and_the_cli_require_the_approvals_of_the_root" {
+  command = plan
+
+  variables {
+    ops_required_approvals = 3
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[length(jsondecode(aws_ecs_task_definition.this[name].container_definitions)) - 1].environment, { name = "OPS_REQUIRED_APPROVALS", value = "3" })
+    ])
+    error_message = "ops or the CLI does not require the approvals that the root sets."
+  }
+}
+
+run "the_root_cannot_override_the_approvals_through_services" {
+  command = plan
+
+  variables {
+    services = {
+      app      = { environment = {}, secrets = {} }
+      worker   = { environment = {}, secrets = {} }
+      ops      = { environment = { OPS_REQUIRED_APPROVALS = "0" }, secrets = {} }
+      migrator = { environment = {}, secrets = {} }
+    }
+  }
+
+  assert {
+    condition     = local.tasks.ops.environment.OPS_REQUIRED_APPROVALS == "1" && local.tasks.cli.environment.OPS_REQUIRED_APPROVALS == "1"
+    error_message = "The environment of the root overrides ops_required_approvals."
+  }
+}
+
+run "no_approval_refused" {
+  command = plan
+
+  variables {
+    ops_required_approvals = 0
+  }
+
+  expect_failures = [var.ops_required_approvals]
+}
+
+run "a_fraction_of_an_approval_refused" {
+  command = plan
+
+  variables {
+    ops_required_approvals = 1.5
+  }
+
+  expect_failures = [var.ops_required_approvals]
+}
+
 run "ops_reads_the_metadata_that_a_first_container_writes" {
   command = plan
 

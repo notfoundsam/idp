@@ -12,6 +12,7 @@ import idp.sharedkernel.outbox.OutboxEvent
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.testing.TestMailpit
+import idp.tenancy.application.RequestChannel
 import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
 import idp.worker.WorkerApplication
@@ -72,8 +73,15 @@ class OpsServiceProviderHandlerTest :
             mailpit.close()
         }
 
-        val application = environment.operatorService().bootstrapServiceTenant("Platform", OPERATOR_EMAIL, Actor.Operator("alice"))
-        val tenantId = checkNotNull(environment.operatorService().application(application)).tenantId
+        val tenantId =
+            environment
+                .operatorService()
+                .bootstrapServiceTenant(
+                    "Platform",
+                    OPERATOR_EMAIL,
+                    Actor.Operator("alice"),
+                    RequestChannel.API,
+                ).tenantId
 
         suspend fun serviceTenant(): TenantContext {
             lateinit var tenant: TenantContext

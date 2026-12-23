@@ -1,5 +1,6 @@
 package idp.ops
 
+import idp.ops.cli.runCli
 import idp.sharedkernel.testing.OTLP_EXPORT
 import idp.sharedkernel.testing.OTLP_SSL_BUNDLES
 import idp.sharedkernel.testing.OtlpMetricsReceiver
@@ -110,6 +111,31 @@ class OpsApplicationTest :
 
                 NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
                     "SERVER_TLS_ENABLED=false is refused in the $profile profile"
+            }
+        }
+
+        listOf("0", "-1").forEach { count ->
+            "ops does not start when a request would need $count approvals" {
+                val failure = shouldThrow<Exception> { runApplication<OpsApplication>(*arguments, "--OPS_REQUIRED_APPROVALS=$count") }
+
+                NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
+                    "idp.ops.required-approvals must be at least 1, not $count"
+            }
+        }
+
+        "the CLI does not start either when a request would need no approval" {
+            val failure =
+                shouldThrow<Exception> {
+                    runCli(listOf("requests"), *environment.settings, "--spring.profiles.active=local", "--OPS_REQUIRED_APPROVALS=0")
+                }
+
+            NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
+                "idp.ops.required-approvals must be at least 1, not 0"
+        }
+
+        "one approval is the default" {
+            runApplication<OpsApplication>(*arguments).use { context ->
+                context.environment.getProperty("idp.ops.required-approvals") shouldBe "1"
             }
         }
 

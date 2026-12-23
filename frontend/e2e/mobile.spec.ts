@@ -177,7 +177,12 @@ test('on a phone the admin of a FREE tenant opens the Plan page from the drawer 
   await navigate(page, 'Plan')
   await expect(page).toHaveURL(`${GLOBEX}/console/admin/plan`)
   await expect(page.getByTestId('plan-name')).toHaveText('Free')
-  await expect(page.getByTestId('plan-feature')).toHaveText([/Managing users.*In Hub/, /Your own policy.*In Hub/, /Your own services.*In Hub/])
+  await expect(page.getByTestId('plan-feature')).toHaveText([
+    /Managing users.*In Hub/,
+    /Your own policy.*In Hub/,
+    /Your own services.*In Hub/,
+    /Own address.*Included/,
+  ])
   await expect(page.getByTestId('plan-users')).toHaveAttribute('data-state', 'danger')
   await expect(page.getByTestId('sales-contact')).toHaveAttribute('href', 'mailto:sales@idp.test')
   await fitsWidth(page)

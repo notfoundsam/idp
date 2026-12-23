@@ -1,10 +1,18 @@
 package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BootstrapServiceTenant
-import idp.audience.operator.application.command.ChangePlan
+import idp.audience.operator.application.command.CancelRequest
+import idp.audience.operator.application.command.RejectRequest
+import idp.audience.operator.application.command.RequestEntitlements
+import idp.audience.operator.application.command.SubmitTenantRequest
+import idp.audience.operator.application.query.GetRequest
+import idp.audience.operator.application.query.ListRequests
+import idp.audience.operator.application.query.RequestResponse
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
+import idp.sharedkernel.bus.QueryBus
 import idp.sharedkernel.security.AccessDeniedException
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.Role
@@ -16,20 +24,31 @@ import idp.tenancy.application.TenancyEvents
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import org.springframework.boot.runApplication
+import tools.jackson.databind.JsonNode
+import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+
+private const val THIRD_OPERATOR = "third@platform.example"
 
 class OpsApiTest :
     FunSpec({
         val environment = OpsEnvironment()
         val application = runApplication<OpsApplication>(*environment.arguments)
-        val api = OpsClient(application.environment.getProperty("local.server.port")).also { it.login(environment.idp) }
+        val port = application.environment.getProperty("local.server.port")
+        val api = OpsClient(port).also { it.login(environment.idp) }
+        val approver = OpsClient(port).also { it.loginAs(environment.idp, APPROVER_EMAIL) }
         val sql = environment.sql
+        val cli = Principal(Actor.Operator("cli"), OperatorSecurityConfig.OPERATOR_CLI)
 
         afterSpec { application.close() }
 
@@ -44,58 +63,484 @@ class OpsApiTest :
             )
         }
 
-        fun activeTenant(subdomain: String): UUID {
-            val id = api.submit(subdomain)
-            api.post("/api/applications/$id/approve")
-            return api.tenantOf(id).also(::activate)
-        }
+        fun created(subdomain: String? = null): UUID = api.createTenant(approver, subdomain)
+
+        fun activeTenant(): UUID = created().also(::activate)
 
         fun tenantJson(tenant: UUID) = api.get("/api/tenants/$tenant").json()
 
-        val changes =
-            mapOf<String, (UUID) -> OpsResponse>(
-                "change the plan" to { api.put("/api/tenants/$it/plan", """{"plan":"HUB"}""") },
-                "grant a feature" to { api.put("/api/tenants/$it/features/GROUPS") },
-                "revoke a feature" to { api.delete("/api/tenants/$it/features/GROUPS") },
-                "override a limit" to { api.put("/api/tenants/$it/limits/MAX_USERS", """{"value":500}""") },
-                "clear a limit override" to { api.delete("/api/tenants/$it/limits/MAX_USERS") },
-            )
+        fun requestJson(request: UUID) = api.get("/api/requests/$request").json()
 
-        fun statusOf(tenant: UUID) =
-            api
-                .get("/api/tenants/$tenant")
-                .json()
-                .get("status")
-                .asString()
+        fun statusOf(tenant: UUID) = tenantJson(tenant).get("status").asString()
 
-        context("operator actions") {
-            test("an application waits as a requested tenant") {
-                val id = api.submit("requested")
+        fun requestStatusOf(request: UUID) = requestJson(request).get("status").asString()
 
-                val tenant = api.tenantOf(id)
-                statusOf(tenant) shouldBe TenantStatus.REQUESTED.name
-                api
-                    .get("/api/applications/$id")
-                    .json()
-                    .get("status")
-                    .asString() shouldBe "SUBMITTED"
+        fun requestTenant(body: String) = api.post("/api/requests/tenants", body)
+
+        fun requestEntitlements(
+            tenant: UUID,
+            body: String,
+            client: OpsClient = api,
+        ) = client.post("/api/tenants/$tenant/requests/entitlements", body)
+
+        fun requestReinvite(
+            tenant: UUID,
+            contact: String = CONTACT,
+        ) = api.post("/api/tenants/$tenant/requests/admin-reinvite", """{"contact":"$contact"}""")
+
+        fun idOf(response: OpsResponse): UUID {
+            response.status shouldBe 201
+            return UUID.fromString(response.json().get("id").asString())
+        }
+
+        fun names(node: JsonNode) = node.values().map { it.asString() }
+
+        fun tenantCount() = sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java)
+
+        context("tenant requests") {
+            test("a request waits without a tenant and shows the domain of its contact alone") {
+                val before = tenantCount()
+
+                val id = api.submit()
+
+                requestJson(id).run {
+                    get("kind").asString() shouldBe "CREATE"
+                    get("status").asString() shouldBe "PENDING"
+                    get("author").asString() shouldBe OPERATOR_EMAIL
+                    get("tenantId").isNull shouldBe true
+                    get("companyName").asString() shouldBe "Acme"
+                    get("subdomain").asString() shouldContain "t-"
+                    get("contactMask").asString() shouldBe REQUEST_MASK
+                    get("from").isNull shouldBe true
+                    get("to").get("plan").asString() shouldBe "FREE"
+                    get("approvals").isEmpty shouldBe true
+                    get("requiredApprovals").asInt() shouldBe 1
+                    get("decidedBy").isNull shouldBe true
+                }
+                api.get("/api/requests/$id").body shouldNotContain CONTACT
+                tenantCount() shouldBe before
             }
 
-            test("approving leads to the provisioning event") {
-                val id = api.submit("approved")
+            test("the approval of another operator creates the tenant and leads to the provisioning event") {
+                val id = api.submit()
 
-                api.post("/api/applications/$id/approve").status shouldBe 204
+                approver.post("/api/requests/$id/approve").status shouldBe 204
 
                 val tenant = api.tenantOf(id)
                 statusOf(tenant) shouldBe TenantStatus.APPROVED.name
                 environment.events(tenant).shouldContainExactly(TenancyEvents.APPROVED)
+                requestJson(id).run {
+                    get("status").asString() shouldBe "APPROVED"
+                    get("decidedBy").asString() shouldBe APPROVER_EMAIL
+                    get("approvals").single().get("operator").asString() shouldBe APPROVER_EMAIL
+                }
             }
 
+            test("the plan, grants, overrides, customer reference and chosen subdomain of a request apply on approval") {
+                val id =
+                    idOf(
+                        requestTenant(
+                            """
+                            {"companyName":"Globex","customerRef":"CRM-42","subdomain":"globex","contact":"$CONTACT","plan":"FREE",
+                             "grants":["GROUPS","CUSTOM_SUBDOMAIN"],"overrides":{"MAX_USERS":5}}
+                            """,
+                        ),
+                    )
+
+                approver.approve(id)
+
+                requestJson(id).run {
+                    get("customerRef").asString() shouldBe "CRM-42"
+                    get("subdomain").asString() shouldBe "globex"
+                    names(get("to").get("grants")) shouldBe listOf("GROUPS", "CUSTOM_SUBDOMAIN")
+                    get("to").get("overrides").get("MAX_USERS").asLong() shouldBe 5
+                }
+                tenantJson(api.tenantOf(id)).run {
+                    get("name").asString() shouldBe "Globex"
+                    get("plan").asString() shouldBe "FREE"
+                    names(get("grants")) shouldBe listOf("GROUPS", "CUSTOM_SUBDOMAIN")
+                    get("overrides").get("MAX_USERS").asLong() shouldBe 5
+                }
+            }
+
+            test("the author can neither approve nor reject their own request") {
+                val id = api.submit()
+
+                api.post("/api/requests/$id/approve").status shouldBe 422
+                api.post("/api/requests/$id/reject", """{"reason":"mine"}""").status shouldBe 422
+
+                requestStatusOf(id) shouldBe "PENDING"
+                requestJson(id).get("approvals").isEmpty shouldBe true
+            }
+
+            test("a decided request refuses approval, rejection and cancellation") {
+                val id = api.submit()
+                approver.approve(id)
+
+                approver.post("/api/requests/$id/approve").status shouldBe 422
+                approver.post("/api/requests/$id/reject", """{"reason":"late"}""").status shouldBe 422
+                api.post("/api/requests/$id/cancel").status shouldBe 422
+
+                environment.events(api.tenantOf(id)).shouldContainExactly(TenancyEvents.APPROVED)
+            }
+
+            test("a rejection needs a reason, which the request keeps, and leaves no tenant behind") {
+                val before = tenantCount()
+                val id = api.submit()
+
+                approver.post("/api/requests/$id/reject", "{}").status shouldBe 400
+                approver.post("/api/requests/$id/reject", """{"reason":"   "}""").status shouldBe 422
+                approver.post("/api/requests/$id/reject", """{"reason":"${"x".repeat(501)}"}""").status shouldBe 422
+                approver.post("/api/requests/$id/reject", """{"reason":"no contract yet"}""").status shouldBe 204
+
+                requestJson(id).run {
+                    get("status").asString() shouldBe "REJECTED"
+                    get("reason").asString() shouldBe "no contract yet"
+                    get("decidedBy").asString() shouldBe APPROVER_EMAIL
+                    get("tenantId").isNull shouldBe true
+                }
+                tenantCount() shouldBe before
+            }
+
+            test("only the author cancels") {
+                val id = api.submit()
+
+                approver.post("/api/requests/$id/cancel").status shouldBe 422
+                api.post("/api/requests/$id/cancel").status shouldBe 204
+
+                requestStatusOf(id) shouldBe "CANCELLED"
+                approver.post("/api/requests/$id/approve").status shouldBe 422
+            }
+
+            test("a chosen subdomain needs CUSTOM_SUBDOMAIN, which in turn needs one") {
+                requestTenant("""{"companyName":"Acme","subdomain":"chosen","contact":"$CONTACT","plan":"FREE"}""").status shouldBe 422
+                requestTenant("""{"companyName":"Acme","contact":"$CONTACT","plan":"HUB"}""").status shouldBe 422
+                idOf(requestTenant("""{"companyName":"Acme","subdomain":"chosen-hub","contact":"$CONTACT","plan":"HUB"}"""))
+            }
+
+            test("a subdomain taken by a tenant or a waiting request answers 422") {
+                created("taken")
+                api.submit("waiting")
+
+                listOf("taken", "waiting", "INVALID!", "t-reserved", "admin").forEach {
+                    requestTenant("""{"companyName":"Acme","subdomain":"$it","contact":"$CONTACT","plan":"HUB"}""").status shouldBe 422
+                }
+            }
+
+            test("the subdomain taken before the last approval fails it and leaves the request waiting") {
+                val id = api.submit("raced")
+                val other = UUID.randomUUID()
+                sql.update("INSERT INTO platform.tenants (id, name, status) VALUES (?, 'other', 'APPROVED')", other)
+                sql.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES ('raced.idp.test', ?)", other)
+
+                approver.post("/api/requests/$id/approve").status shouldBe 422
+
+                requestStatusOf(id) shouldBe "PENDING"
+                requestJson(id).get("approvals").isEmpty shouldBe true
+                environment.audit().map { it["action"] } shouldNotContain "tenant.request_approved"
+            }
+
+            test("invalid fields answer 422") {
+                listOf(
+                    """{"companyName":"   ","contact":"$CONTACT","plan":"FREE"}""",
+                    """{"companyName":"${"A".repeat(201)}","contact":"$CONTACT","plan":"FREE"}""",
+                    """{"companyName":"Acme","customerRef":"${"r".repeat(101)}","contact":"$CONTACT","plan":"FREE"}""",
+                    """{"companyName":"Acme","contact":"nonsense","plan":"FREE"}""",
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"HUB","subdomain":"hub","grants":["GROUPS"]}""",
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","overrides":{"MAX_USERS":-1}}""",
+                ).map { requestTenant(it).status } shouldBe List(6) { 422 }
+            }
+
+            test("a malformed body or an unknown plan, feature or limit answers 400") {
+                listOf(
+                    """{"contact":"$CONTACT","plan":"FREE"}""",
+                    """{"companyName":"Acme","plan":"FREE"}""",
+                    """{"companyName":"Acme","contact":"$CONTACT"}""",
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"GOLD"}""",
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","grants":["TELEPATHY"]}""",
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","overrides":{"MAX_SEATS":5}}""",
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","overrides":{"MAX_USERS":"many"}}""",
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","extra":true}""",
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","grants":[null]}""",
+                    """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","overrides":{"MAX_USERS":null}}""",
+                ).map { requestTenant(it).status } shouldBe List(10) { 400 }
+            }
+        }
+
+        context("entitlement requests") {
+            test("an approved request moves the tenant to its target and records each change") {
+                val tenant = activeTenant()
+
+                val id = idOf(requestEntitlements(tenant, """{"plan":"HUB","overrides":{"MAX_USERS":500}}"""))
+
+                requestJson(id).run {
+                    get("kind").asString() shouldBe "ENTITLEMENTS"
+                    get("tenantId").asString() shouldBe tenant.toString()
+                    get("from").get("plan").asString() shouldBe "FREE"
+                    get("to").get("plan").asString() shouldBe "HUB"
+                    get("contactMask").isNull shouldBe true
+                }
+                tenantJson(tenant).get("plan").asString() shouldBe "FREE"
+                sql.update("DELETE FROM platform.operator_audit")
+
+                approver.approve(id)
+
+                tenantJson(tenant).run {
+                    get("plan").asString() shouldBe "HUB"
+                    get("overrides").get("MAX_USERS").asLong() shouldBe 500
+                    names(get("entitlements").get("features")) shouldBe Feature.entries.map { it.name }
+                }
+                environment.events(tenant).last() shouldBe TenancyEvents.ENTITLEMENTS_CHANGED
+                val records = environment.audit()
+                records.map { it["action"] }.shouldContainExactlyInAnyOrder(
+                    "tenant.request_approved",
+                    "tenant.plan_changed",
+                    "tenant.limit_overridden",
+                )
+                records.forEach {
+                    it["actor"] shouldBe APPROVER_EMAIL
+                    it["tenant_id"] shouldBe tenant
+                }
+                records.filter { it["action"] != "tenant.request_approved" }.forEach {
+                    it["details"].toString() shouldContain "\"request_id\": \"$id\""
+                    it["details"].toString() shouldContain "\"author\": \"$OPERATOR_EMAIL\""
+                }
+            }
+
+            test("a suspended tenant takes a request") {
+                val tenant = activeTenant()
+                api.post("/api/tenants/$tenant/suspend")
+
+                approver.approve(idOf(requestEntitlements(tenant, """{"plan":"HUB"}""")))
+
+                tenantJson(tenant).get("plan").asString() shouldBe "HUB"
+            }
+
+            test("a second waiting request of the tenant answers 409") {
+                val tenant = activeTenant()
+                idOf(requestEntitlements(tenant, """{"plan":"HUB"}"""))
+
+                requestEntitlements(tenant, """{"plan":"FREE","grants":["GROUPS"]}""", approver).status shouldBe 409
+            }
+
+            test("a request whose tenant changed in between answers 409 on approval and changes nothing") {
+                val tenant = activeTenant()
+                val id = idOf(requestEntitlements(tenant, """{"plan":"FREE","grants":["GROUPS"]}"""))
+                sql.update("UPDATE platform.tenants SET plan = 'HUB', version = version + 1 WHERE id = ?", tenant)
+                sql.update("DELETE FROM platform.operator_audit")
+
+                approver.post("/api/requests/$id/approve").status shouldBe 409
+
+                requestStatusOf(id) shouldBe "PENDING"
+                tenantJson(tenant).get("grants").isEmpty shouldBe true
+                environment.audit().map { it["action"] } shouldNotContain "tenant.request_approved"
+            }
+
+            test("a request that changes nothing, grants a feature of the plan or lowers a limit below zero answers 422") {
+                val tenant = activeTenant()
+
+                listOf(
+                    """{"plan":"FREE"}""",
+                    """{"plan":"HUB","grants":["GROUPS"]}""",
+                    """{"plan":"FREE","overrides":{"MAX_USERS":-1}}""",
+                ).map { requestEntitlements(tenant, it).status } shouldBe List(3) { 422 }
+            }
+
+            test("a tenant that is neither active nor suspended, the service tenant and an unknown one are refused") {
+                val bus = application.getBean(CommandBus::class.java)
+                val service = SecurityContext.with(cli) { bus.dispatch(BootstrapServiceTenant("Platform", CONTACT)) }.tenantId
+                activate(service)
+
+                requestEntitlements(created(), """{"plan":"HUB"}""").status shouldBe 422
+                requestEntitlements(service, """{"plan":"FREE"}""").status shouldBe 422
+                requestEntitlements(UUID.randomUUID(), """{"plan":"HUB"}""").status shouldBe 404
+                tenantJson(service).get("plan").asString() shouldBe "HUB"
+            }
+
+            test("an unknown plan, feature or limit and a malformed body answer 400") {
+                val tenant = activeTenant()
+
+                listOf(
+                    """{"plan":"GOLD"}""",
+                    """{"plan":"hub"}""",
+                    "{}",
+                    """{"plan":"HUB","grants":["TELEPATHY"]}""",
+                    """{"plan":"HUB","overrides":{"MAX_SEATS":5}}""",
+                    """{"plan":"HUB","overrides":{"MAX_USERS":"many"}}""",
+                    """{"plan":"HUB","overrides":{"MAX_USERS":99999999999999999999}}""",
+                    """{"plan":"HUB","grants":[null]}""",
+                    """{"plan":"HUB","overrides":{"MAX_USERS":null}}""",
+                ).map { requestEntitlements(tenant, it).status } shouldBe List(9) { 400 }
+                environment.events(tenant).shouldContainExactly(TenancyEvents.APPROVED)
+            }
+        }
+
+        context("re-invite requests") {
+            test("an approved request hands the sealed address to worker under the request id") {
+                val tenant = activeTenant()
+
+                val id = idOf(requestReinvite(tenant))
+
+                requestJson(id).run {
+                    get("kind").asString() shouldBe "REINVITE"
+                    get("contactMask").asString() shouldBe REQUEST_MASK
+                }
+                environment.events(id).shouldBeEmpty()
+
+                approver.approve(id)
+
+                environment.events(id).shouldContainExactly(TenancyEvents.ADMIN_REINVITE_REQUESTED)
+                environment.audit().map { it["action"] } shouldContain TenancyEvents.ADMIN_REINVITE_REQUESTED
+                environment.audit().toString() shouldNotContain CONTACT
+            }
+
+            test("several requests of one tenant may wait at once") {
+                val tenant = activeTenant()
+
+                idOf(requestReinvite(tenant))
+                idOf(requestReinvite(tenant))
+            }
+
+            test("an inactive or unknown tenant and a bad address are refused") {
+                val tenant = activeTenant()
+
+                requestReinvite(created()).status shouldBe 422
+                requestReinvite(tenant, "nonsense").status shouldBe 422
+                api.post("/api/tenants/$tenant/requests/admin-reinvite", "{}").status shouldBe 400
+                requestReinvite(UUID.randomUUID()).status shouldBe 404
+            }
+        }
+
+        context("approvals") {
+            val two = OpsEnvironment(environment.idp)
+            val strict = runApplication<OpsApplication>(*two.arguments, "--OPS_REQUIRED_APPROVALS=2")
+            val strictPort = strict.environment.getProperty("local.server.port")
+            val author = OpsClient(strictPort).also { it.login(environment.idp) }
+            val first = OpsClient(strictPort).also { it.loginAs(environment.idp, APPROVER_EMAIL) }
+            val second = OpsClient(strictPort).also { it.loginAs(environment.idp, THIRD_OPERATOR) }
+
+            afterSpec { strict.close() }
+
+            test("the setting asks for two operators other than the author, each approving once") {
+                val id = author.submit()
+
+                first.post("/api/requests/$id/approve").status shouldBe 204
+                first.post("/api/requests/$id/approve").status shouldBe 422
+                author.get("/api/requests/$id").json().run {
+                    get("status").asString() shouldBe "PENDING"
+                    get("requiredApprovals").asInt() shouldBe 2
+                    get("approvals").single().get("operator").asString() shouldBe APPROVER_EMAIL
+                }
+
+                second.post("/api/requests/$id/approve").status shouldBe 204
+
+                author.get("/api/requests/$id").json().run {
+                    get("status").asString() shouldBe "APPROVED"
+                    get("approvals").values().map { it.get("operator").asString() } shouldBe listOf(APPROVER_EMAIL, THIRD_OPERATOR)
+                    get("decidedBy").asString() shouldBe THIRD_OPERATOR
+                }
+                two.audit().map { it["action"] }.filter { it != "operator.logged_in" }.shouldContainExactlyInAnyOrder(
+                    "tenant.request_submitted",
+                    "tenant.request_approved",
+                    "tenant.request_approved",
+                    "tenant.approved",
+                )
+            }
+
+            test("an operator who approved may still reject, as any operator but the author") {
+                val id = author.submit()
+                first.approve(id)
+
+                author.post("/api/requests/$id/reject", """{"reason":"duplicate customer"}""").status shouldBe 422
+                first.post("/api/requests/$id/reject", """{"reason":"duplicate customer"}""").status shouldBe 204
+
+                author
+                    .get("/api/requests/$id")
+                    .json()
+                    .get("status")
+                    .asString() shouldBe "REJECTED"
+            }
+
+            test("an approval that finds the version moved answers 409 and changes nothing") {
+                val id = author.submit()
+                two.sql.update(
+                    """
+                    CREATE FUNCTION platform.skip_request_update() RETURNS trigger LANGUAGE plpgsql AS
+                    $$ BEGIN RETURN NULL; END $$
+                    """,
+                )
+                two.sql.update(
+                    "CREATE TRIGGER skip_request_update BEFORE UPDATE ON platform.tenant_requests " +
+                        "FOR EACH ROW EXECUTE FUNCTION platform.skip_request_update()",
+                )
+
+                try {
+                    first.post("/api/requests/$id/approve").status shouldBe 409
+                } finally {
+                    two.sql.update("DROP FUNCTION platform.skip_request_update CASCADE")
+                }
+                author
+                    .get("/api/requests/$id")
+                    .json()
+                    .get("approvals")
+                    .isEmpty shouldBe true
+                first.post("/api/requests/$id/approve").status shouldBe 204
+            }
+        }
+
+        context("listing") {
+            test("lists the newest first, of one status or of all") {
+                val waiting = api.submit()
+                val cancelled = api.submit().also { api.post("/api/requests/$it/cancel") }
+                val newest = api.submit()
+                val now = Instant.now()
+                listOf(waiting, cancelled, newest).forEachIndexed { order, id ->
+                    sql.update(
+                        "UPDATE platform.tenant_requests SET created_at = ? WHERE id = ?",
+                        Timestamp.from(now.plusSeconds(order.toLong())),
+                        id,
+                    )
+                }
+
+                try {
+                    val pending =
+                        api
+                            .get("/api/requests?status=PENDING")
+                            .json()
+                            .get("requests")
+                            .values()
+                            .map { it.get("id").asString() }
+                    val all =
+                        api
+                            .get("/api/requests")
+                            .json()
+                            .get("requests")
+                            .values()
+                            .map { it.get("id").asString() }
+
+                    pending.take(2) shouldBe listOf(newest.toString(), waiting.toString())
+                    pending shouldNotContain cancelled.toString()
+                    all.take(3) shouldBe listOf(newest, cancelled, waiting).map { it.toString() }
+                    api
+                        .get("/api/requests?status=CANCELLED")
+                        .json()
+                        .get("requests")
+                        .first()
+                        .get("id")
+                        .asString() shouldBe cancelled.toString()
+                } finally {
+                    listOf(waiting, newest).forEach { api.post("/api/requests/$it/cancel") }
+                }
+            }
+
+            test("an unknown status answers 422") {
+                api.get("/api/requests?status=WAITING").status shouldBe 422
+            }
+        }
+
+        context("direct actions") {
             test("an active tenant is suspended and resumed") {
-                val id = api.submit("suspended")
-                api.post("/api/applications/$id/approve")
-                val tenant = api.tenantOf(id)
-                activate(tenant)
+                val tenant = activeTenant()
 
                 api.post("/api/tenants/$tenant/suspend").status shouldBe 204
                 statusOf(tenant) shouldBe TenantStatus.SUSPENDED.name
@@ -105,10 +550,7 @@ class OpsApiTest :
             }
 
             test("a suspended tenant starts offboarding, waits for the period and is cancelled") {
-                val id = api.submit("offboarded")
-                api.post("/api/applications/$id/approve")
-                val tenant = api.tenantOf(id)
-                activate(tenant)
+                val tenant = activeTenant()
                 api.post("/api/tenants/$tenant/suspend")
 
                 val started = api.post("/api/tenants/$tenant/offboarding")
@@ -132,38 +574,25 @@ class OpsApiTest :
             }
 
             test("an active tenant cannot start offboarding, and one that is not offboarding cannot cancel") {
-                val id = api.submit("still-active")
-                api.post("/api/applications/$id/approve")
-                val tenant = api.tenantOf(id)
-                activate(tenant)
+                val tenant = activeTenant()
 
                 api.post("/api/tenants/$tenant/offboarding").status shouldBe 422
                 api.delete("/api/tenants/$tenant/offboarding").status shouldBe 422
                 statusOf(tenant) shouldBe TenantStatus.ACTIVE.name
             }
 
-            test("a broken rule answers 422 and changes nothing") {
-                val id = api.submit("twice")
-                api.post("/api/applications/$id/approve")
-
-                api.post("/api/applications/$id/approve").status shouldBe 422
-
-                environment.events(api.tenantOf(id)).shouldContainExactly(TenancyEvents.APPROVED)
-            }
-
-            test("a taken subdomain answers 422") {
-                api.submit("taken")
-
-                api
-                    .post("/api/applications", """{"companyName":"Acme","subdomain":"taken","contact":"$CONTACT"}""")
-                    .status shouldBe 422
+            test("a new tenant shows its plan with nothing on top") {
+                tenantJson(activeTenant()).run {
+                    get("plan").asString() shouldBe "FREE"
+                    get("grants").isEmpty shouldBe true
+                    get("overrides").isEmpty shouldBe true
+                    get("entitlements").get("features").isEmpty shouldBe true
+                    get("entitlements").get("limits").get("MAX_USERS").asLong() shouldBe 100
+                }
             }
 
             test("a stale version answers 409") {
-                val id = api.submit("stale")
-                api.post("/api/applications/$id/approve")
-                val tenant = api.tenantOf(id)
-                activate(tenant)
+                val tenant = activeTenant()
                 sql.update(
                     """
                     CREATE FUNCTION platform.skip_update() RETURNS trigger LANGUAGE plpgsql AS
@@ -184,145 +613,105 @@ class OpsApiTest :
             test("an unknown id answers 404") {
                 val unknown = UUID.randomUUID()
 
-                api.get("/api/applications/$unknown").status shouldBe 404
-                api.get("/api/tenants/$unknown").status shouldBe 404
-                api.post("/api/applications/$unknown/approve").status shouldBe 404
-                api.post("/api/tenants/$unknown/suspend").status shouldBe 404
-                api.post("/api/tenants/$unknown/resume").status shouldBe 404
-                api.post("/api/tenants/$unknown/offboarding").status shouldBe 404
-                api.delete("/api/tenants/$unknown/offboarding").status shouldBe 404
+                listOf(
+                    api.get("/api/requests/$unknown"),
+                    approver.post("/api/requests/$unknown/approve"),
+                    approver.post("/api/requests/$unknown/reject", """{"reason":"unknown"}"""),
+                    api.post("/api/requests/$unknown/cancel"),
+                    api.get("/api/tenants/$unknown"),
+                    api.post("/api/tenants/$unknown/suspend"),
+                    api.post("/api/tenants/$unknown/resume"),
+                    api.post("/api/tenants/$unknown/offboarding"),
+                    api.delete("/api/tenants/$unknown/offboarding"),
+                ).map { it.status } shouldBe List(9) { 404 }
             }
 
             test("a malformed id answers 400") {
                 api.get("/api/tenants/nonsense").status shouldBe 400
+                api.get("/api/requests/nonsense").status shouldBe 400
+                approver.post("/api/requests/nonsense/approve").status shouldBe 400
             }
         }
 
-        context("plans") {
-            test("a new tenant shows the FREE plan with nothing on top") {
-                val tenant = activeTenant("plan-free")
+        context("roles") {
+            val bus = application.getBean(CommandBus::class.java)
+            val queries = application.getBean(QueryBus::class.java)
 
-                tenantJson(tenant).run {
-                    get("plan").asString() shouldBe "FREE"
-                    get("grants").isEmpty shouldBe true
-                    get("overrides").isEmpty shouldBe true
-                    get("entitlements").get("features").isEmpty shouldBe true
-                    get("entitlements").get("limits").get("MAX_USERS").asLong() shouldBe 100
-                }
+            test("the CLI role can neither approve nor reject, and each refusal is recorded") {
+                val id = api.submit()
+                sql.update("DELETE FROM platform.operator_audit")
+
+                shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(ApproveRequest(id)) } }
+                shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(RejectRequest(id, "cli")) } }
+
+                environment.audit().map { it["action"] } shouldBe listOf("access.denied", "access.denied")
+                environment.audit().map { it["actor"] } shouldBe listOf("cli", "cli")
+                requestStatusOf(id) shouldBe "PENDING"
             }
 
-            test("a grant, an override, a plan change and their reversal show in the tenant") {
-                val tenant = activeTenant("plan-changes")
+            test("the CLI role submits, reads, lists and cancels its own requests") {
+                val id =
+                    SecurityContext.with(cli) {
+                        bus.dispatch(SubmitTenantRequest("Acme", null, null, CONTACT, Plan.FREE, emptySet(), emptyMap()))
+                    }
 
-                api.put("/api/tenants/$tenant/features/GROUPS").status shouldBe 204
-                api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":500}""").status shouldBe 204
-                tenantJson(tenant).run {
-                    get("grants").values().map { it.asString() } shouldBe listOf("GROUPS")
-                    get("overrides").get("MAX_USERS").asLong() shouldBe 500
-                    get("entitlements").get("features").values().map { it.asString() } shouldBe listOf("GROUPS")
-                    get("entitlements").get("limits").get("MAX_USERS").asLong() shouldBe 500
+                SecurityContext.with(cli) {
+                    queries.ask(GetRequest(id)).author shouldBe "cli"
+                    queries.ask(ListRequests("PENDING")).map { it.id } shouldContain id
+                    bus.dispatch(CancelRequest(id))
                 }
 
-                api.put("/api/tenants/$tenant/plan", """{"plan":"HUB"}""").status shouldBe 204
-                tenantJson(tenant).run {
-                    get("plan").asString() shouldBe "HUB"
-                    get("entitlements").get("features").values().map { it.asString() } shouldBe Feature.entries.map { it.name }
-                    get("entitlements").get("limits").get("MAX_USERS").asLong() shouldBe 500
-                }
-
-                api.delete("/api/tenants/$tenant/limits/MAX_USERS").status shouldBe 204
-                api.delete("/api/tenants/$tenant/features/GROUPS").status shouldBe 204
-                tenantJson(tenant).run {
-                    get("grants").isEmpty shouldBe true
-                    get("overrides").isEmpty shouldBe true
-                    get("entitlements").get("limits").get("MAX_USERS").isNull shouldBe true
-                }
-                environment.events(tenant).last() shouldBe TenancyEvents.ENTITLEMENTS_CHANGED
-            }
-
-            test("a suspended tenant changes its plan") {
-                val tenant = activeTenant("plan-suspended")
-                api.post("/api/tenants/$tenant/suspend")
-
-                api.put("/api/tenants/$tenant/plan", """{"plan":"HUB"}""").status shouldBe 204
-
-                tenantJson(tenant).get("plan").asString() shouldBe "HUB"
-            }
-
-            test("an unknown plan, feature or limit and a malformed value answer 400") {
-                val tenant = activeTenant("plan-unknown")
-
-                listOf(
-                    api.put("/api/tenants/$tenant/plan", """{"plan":"GOLD"}"""),
-                    api.put("/api/tenants/$tenant/plan", """{"plan":"hub"}"""),
-                    api.put("/api/tenants/$tenant/plan", "{}"),
-                    api.put("/api/tenants/$tenant/features/TELEPATHY"),
-                    api.delete("/api/tenants/$tenant/features/groups"),
-                    api.put("/api/tenants/$tenant/limits/MAX_SEATS", """{"value":5}"""),
-                    api.delete("/api/tenants/$tenant/limits/MAX_SEATS"),
-                    api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":"many"}"""),
-                    api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":99999999999999999999}"""),
-                    api.put("/api/tenants/$tenant/limits/MAX_USERS", "{}"),
-                ).map { it.status } shouldBe List(10) { 400 }
-                tenantJson(tenant).get("plan").asString() shouldBe "FREE"
-                environment.events(tenant).shouldContainExactly(TenancyEvents.APPROVED)
-            }
-
-            test("a negative limit answers 422") {
-                val tenant = activeTenant("plan-negative")
-
-                api.put("/api/tenants/$tenant/limits/MAX_USERS", """{"value":-1}""").status shouldBe 422
-
-                tenantJson(tenant).get("overrides").isEmpty shouldBe true
-            }
-
-            changes.forEach { (name, change) ->
-                test("$name answers 422 for a tenant that is neither active nor suspended") {
-                    val tenant = api.tenantOf(api.submit("plan-${name.replace(' ', '-')}"))
-
-                    change(tenant).status shouldBe 422
-
-                    tenantJson(tenant).get("plan").asString() shouldBe "FREE"
-                }
-
-                test("$name answers 404 for an unknown tenant") {
-                    change(UUID.randomUUID()).status shouldBe 404
-                }
-            }
-
-            test("the service tenant keeps its plan") {
-                val bus = application.getBean(CommandBus::class.java)
-                val cli = Principal(Actor.Operator("bootstrap"), OperatorSecurityConfig.OPERATOR_CLI)
-                val tenant = api.tenantOf(SecurityContext.with(cli) { bus.dispatch(BootstrapServiceTenant("Platform", CONTACT)) })
-                activate(tenant)
-
-                changes.values.map { it(tenant).status } shouldBe List(changes.size) { 422 }
-
-                tenantJson(tenant).get("plan").asString() shouldBe "HUB"
+                requestStatusOf(id) shouldBe "CANCELLED"
             }
 
             test("a role without the permission is refused and recorded") {
-                val tenant = activeTenant("plan-refused")
-                val bus = application.getBean(CommandBus::class.java)
+                val tenant = activeTenant()
                 sql.update("DELETE FROM platform.operator_audit")
 
                 shouldThrow<AccessDeniedException> {
                     SecurityContext.with(Principal(Actor.Operator("support"), Role("Support"))) {
-                        bus.dispatch(ChangePlan(tenant, Plan.HUB))
+                        bus.dispatch(RequestEntitlements(tenant, Plan.HUB, emptySet(), emptyMap()))
                     }
                 }
 
                 environment.audit().map { it["action"] } shouldBe listOf("access.denied")
-                tenantJson(tenant).get("plan").asString() shouldBe "FREE"
+            }
+
+            test("a command with a contact or a reason does not print it, nor a request read back") {
+                val now = Instant.now()
+                val rejected =
+                    RequestResponse(
+                        UUID.randomUUID(),
+                        "CREATE",
+                        "REJECTED",
+                        OPERATOR_EMAIL,
+                        tenantId = null,
+                        "Acme",
+                        customerRef = null,
+                        "acme",
+                        REQUEST_MASK,
+                        from = null,
+                        to = null,
+                        approvals = emptyList(),
+                        requiredApprovals = 2,
+                        APPROVER_EMAIL,
+                        now,
+                        "secret reason",
+                        now,
+                    )
+
+                SubmitTenantRequest("Acme", null, null, CONTACT, Plan.FREE, emptySet(), emptyMap()).toString() shouldNotContain CONTACT
+                RejectRequest(UUID.randomUUID(), "secret reason").toString() shouldNotContain "secret reason"
+                rejected.toString() shouldNotContain "secret reason"
             }
         }
 
         context("responses") {
             test("every one carries the security headers, a refusal too") {
-                val application = api.get("/api/applications/${api.submit("headers")}")
+                val request = api.get("/api/requests/${api.submit()}")
                 val refusal = api.get("/api/tenants/${UUID.randomUUID()}")
 
-                listOf(application, refusal).forEach {
+                listOf(request, refusal).forEach {
                     it.header("Strict-Transport-Security") shouldBe "max-age=31536000; includeSubDomains"
                     it.header("X-Content-Type-Options") shouldBe "nosniff"
                     it.header("Referrer-Policy") shouldBe "no-referrer"
@@ -336,20 +725,14 @@ class OpsApiTest :
             }
 
             test("a body names its charset") {
-                api.get("/api/applications/${api.submit("charset")}").header("Content-Type") shouldBe "application/json;charset=UTF-8"
-            }
-
-            test("an unknown field is refused") {
-                api
-                    .post("/api/applications", """{"companyName":"Acme","subdomain":"extra","contact":"$CONTACT","plan":"gold"}""")
-                    .status shouldBe 400
+                api.get("/api/requests/${api.submit()}").header("Content-Type") shouldBe "application/json;charset=UTF-8"
             }
         }
 
         context("audit") {
             test("submitting, approving, suspending, resuming, offboarding and cancelling each write a record") {
-                val id = api.submit("audited")
-                api.post("/api/applications/$id/approve")
+                val id = api.submit()
+                approver.approve(id)
                 val tenant = api.tenantOf(id)
                 activate(tenant)
                 api.post("/api/tenants/$tenant/suspend")
@@ -360,61 +743,64 @@ class OpsApiTest :
 
                 val records = environment.audit()
 
-                records.map { it["action"] }.shouldContainExactly(
-                    "tenant.application.submitted",
-                    "tenant.approved",
-                    "tenant.suspended",
-                    "tenant.resumed",
-                    "tenant.suspended",
-                    "tenant.offboarding_started",
-                    "tenant.offboarding_cancelled",
+                records.map { it["action"] to it["actor"] }.shouldContainExactlyInAnyOrder(
+                    "tenant.request_submitted" to OPERATOR_EMAIL,
+                    "tenant.request_approved" to APPROVER_EMAIL,
+                    "tenant.approved" to APPROVER_EMAIL,
+                    "tenant.suspended" to OPERATOR_EMAIL,
+                    "tenant.resumed" to OPERATOR_EMAIL,
+                    "tenant.suspended" to OPERATOR_EMAIL,
+                    "tenant.offboarding_started" to OPERATOR_EMAIL,
+                    "tenant.offboarding_cancelled" to OPERATOR_EMAIL,
                 )
-                records.forEach {
-                    it["actor"] shouldBe OPERATOR_EMAIL
-                    it["tenant_id"] shouldBe tenant
-                    it["details"].toString() shouldContain "\"ip\": \"127.0.0.1\""
-                }
+                val (onRequest, onTenant) = records.partition { it["action"].toString().startsWith("tenant.request_") }
+                onRequest.forEach { it["details"].toString() shouldContain "\"target\": \"tenant_request:$id\"" }
+                onTenant.forEach { it["tenant_id"] shouldBe tenant }
+                onTenant.single { it["action"] == "tenant.approved" }["details"].toString() shouldContain "\"request_id\": \"$id\""
+                records.forEach { it["details"].toString() shouldContain "\"ip\": \"127.0.0.1\"" }
             }
 
-            test("each change of the entitlements writes a record with what changed") {
-                val tenant = activeTenant("plan-audited")
+            test("a rejection and a cancellation each write a record without the reason") {
+                val rejected = api.submit()
+                val cancelled = api.submit()
                 sql.update("DELETE FROM platform.operator_audit")
 
-                changes.values.forEach { it(tenant).status shouldBe 204 }
+                approver.post("/api/requests/$rejected/reject", """{"reason":"no contract yet"}""")
+                api.post("/api/requests/$cancelled/cancel")
 
                 val records = environment.audit()
-                records.map { it["action"] }.shouldContainExactly(
-                    "tenant.plan_changed",
-                    "tenant.feature_granted",
-                    "tenant.feature_grant_revoked",
-                    "tenant.limit_overridden",
-                    "tenant.limit_override_cleared",
+                records.map { it["action"] to it["actor"] }.shouldContainExactly(
+                    "tenant.request_rejected" to APPROVER_EMAIL,
+                    "tenant.request_cancelled" to OPERATOR_EMAIL,
                 )
-                records.forEach {
-                    it["actor"] shouldBe OPERATOR_EMAIL
-                    it["tenant_id"] shouldBe tenant
-                    it["details"].toString() shouldContain "\"ip\": \"127.0.0.1\""
-                }
-                records.first()["details"].toString() shouldContain "\"to\": \"HUB\""
+                records.first()["details"].toString() shouldContain "tenant_request:$rejected"
+                records.last()["details"].toString() shouldContain "tenant_request:$cancelled"
+                records.toString() shouldNotContain "no contract yet"
             }
 
             test("a refused action leaves no record of a change") {
-                val id = api.submit("refused")
-                api.post("/api/applications/$id/approve")
+                val id = api.submit()
                 sql.update("DELETE FROM platform.operator_audit")
 
-                api.post("/api/applications/$id/approve")
+                api.post("/api/requests/$id/approve")
 
                 environment.audit().shouldBeEmpty()
             }
 
             test("reading writes no record") {
-                val id = api.submit("read")
+                val id = api.submit()
                 sql.update("DELETE FROM platform.operator_audit")
 
-                api.get("/api/applications/$id")
+                api.get("/api/requests/$id")
+                api.get("/api/requests")
 
                 environment.audit().shouldBeEmpty()
+            }
+
+            test("the audit keeps no contact") {
+                api.submit()
+
+                environment.audit().toString() shouldNotContain CONTACT
             }
         }
 
@@ -423,25 +809,26 @@ class OpsApiTest :
                 val other = OpsEnvironment()
                 runApplication<OpsApplication>(*other.arguments, "--spring.profiles.active=local").use { context ->
                     val anonymous = OpsClient(context.environment.getProperty("local.server.port"))
+                    val unknown = UUID.randomUUID()
 
                     val answers =
                         listOf(
-                            anonymous.post("/api/applications", """{"companyName":"Acme","subdomain":"acme","contact":"$CONTACT"}"""),
-                            anonymous.post("/api/applications/${UUID.randomUUID()}/approve"),
-                            anonymous.post("/api/tenants/${UUID.randomUUID()}/suspend"),
-                            anonymous.post("/api/tenants/${UUID.randomUUID()}/resume"),
-                            anonymous.get("/api/tenants/${UUID.randomUUID()}"),
-                            anonymous.get("/api/applications/${UUID.randomUUID()}"),
-                            anonymous.put("/api/tenants/${UUID.randomUUID()}/plan", """{"plan":"HUB"}"""),
-                            anonymous.put("/api/tenants/${UUID.randomUUID()}/features/GROUPS"),
-                            anonymous.delete("/api/tenants/${UUID.randomUUID()}/features/GROUPS"),
-                            anonymous.put("/api/tenants/${UUID.randomUUID()}/limits/MAX_USERS", """{"value":5}"""),
-                            anonymous.delete("/api/tenants/${UUID.randomUUID()}/limits/MAX_USERS"),
+                            anonymous.post("/api/requests/tenants", """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE"}"""),
+                            anonymous.post("/api/tenants/$unknown/requests/entitlements", """{"plan":"HUB"}"""),
+                            anonymous.post("/api/tenants/$unknown/requests/admin-reinvite", """{"contact":"$CONTACT"}"""),
+                            anonymous.get("/api/requests"),
+                            anonymous.get("/api/requests/$unknown"),
+                            anonymous.post("/api/requests/$unknown/approve"),
+                            anonymous.post("/api/requests/$unknown/reject", """{"reason":"no"}"""),
+                            anonymous.post("/api/requests/$unknown/cancel"),
+                            anonymous.post("/api/tenants/$unknown/suspend"),
+                            anonymous.post("/api/tenants/$unknown/resume"),
+                            anonymous.get("/api/tenants/$unknown"),
                         )
 
                     answers.map { it.status } shouldBe List(11) { 401 }
                     other.audit().map { it["actor"] } shouldBe List(11) { "anonymous" }
-                    other.sql.queryForObject("SELECT count(*) FROM platform.tenants", Int::class.java) shouldBe 0
+                    other.sql.queryForObject("SELECT count(*) FROM platform.tenant_requests", Int::class.java) shouldBe 0
                 }
             }
 

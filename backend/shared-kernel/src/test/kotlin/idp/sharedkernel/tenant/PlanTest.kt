@@ -38,6 +38,12 @@ class PlanTest :
             hub.limit(Limit.MAX_USERS).shouldBeNull()
         }
 
+        test("a chosen subdomain is in HUB, and only a grant gives it on FREE") {
+            Entitlements(Plan.HUB).has(Feature.CUSTOM_SUBDOMAIN) shouldBe true
+            Entitlements(Plan.FREE).has(Feature.CUSTOM_SUBDOMAIN) shouldBe false
+            Entitlements(Plan.FREE, grants = setOf(Feature.CUSTOM_SUBDOMAIN)).has(Feature.CUSTOM_SUBDOMAIN) shouldBe true
+        }
+
         test("a grant on FREE adds that feature alone") {
             val free = Entitlements(Plan.FREE, grants = setOf(Feature.GROUPS))
 

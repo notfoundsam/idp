@@ -94,7 +94,7 @@ class OpsSamlLoginTest :
                 val anonymous = browser()
 
                 anonymous.get("/api/tenants/${UUID.randomUUID()}").status shouldBe 401
-                anonymous.get("/api/applications/${UUID.randomUUID()}").status shouldBe 401
+                anonymous.get("/api/requests/${UUID.randomUUID()}").status shouldBe 401
 
                 environment.audit().map { it["actor"] } shouldBe listOf("anonymous", "anonymous")
             }
@@ -131,7 +131,7 @@ class OpsSamlLoginTest :
                 val operator = browser()
                 operator.login(idp)
 
-                operator.submit("named").shouldNotBeNull()
+                operator.submit().shouldNotBeNull()
 
                 environment.audit().last()["actor"] shouldBe OPERATOR_EMAIL
             }
@@ -149,7 +149,7 @@ class OpsSamlLoginTest :
                 val reply = operator.finishLogin(split, request.relayState)
 
                 if (reply.status == 303) {
-                    operator.submit("split").shouldNotBeNull()
+                    operator.submit().shouldNotBeNull()
                     environment.audit().last()["actor"] shouldBe longer
                 } else {
                     reply.status shouldBe 401
@@ -172,7 +172,7 @@ class OpsSamlLoginTest :
                 val token = operator.cookies.remove(CSRF_COOKIE)
 
                 operator
-                    .post("/api/applications", """{"companyName":"Acme","subdomain":"forged","contact":"a@acme.example"}""")
+                    .post("/api/requests/tenants", """{"companyName":"Acme","contact":"a@acme.example","plan":"FREE"}""")
                     .status shouldBe 403
                 token.shouldNotBeNull()
             }
