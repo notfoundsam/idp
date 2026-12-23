@@ -18,7 +18,10 @@ internal class OperatorDirectory(
 
     fun nameOf(id: String): String? = byId[id]?.let { if (it.removed) "${it.displayName} (removed)" else it.displayName }
 
-    /** By the rule of `operators`, which knows who is still an operator and since when. */
+    /**
+     * By the rule of `operators`, which knows who is still an operator and an approver and since when: the one of
+     * [OperatorsService.countsApproval], read from the list already loaded.
+     */
     fun counts(
         id: String,
         approvedAt: Instant,

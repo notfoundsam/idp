@@ -194,7 +194,9 @@ GRANT SELECT, UPDATE (approved_at) ON tenant_request_approvals TO ops_runtime;
 GRANT SELECT (id, kind, tenant_id, status, contact_ciphertext, contact_domain) ON tenant_requests TO worker_runtime;
 GRANT UPDATE (contact_ciphertext, contact_domain) ON tenant_requests TO worker_runtime;
 
--- `ops` owns its operators. An email or a display name names one operator at a time, and a removed operator frees both.
+-- `ops` owns its operators. An email or a display name names one operator at a time, and a removed operator frees both. Only an
+-- approver approves, and only an approval made after `approver_since` counts, so one made before the flag was taken and given back
+-- stays void.
 CREATE TABLE operators (
     id                   uuid PRIMARY KEY,
     display_name         text        NOT NULL,
@@ -206,7 +208,11 @@ CREATE TABLE operators (
     added_via            text        NOT NULL CHECK (added_via IN ('BREAK_GLASS', 'REQUEST')),
     created_at           timestamptz NOT NULL DEFAULT now(),
     version              bigint      NOT NULL DEFAULT 0,
-    CONSTRAINT operators_invited_until CHECK (status <> 'INVITED' OR invited_until IS NOT NULL)
+    approver             boolean     NOT NULL DEFAULT false,
+    approver_since       timestamptz,
+    CONSTRAINT operators_invited_until CHECK (status <> 'INVITED' OR invited_until IS NOT NULL),
+    CONSTRAINT operators_approver_since CHECK (approver = (approver_since IS NOT NULL)),
+    CONSTRAINT operators_removed_approver CHECK (status <> 'REMOVED' OR NOT approver)
 );
 
 CREATE UNIQUE INDEX operators_email ON operators (lower(email)) WHERE status <> 'REMOVED';
@@ -273,7 +279,7 @@ CREATE TABLE operator_change_approvals (
 
 -- Who an operator is and how a change was asked for never change after the insert.
 GRANT SELECT, INSERT ON operators, operator_changes, operator_change_approvals, operator_passkeys TO ops_runtime;
-GRANT UPDATE (status, invited_until, sessions_valid_after, version) ON operators TO ops_runtime;
+GRANT UPDATE (status, invited_until, sessions_valid_after, version, approver, approver_since) ON operators TO ops_runtime;
 GRANT UPDATE (status, decided_by, decided_at, reason, version) ON operator_changes TO ops_runtime;
 GRANT UPDATE (approved_at) ON operator_change_approvals TO ops_runtime;
 GRANT UPDATE (sign_count, backed_up, label, last_used_at), DELETE ON operator_passkeys TO ops_runtime;

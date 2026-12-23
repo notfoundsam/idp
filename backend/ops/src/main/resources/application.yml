@@ -33,9 +33,11 @@ spring:
 
 idp:
   ops:
-    # Approvals by operators other than the author that apply a request, counted against the setting of the approving task, not
+    # Approvals by approvers other than the author that apply a request, counted against the setting of the approving task, not
     # of the submitting one. Below 1 ops does not start.
     required-approvals: ${OPS_REQUIRED_APPROVALS:1}
+    # The most operators who are approvers at once, invited ones included. At least required-approvals + 1, or ops does not start.
+    max-approvers: ${OPS_MAX_APPROVERS:5}
     # The name of the environment on the banner of every page, so an operator never takes production for staging. Required outside
     # the local profile, which falls back to `local`.
     environment-label: ${OPS_ENVIRONMENT_LABEL:}

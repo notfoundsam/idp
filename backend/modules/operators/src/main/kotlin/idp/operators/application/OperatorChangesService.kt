@@ -20,6 +20,7 @@ import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
+import idp.sharedkernel.domain.Conflict
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.outbox.NewEvent
@@ -36,6 +37,7 @@ private const val REENROLLED = "operator.reenrolled"
 private const val REMOVED = "operator.removed"
 private const val BREAK_GLASS_ADDED = "operator.break_glass_added"
 private const val BREAK_GLASS_REENROLLED = "operator.break_glass_reenrolled"
+private const val BREAK_GLASS_APPROVER_GRANTED = "operator.break_glass_approver_granted"
 private const val CHANGE_SUBMITTED = "operator_change.submitted"
 private const val CHANGE_APPROVED = "operator_change.approved"
 private const val CHANGE_REJECTED = "operator_change.rejected"
@@ -52,9 +54,15 @@ class OperatorChangeNotFound(
 class BreakGlassNotNeeded(
     count: Int,
     required: Int,
+    holders: String = "operators",
 ) : DomainRuleViolation(
-        "$count operators can already log in or enrol, enough for $required approvals: submit an operator change in ops instead",
+        "$count $holders can already log in or enrol, enough for $required approvals: submit an operator change in ops instead",
     )
+
+/** Every approver who is not removed counts, an invited one too, since it approves once it enrols. */
+class ApproverCapReached(
+    max: Int,
+) : Conflict("$max operators are approvers already, as many as idp.ops.max-approvers allows")
 
 data class OperatorChangeApprovalView(
     val operatorId: UUID,
@@ -78,8 +86,8 @@ class OperatorChangeView(
 )
 
 /**
- * Who is an operator changes by an operator change, approved by active operators other than its author and its target, or by the
- * break-glass of the CLI while too few operators can log in to approve anything. Adding or re-enrolling an operator opens an
+ * Who is an operator changes by an operator change, approved by active approvers other than its author and its target, or by the
+ * break-glass of the CLI while too few operators or approvers can log in to approve anything. Adding or re-enrolling an operator opens an
  * invitation and asks `worker` to mail the link.
  */
 class OperatorChangesService(
@@ -131,11 +139,12 @@ class OperatorChangesService(
 
     /**
      * The [requiredApprovals]-th approval applies the change in the same transaction, so a change never holds enough approvals without
-     * its effect. An approval counts only while its operator is active and made it after `sessions_valid_after`, so one made before
-     * a re-enrolment, a removal or a removed passkey stays void, even once the operator enrols again, and that operator may approve
-     * anew. Each approval moves the version, so of two operators approving at once one fails and tries again. The approver's row is
-     * held before the approval reads the clock, and a re-enrolment or removal reads it only once it holds the target's row, so an
-     * approval is always older than the end of sessions that voids it.
+     * its effect. Only an active approver approves. An approval counts only while its operator is an active approver and made it after
+     * `sessions_valid_after` and `approver_since`, so one made before a re-enrolment, a removal, a removed passkey or a lost flag stays
+     * void, even once the operator enrols again, and that operator may approve anew. Each approval moves the version, so of two
+     * operators approving at once one fails and tries again. The approver's row is held before the approval reads the clock, and a
+     * re-enrolment or removal reads it only once it holds the target's row, so an approval is always older than the end of sessions
+     * that voids it.
      */
     fun approveChange(
         id: UUID,
@@ -144,7 +153,7 @@ class OperatorChangesService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            val approver = actingOperator(dsl, actor)
+            val approver = approvingOperator(dsl, actor, id, ip)
             val change = findChange(dsl, id)
             val approvers = operators.findAll(dsl, change.approvals.map { it.operatorId })
             val counts = { approval: ChangeApproval -> approvers[approval.operatorId]?.countsApprovalAt(approval.approvedAt) == true }
@@ -237,17 +246,64 @@ class OperatorChangesService(
     }
 
     /**
+     * The CLI's way back to approvers once too few remain to approve a new one: allowed while fewer than [requiredApprovals] + 1
+     * approvers are active or hold a live invitation, and never past [maxApprovers]. The target is active or invited and not an
+     * approver yet. Its row is held before the advisory lock, in the order of [breakGlassReenrol].
+     */
+    fun breakGlassGrantApprover(
+        operatorId: UUID,
+        actor: Actor.Operator,
+        requiredApprovals: Int,
+        maxApprovers: Int,
+        ip: String? = null,
+    ) {
+        transaction.execute { dsl ->
+            val target = targetable(dsl, operatorId)
+            if (target.approver) throw ForbiddenOperatorChange("Operator $operatorId is an approver already")
+            operators.lockBreakGlass(dsl)
+            val now = clock.stored()
+            ensureBreakGlassNeeded(operators.countLiveApprovers(dsl, now), requiredApprovals, holders = "approvers")
+            if (operators.countApprovers(dsl) >= maxApprovers) throw ApproverCapReached(maxApprovers)
+            operators.grantApprover(dsl, target.id, now)
+            audit.recordChange(AuditRecord(actor, BREAK_GLASS_APPROVER_GRANTED, AuditTarget.operator(target.id), ip))
+        }
+    }
+
+    /**
      * Only an operator who can log in submits, approves, rejects or cancels, so a name of the CLI never counts as one. Its row stays
      * held, so it is still active when the transaction commits.
      */
     private fun actingOperator(
         dsl: DSLContext,
         actor: Actor.Operator,
+    ): UUID = acting(dsl, actor).id
+
+    /**
+     * As [actingOperator], for an approval of change [id]: the operator must be an approver too, and its held row keeps the flag until
+     * the commit. A refusal is recorded in a transaction of its own.
+     */
+    private fun approvingOperator(
+        dsl: DSLContext,
+        actor: Actor.Operator,
+        id: UUID,
+        ip: String?,
     ): UUID {
+        val operator = acting(dsl, actor)
+        if (!operator.approver) {
+            audit.recordDenial(AuditRecord(actorOf(operator.id), APPROVER_REQUIRED, AuditTarget.operatorChange(id), ip))
+            throw ApproverRequired()
+        }
+        return operator.id
+    }
+
+    private fun acting(
+        dsl: DSLContext,
+        actor: Actor.Operator,
+    ): Operator {
         val id = runCatching { UUID.fromString(actor.name) }.getOrNull()
         val operator = id?.let { operators.share(dsl, it) }
         if (operator?.status != OperatorStatus.ACTIVE) throw ForbiddenOperatorChange("Only an active operator acts on operator changes")
-        return operator.id
+        return operator
     }
 
     private fun findChange(
@@ -366,9 +422,10 @@ class OperatorChangesService(
     private fun ensureBreakGlassNeeded(
         count: Int,
         requiredApprovals: Int,
+        holders: String = "operators",
     ) {
         require(requiredApprovals >= 1) { "A change needs at least one approval" }
-        if (count >= requiredApprovals + 1) throw BreakGlassNotNeeded(count, requiredApprovals)
+        if (count >= requiredApprovals + 1) throw BreakGlassNotNeeded(count, requiredApprovals, holders)
     }
 
     /** A platform event: `ops` runs outside any tenant. */

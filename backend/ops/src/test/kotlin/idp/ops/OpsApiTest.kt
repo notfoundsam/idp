@@ -3,6 +3,7 @@ package idp.ops
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BreakGlassAddOperator
+import idp.audience.operator.application.command.BreakGlassGrantApprover
 import idp.audience.operator.application.command.CancelRequest
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestEntitlements
@@ -455,7 +456,7 @@ class OpsApiTest :
                 val leaving = two.signedIn(strictPort, "leaving-${UUID.randomUUID()}@platform.example")
                 val id = author.submit()
                 leaving.approve(id)
-                two.sql.update("UPDATE platform.operators SET status = 'REMOVED' WHERE id = ?", leaving.operator)
+                two.removeDirectly(leaving.operator)
 
                 author
                     .get("/api/requests/$id")
@@ -507,6 +508,62 @@ class OpsApiTest :
                     get("approvals").values().map { it.get("operator").asString() } shouldBe
                         listOf(first.operator, returning.operator).map(UUID::toString)
                 }
+            }
+
+            test("an operator who is no approver submits and rejects, but its approval answers 403 and stores nothing") {
+                val bystander = two.signedIn(strictPort, approver = false)
+                val id = author.submit()
+                two.sql.update("DELETE FROM platform.operator_audit")
+
+                val refused = bystander.post("/api/requests/$id/approve")
+
+                refused.status shouldBe 403
+                refused.json().get("error").asString() shouldBe "approver_required"
+                author
+                    .get("/api/requests/$id")
+                    .json()
+                    .get("approvals")
+                    .isEmpty shouldBe true
+                two.audit().map { it["action"].toString() } shouldBe listOf("access.approver_required")
+                two.audit().single()["actor"] shouldBe bystander.operator.toString()
+                bystander.submit()
+                bystander.post("/api/requests/$id/reject", """{"reason":"duplicate customer"}""").status shouldBe 204
+            }
+
+            test("an approval stops counting once its operator is no approver, and counts again only when given after the flag") {
+                val leaving = two.signedIn(strictPort)
+                val id = author.submit()
+                leaving.approve(id)
+                two.revokeApprover(leaving.operator)
+
+                author
+                    .get("/api/requests/$id")
+                    .json()
+                    .get("approvals")
+                    .isEmpty shouldBe true
+                leaving.post("/api/requests/$id/approve").status shouldBe 403
+                two.grantApprover(leaving.operator)
+                first.approve(id)
+                author.get("/api/requests/$id").json().run {
+                    get("status").asString() shouldBe "PENDING"
+                    get("approvals").values().map { it.get("operator").asString() } shouldBe listOf(first.operator.toString())
+                }
+                leaving.approve(id)
+
+                author.get("/api/requests/$id").json().run {
+                    get("status").asString() shouldBe "APPROVED"
+                    get("approvals").values().map { it.get("operator").asString() } shouldBe
+                        listOf(first.operator, leaving.operator).map(UUID::toString)
+                }
+            }
+
+            test("the break-glass grant of an approver counts against two approvals") {
+                val bus = strict.getBean(CommandBus::class.java)
+                val bystander = two.invite("bystander-${UUID.randomUUID()}@$OPERATOR_DOMAIN", approver = false).id
+
+                shouldThrow<BreakGlassNotNeeded> {
+                    SecurityContext.with(cli) { bus.dispatch(BreakGlassGrantApprover(bystander)) }
+                }.message shouldContain "approvers can already log in or enrol, enough for 2 approvals"
             }
 
             test("an approval whose session ends while it waits for the row of its operator answers 401 and stores nothing") {

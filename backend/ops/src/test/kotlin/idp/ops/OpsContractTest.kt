@@ -38,6 +38,7 @@ class OpsContractTest :
         }
 
         val approver = environment.signedIn(port, APPROVER_EMAIL, APPROVER_NAME)
+        val bystander = environment.signedIn(port, approver = false)
         val requestTenant = "/api/requests/tenants"
         val request = "/api/requests/{id}"
 
@@ -162,6 +163,10 @@ class OpsContractTest :
                 api.get("$changes?status=$it").conforms("GET", changes).status shouldBe 200
             }
             api.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 422
+            bystander.post("$changes/$id/approve").conforms("POST", "$change/approve").run {
+                status shouldBe 403
+                json().get("error").asString() shouldBe "approver_required"
+            }
             other.post("$changes/${UUID.randomUUID()}/approve").conforms("POST", "$change/approve").status shouldBe 404
             other.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 204
             other.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 422
@@ -256,6 +261,10 @@ class OpsContractTest :
             api.get("/api/requests/$id").conforms("GET", request).status shouldBe 200
             api.get("/api/requests").conforms("GET", "/api/requests").status shouldBe 200
             api.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 422
+            bystander.post("/api/requests/$id/approve").conforms("POST", "$request/approve").run {
+                status shouldBe 403
+                json().get("error").asString() shouldBe "approver_required"
+            }
             api.post("/api/requests/$id/reject", """{"reason":"own"}""").conforms("POST", "$request/reject").status shouldBe 422
             approver.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 204
             approver.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 422

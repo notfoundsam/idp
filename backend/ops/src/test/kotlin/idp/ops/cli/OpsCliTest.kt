@@ -4,6 +4,7 @@ import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveOperatorChange
 import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BreakGlassAddOperator
+import idp.audience.operator.application.command.BreakGlassGrantApprover
 import idp.audience.operator.application.command.CancelOperatorChange
 import idp.audience.operator.application.command.OperatorChangeKind
 import idp.audience.operator.application.command.RejectOperatorChange
@@ -417,6 +418,9 @@ class OpsCliTest :
                 listOf("break-glass-reenrol"),
                 listOf("break-glass-reenrol", "not-an-id"),
                 listOf("break-glass-reenrol", id, "extra"),
+                listOf("break-glass-grant-approver"),
+                listOf("break-glass-grant-approver", "not-an-id"),
+                listOf("break-glass-grant-approver", id, "extra"),
             ).forEach { arguments ->
                 test("'${arguments.joinToString(" ")}' exits with 2 and prints the usage") {
                     cli.run(arguments) shouldBe 2
@@ -469,6 +473,7 @@ class OpsCliTest :
                     this shouldContain "cli operators"
                     this shouldContain "cli break-glass-add <display-name> <email>"
                     this shouldContain "cli break-glass-reenrol <operator-id>"
+                    this shouldContain "cli break-glass-grant-approver <operator-id>"
                     this shouldContain "cli kms-check"
                 }
             }
@@ -568,6 +573,7 @@ class OpsCliTest :
 
                 printed() shouldContain "id=$id name=Olga Operator email=olga@platform.example status=INVITED invitedUntil="
                 printed() shouldContain "addedVia=BREAK_GLASS"
+                printed() shouldContain "approver=false approverSince=null"
                 own.audit().shouldBeEmpty()
             }
 
@@ -635,6 +641,77 @@ class OpsCliTest :
                 operatorRow(id)["status"] shouldBe "ACTIVE"
             }
 
+            test("break-glass-grant-approver makes an operator an approver, and operators shows since when") {
+                val id = added("Olga Operator", "olga@platform.example").also(::enrolled)
+                own.sql.update("DELETE FROM platform.operator_audit")
+
+                glass.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 0
+
+                printed() shouldBe "operator $id is an approver"
+                val since = (operatorRow(id)["approver_since"] as Timestamp).toInstant()
+                operatorRow(id)["approver"] shouldBe true
+                own.audit().map { it["action"] to it["actor"] } shouldBe listOf("operator.break_glass_approver_granted" to IAM_ACTOR)
+                out.reset()
+                glass.run(listOf("operators")) shouldBe 0
+                printed() shouldContain "approver=true approverSince=$since"
+            }
+
+            test("break-glass-grant-approver is refused once as many approvers as the quorum can log in or enrol") {
+                val olga = added("Olga Operator", "olga@platform.example").also(::enrolled)
+                val pavel = added("Pavel Operator", "pavel@platform.example")
+                val third = UUID.randomUUID()
+                own.sql.update(
+                    """
+                    INSERT INTO platform.operators (id, display_name, email, status, sessions_valid_after, added_by, added_via)
+                    VALUES (?, 'Third Operator', 'third@platform.example', 'ACTIVE', now(), 'test', 'BREAK_GLASS')
+                    """,
+                    third,
+                )
+                listOf(olga, pavel).forEach { glass.run(listOf("break-glass-grant-approver", it.toString())) shouldBe 0 }
+                own.sql.update("DELETE FROM platform.operator_audit")
+
+                glass.run(listOf("break-glass-grant-approver", third.toString())) shouldBe 1
+
+                err.toString().trim() shouldBe
+                    "refused: BreakGlassNotNeeded\n" +
+                    "2 approvers can already log in or enrol, enough for 1 approvals: submit an operator change in ops instead"
+                operatorRow(third)["approver"] shouldBe false
+                own.audit().shouldBeEmpty()
+            }
+
+            test("break-glass-grant-approver never goes past the cap of approvers, and says so") {
+                repeat(5) { index ->
+                    own.sql.update(
+                        """
+                        INSERT INTO platform.operators (id, display_name, email, status, invited_until, sessions_valid_after, added_by,
+                            added_via, approver, approver_since)
+                        VALUES (gen_random_uuid(), 'Expired $index', 'expired-$index@platform.example', 'INVITED',
+                            now() - interval '1 hour', now() - interval '4 days', 'test', 'BREAK_GLASS', true, now() - interval '4 days')
+                        """,
+                    )
+                }
+                val id = added("Olga Operator", "olga@platform.example")
+                own.sql.update("DELETE FROM platform.operator_audit")
+
+                glass.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 1
+
+                err.toString().trim() shouldBe
+                    "refused: ApproverCapReached\n5 operators are approvers already, as many as idp.ops.max-approvers allows"
+                operatorRow(id)["approver"] shouldBe false
+                own.audit().shouldBeEmpty()
+            }
+
+            test("break-glass-grant-approver of an unknown operator or an approver exits with 1") {
+                glass.run(listOf("break-glass-grant-approver", UUID.randomUUID().toString())) shouldBe 1
+                err.toString().trim() shouldBe "refused: OperatorNotFound"
+                err.reset()
+                val id = added("Olga Operator", "olga@platform.example")
+                glass.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 0
+
+                glass.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 1
+                err.toString().trim() shouldBe "refused: ForbiddenOperatorChange"
+            }
+
             test("break-glass-reenrol of an unknown operator exits with 1") {
                 glass.run(listOf("break-glass-reenrol", UUID.randomUUID().toString())) shouldBe 1
 
@@ -661,8 +738,11 @@ class OpsCliTest :
                         apiPrincipal,
                     ) { ownCommands.dispatch(BreakGlassAddOperator("Mallory", "mallory@platform.example")) }
                 }
+                shouldThrow<AccessDeniedException> {
+                    SecurityContext.with(apiPrincipal) { ownCommands.dispatch(BreakGlassGrantApprover(operator)) }
+                }
 
-                own.audit().map { it["action"] } shouldBe List(6) { "access.denied" }
+                own.audit().map { it["action"] } shouldBe List(7) { "access.denied" }
                 own.sql.queryForObject("SELECT count(*) FROM platform.operator_changes", Int::class.java) shouldBe 0
             }
         }

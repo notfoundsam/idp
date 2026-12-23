@@ -50,8 +50,10 @@ class OpsSecurityConfiguration {
             .authorizeHttpRequests { it.anyRequest().permitAll() }
             .securityContext { it.securityContextRepository(sessions.contexts) }
             .csrf { it.spa().csrfTokenRepository(sessions.csrf).requireCsrfProtectionMatcher(::needsCsrfToken) }
-            .exceptionHandling { it.authenticationEntryPoint { _, response, _ -> response.status = HttpServletResponse.SC_UNAUTHORIZED } }
-            .addFilterAfter(OperatorPrincipalFilter(operators, clock), AuthorizationFilter::class.java)
+            .exceptionHandling {
+                it.authenticationEntryPoint { _, response, _ -> response.status = HttpServletResponse.SC_UNAUTHORIZED }
+                it.accessDeniedHandler { _, response, _ -> response.status = HttpServletResponse.SC_FORBIDDEN }
+            }.addFilterAfter(OperatorPrincipalFilter(operators, clock), AuthorizationFilter::class.java)
         return http.build()
     }
 

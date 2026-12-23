@@ -21,6 +21,8 @@ data class OperatorResponse(
     val invitedUntil: Instant?,
     val addedVia: String,
     val createdAt: Instant,
+    val approver: Boolean,
+    val approverSince: Instant?,
 )
 
 class ListOperatorsHandler(
@@ -30,6 +32,16 @@ class ListOperatorsHandler(
 
     override fun handle(message: ListOperators): List<OperatorResponse> =
         operators.operators().map {
-            OperatorResponse(it.id, it.displayName, it.email, it.status, it.invitedUntil, it.addedVia, it.createdAt)
+            OperatorResponse(
+                it.id,
+                it.displayName,
+                it.email,
+                it.status,
+                it.invitedUntil,
+                it.addedVia,
+                it.createdAt,
+                it.approver,
+                it.approverSince,
+            )
         }
 }

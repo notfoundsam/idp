@@ -175,6 +175,7 @@ object ArchitectureRules {
             "audience.operator.application.command.CancelOperatorChange" to "stops a change",
             "audience.operator.application.command.BreakGlassAddOperator" to "recovers from a lockout, which can happen at any hour",
             "audience.operator.application.command.BreakGlassReenrolOperator" to "recovers from a lockout, which can happen at any hour",
+            "audience.operator.application.command.BreakGlassGrantApprover" to "recovers from a lockout, which can happen at any hour",
             "audience.operator.application.command.BeginOperatorLogin" to "logs in",
             "audience.operator.application.command.FinishOperatorLogin" to "logs in",
             "audience.operator.application.command.BeginOperatorEnrolment" to "enrols the passkey of an approved invitation",

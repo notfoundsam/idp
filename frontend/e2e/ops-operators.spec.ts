@@ -24,7 +24,8 @@ const changeId = (page: Page) => new URL(page.url()).pathname.split('/').at(-1) 
 
 /**
  * Who is an operator changes in the UI: one operator asks to add a newcomer and another approves, the newcomer enrols from the mail,
- * and the removal of the newcomer, which neither its author nor the newcomer approves, ends the session of the newcomer.
+ * and the removal of the newcomer, which neither its author nor the newcomer approves, ends the session of the newcomer. The operators
+ * of `local-operators` are approvers, and an operator added by a change is not.
  */
 test.describe('the operators of ops', () => {
   test.describe.configure({ mode: 'serial', timeout: 180_000 })
@@ -98,7 +99,9 @@ test.describe('the operators of ops', () => {
     await expect(newcomer.getByTestId('target-note')).toBeVisible()
     await expect(newcomer.getByTestId('approve')).toHaveCount(0)
     await expect(newcomer.getByTestId('reject')).toHaveCount(0)
-    expect((await opsApi(newcomer, 'POST', `/api/operator-changes/${removal}/approve`)).status).toBe(422)
+    const refused = await opsApi(newcomer, 'POST', `/api/operator-changes/${removal}/approve`)
+    expect(refused.status).toBe(403)
+    expect(JSON.parse(refused.body)).toEqual({ error: 'approver_required' })
 
     await approveInUi(reviewer, `${OPS}/operator-changes/${removal}`)
     await expect(reviewer.getByTestId('change-status')).toHaveText('APPROVED')

@@ -18,7 +18,8 @@ private fun invited(
 private fun Operator.with(
     status: OperatorStatus,
     sessionsValidAfter: Instant = this.sessionsValidAfter,
-) = Operator(id, displayName, email, status, invitedUntil, sessionsValidAfter, addedBy, addedVia, createdAt, version)
+    approverSince: Instant? = NOW,
+) = Operator(id, displayName, email, status, invitedUntil, sessionsValidAfter, addedBy, addedVia, createdAt, version, approverSince)
 
 class OperatorTest :
     FunSpec({
@@ -74,6 +75,21 @@ class OperatorTest :
                 operator.countsApprovalAt(NOW) shouldBe false
                 invited().countsApprovalAt(NOW.plusSeconds(1)) shouldBe false
                 invited().with(OperatorStatus.REMOVED).countsApprovalAt(NOW.plusSeconds(1)) shouldBe false
+            }
+
+            test("counts only while its operator is an approver who became one before it") {
+                val later = NOW.plusSeconds(60)
+                val operator = invited().with(OperatorStatus.ACTIVE, approverSince = later)
+
+                operator.approver shouldBe true
+                operator.countsApprovalAt(later.plusMillis(1)) shouldBe true
+                operator.countsApprovalAt(later) shouldBe false
+                operator.countsApprovalAt(NOW.plusSeconds(1)) shouldBe false
+                invited().with(OperatorStatus.ACTIVE, approverSince = null).run {
+                    approver shouldBe false
+                    countsApprovalAt(later.plusSeconds(1)) shouldBe false
+                }
+                invited().approver shouldBe false
             }
         }
 

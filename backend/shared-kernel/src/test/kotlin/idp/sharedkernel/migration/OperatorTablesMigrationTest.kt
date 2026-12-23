@@ -119,6 +119,24 @@ class OperatorTablesMigrationTest :
                 }
             }
 
+            test("gives and takes the approver flag with its time, and the two go together") {
+                Tables().run {
+                    val id = added()
+
+                    ops.update(
+                        "UPDATE platform.operators SET approver = true, approver_since = now(), version = version + 1 WHERE id = '$id'",
+                    )
+                    ops.query("SELECT approver FROM platform.operators WHERE id = '$id'") shouldBe "t"
+                    ops.update("UPDATE platform.operators SET approver = false, approver_since = NULL WHERE id = '$id'")
+
+                    ops.query("SELECT approver FROM platform.operators WHERE id = '$id'") shouldBe "f"
+                    violates("operators_approver_since") { ops.update("UPDATE platform.operators SET approver = true WHERE id = '$id'") }
+                    violates("operators_approver_since") {
+                        ops.update("UPDATE platform.operators SET approver_since = now() WHERE id = '$id'")
+                    }
+                }
+            }
+
             test("stores, counts and deletes passkeys") {
                 Tables().run {
                     val id = added()
@@ -195,6 +213,7 @@ class OperatorTablesMigrationTest :
                     owner.query("SELECT count(*) FROM platform.operator_enrolments") shouldBe "0"
                     denied { worker.update(operator(email = "grace@ops.test", name = "Grace")) }
                     denied { worker.update("UPDATE platform.operators SET status = 'ACTIVE'") }
+                    denied { worker.update("UPDATE platform.operators SET approver = true, approver_since = now()") }
                     denied { worker.query("SELECT count(*) FROM platform.operator_passkeys") }
                     denied { worker.update(passkey(id)) }
                 }
@@ -260,6 +279,21 @@ class OperatorTablesMigrationTest :
                 Tables().run {
                     violates("operators_status_check") { owner.update(operator(status = "SUSPENDED")) }
                     violates("operators_added_via_check") { owner.update(operator(addedVia = "SEED")) }
+                }
+            }
+
+            test("an operator is no approver by default, and a removed one is never one") {
+                Tables().run {
+                    val id = added()
+
+                    owner.query("SELECT approver::text || coalesce(approver_since::text, '-') FROM platform.operators") shouldBe "false-"
+                    owner.update("UPDATE platform.operators SET approver = true, approver_since = now() WHERE id = '$id'")
+                    violates("operators_removed_approver") {
+                        owner.update("UPDATE platform.operators SET status = 'REMOVED' WHERE id = '$id'")
+                    }
+                    owner.update(
+                        "UPDATE platform.operators SET status = 'REMOVED', approver = false, approver_since = NULL WHERE id = '$id'",
+                    )
                 }
             }
 

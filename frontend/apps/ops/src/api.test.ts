@@ -142,6 +142,7 @@ describe('problems', () => {
     [refused(404), 'load', 'no longer exists'],
     [refused(400), 'submit', 'does not take a value'],
     [refused(403, 'reauthentication_required'), 'passkey', 'Log in with your passkey again'],
+    [refused(403, 'approver_required'), 'decide', 'Only an approver approves'],
     [refused(403), 'decide', 'refused this action'],
   ] as const)('%s on %s reads "%s"', (error, action, text) => {
     expect(problemOf(error, action)).toContain(text)

@@ -196,7 +196,7 @@ private class Accounts {
             .toInstant()
 
     fun remove(operatorId: UUID) {
-        sql.update("UPDATE platform.operators SET status = 'REMOVED' WHERE id = ?", operatorId)
+        sql.update("UPDATE platform.operators SET status = 'REMOVED', approver = false, approver_since = NULL WHERE id = ?", operatorId)
     }
 
     fun changes(action: String) = audit.changes.filter { it.action == action }
@@ -822,6 +822,54 @@ class OperatorsServiceTest :
 
                     paused.waited shouldBe true
                     held shouldBe false
+                }
+            }
+        }
+
+        context("an approver") {
+            fun Accounts.makeApprover(
+                id: UUID,
+                since: Instant,
+            ) {
+                sql.update("UPDATE platform.operators SET approver = true, approver_since = ? WHERE id = ?", Timestamp.from(since), id)
+            }
+
+            test("is an active operator with the flag, held in the caller's transaction") {
+                Accounts().run {
+                    val approver = enrolled(Device())
+                    val other = enrolled(Device(), "bob@ops.test", "Bob")
+                    val invited = invite("carol@ops.test", "Carol")
+                    makeApprover(approver, sessionsValidAfter(approver))
+                    makeApprover(invited, clock.instant())
+
+                    opsTransaction.execute { ops.ensureApprover(approver) }
+                    listOf(other, invited, UUID.randomUUID()).forEach { id ->
+                        shouldThrow<ApproverRequired> { opsTransaction.execute { ops.ensureApprover(id) } }
+                    }
+                    val request = AuditTarget.tenantRequest(UUID.randomUUID(), null)
+                    shouldThrow<ApproverRequired> { ops.ensureApprover(other, request, IP) }
+                    audit.denials.last() shouldBe AuditRecord(Actor.Operator("$other"), "access.approver_required", request, IP)
+                    audit.denials.map { it.action }.distinct() shouldContainExactly listOf("access.approver_required")
+                    audit.changes.filter { it.action == "access.approver_required" }.shouldBeEmpty()
+                    ops.operators().map { it.approver } shouldContainExactly listOf(true, false, true)
+                    ops.operators().first().approverSince shouldBe sessionsValidAfter(approver)
+                }
+            }
+
+            test("counts an approval made after its sessions last ended and after it became an approver") {
+                Accounts().run {
+                    val id = enrolled(Device())
+                    val since = sessionsValidAfter(id).plusSeconds(60)
+                    makeApprover(id, since)
+
+                    ops.countsApproval("$id", since.plusMillis(1)) shouldBe true
+                    ops.countsApproval("$id".uppercase(), since.plusMillis(1)) shouldBe true
+                    ops.countsApproval("$id", since) shouldBe false
+                    ops.countsApproval("$id", sessionsValidAfter(id).plusSeconds(1)) shouldBe false
+                    ops.countsApproval("${UUID.randomUUID()}", since.plusSeconds(1)) shouldBe false
+                    ops.countsApproval("arn:aws:sts::123456789012:assumed-role/idp-cli/1", since.plusSeconds(1)) shouldBe false
+                    remove(id)
+                    ops.countsApproval("$id", since.plusSeconds(1)) shouldBe false
                 }
             }
         }

@@ -70,9 +70,15 @@ variable "ops_client_cidrs" {
 }
 
 variable "ops_required_approvals" {
-  description = "Distinct operators who approve a tenant request, such as a new tenant or a plan change, or an operator change before ops applies it. The break-glass of the CLI acts only below this number plus one."
+  description = "Distinct approvers who approve a tenant request, such as a new tenant or a plan change, or an operator change before it applies. The break-glass of the CLI acts only below this number plus one."
   type        = number
-  default     = 1
+  default     = 3
+}
+
+variable "ops_max_approvers" {
+  description = "The most operators who are approvers at once, invited ones included. At least ops_required_approvals + 1."
+  type        = number
+  default     = 5
 }
 
 variable "ops_operator_email_domains" {

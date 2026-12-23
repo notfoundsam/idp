@@ -116,6 +116,7 @@ export function problemOf(error: unknown, action: Action): string {
   if (error.status === 404) return 'It no longer exists. Reload the page.'
   if (error.status === 400) return 'ops does not take a value of the form. Check it and try again.'
   if (error.status === 403 && error.error === 'reauthentication_required') return 'Log in with your passkey again, then repeat.'
+  if (error.status === 403 && error.error === 'approver_required') return 'Only an approver approves. Any operator may reject.'
   if (error.status === 403) return 'ops refused this action. Reload the page and try again.'
   return 'Something went wrong. Try again.'
 }

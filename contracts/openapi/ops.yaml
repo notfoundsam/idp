@@ -323,9 +323,9 @@ paths:
       operationId: approveOperatorChange
       summary: Approve a waiting operator change
       description: >-
-        Each operator but the author and the target approves once, as for a tenant request. The approval that reaches the number the
-        `ops` setting asks for now applies the change at once. Of two operators approving at the same moment one gets 409 and tries
-        again.
+        Each approver but the author and the target approves once, as for a tenant request. An approval counts while its operator is
+        an active approver who approved after becoming one. The approval that reaches the number the `ops` setting asks for now
+        applies the change at once. Of two operators approving at the same moment one gets 409 and tries again.
       responses:
         "204":
           description: Approved, and applied if it was the last approval
@@ -334,7 +334,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/ApproverRequired"
         "404":
           description: No such change
         "409":
@@ -542,9 +542,9 @@ paths:
       operationId: approveRequest
       summary: Approve a waiting request of another operator
       description: >-
-        Each operator but the author approves once, and an approval cannot be taken back. The approval that reaches the number the
-        `ops` setting asks for now applies the request at once. Of two operators approving at the same moment one gets 409 and tries
-        again.
+        Each approver but the author approves once, and an approval cannot be taken back. An approval counts while its operator is an
+        active approver who approved after becoming one. The approval that reaches the number the `ops` setting asks for now applies
+        the request at once. Of two operators approving at the same moment one gets 409 and tries again.
       responses:
         "204":
           description: Approved, and applied if it was the last approval
@@ -553,7 +553,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/ApproverRequired"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -743,6 +743,14 @@ components:
         answer is the same for each
     Forbidden:
       description: The role of the operator does not allow this action, or the CSRF token is missing
+    ApproverRequired:
+      description: >-
+        As `Forbidden`, with no body; or the operator is no approver, with `approver_required` in the body: any operator submits,
+        rejects and cancels, but only an approver approves
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApproverRequiredError"
     NotFound:
       description: No such tenant or request
     Refused:
@@ -959,6 +967,14 @@ components:
         nextOpening:
           type: string
           format: date-time
+    ApproverRequiredError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [approver_required]
     OperatorChangeError:
       type: object
       additionalProperties: false
@@ -1028,7 +1044,7 @@ components:
     Operator:
       type: object
       additionalProperties: false
-      required: [id, displayName, email, status, invitedUntil, addedVia, createdAt]
+      required: [id, displayName, email, status, invitedUntil, addedVia, createdAt, approver, approverSince]
       properties:
         id:
           type: string
@@ -1050,6 +1066,13 @@ components:
         createdAt:
           type: string
           format: date-time
+        approver:
+          type: boolean
+          description: Whether the operator approves tenant requests and operator changes. A re-enrolment keeps it, a removal takes it
+        approverSince:
+          type: [string, "null"]
+          format: date-time
+          description: Since when the operator is an approver. Only an approval made after it counts
     OperatorStatus:
       type: string
       description: Only an active operator logs in; an invited one enrols first

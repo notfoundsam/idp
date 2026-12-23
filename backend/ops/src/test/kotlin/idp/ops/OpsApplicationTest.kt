@@ -135,6 +135,30 @@ class OpsApplicationTest :
                 "idp.ops.required-approvals must be at least 1, not 0"
         }
 
+        "ops does not start when the cap of approvers leaves no room for the approvals and a target" {
+            val failure =
+                shouldThrow<Exception> {
+                    runApplication<OpsApplication>(*arguments, "--OPS_REQUIRED_APPROVALS=3", "--OPS_MAX_APPROVERS=3")
+                }
+
+            NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
+                "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1, 4, not 3"
+        }
+
+        "the CLI does not start either when the cap of approvers is too low" {
+            val failure =
+                shouldThrow<Exception> {
+                    runCli(listOf("requests"), *environment.settings, "--spring.profiles.active=local", "--OPS_MAX_APPROVERS=1")
+                }
+
+            NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
+                "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1, 2, not 1"
+        }
+
+        "ops starts with exactly one approver more than the approvals" {
+            runApplication<OpsApplication>(*arguments, "--OPS_REQUIRED_APPROVALS=3", "--OPS_MAX_APPROVERS=4").close()
+        }
+
         fun withoutDomains(settings: Array<String>) = settings.filterNot { it.startsWith("--OPS_OPERATOR_EMAIL_DOMAINS=") }.toTypedArray()
 
         "neither ops nor the CLI starts without the corporate domains of operators" {
@@ -221,9 +245,10 @@ class OpsApplicationTest :
             runCli(listOf(KMS_CHECK), *environment.settings, "--KMS_AWS_REGION=eu-central-1") shouldBe 0
         }
 
-        "one approval is the default" {
+        "one approval and five approvers are the default" {
             runApplication<OpsApplication>(*arguments).use { context ->
                 context.environment.getProperty("idp.ops.required-approvals") shouldBe "1"
+                context.environment.getProperty("idp.ops.max-approvers") shouldBe "5"
             }
         }
 

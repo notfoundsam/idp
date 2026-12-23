@@ -7,6 +7,7 @@ import idp.audience.operator.application.command.BeginOperatorEnrolment
 import idp.audience.operator.application.command.BeginOperatorLogin
 import idp.audience.operator.application.command.BeginPasskeyAddition
 import idp.audience.operator.application.command.BreakGlassAddOperator
+import idp.audience.operator.application.command.BreakGlassGrantApprover
 import idp.audience.operator.application.command.BreakGlassReenrolOperator
 import idp.audience.operator.application.command.CancelOffboarding
 import idp.audience.operator.application.command.CancelOperatorChange
@@ -50,8 +51,8 @@ object OperatorSecurityConfig : SecurityConfig {
     val OPERATOR = Role("Operator")
 
     /**
-     * Whoever IAM lets start the one-off container. Only this role adds or re-enrols an operator by the break-glass, and the API never
-     * holds it. It never submits an operator change and never approves.
+     * Whoever IAM lets start the one-off container. Only this role adds, re-enrols or makes an approver by the break-glass, and the API
+     * never holds it. It never submits an operator change and never approves.
      */
     val OPERATOR_CLI = Role("OperatorCli")
 
@@ -83,6 +84,7 @@ object OperatorSecurityConfig : SecurityConfig {
             RejectOperatorChange::class to OPERATORS_APPROVE,
             BreakGlassAddOperator::class to BREAK_GLASS,
             BreakGlassReenrolOperator::class to BREAK_GLASS,
+            BreakGlassGrantApprover::class to BREAK_GLASS,
             ListPasskeys::class to OWN_PASSKEYS,
             BeginPasskeyAddition::class to OWN_PASSKEYS,
             AddPasskey::class to OWN_PASSKEYS,

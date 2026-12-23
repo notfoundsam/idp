@@ -71,6 +71,9 @@ fun replaced(
 
 /** So many approvals that the break-glass always finds too few operators, and adds whoever a test needs. */
 private const val NO_QUORUM = Int.MAX_VALUE - 1
+
+/** No cap on approvers, so a test makes as many as it needs. */
+private const val NO_CAP = Int.MAX_VALUE
 private const val WAIT_SECONDS = 30L
 
 /** An operator invited as the break-glass would, with the token of the link `worker` would mail. Not a data class: it holds a token. */
@@ -164,12 +167,30 @@ class OpsEnvironment {
         clock.offset = Duration.between(Instant.now(), instant)
     }
 
+    /** An approver unless [approver] says otherwise, so the operators of a test approve what the others submit. */
     fun invite(
         email: String,
         displayName: String = email,
+        approver: Boolean = true,
     ): InvitedOperator {
         val id = changes.breakGlassAdd(displayName, email, Actor.Operator("test"), NO_QUORUM)
+        if (approver) grantApprover(id)
         return InvitedOperator(id, checkNotNull(operators.issueEnrolment(id)).token)
+    }
+
+    fun grantApprover(operator: UUID) = changes.breakGlassGrantApprover(operator, Actor.Operator("test"), NO_QUORUM, NO_CAP)
+
+    /** Removed as an operator change would leave it: no longer an approver, and every session ends at its next request. */
+    fun removeDirectly(operator: UUID) {
+        sql.update(
+            "UPDATE platform.operators SET status = 'REMOVED', approver = false, approver_since = NULL, version = version + 1 WHERE id = ?",
+            operator,
+        )
+    }
+
+    /** Takes the flag as a removal or a revocation would. */
+    fun revokeApprover(operator: UUID) {
+        sql.update("UPDATE platform.operators SET approver = false, approver_since = NULL, version = version + 1 WHERE id = ?", operator)
     }
 
     /** Another link of the same invitation, as a second delivery of the mail would bring. */
@@ -177,22 +198,26 @@ class OpsEnvironment {
 
     fun reenrol(operator: UUID) = changes.breakGlassReenrol(operator, Actor.Operator("test"), NO_QUORUM)
 
-    /** A browser of an operator who enrolled a passkey and logged in with it. */
+    /** A browser of an operator who enrolled a passkey and logged in with it, an approver unless [approver] says otherwise. */
     fun signedIn(
         port: String?,
         email: String = "${UUID.randomUUID()}@platform.example",
         displayName: String = email,
+        approver: Boolean = true,
     ): OpsClient {
         val client = OpsClient(port)
-        val operator = invite(email, displayName)
+        val operator = invite(email, displayName, approver)
         check(client.enrol(operator.token).status == 204) { "Enrolling $email failed" }
         check(client.login().status == 200) { "Logging in $email failed" }
         return client
     }
 
     /** A session of an active operator, as a browser would hand it to the bus, for a test that dispatches without one. */
-    fun operatorSession(email: String = "${UUID.randomUUID()}@platform.example"): Principal {
-        val id = invite(email).id
+    fun operatorSession(
+        email: String = "${UUID.randomUUID()}@platform.example",
+        approver: Boolean = true,
+    ): Principal {
+        val id = invite(email, approver = approver).id
         sql.update("UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL WHERE id = ?", id)
         return Principal(Actor.Operator(id.toString()), OperatorSecurityConfig.OPERATOR, clock.instant())
     }

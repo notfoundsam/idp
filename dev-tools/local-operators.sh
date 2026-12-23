@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gives the local `ops` two operators to try it with, one who submits a request and one who approves it. Each address, the two below
-# or the ones given, becomes an invited operator through the `local-operators` command of `worker`, which also puts an operator back to
+# or the ones given, becomes an invited approver through the `local-operators` command of `worker`, which also puts an operator back to
 # invited without passkeys, and `worker` mails each an enrolment link. The e2e tests use other addresses, so they leave these alone.
 set -euo pipefail
 

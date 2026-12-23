@@ -243,6 +243,7 @@ module "app" {
   ops_certificate_arn         = module.edge.alb_certificate_arn
   ops_client_cidrs            = var.ops_client_cidrs
   ops_required_approvals      = var.ops_required_approvals
+  ops_max_approvers           = var.ops_max_approvers
   ops_operator_email_domains  = var.ops_operator_email_domains
   ops_working_hours           = var.ops_working_hours
   desired_counts              = var.desired_counts

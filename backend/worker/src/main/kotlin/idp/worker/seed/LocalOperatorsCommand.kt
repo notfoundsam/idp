@@ -26,11 +26,14 @@ private const val REMOVED = "REMOVED"
 /** So many approvals that the break-glass always finds too few operators to give them. */
 private const val NO_QUORUM = Int.MAX_VALUE - 1
 
+/** No cap, so every local operator approves, however many a machine piled up. */
+private const val NO_CAP = Int.MAX_VALUE
+
 /**
- * The operators of local scripts and e2e. Each address becomes an invited operator, new or put back to invited with its passkeys, links
+ * The operators of local scripts and e2e. Each address becomes an invited approver, new or put back to invited with its passkeys, links
  * and sessions gone, and `worker` mails it a link that lands in Mailpit. Repeatable, so every run enrols fresh virtual authenticators.
- * It goes through the break-glass as `local-seed` with no quorum to stop it, on the provisioner connection, since `worker_runtime` writes
- * no operator. The display name is the address, which is unique already. No deployed profile has this.
+ * It goes through the break-glass as `local-seed` with no quorum or cap to stop it, on the provisioner connection, since `worker_runtime`
+ * writes no operator. The display name is the address, which is unique already. No deployed profile has this.
  */
 class LocalOperatorsCommand(
     private val operators: OperatorsService,
@@ -56,9 +59,15 @@ class LocalOperatorsCommand(
 
     private fun invite(email: String): UUID {
         val held = operators.operators().find { it.status != REMOVED && it.email.equals(email, ignoreCase = true) }
-        if (held == null) return changes.breakGlassAdd(email, email, LOCAL_AUTHOR, NO_QUORUM)
-        changes.breakGlassReenrol(held.id, LOCAL_AUTHOR, NO_QUORUM)
-        return held.id
+        val id =
+            if (held == null) {
+                changes.breakGlassAdd(email, email, LOCAL_AUTHOR, NO_QUORUM)
+            } else {
+                changes.breakGlassReenrol(held.id, LOCAL_AUTHOR, NO_QUORUM)
+                held.id
+            }
+        if (held?.approver != true) changes.breakGlassGrantApprover(id, LOCAL_AUTHOR, NO_QUORUM, NO_CAP)
+        return id
     }
 }
 

@@ -3,6 +3,7 @@ package idp.ops.cli
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.OutsideWorkingHours
 import idp.audience.operator.application.command.BreakGlassAddOperator
+import idp.audience.operator.application.command.BreakGlassGrantApprover
 import idp.audience.operator.application.command.BreakGlassReenrolOperator
 import idp.audience.operator.application.command.CancelOffboarding
 import idp.audience.operator.application.command.CancelRequest
@@ -18,6 +19,7 @@ import idp.audience.operator.application.query.ListOperators
 import idp.audience.operator.application.query.ListRequests
 import idp.audience.operator.application.query.RequestResponse
 import idp.audience.operator.application.query.RequestedEntitlements
+import idp.operators.application.ApproverCapReached
 import idp.operators.application.BreakGlassNotNeeded
 import idp.ops.OpsApplication
 import idp.sharedkernel.audit.Actor
@@ -95,8 +97,8 @@ private val ENTITLEMENT_OPTIONS = "[$OPTION$GRANT ${choices(Feature.entries)}]..
 /**
  * IAM admits whoever starts this container, so it works while the IdP is down.
  * It takes the same way through the bus as the API: Security decides, and handlers audit under the actor proved by IAM.
- * It submits tenant requests and never approves them. It never submits an operator change: it adds or re-enrols an operator only by
- * the break-glass, while too few operators can log in to approve one.
+ * It submits tenant requests and never approves them. It never submits an operator change: it adds or re-enrols an operator or makes
+ * one an approver only by the break-glass, while too few operators or approvers can log in to approve one.
  */
 class OpsCli(
     private val commands: CommandBus,
@@ -187,7 +189,8 @@ class OpsCli(
                 Operation("", 0..0) {
                     queries.ask(ListOperators()).joinToString("\n") {
                         "id=${it.id} name=${it.displayName} email=${it.email} status=${it.status} invitedUntil=${it.invitedUntil} " +
-                            "addedVia=${it.addedVia} createdAt=${it.createdAt}"
+                            "addedVia=${it.addedVia} createdAt=${it.createdAt} approver=${it.approver} " +
+                            "approverSince=${it.approverSince}"
                     }
                 },
             "break-glass-add" to
@@ -200,6 +203,12 @@ class OpsCli(
                     val id = arguments.positional.single()
                     commands.dispatch(BreakGlassReenrolOperator(idOf(id)))
                     "operator $id invited again"
+                },
+            "break-glass-grant-approver" to
+                Operation("<operator-id>") { arguments ->
+                    val id = arguments.positional.single()
+                    commands.dispatch(BreakGlassGrantApprover(idOf(id)))
+                    "operator $id is an approver"
                 },
         )
 
@@ -216,7 +225,9 @@ class OpsCli(
         } catch (failure: RuntimeException) {
             if (!failure.isRefusal()) throw failure
             err.println("refused: ${failure.javaClass.simpleName}")
-            if (failure is BreakGlassNotNeeded || failure is OutsideWorkingHours) err.println(failure.message)
+            if (failure is BreakGlassNotNeeded || failure is ApproverCapReached || failure is OutsideWorkingHours) {
+                err.println(failure.message)
+            }
             REFUSED
         }
     }

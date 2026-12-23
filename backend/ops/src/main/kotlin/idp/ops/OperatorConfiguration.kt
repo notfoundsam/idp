@@ -9,6 +9,7 @@ import idp.audience.operator.application.command.BeginOperatorEnrolmentHandler
 import idp.audience.operator.application.command.BeginOperatorLoginHandler
 import idp.audience.operator.application.command.BeginPasskeyAdditionHandler
 import idp.audience.operator.application.command.BreakGlassAddOperatorHandler
+import idp.audience.operator.application.command.BreakGlassGrantApproverHandler
 import idp.audience.operator.application.command.BreakGlassReenrolOperatorHandler
 import idp.audience.operator.application.command.CancelOffboardingHandler
 import idp.audience.operator.application.command.CancelOperatorChangeHandler
@@ -66,9 +67,18 @@ import java.time.Duration
 @Configuration(proxyBeanMethods = false)
 class OperatorConfiguration(
     @Value("\${idp.ops.required-approvals}") count: Int,
+    @Value("\${idp.ops.max-approvers}") max: Int,
 ) {
     /** Below one a request would apply without any approval but its author's submission. */
     private val requiredApprovals = count.also { require(it >= 1) { "idp.ops.required-approvals must be at least 1, not $it" } }
+
+    /** One more than the approvals, so a change can still find its approvals while its target is an approver. */
+    private val maxApprovers =
+        max.also {
+            require(it >= requiredApprovals + 1) {
+                "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1, ${requiredApprovals + 1}, not $it"
+            }
+        }
 
     /** The credentials allow `Encrypt` alone, so `FieldCipher` here can store a contact and never read one. */
     @Bean
@@ -278,6 +288,10 @@ class OperatorConfiguration(
 
     @Bean
     fun breakGlassReenrolOperatorHandler(changes: OperatorChangesService) = BreakGlassReenrolOperatorHandler(changes, requiredApprovals)
+
+    @Bean
+    fun breakGlassGrantApproverHandler(changes: OperatorChangesService) =
+        BreakGlassGrantApproverHandler(changes, requiredApprovals, maxApprovers)
 
     @Bean
     fun listPasskeysHandler(operators: OperatorsService) = ListPasskeysHandler(operators)

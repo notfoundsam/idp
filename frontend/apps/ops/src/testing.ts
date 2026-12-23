@@ -140,6 +140,8 @@ export function operatorOf(overrides: Partial<OpsOperator> = {}): OpsOperator {
     invitedUntil: null,
     addedVia: 'BREAK_GLASS',
     createdAt: '2026-12-01T08:00:00Z',
+    approver: true,
+    approverSince: '2026-12-01T08:00:00Z',
     ...overrides,
   }
 }

@@ -1,6 +1,7 @@
 package idp.audience.operator.web
 
 import idp.audience.operator.application.OutsideWorkingHours
+import idp.operators.application.ApproverRequired
 import idp.operators.application.OperatorEmailDomainRefused
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
@@ -16,6 +17,10 @@ class OperatorFailureAdvice {
     @ExceptionHandler
     fun emailDomain(failure: OperatorEmailDomainRefused): ResponseEntity<Map<String, String>> =
         ResponseEntity.unprocessableEntity().body(mapOf("error" to "operator_email_domain"))
+
+    @ExceptionHandler
+    fun approverRequired(failure: ApproverRequired): ResponseEntity<Map<String, String>> =
+        ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf("error" to "approver_required"))
 
     @ExceptionHandler
     fun outsideWorkingHours(failure: OutsideWorkingHours): ResponseEntity<Map<String, String>> =

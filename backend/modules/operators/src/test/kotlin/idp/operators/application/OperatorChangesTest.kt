@@ -58,7 +58,11 @@ private class HookedAudit : AuditLog {
         onChange()
     }
 
-    override fun recordDenial(record: AuditRecord) = Unit
+    val denials = CopyOnWriteArrayList<AuditRecord>()
+
+    override fun recordDenial(record: AuditRecord) {
+        denials += record
+    }
 }
 
 private val UUID.actor get() = Actor.Operator(toString())
@@ -83,12 +87,22 @@ private class Board {
         return operator.id
     }
 
-    /** An operator with one passkey, as enrolment leaves it. */
-    fun active(name: String): UUID =
+    /** An operator with one passkey, as enrolment leaves it, and an [approver] since it was invited unless told otherwise. */
+    fun active(
+        name: String,
+        approver: Boolean = true,
+    ): UUID =
         invited(name).also { id ->
             sql.update("UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL WHERE id = ?", id)
+            if (approver) makeApprover(id)
             addPasskey(id)
         }
+
+    fun makeApprover(id: UUID) {
+        sql.update("UPDATE platform.operators SET approver = true, approver_since = sessions_valid_after WHERE id = ?", id)
+    }
+
+    fun approverSince(id: UUID): Instant? = timestamp("approver_since", id)
 
     fun addPasskey(operator: UUID): UUID =
         UUID.randomUUID().also { id ->
@@ -107,7 +121,10 @@ private class Board {
     fun approvers(vararg names: String): List<UUID> = names.map(::active)
 
     fun removeDirectly(id: UUID) {
-        sql.update("UPDATE platform.operators SET status = 'REMOVED', invited_until = NULL WHERE id = ?", id)
+        sql.update(
+            "UPDATE platform.operators SET status = 'REMOVED', invited_until = NULL, approver = false, approver_since = NULL WHERE id = ?",
+            id,
+        )
     }
 
     fun status(id: UUID): String = sql.queryForObject("SELECT status FROM platform.operators WHERE id = ?", String::class.java, id)!!
@@ -473,6 +490,7 @@ class OperatorChangesTest :
                     changes.approveChange(id, approver.actor, requiredApprovals = 1, IP)
 
                     status(target) shouldBe "INVITED"
+                    approverSince(target).shouldNotBeNull()
                     passkeys(target) shouldBe 0
                     ops.sessionValid(target, before) shouldBe false
                     val now = timestamp("sessions_valid_after", target).shouldNotBeNull()
@@ -526,6 +544,8 @@ class OperatorChangesTest :
                     changes.approveChange(changes.submitRemove(invitedTarget, author.actor), approver.actor, requiredApprovals = 1, IP)
 
                     status(target) shouldBe "REMOVED"
+                    approverSince(target).shouldBeNull()
+                    ops.operators().single { it.id == target }.approver shouldBe false
                     passkeys(target) shouldBe 0
                     ops.sessionValid(target, before) shouldBe false
                     timestamp("sessions_valid_after", target).shouldNotBeNull().isAfter(before) shouldBe true
@@ -693,6 +713,62 @@ class OperatorChangesTest :
 
                     changes.change(id).shouldNotBeNull().status shouldBe "PENDING"
                     records("operator_change.approved").last().details["approvals"] shouldBe "1"
+                }
+            }
+
+            test("is refused to an active operator who is not an approver, and stores nothing") {
+                Board().run {
+                    val author = active("ada")
+                    val other = active("bob", approver = false)
+                    val id = changes.submitRemove(active("carol"), author.actor)
+
+                    shouldThrow<ApproverRequired> { changes.approveChange(id, other.actor, requiredApprovals = 1, IP) }
+
+                    changes.change(id).shouldNotBeNull().run {
+                        status shouldBe "PENDING"
+                        approvals.shouldBeEmpty()
+                    }
+                    records("operator_change.approved").shouldBeEmpty()
+                    audit.denials shouldContainExactly
+                        listOf(AuditRecord(other.actor, "access.approver_required", AuditTarget.operatorChange(id), IP))
+                }
+            }
+
+            test("an approval stops counting once its operator is no longer an approver") {
+                Board().run {
+                    val (author, first, second) = approvers("ada", "bob", "carol")
+                    val target = active("dave")
+                    val id = changes.submitRemove(target, author.actor)
+                    changes.approveChange(id, first.actor, requiredApprovals = 2)
+                    sql.update("UPDATE platform.operators SET approver = false, approver_since = NULL WHERE id = ?", first)
+
+                    changes.approveChange(id, second.actor, requiredApprovals = 2)
+
+                    changes.change(id).shouldNotBeNull().status shouldBe "PENDING"
+                    records("operator_change.approved").last().details["approvals"] shouldBe "1"
+                    shouldThrow<ApproverRequired> { changes.approveChange(id, first.actor, requiredApprovals = 2) }
+                    status(target) shouldBe "ACTIVE"
+                }
+            }
+
+            test("an approval made before its operator became an approver again stays void, and that operator approves anew") {
+                Board().run {
+                    val (author, first, second) = approvers("ada", "bob", "carol")
+                    val id = changes.submitRemove(active("dave"), author.actor)
+                    changes.approveChange(id, first.actor, requiredApprovals = 2)
+                    clock.offset = Duration.ofMinutes(1)
+                    sql.update("UPDATE platform.operators SET approver_since = ? WHERE id = ?", Timestamp.from(clock.instant()), first)
+                    clock.offset = Duration.ofMinutes(2)
+
+                    changes.approveChange(id, second.actor, requiredApprovals = 2)
+
+                    changes.change(id).shouldNotBeNull().status shouldBe "PENDING"
+                    records("operator_change.approved").last().details["approvals"] shouldBe "1"
+                    changes.approveChange(id, first.actor, requiredApprovals = 2)
+                    changes.change(id).shouldNotBeNull().run {
+                        status shouldBe "APPROVED"
+                        approvals.map { it.operatorId } shouldContainExactly listOf(second, first)
+                    }
                 }
             }
 
@@ -1076,6 +1152,151 @@ class OperatorChangesTest :
                     shouldThrow<ForbiddenOperatorChange> { changes.breakGlassReenrol(removed, CLI, requiredApprovals = 1) }
                     shouldThrow<OperatorNotFound> { changes.breakGlassReenrol(UUID.randomUUID(), CLI, requiredApprovals = 1) }
                     records("operator.break_glass_reenrolled").shouldBeEmpty()
+                }
+            }
+        }
+
+        context("break-glass approver") {
+            test("makes an active or invited operator an approver from now on and records it") {
+                Board().run {
+                    val active = active("ada", approver = false)
+                    val invited = invited("bob")
+                    clock.offset = Duration.ofMinutes(1)
+
+                    changes.breakGlassGrantApprover(active, CLI, requiredApprovals = 1, maxApprovers = 5, IP)
+                    changes.breakGlassGrantApprover(invited, CLI, requiredApprovals = 1, maxApprovers = 5)
+
+                    approverSince(active).shouldNotBeNull().isAfter(timestamp("sessions_valid_after", active)) shouldBe true
+                    ops.operators().filter { it.approver }.map { it.id } shouldContainExactly listOf(active, invited)
+                    ops.countsApproval("$active", clock.instant().plusSeconds(1)) shouldBe true
+                    ops.countsApproval("$active", clock.instant().minusSeconds(30)) shouldBe false
+                    status(invited) shouldBe "INVITED"
+                    records("operator.break_glass_approver_granted") shouldContainExactly
+                        listOf(
+                            AuditRecord(CLI, "operator.break_glass_approver_granted", AuditTarget.operator(active), IP),
+                            AuditRecord(CLI, "operator.break_glass_approver_granted", AuditTarget.operator(invited), null),
+                        )
+                    events().shouldBeEmpty()
+                }
+            }
+
+            test("is allowed while fewer than N+1 approvers are active or invited, then points to an operator change") {
+                Board().run {
+                    approvers("ada", "bob")
+                    val carol = active("carol", approver = false)
+                    val dave = active("dave", approver = false)
+
+                    changes.breakGlassGrantApprover(carol, CLI, requiredApprovals = 2, maxApprovers = 5)
+
+                    shouldThrow<BreakGlassNotNeeded> {
+                        changes.breakGlassGrantApprover(dave, CLI, requiredApprovals = 2, maxApprovers = 5)
+                    }.message shouldBe
+                        "3 approvers can already log in or enrol, enough for 2 approvals: submit an operator change in ops instead"
+                    changes.breakGlassGrantApprover(dave, CLI, requiredApprovals = 3, maxApprovers = 5)
+                    records("operator.break_glass_approver_granted") shouldHaveSize 2
+                }
+            }
+
+            test("counts neither an approver whose invitation expired nor an operator who is no approver") {
+                Board().run {
+                    val expired = invited("ada", invitedFor = Duration.ofMinutes(1)).also(::makeApprover)
+                    active("bob", approver = false)
+                    active("carol", approver = false)
+                    val target = active("dave", approver = false)
+                    clock.offset = Duration.ofMinutes(2)
+
+                    changes.breakGlassGrantApprover(target, CLI, requiredApprovals = 1, maxApprovers = 5)
+
+                    approverSince(target).shouldNotBeNull()
+                    approverSince(expired).shouldNotBeNull()
+                }
+            }
+
+            test("never goes past the cap, which counts an approver whose invitation expired") {
+                Board().run {
+                    val expired = invited("ada", invitedFor = Duration.ofMinutes(1)).also(::makeApprover)
+                    val bob = active("bob")
+                    val target = active("carol", approver = false)
+                    clock.offset = Duration.ofMinutes(2)
+
+                    shouldThrow<ApproverCapReached> {
+                        changes.breakGlassGrantApprover(target, CLI, requiredApprovals = 2, maxApprovers = 2)
+                    }.message shouldBe "2 operators are approvers already, as many as idp.ops.max-approvers allows"
+
+                    approverSince(target).shouldBeNull()
+                    records("operator.break_glass_approver_granted").shouldBeEmpty()
+                    removeDirectly(expired)
+                    changes.breakGlassGrantApprover(target, CLI, requiredApprovals = 2, maxApprovers = 2)
+                    approverSince(target).shouldNotBeNull()
+                    approverSince(bob).shouldNotBeNull()
+                }
+            }
+
+            test("is refused for an approver, a removed or an unknown operator, and checks the number of approvals") {
+                Board().run {
+                    val approver = active("ada")
+                    val removed = invited("bob").also(::removeDirectly)
+                    val target = active("carol", approver = false)
+
+                    shouldThrow<ForbiddenOperatorChange> {
+                        changes.breakGlassGrantApprover(approver, CLI, requiredApprovals = 5, maxApprovers = 10)
+                    }.message shouldBe "Operator $approver is an approver already"
+                    shouldThrow<ForbiddenOperatorChange> {
+                        changes.breakGlassGrantApprover(removed, CLI, requiredApprovals = 5, maxApprovers = 10)
+                    }
+                    shouldThrow<OperatorNotFound> {
+                        changes.breakGlassGrantApprover(UUID.randomUUID(), CLI, requiredApprovals = 5, maxApprovers = 10)
+                    }
+                    shouldThrow<IllegalArgumentException> {
+                        changes.breakGlassGrantApprover(target, CLI, requiredApprovals = 0, maxApprovers = 10)
+                    }
+                    records("operator.break_glass_approver_granted").shouldBeEmpty()
+                }
+            }
+
+            test("holds the target's row before the advisory lock, so it waits for an approval the target's row is shared by") {
+                Board().run {
+                    val target = active("ada", approver = false)
+
+                    database.owner().connection.use { held ->
+                        held.autoCommit = false
+                        held.prepareStatement("SELECT id FROM platform.operators WHERE id = ? FOR SHARE").use {
+                            it.setObject(1, target)
+                            it.executeQuery().close()
+                        }
+                        val grant =
+                            CompletableFuture.runAsync {
+                                changes.breakGlassGrantApprover(target, CLI, requiredApprovals = 1, maxApprovers = 5)
+                            }
+                        val waited = sql.awaitLockWaits { grant.isDone }
+                        val lockFree =
+                            sql.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean::class.java, BREAK_GLASS_LOCK)!!
+                        held.commit()
+                        grant.get(WAIT_SECONDS, TimeUnit.SECONDS)
+
+                        waited shouldBe true
+                        lockFree shouldBe true
+                    }
+                    approverSince(target).shouldNotBeNull()
+                }
+            }
+
+            test("two concurrent runs at the boundary: one passes") {
+                Board().run {
+                    active("ada")
+                    val bob = active("bob", approver = false)
+                    val carol = active("carol", approver = false)
+                    holdUntilBothRecorded()
+
+                    val outcomes =
+                        race(
+                            { changes.breakGlassGrantApprover(bob, CLI, requiredApprovals = 1, maxApprovers = 5) },
+                            { changes.breakGlassGrantApprover(carol, CLI, requiredApprovals = 1, maxApprovers = 5) },
+                        )
+
+                    outcomes.count { it.isSuccess } shouldBe 1
+                    outcomes.mapNotNull { it.exceptionOrNull() }.single().shouldBeInstanceOf<BreakGlassNotNeeded>()
+                    records("operator.break_glass_approver_granted") shouldHaveSize 1
                 }
             }
         }

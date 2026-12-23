@@ -1,8 +1,8 @@
 package idp.audience.operator.application.command
 
 import idp.audience.operator.application.WorkingHours
-import idp.audience.operator.application.query.directory
 import idp.operators.application.OperatorsService
+import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
@@ -17,8 +17,9 @@ data class ApproveRequest(
 }
 
 /**
- * [requiredApprovals] is the setting of now, so lowering it lets the next approval apply a request that waits. An approval counts as
- * for an operator change: one made before its operator was re-enrolled or removed or removed a passkey stays void.
+ * [requiredApprovals] is the setting of now, so lowering it lets the next approval apply a request that waits. Only an active approver
+ * approves, and an approval counts as for an operator change: one made before its operator was re-enrolled or removed, removed a
+ * passkey or lost the approver flag stays void.
  */
 class ApproveRequestHandler(
     private val tenancy: TenancyService,
@@ -32,6 +33,7 @@ class ApproveRequestHandler(
     override fun handle(message: ApproveRequest) {
         ensureWorkingHours(hours, clock)
         operators.holdCallerSession()
-        tenancy.approveRequest(message.id, operator(), requiredApprovals, operatorIp(), operators.directory()::counts)
+        operators.ensureApprover(operatorId(), AuditTarget.tenantRequest(message.id, tenantId = null), operatorIp())
+        tenancy.approveRequest(message.id, operator(), requiredApprovals, operatorIp(), operators::countsApproval)
     }
 }

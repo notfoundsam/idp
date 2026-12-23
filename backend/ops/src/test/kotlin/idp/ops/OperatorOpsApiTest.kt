@@ -305,6 +305,26 @@ class OperatorOpsApiTest :
                 waiting.get("invitedUntil").isNull shouldBe false
                 environment.audit().shouldBeEmpty()
             }
+
+            test("says who is an approver and since when") {
+                val client = signedIn()
+                val bystander = environment.invite("bystander-${UUID.randomUUID()}@$OPERATOR_DOMAIN", approver = false)
+                val since =
+                    sql.queryForObject(
+                        "SELECT approver_since FROM platform.operators WHERE id = ?",
+                        Timestamp::class.java,
+                        client.operator,
+                    )
+
+                operatorJson(client, client.operator).run {
+                    get("approver").asBoolean() shouldBe true
+                    Instant.parse(get("approverSince").asString()) shouldBe since!!.toInstant()
+                }
+                operatorJson(client, bystander.id).run {
+                    get("approver").asBoolean() shouldBe false
+                    get("approverSince").isNull shouldBe true
+                }
+            }
         }
 
         context("operator changes") {
@@ -426,6 +446,27 @@ class OperatorOpsApiTest :
                 actions() shouldContainExactly listOf("operator_change.submitted")
             }
 
+            test("an operator who is no approver submits and rejects, but its approval answers 403 and is recorded") {
+                val author = signedIn()
+                val bystander = environment.signedIn(port, approver = false)
+                val id = idOf(target(author, "REMOVE", signedIn().operator))
+                forget()
+
+                val refused = bystander.post("$CHANGES/$id/approve")
+
+                refused.status shouldBe 403
+                refused.json().get("error").asString() shouldBe "approver_required"
+                changeJson(author, id).run {
+                    get("status").asString() shouldBe "PENDING"
+                    get("approvals").isEmpty shouldBe true
+                }
+                environment.audit().map { it["action"] to it["actor"] } shouldContainExactly
+                    listOf("access.approver_required" to bystander.operator.toString())
+                environment.audit().single()["details"].toString() shouldContain "\"target\": \"operator_change:$id\""
+                idOf(add(bystander)).also { bystander.post("$CHANGES/$it/cancel").status shouldBe 204 }
+                bystander.post("$CHANGES/$id/reject", """{"reason":"not needed"}""").status shouldBe 204
+            }
+
             test("only the author cancels, and a decided change refuses every decision") {
                 val author = signedIn()
                 val other = signedIn()
@@ -476,7 +517,7 @@ class OperatorOpsApiTest :
             test("a change that lacks the fields of its kind or names nobody is refused") {
                 val author = signedIn()
                 val removed = signedIn()
-                sql.update("UPDATE platform.operators SET status = 'REMOVED' WHERE id = ?", removed.operator)
+                environment.removeDirectly(removed.operator)
                 forget()
 
                 author.post(CHANGES, """{"kind":"ADD","displayName":"No Address"}""").status shouldBe 422

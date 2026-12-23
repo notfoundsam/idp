@@ -6,6 +6,7 @@ import idp.audience.operator.application.command.ApproveOperatorChange
 import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BeginPasskeyAddition
 import idp.audience.operator.application.command.BreakGlassAddOperator
+import idp.audience.operator.application.command.BreakGlassGrantApprover
 import idp.audience.operator.application.command.BreakGlassReenrolOperator
 import idp.audience.operator.application.command.CancelOperatorChange
 import idp.audience.operator.application.command.OperatorChangeKind
@@ -72,6 +73,7 @@ private val operatorGrants =
         Grant(RejectOperatorChange::class, "operators.approve", operator = true, cli = false),
         Grant(BreakGlassAddOperator::class, "operators.break_glass", operator = false, cli = true),
         Grant(BreakGlassReenrolOperator::class, "operators.break_glass", operator = false, cli = true),
+        Grant(BreakGlassGrantApprover::class, "operators.break_glass", operator = false, cli = true),
         Grant(ListPasskeys::class, "operators.own_passkeys", operator = true, cli = false),
         Grant(BeginPasskeyAddition::class, "operators.own_passkeys", operator = true, cli = false),
         Grant(AddPasskey::class, "operators.own_passkeys", operator = true, cli = false),
@@ -214,8 +216,11 @@ class OpsBusTest :
             shouldThrow<AccessDeniedException> {
                 SecurityContext.with(operator) { bus.dispatch(BreakGlassReenrolOperator(UUID.randomUUID())) }
             }
+            shouldThrow<AccessDeniedException> {
+                SecurityContext.with(operator) { bus.dispatch(BreakGlassGrantApprover(UUID.randomUUID())) }
+            }
 
-            sql.queryForList("SELECT action FROM platform.operator_audit", String::class.java) shouldBe List(2) { "access.denied" }
+            sql.queryForList("SELECT action FROM platform.operator_audit", String::class.java) shouldBe List(3) { "access.denied" }
             val mallory = "SELECT count(*) FROM platform.operators WHERE email = 'mallory@platform.example'"
             sql.queryForObject(mallory, Int::class.java) shouldBe 0
         }

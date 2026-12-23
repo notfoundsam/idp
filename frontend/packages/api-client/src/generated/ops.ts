@@ -239,7 +239,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a waiting operator change
-         * @description Each operator but the author and the target approves once, as for a tenant request. The approval that reaches the number the `ops` setting asks for now applies the change at once. Of two operators approving at the same moment one gets 409 and tries again.
+         * @description Each approver but the author and the target approves once, as for a tenant request. An approval counts while its operator is an active approver who approved after becoming one. The approval that reaches the number the `ops` setting asks for now applies the change at once. Of two operators approving at the same moment one gets 409 and tries again.
          */
         post: operations["approveOperatorChange"];
         delete?: never;
@@ -402,7 +402,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a waiting request of another operator
-         * @description Each operator but the author approves once, and an approval cannot be taken back. The approval that reaches the number the `ops` setting asks for now applies the request at once. Of two operators approving at the same moment one gets 409 and tries again.
+         * @description Each approver but the author approves once, and an approval cannot be taken back. An approval counts while its operator is an active approver who approved after becoming one. The approval that reaches the number the `ops` setting asks for now applies the request at once. Of two operators approving at the same moment one gets 409 and tries again.
          */
         post: operations["approveRequest"];
         delete?: never;
@@ -616,6 +616,10 @@ export interface components {
             /** Format: date-time */
             nextOpening: string;
         };
+        ApproverRequiredError: {
+            /** @enum {string} */
+            error: "approver_required";
+        };
         OperatorChangeError: {
             /** @enum {string} */
             error: "operator_email_domain";
@@ -663,6 +667,13 @@ export interface components {
             addedVia: "BREAK_GLASS" | "REQUEST";
             /** Format: date-time */
             createdAt: string;
+            /** @description Whether the operator approves tenant requests and operator changes. A re-enrolment keeps it, a removal takes it */
+            approver: boolean;
+            /**
+             * Format: date-time
+             * @description Since when the operator is an approver. Only an approval made after it counts
+             */
+            approverSince: string | null;
         };
         /**
          * @description Only an active operator logs in; an invited one enrols first
@@ -898,6 +909,15 @@ export interface components {
                 [name: string]: unknown;
             };
             content?: never;
+        };
+        /** @description As `Forbidden`, with no body; or the operator is no approver, with `approver_required` in the body: any operator submits, rejects and cancels, but only an approver approves */
+        ApproverRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApproverRequiredError"];
+            };
         };
         /** @description No such tenant or request */
         NotFound: {
@@ -1402,7 +1422,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ApproverRequired"];
             /** @description No such change */
             404: {
                 headers: {
@@ -1646,7 +1666,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ApproverRequired"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["RequestConflict"];
             422: components["responses"]["RuleViolated"];

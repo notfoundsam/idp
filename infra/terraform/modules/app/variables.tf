@@ -255,13 +255,24 @@ variable "ops_client_cidrs" {
 }
 
 variable "ops_required_approvals" {
-  description = "Distinct operators who approve a tenant request or an operator change before ops applies it, and below which plus one the break-glass of the CLI acts, OPS_REQUIRED_APPROVALS of ops and the CLI."
+  description = "Distinct approvers who approve a tenant request or an operator change before it applies, and below which plus one the break-glass of the CLI acts, OPS_REQUIRED_APPROVALS of ops, the CLI and worker."
   type        = number
   default     = 1
 
   validation {
     condition     = var.ops_required_approvals >= 1 && floor(var.ops_required_approvals) == var.ops_required_approvals
     error_message = "A whole number of operators, at least 1."
+  }
+}
+
+variable "ops_max_approvers" {
+  description = "The most operators who are approvers at once, invited ones included, OPS_MAX_APPROVERS of ops, the CLI and worker. At least ops_required_approvals + 1, so a change of an approver still finds its approvals."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = floor(var.ops_max_approvers) == var.ops_max_approvers && var.ops_max_approvers >= var.ops_required_approvals + 1
+    error_message = "A whole number of operators, at least ops_required_approvals + 1."
   }
 }
 

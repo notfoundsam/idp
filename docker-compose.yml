@@ -295,6 +295,8 @@ services:
       TENANTS_BASE_DOMAIN: ${IDP_DOMAIN:-idp.test}
       OPS_ENVIRONMENT_LABEL: local
       OPS_OPERATOR_EMAIL_DOMAINS: ops.test
+      # Room for every operator that local-operators makes an approver: the local scripts, e2e and the dev-tools README.
+      OPS_MAX_APPROVERS: "10"
       # Open all day, every day, so a local change never waits for an hour of the day.
       OPS_WORKING_HOURS_ZONE: UTC
       OPS_WORKING_HOURS_START: "00:00"
