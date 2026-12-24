@@ -44,7 +44,7 @@ SAML endpoints (`SsoEndpoint`, `ResumeEndpoint`, `MetadataEndpoint`) skip the bu
 
 ## Background work in `worker`
 
-1. **Publish:** a service writes an event to `platform.outbox` through `OutboxPublisher`, in the same transaction as the change. Events carry IDs only, except the alerts of `ops`, which carry display names and a tenant's host, never an address. An event may wait until its `availableAt`, as the offboarding grace and the scheduled changes of `ops` do.
+1. **Publish:** a service writes an event to `platform.outbox` through `OutboxPublisher`, in the same transaction as the change. Events carry IDs only, except the alerts of `ops`, which carry display names and a tenant's host, never an address, and `login.pressure`, which carries the exhausted budget, its steps and the time. An event may wait until its `availableAt`, as the offboarding grace and the scheduled changes of `ops` do.
 2. **Dispatch:** `OutboxDispatcher` picks up the event. `IdempotentHandler` runs the handler in a tenant transaction and records the event in that tenant's `processed_events`, so a repeat does nothing.
 3. **Scheduled jobs:** every worker ticks `JobScheduler`, and a row in `scheduled_locks` lets only one of them run each due job. `TenantJobRunner` runs a job for each tenant in turn.
 

@@ -2,6 +2,7 @@ package idp.sharedkernel.bus.decorators
 
 import idp.sharedkernel.bus.Message
 import idp.sharedkernel.tenant.TenantContext
+import idp.sharedkernel.throttle.BudgetRefusals
 import idp.sharedkernel.throttle.RateDecision
 import idp.sharedkernel.throttle.RateLimiter
 import idp.sharedkernel.throttle.TenantUsers
@@ -24,6 +25,7 @@ class ThrottleDecorator(
     private val limiter: RateLimiter,
     private val keys: ThrottleKeys,
     private val users: TenantUsers,
+    private val refusals: BudgetRefusals = BudgetRefusals.NONE,
 ) : BusDecorator {
     private val defaultRules = listOf(ThrottleRule(default))
     private val rules: Map<KClass<out Message<*>>, List<ThrottleRule>> =
@@ -36,7 +38,7 @@ class ThrottleDecorator(
     /**
      * Stops at the first refusal, so a blocked IP cannot spend the bucket of its whole tenant. A refusal goes to the log and not to the
      * audit journal: a row per refusal would turn the flood this stops into writes on Postgres. The device is looked up only for a
-     * budgeted rule, and the users are counted only for the budget of unknown devices.
+     * budgeted rule, and the users are counted only for the budget of unknown devices. A refusal by a budget also goes to [refusals].
      */
     override fun <R> around(
         message: Message<R>,
@@ -50,11 +52,13 @@ class ThrottleDecorator(
             val decision = limiter.acquire(keys.key(scope, rule.dimension), limit)
             if (decision is RateDecision.Rejected) {
                 securityEvents.warn(
-                    "event=throttle.rejected message={} dimension={} tenant={}",
+                    "event=throttle.rejected message={} dimension={} budget={} tenant={}",
                     message.javaClass.name,
                     rule.dimension,
+                    rule.budget?.name?.lowercase() ?: "none",
                     TenantContext.current().tenantId,
                 )
+                if (rule.budget != null) refusals.refused(rule.budget, checkNotNull(rule.steps))
                 val reason = if (rule.budget == ThrottleBudget.UNKNOWN) TooManyRequestsException.NEW_DEVICE_LIMITED else null
                 throw TooManyRequestsException(decision.retryAfter, reason)
             }

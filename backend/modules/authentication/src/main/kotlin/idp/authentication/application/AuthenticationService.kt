@@ -41,12 +41,16 @@ import idp.sharedkernel.crypto.DerivedKey
 import idp.sharedkernel.crypto.FieldContext
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.domain.NotFound
+import idp.sharedkernel.outbox.NewEvent
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.scheduling.TenantCleanup
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserStatus
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
+import idp.sharedkernel.throttle.ThrottleBudget
+import idp.sharedkernel.throttle.ThrottleSteps
 import idp.sharedkernel.throttle.TooManyRequestsException
 import org.jooq.DSLContext
 import java.security.SecureRandom
@@ -166,6 +170,7 @@ class AuthenticationService(
     private val maxOpenFlows: Int = 100_000,
     private val stepLease: Duration = Duration.ofSeconds(30),
     private val maxDevices: Int = 20,
+    private val outbox: OutboxPublisher = OutboxPublisher(clock),
 ) {
     private val policies = TenantPolicies()
     private val flows = Flows()
@@ -612,6 +617,24 @@ class AuthenticationService(
             }
             untrusted
         }
+
+    /**
+     * Records that a login budget of the tenant refused, and publishes it for the mail to its admins. Commits on its own, because the
+     * refused request has no transaction, and the caller has already made sure this runs once an hour for the tenant.
+     */
+    fun reportLoginPressure(
+        budget: ThrottleBudget,
+        steps: ThrottleSteps,
+    ) {
+        val tenantId = TenantContext.current().tenantId
+        val alert = LoginPressureAlert(budget.name.lowercase(), steps.name.lowercase(), clock.instant())
+        val details = mapOf("budget" to alert.budget, "steps" to alert.steps)
+        val record = AuditRecord(Actor.System, AuthenticationEvents.LOGIN_PRESSURE, AuditTarget.tenant(tenantId), details = details)
+        transaction.executeSeparately { dsl ->
+            audit.recordChange(record)
+            outbox.publish(dsl, NewEvent(AuthenticationEvents.LOGIN_AGGREGATE, tenantId, 0, AuthenticationEvents.LOGIN_PRESSURE, alert))
+        }
+    }
 
     private fun keptDevice(
         dsl: DSLContext,

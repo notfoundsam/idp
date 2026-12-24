@@ -31,6 +31,7 @@ import idp.sharedkernel.testing.TestValkey
 import idp.sharedkernel.throttle.adapter.ValkeyRateLimiter
 import idp.sharedkernel.web.ClientIp
 import idp.sharedkernel.web.DeviceContext
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
@@ -75,6 +76,7 @@ private val USER: UUID = UUID.randomUUID()
 private val MEMBER = Role("member")
 private val PRINCIPAL = Principal(Actor.User(USER), MEMBER)
 private val HOUR: Duration = Duration.ofHours(1)
+private val GATE_PERIOD: Duration = Duration.ofMillis(500)
 private const val SMALL_TENANT = 30L
 private const val LARGE_TENANT = 50_000L
 
@@ -111,7 +113,8 @@ private fun decorator(
     default: ThrottleLimit = ThrottleLimit(10, MINUTE),
     secret: ByteArray = SECRET,
     users: TenantUsers = TenantUsers { SMALL_TENANT },
-) = ThrottleDecorator(configs, default, limiter, ThrottleKeys(secret), users)
+    refusals: BudgetRefusals = BudgetRefusals.NONE,
+) = ThrottleDecorator(configs, default, limiter, ThrottleKeys(secret), users, refusals)
 
 /** A device known to the tenant when [known], one with a cookie the tenant does not know otherwise. Counts its lookups. */
 private class Device(
@@ -394,8 +397,69 @@ class ThrottleTest :
                 line shouldContain "event=throttle.rejected"
                 line shouldContain Action::class.java.name
                 line shouldContain "dimension=IP"
+                line shouldContain "budget=none"
                 line shouldContain TENANT.tenantId.toString()
                 line shouldNotContain ADDRESS
+            }
+
+            test("a refusal by a budget reaches the listener with its budget and steps in the tenant's scope, and only one line") {
+                val logger = LoggerFactory.getLogger("idp.security") as Logger
+                val appender = ListAppender<ILoggingEvent>().also { it.start() }
+                val heard = mutableListOf<Triple<ThrottleBudget, ThrottleSteps, UUID>>()
+                val refusals = BudgetRefusals { budget, steps -> heard += Triple(budget, steps, TenantContext.current().tenantId) }
+                val refusing = SpyLimiter(RateDecision.Rejected(Duration.ofSeconds(5)))
+
+                fun refuse(
+                    rules: ThrottleConfig,
+                    device: Device,
+                ) = shouldThrow<TooManyRequestsException> {
+                    request(device = device.context) { decorator(refusing, listOf(rules), refusals = refusals).pass() }
+                }
+
+                logger.addAppender(appender)
+                try {
+                    refuse(config(Action::class to listOf(UNKNOWN_BUDGET)), Device(known = false))
+                    refuse(config(Action::class to listOf(KNOWN_BUDGET)), Device(known = true))
+                } finally {
+                    logger.detachAppender(appender)
+                }
+
+                heard.shouldContainExactly(
+                    Triple(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL, TENANT.tenantId),
+                    Triple(ThrottleBudget.KNOWN, ThrottleSteps.CREDENTIAL, TENANT.tenantId),
+                )
+                appender.list.map { it.formattedMessage }.let { lines ->
+                    lines shouldHaveSize 2
+                    lines[0] shouldContain "event=throttle.rejected"
+                    lines[0] shouldContain "budget=unknown"
+                    lines[1] shouldContain "budget=known"
+                }
+            }
+
+            test("a refusal by an address, a device or a rule without a budget reaches no listener") {
+                var heard = 0
+                val refusals = BudgetRefusals { _, _ -> heard++ }
+                val refusing = SpyLimiter(RateDecision.Rejected(Duration.ofSeconds(5)))
+
+                listOf(PER_DEVICE, ThrottleRule(ThrottleLimit(1, MINUTE), ThrottleDimension.TENANT)).forEach { rule ->
+                    listOf(Device(known = true), Device(known = false)).forEach { device ->
+                        shouldThrow<TooManyRequestsException> {
+                            request(device = device.context) {
+                                decorator(refusing, listOf(config(Action::class to listOf(rule))), refusals = refusals).pass()
+                            }
+                        }
+                    }
+                }
+
+                heard shouldBe 0
+            }
+
+            test("an admitted request reaches no listener") {
+                var heard = 0
+
+                request { decorator(SpyLimiter(), listOf(BUDGETED), refusals = { _, _ -> heard++ }).pass() }
+
+                heard shouldBe 0
             }
 
             test("a known device spends the known budget at today's numbers, and the users are not counted") {
@@ -637,6 +701,57 @@ class ThrottleTest :
                         val elapsed = measureTime { limiter.decide(uniqueKey()) shouldBe RateDecision.Allowed }
 
                         elapsed.toJavaDuration() shouldBeGreaterThan CONNECT.dividedBy(2)
+                    }
+                }
+            }
+
+            test("a gate is claimed once across instances, and again after its period") {
+                limiter(TestValkey.shared.url).use { first ->
+                    limiter(TestValkey.shared.url).use { second ->
+                        val key = uniqueKey()
+
+                        first.claim(key, GATE_PERIOD) shouldBe GateClaim.CLAIMED
+                        second.claim(key, GATE_PERIOD) shouldBe GateClaim.TAKEN
+                        first.claim(key, GATE_PERIOD) shouldBe GateClaim.TAKEN
+                        first.claim(uniqueKey(), GATE_PERIOD) shouldBe GateClaim.CLAIMED
+
+                        eventually(5.seconds) { second.claim(key, GATE_PERIOD) shouldBe GateClaim.CLAIMED }
+                    }
+                }
+            }
+
+            test("an unreachable Valkey claims no gate, counts the failure, and its breaker spares the next gate and limit") {
+                val registry = SimpleMeterRegistry()
+                val port = ServerSocket(0).use { it.localPort }
+
+                limiter("redis://127.0.0.1:$port", registry).use { limiter ->
+                    limiter.claim(uniqueKey(), HOUR) shouldBe GateClaim.UNAVAILABLE
+                    limiter.claim(uniqueKey(), HOUR) shouldBe GateClaim.UNAVAILABLE
+                    limiter.decide(uniqueKey()) shouldBe RateDecision.Allowed
+                }
+
+                registry.counter(MESSAGE_FAILURES).count() shouldBe 1.0
+            }
+
+            test("a hung Valkey claims no gate within a short timeout, and gates return after it recovers") {
+                val registry = SimpleMeterRegistry()
+                val clock = MovableClock()
+
+                TestValkey.start().use { server ->
+                    limiter(server.url, registry, clock, timeout = CONNECT).use { limiter ->
+                        limiter.decide(uniqueKey()) shouldBe RateDecision.Allowed
+
+                        server.pause()
+                        measureTime { limiter.claim(uniqueKey(), HOUR) shouldBe GateClaim.UNAVAILABLE } shouldBeLessThan 3.seconds
+                        registry.counter(MESSAGE_FAILURES).count() shouldBe 1.0
+
+                        server.unpause()
+                        val key = uniqueKey()
+                        limiter.claim(key, HOUR) shouldBe GateClaim.UNAVAILABLE
+                        clock.offset = COOLDOWN.plusSeconds(1)
+
+                        limiter.claim(key, HOUR) shouldBe GateClaim.CLAIMED
+                        limiter.claim(key, HOUR) shouldBe GateClaim.TAKEN
                     }
                 }
             }

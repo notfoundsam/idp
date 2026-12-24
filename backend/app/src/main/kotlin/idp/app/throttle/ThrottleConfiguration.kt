@@ -1,5 +1,6 @@
 package idp.app.throttle
 
+import idp.authentication.application.AuthenticationService
 import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.decorators.ThrottleDecorator
 import idp.sharedkernel.throttle.RateLimiter
@@ -15,6 +16,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.Primary
 import org.springframework.core.env.Environment
 import org.springframework.core.env.Profiles
 import java.time.Duration
@@ -62,19 +64,23 @@ class ThrottleGuard(
 @ConditionalOnProperty("idp.throttle.enabled", havingValue = "true")
 class ThrottleConfiguration {
     @Bean
-    fun rateLimiter(
+    fun valkeyRateLimiter(
         @Value("\${idp.throttle.valkey.url}") url: String,
         @Value("\${idp.throttle.valkey.timeout}") timeout: Duration,
         @Value("\${idp.throttle.valkey.connect-timeout}") connectTimeout: Duration,
         @Value("\${idp.throttle.valkey.cooldown}") cooldown: Duration,
         @Value("\${idp.throttle.valkey.password}") password: String,
         @Value("\${idp.throttle.valkey.tls-ca}") tlsCa: String,
-        @Value("\${idp.throttle.multiplier}") multiplier: Long,
         registry: MeterRegistry,
-    ): RateLimiter {
-        val limiter = ValkeyRateLimiter(url, timeout, connectTimeout, cooldown, registry, password = password, tlsCa = tlsCa)
-        return if (multiplier == 1L) limiter else ScaledRateLimiter(limiter, multiplier)
-    }
+    ) = ValkeyRateLimiter(url, timeout, connectTimeout, cooldown, registry, password = password, tlsCa = tlsCa)
+
+    /** The multiplier raises limits and leaves the gates of [valkeyRateLimiter] alone, which closes it. */
+    @Bean(destroyMethod = "")
+    @Primary
+    fun rateLimiter(
+        valkey: ValkeyRateLimiter,
+        @Value("\${idp.throttle.multiplier}") multiplier: Long,
+    ): RateLimiter = if (multiplier == 1L) valkey else ScaledRateLimiter(valkey, multiplier)
 
     @Bean
     fun throttleKeys(
@@ -85,6 +91,13 @@ class ThrottleConfiguration {
     fun tenantUsers(identity: IdentityService): TenantUsers = CachedTenantUsers(identity::invitedOrActiveCount, TENANT_USERS_TTL)
 
     @Bean
+    fun loginPressure(
+        valkey: ValkeyRateLimiter,
+        registry: MeterRegistry,
+        authentication: AuthenticationService,
+    ) = LoginPressure(valkey, registry, authentication::reportLoginPressure)
+
+    @Bean
     fun throttleDecorator(
         configs: ObjectProvider<ThrottleConfig>,
         @Value("\${idp.throttle.default.capacity}") capacity: Long,
@@ -92,5 +105,6 @@ class ThrottleConfiguration {
         limiter: RateLimiter,
         keys: ThrottleKeys,
         users: TenantUsers,
-    ) = ThrottleDecorator(configs.orderedStream().toList(), ThrottleLimit(capacity, period), limiter, keys, users)
+        pressure: LoginPressure,
+    ) = ThrottleDecorator(configs.orderedStream().toList(), ThrottleLimit(capacity, period), limiter, keys, users, pressure)
 }
