@@ -99,6 +99,7 @@ Not used: MockMvc, the Spring test context, Mockito and MockK.
 - **Real HTTP.** A spec starts the application with `SpringApplication(...).run("--server.port=0")` once and closes it in `afterSpec`. Requests go through `java.net.http.HttpClient`, so they pass the real Tomcat, filter chain, cookies and headers. See `LoginEnvironment`, `OpsEnvironment` and `WorkerEnvironment`.
 - **Tenant by Host.** `app` tests set the `Host` header to choose a tenant. `app/build.gradle.kts` allows it with `jdk.httpclient.allowRestrictedHeaders=host`.
 - **Plans.** The tenants of `LoginEnvironment` start on `HUB`, so every admin message is open to them, and `entitle` gives one a plan, grants and limit overrides. A spec that switches plans between requests starts the application with `--idp.tenants.cache-ttl=0s`, so the next request reads the change, and puts the tenant back on `HUB` after each test.
+- **Limits.** A spec that counts limits in Valkey passes `throttled = true` to `LoginEnvironment.start` and takes tenants from `ownTenant(host)`, whose ids are its own, since every clone hands out the same pooled ones. It names the caller's address in the header of `CLIENT_IP_HEADER`, as the edge does, so each `Browser` can come from a new address, as a botnet's would. `StubbedTenantUsers`, passed as a source, sizes each tenant as the test says, so a tenant of 50,000 users needs no rows. A budget too large to spend over HTTP, such as 1,000 password checks a minute, is spent through the `ThrottleDecorator` bean, as in `LoginBudgetsTest`.
 - **Isolation.** A tenant isolation test uses at least two tenants.
 - **Time.** Code takes a `Clock`, and tests move it with `MovableClock`.
 - **Retries.** Only a test that measures real time, such as `LoginCostTest` comparing two requests, may take `config(retries = 2)`, with a comment that says why, and it registers `RetryReport`. Every test that needed a retry shows in the summary of the backend job and as a warning, so noise stays visible. A test that shows there twice in a week is read as a real regression, not as noise.
@@ -136,7 +137,7 @@ Recovery after losing every factor goes through a person by design, see [the run
 
 - `TestDatabase.migrated()` clones a database with the current migrations. Most tests start here, because a clone costs a tenth of migrating.
 - `TestDatabase.create()` gives an empty database, for tests of the migrations.
-- `tenantSchema()` hands out a migrated tenant schema that `platform.tenants` does not know yet. The test adds the row. Clones hand out the same tenant ids, so a test that keeps tenant data in OpenBao or Valkey names it on its own.
+- `tenantSchema()` hands out a migrated tenant schema that `platform.tenants` does not know yet. The test adds the row. Clones hand out the same tenant ids, so a test that keeps tenant data in OpenBao or Valkey names it on its own, or takes `ownTenantSchema()`, a schema under a new id.
 - `pooled(role)` connects through PgBouncer with the configuration from `dev-tools`, as the application does.
 - A test that proves one transaction over the real HTTP path makes the last write fail with a trigger that raises, limited to the rows of its user, and drops the trigger in `finally`. The first write must then be gone. See `revokingFails` in `AdminUsersApiTest`.
 
