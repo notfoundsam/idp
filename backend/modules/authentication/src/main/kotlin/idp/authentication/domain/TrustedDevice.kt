@@ -8,6 +8,7 @@ import java.util.Base64
 import java.util.UUID
 
 private const val DEVICE_TOKEN_BYTES = 32
+private val TOKEN_FORMAT = Regex("[A-Za-z0-9_-]{43}")
 
 /** Leaves only in the cookie of the browser. The table keeps its hash, so a stolen database marks no browser as known. */
 internal class DeviceToken(
@@ -22,6 +23,9 @@ internal class DeviceToken(
             val bytes = ByteArray(DEVICE_TOKEN_BYTES).also(random::nextBytes)
             return DeviceToken(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes))
         }
+
+        /** Only the shape [generate] gives: anything else a browser sends is no token of ours. */
+        fun parse(value: String): DeviceToken? = value.takeIf(TOKEN_FORMAT::matches)?.let(::DeviceToken)
     }
 }
 

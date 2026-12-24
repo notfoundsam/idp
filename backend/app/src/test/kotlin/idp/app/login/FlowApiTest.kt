@@ -481,6 +481,21 @@ class FlowApiTest :
                 succeeded(user).map { it.details.shouldNotBeNull()["device"] }.shouldContainExactlyInAnyOrder("new", "renewed")
             }
 
+            test("a malformed device cookie is no error: the login completes and the browser gets a token of its own") {
+                val browser = browser(GLOBEX).apply { cookies[DeviceCookie.NAME] = "made-up" }
+
+                val (user, _, completed) = browser.enrolled("malformed-device")
+
+                completed.status shouldBe 200
+                completed
+                    .deviceCookie()
+                    .shouldNotBeNull()
+                    .substringBefore(';')
+                    .substringAfter('=')
+                    .length shouldBe 43
+                succeeded(user).single().details.shouldNotBeNull()["device"] shouldBe "new"
+            }
+
             test("a fresh browser counts as unknown and gets a token of its own") {
                 val browser = browser(GLOBEX)
                 val (_, secret, first) = browser.enrolled("two-browsers")

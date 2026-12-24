@@ -60,4 +60,11 @@ class AuthenticationConfiguration {
             order = SessionFilter.ORDER
             addUrlPatterns("/api/*", "/saml/*")
         }
+
+    @Bean
+    fun deviceFilter(authentication: AuthenticationService) =
+        FilterRegistrationBean(DeviceFilter(authentication)).apply {
+            order = DeviceFilter.ORDER
+            addUrlPatterns("/api/*", "/saml/*")
+        }
 }

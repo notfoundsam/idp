@@ -32,12 +32,13 @@ A map of the code: where things live and how a request moves through them. Decis
 
 ## A request in `app`
 
-1. **Filters**, in order: `ClientVersionFilter` (`426` for an outdated frontend), `RequestSizeFilter`, `TenantFilter`, `SessionFilter`, then `CsrfFilter` and `SamlThrottleFilter`.
+1. **Filters**, in order: `ClientVersionFilter` (`426` for an outdated frontend), `RequestSizeFilter`, `TenantFilter`, `SessionFilter`, `DeviceFilter`, then `CsrfFilter` and `SamlThrottleFilter`.
 2. **Tenant:** `TenantFilter` looks up the full `Host` in `platform.tenant_domains` through a cache. Only an `ACTIVE` tenant passes, and its id and entitlements (plan, grants, limit overrides) are bound to `TenantContext` for the rest of the request. In AWS that `Host` is the one of the viewer, which CloudFront passes on to the ALB (`modules/edge`).
 3. **Session:** `SessionFilter` reads the session cookie and calls `AuthenticationService.resolveSession` in the tenant's schema. A found session puts a `Principal` into the security context. Without a cookie the database is not touched.
-4. **Controller and bus:** a controller in an audience dispatches one message. The bus runs Throttle, Security, Logger, Transaction and the handler, in that order. Security checks the role, then the feature a `@RequiresFeature` message needs, then the age of the login.
-5. **Transaction:** `TenantTransaction` takes the schema name from the tenant UUID and runs `SET LOCAL ROLE` and `SET LOCAL search_path`. jOOQ queries carry no schema, so they hit that tenant's tables.
-6. **Services:** the handler calls `*Service` methods of one or more contexts inside that one transaction.
+4. **Device:** `DeviceFilter` binds the `__Host-device` token and its hash to `DeviceContext`, and lookups use only the hash. A missing cookie or a value the IdP never issued makes an unknown device. The trusted devices of the token are read in one query on the first question, by a login step or a limit, and kept for the request, so console and account requests never read them. A token of another tenant finds no row in this tenant's schema.
+5. **Controller and bus:** a controller in an audience dispatches one message. The bus runs Throttle, Security, Logger, Transaction and the handler, in that order. Security checks the role, then the feature a `@RequiresFeature` message needs, then the age of the login.
+6. **Transaction:** `TenantTransaction` takes the schema name from the tenant UUID and runs `SET LOCAL ROLE` and `SET LOCAL search_path`. jOOQ queries carry no schema, so they hit that tenant's tables.
+7. **Services:** the handler calls `*Service` methods of one or more contexts inside that one transaction.
 
 SAML endpoints (`SsoEndpoint`, `ResumeEndpoint`, `MetadataEndpoint`) skip the bus and call `FederationService` and `AuthenticationService` directly. `SamlThrottleFilter` limits them.
 

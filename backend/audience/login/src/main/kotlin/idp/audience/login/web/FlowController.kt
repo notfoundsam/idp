@@ -306,10 +306,9 @@ class FlowController(
     fun complete(
         @PathVariable id: UUID,
         @CookieValue(FlowCookie.NAME, required = false) browser: String?,
-        @CookieValue(DeviceCookie.NAME, required = false) device: String?,
         @RequestHeader(HttpHeaders.USER_AGENT, required = false) userAgent: String?,
     ): ResponseEntity<CompletedResponse> {
-        val completed = commands.dispatch(CompleteFlow(access(id, browser), userAgent, device))
+        val completed = commands.dispatch(CompleteFlow(access(id, browser), userAgent))
         val response = ResponseEntity.ok()
         completed.session?.let { response.header(HttpHeaders.SET_COOKIE, SessionCookie.issue(it.token), CsrfCookie.issue(it.token)) }
         completed.device?.let { response.header(HttpHeaders.SET_COOKIE, DeviceCookie.issue(it.token)) }

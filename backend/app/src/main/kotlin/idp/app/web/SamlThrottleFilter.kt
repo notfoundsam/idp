@@ -76,7 +76,7 @@ class SamlThrottleFilter(
     private fun secondsUp(duration: Duration): Long = (duration.toMillis() + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND
 
     companion object {
-        /** Needs the tenant of the request. */
-        const val ORDER = SessionFilter.ORDER + 1
+        /** Needs the tenant and the device of the request. */
+        const val ORDER = DeviceFilter.ORDER + 1
     }
 }

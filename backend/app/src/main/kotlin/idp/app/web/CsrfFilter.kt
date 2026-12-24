@@ -40,6 +40,6 @@ class CsrfFilter(
 
     companion object {
         /** Needs the principal of the request. */
-        const val ORDER = SessionFilter.ORDER + 1
+        const val ORDER = DeviceFilter.ORDER + 1
     }
 }
