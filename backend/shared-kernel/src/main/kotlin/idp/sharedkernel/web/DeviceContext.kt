@@ -17,9 +17,7 @@ class DeviceContext(
     /** At least one live row in this tenant. Decides the budget. */
     val knownToTenant: Boolean get() = trusted.isNotEmpty()
 
-    /** The users with a live row. Decides whose counter a guess counts against. */
-    val trustedUserIds: Set<UUID> get() = trusted
-
+    /** A live row for [userId]. Decides whose counter a guess counts against. */
     fun trustedFor(userId: UUID): Boolean = userId in trusted
 
     override fun toString(): String = "DeviceContext(${if (tokenHash == null) "unknown" else "***"})"

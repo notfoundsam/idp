@@ -25,7 +25,7 @@ class ThrottleDecorator(
     private val limiter: RateLimiter,
     private val keys: ThrottleKeys,
     private val users: TenantUsers,
-    private val refusals: BudgetRefusals = BudgetRefusals.NONE,
+    private val refusals: BudgetRefusals,
 ) : BusDecorator {
     private val defaultRules = listOf(ThrottleRule(default))
     private val rules: Map<KClass<out Message<*>>, List<ThrottleRule>> =
@@ -38,7 +38,7 @@ class ThrottleDecorator(
     /**
      * Stops at the first refusal, so a blocked IP cannot spend the bucket of its whole tenant. A refusal goes to the log and not to the
      * audit journal: a row per refusal would turn the flood this stops into writes on Postgres. The device is looked up only for a
-     * budgeted rule, and the users are counted only for the budget of unknown devices. A refusal by a budget also goes to [refusals].
+     * budgeted rule, and the tenant is sized only for the budget of unknown devices. A refusal by a budget also goes to [refusals].
      */
     override fun <R> around(
         message: Message<R>,
@@ -48,7 +48,7 @@ class ThrottleDecorator(
         rules[message::class].orEmpty().ifEmpty { defaultRules }.forEach { rule ->
             if (rule.budget != null && rule.budget != budget) return@forEach
             val scope = if (rule.budget == null) message.javaClass.name else "${message.javaClass.name}.${rule.budget.name.lowercase()}"
-            val limit = if (rule.budget == ThrottleBudget.UNKNOWN) UnknownBudget.scale(rule.limit, users.count()) else rule.limit
+            val limit = if (rule.budget == ThrottleBudget.UNKNOWN) UnknownBudget.scale(rule.limit, users.size()) else rule.limit
             val decision = limiter.acquire(keys.key(scope, rule.dimension), limit)
             if (decision is RateDecision.Rejected) {
                 securityEvents.warn(

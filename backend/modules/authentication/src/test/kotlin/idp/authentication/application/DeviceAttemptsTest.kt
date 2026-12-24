@@ -35,6 +35,8 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import java.util.Base64
+import java.util.HexFormat
 import java.util.UUID
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -93,7 +95,8 @@ private class AttemptsFixture {
     fun TenantContext.trusted(
         user: UUID,
         presented: String? = null,
-    ): DeviceToken = TenantContext.with(this) { transaction.execute { service.trustDevice(it, user, presented, clock.instant()) } }.token
+    ): DeviceToken =
+        DeviceToken(TenantContext.with(this) { transaction.execute { service.trustDevice(it, user, presented, clock.instant()) } }.token)
 
     fun TenantContext.counter(
         token: DeviceToken,
@@ -299,11 +302,19 @@ class DeviceAttemptsTest :
             }
         }
 
-        test("the counter does not print the token") {
+        test("the counter prints neither the token hash nor the token") {
             fixture.run {
                 val token = DeviceToken.generate(SecureRandom())
+                val hash = token.hash()
 
-                service.deviceAttempts(token.hash(), UUID.randomUUID(), LoginFactor.TOTP).toString() shouldNotContain token.value
+                val text = service.deviceAttempts(hash, UUID.randomUUID(), LoginFactor.TOTP).toString()
+
+                listOf(
+                    HexFormat.of().formatHex(hash),
+                    Base64.getEncoder().encodeToString(hash),
+                    Base64.getUrlEncoder().withoutPadding().encodeToString(hash),
+                    token.value,
+                ).forEach { text shouldNotContain it }
             }
         }
     })

@@ -8,10 +8,6 @@ fun interface BudgetRefusals {
         budget: ThrottleBudget,
         steps: ThrottleSteps,
     )
-
-    companion object {
-        val NONE = BudgetRefusals { _, _ -> }
-    }
 }
 
 enum class GateClaim {

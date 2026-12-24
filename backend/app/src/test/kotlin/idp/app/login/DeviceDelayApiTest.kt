@@ -180,16 +180,22 @@ class DeviceDelayApiTest :
 
             fun Browser.atTotp(name: String): String = identified(email(name)).also { password(it).status shouldBe 200 }
 
-            test("an attacker at the shared TOTP delay does not delay the victim's trusted device") {
+            test("an attacker at the shared TOTP delay does not delay the victim's trusted device, whose success clears its own count") {
                 val browser = Browser(application, GLOBEX)
                 val (victim, secret) = enrolled("totp-victim", browser)
+                val hash = sha256(browser.cookies.getValue(DeviceCookie.NAME))
                 capShared(environment.globex.table("totp_credentials"), victim)
 
                 val flow = browser.atTotp("totp-victim")
+                refused(browser.post("/api/flows/$flow/totp", codeBody(totpCode(secret, shift = 5))))
+                device(victim, hash, environment.globex)["totp_failed_attempts"] shouldBe 1
                 browser.post("/api/flows/$flow/totp", codeBody(totpCode(secret, shift = 1))).status shouldBe 200
                 browser.complete(flow).status shouldBe 200
 
                 totpCredential(victim)["failed_attempts"] shouldBe CAPPED_FAILURES
+                val row = device(victim, hash, environment.globex)
+                row["totp_failed_attempts"] shouldBe 0
+                row["totp_next_attempt_at"].shouldBeNull()
             }
 
             test("password and TOTP count apart on the device") {

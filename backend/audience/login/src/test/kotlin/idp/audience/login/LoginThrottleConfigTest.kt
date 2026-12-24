@@ -13,6 +13,7 @@ import idp.audience.login.application.command.recovery.RequestEmailChange
 import idp.audience.login.application.command.recovery.RequestPasswordReset
 import idp.sharedkernel.security.Role
 import idp.sharedkernel.security.UserRole
+import idp.sharedkernel.throttle.TenantSize
 import idp.sharedkernel.throttle.ThrottleBudget
 import idp.sharedkernel.throttle.ThrottleDimension
 import idp.sharedkernel.throttle.ThrottleSteps
@@ -77,10 +78,10 @@ class LoginThrottleConfigTest :
             val (_, _, navigation) = LoginThrottleConfig.rules.getValue(StartFlow::class)
             val (_, _, mail) = LoginThrottleConfig.rules.getValue(RequestPasswordReset::class)
 
-            UnknownBudget.scale(navigation.limit, SMALL_TENANT).capacity shouldBe 120
-            UnknownBudget.scale(credential.limit, SMALL_TENANT).capacity shouldBe 20
-            UnknownBudget.scale(mail.limit, SMALL_TENANT).capacity shouldBe 10
-            UnknownBudget.scale(credential.limit, LARGE_TENANT).capacity shouldBe 1_000
+            UnknownBudget.scale(navigation.limit, TenantSize(SMALL_TENANT)).capacity shouldBe 120
+            UnknownBudget.scale(credential.limit, TenantSize(SMALL_TENANT)).capacity shouldBe 20
+            UnknownBudget.scale(mail.limit, TenantSize(SMALL_TENANT)).capacity shouldBe 10
+            UnknownBudget.scale(credential.limit, TenantSize(LARGE_TENANT)).capacity shouldBe 1_000
         }
 
         test("guessing is slower than walking through the steps") {

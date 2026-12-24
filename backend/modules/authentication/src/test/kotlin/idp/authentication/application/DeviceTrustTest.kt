@@ -125,10 +125,9 @@ private class TrustFixture {
     fun TenantContext.withTotp(
         email: String = ADA,
         device: String? = null,
-        session: String? = null,
     ): CompletedFlow =
         acting {
-            val flow = startFlow(sessionToken = session).also { identify(it, email) }
+            val flow = startFlow().also { identify(it, email) }
             onFlow(flow) { current, now ->
                 current.passwordPassed(now)
                 current.totpPassed(now)
@@ -297,6 +296,27 @@ class DeviceTrustTest :
                     tenant.expiry(ada, first.deviceToken()) shouldBe before
                 }
 
+                test("that steps a session up with a TOTP and opens a new session trusts its browser") {
+                    val tenant = tenant()
+                    val ada = tenant.user(totp = false)
+                    val first = tenant.passwordOnly()
+                    val totp = "INSERT INTO ${tenant.table(
+                        "totp_credentials",
+                    )} (user_id, secret_ciphertext, confirmed_at) VALUES (?, ?, now())"
+                    sql.update(totp, ada, ByteArray(1))
+
+                    val stepped =
+                        tenant.acting {
+                            val flow = startFlow(FlowContinuation(requiresMultiFactor = true), sessionToken = first.sessionToken())
+                            onFlow(flow) { current, now -> current.totpPassed(now) }
+                            completeFlow(flow, IP, USER_AGENT)
+                        }
+
+                    stepped.session.shouldNotBeNull()
+                    stepped.device.shouldNotBeNull().renewed shouldBe false
+                    tenant.trusted(ada, stepped.deviceToken()) shouldBe true
+                }
+
                 test("that is refused gives no trust") {
                     val tenant = tenant()
                     val ada = tenant.user()
@@ -450,6 +470,37 @@ class DeviceTrustTest :
                     }
 
                     tenant.devices(ada) shouldHaveSize 1
+                }
+            }
+
+            context("ending one session") {
+                test("ends the trust its user gave the browser of that session, and counts it in the audit") {
+                    val tenant = tenant()
+                    val ada = tenant.user()
+                    val grace = tenant.user(GRACE)
+                    val kept = tenant.withTotp()
+                    val ended = tenant.withTotp()
+                    tenant.withTotp(GRACE, device = ended.deviceToken())
+                    val id = tenant.sessionId(ended.sessionToken())
+                    audit.changes.clear()
+
+                    tenant.acting { revokeSession(ada, id, Actor.User(ada), IP) }
+
+                    tenant.trusted(ada, ended.deviceToken()) shouldBe false
+                    tenant.trusted(ada, kept.deviceToken()) shouldBe true
+                    tenant.trusted(grace, ended.deviceToken()) shouldBe true
+                    audit.changes.single().details shouldBe mapOf("session" to "$id", "devices" to "1")
+                }
+
+                test("of a browser it never trusted ends no trust") {
+                    val tenant = tenant()
+                    val ada = tenant.user(totp = false)
+                    val id = tenant.sessionId(tenant.passwordOnly().sessionToken())
+                    audit.changes.clear()
+
+                    tenant.acting { revokeSession(ada, id, Actor.User(ada), IP) }
+
+                    audit.changes.single().details shouldBe mapOf("session" to "$id", "devices" to "0")
                 }
             }
 

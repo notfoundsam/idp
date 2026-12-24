@@ -1,6 +1,6 @@
 package idp.authentication.adapters.persistence
 
-import idp.authentication.domain.CountedFactor
+import idp.authentication.application.LoginFactor
 import idp.authentication.domain.TrustedDevice
 import idp.db.jooq.tenant.tables.TrustedDevices.TRUSTED_DEVICES
 import idp.db.jooq.tenant.tables.records.TrustedDevicesRecord
@@ -36,17 +36,17 @@ internal class TrustedDevices {
             .execute()
     }
 
+    /** False when a revocation deleted the row after it was read. */
     fun renew(
         dsl: DSLContext,
         device: TrustedDevice,
-    ) {
+    ): Boolean =
         dsl
             .update(TRUSTED_DEVICES)
             .set(TRUSTED_DEVICES.LAST_LOGIN_AT, device.lastLoginAt.utc())
             .set(TRUSTED_DEVICES.EXPIRES_AT, device.expiresAt.utc())
             .where(TRUSTED_DEVICES.ID.eq(device.id))
-            .execute()
-    }
+            .execute() == 1
 
     fun liveOfToken(
         dsl: DSLContext,
@@ -56,17 +56,13 @@ internal class TrustedDevices {
         dsl
             .selectFrom(TRUSTED_DEVICES)
             .where(TRUSTED_DEVICES.TOKEN_HASH.eq(tokenHash), TRUSTED_DEVICES.EXPIRES_AT.gt(now.utc()))
-            .orderBy(TRUSTED_DEVICES.LAST_LOGIN_AT.desc(), TRUSTED_DEVICES.ID)
             .fetch(::toDevice)
 
-    /** An expired row of the user under [tokenHash] would otherwise come back to life with the counters it had. */
     fun deleteOfTokenAndUser(
         dsl: DSLContext,
         tokenHash: ByteArray,
         userId: UUID,
-    ) {
-        dsl.deleteFrom(TRUSTED_DEVICES).where(TRUSTED_DEVICES.TOKEN_HASH.eq(tokenHash), TRUSTED_DEVICES.USER_ID.eq(userId)).execute()
-    }
+    ): Int = dsl.deleteFrom(TRUSTED_DEVICES).where(row(tokenHash, userId)).execute()
 
     /** Keeps the [limit] devices of [userId] that logged in last. Call it after adding the new one. */
     fun deleteBeyond(
@@ -100,7 +96,7 @@ internal class TrustedDevices {
         dsl: DSLContext,
         tokenHash: ByteArray,
         userId: UUID,
-        factor: CountedFactor,
+        factor: LoginFactor,
         now: Instant,
     ): Attempts? {
         val (failed, next) = factor.columns()
@@ -116,7 +112,7 @@ internal class TrustedDevices {
         dsl: DSLContext,
         tokenHash: ByteArray,
         userId: UUID,
-        factor: CountedFactor,
+        factor: LoginFactor,
         seen: Attempts,
         nextAttemptAt: Instant?,
         now: Instant,
@@ -134,7 +130,7 @@ internal class TrustedDevices {
         dsl: DSLContext,
         tokenHash: ByteArray,
         userId: UUID,
-        factor: CountedFactor,
+        factor: LoginFactor,
     ) {
         val (failed, next) = factor.columns()
         dsl
@@ -176,8 +172,10 @@ private fun row(
     userId: UUID,
 ): Condition = TRUSTED_DEVICES.TOKEN_HASH.eq(tokenHash).and(TRUSTED_DEVICES.USER_ID.eq(userId))
 
-private fun CountedFactor.columns(): Pair<Field<Int?>, Field<OffsetDateTime?>> =
+/** Only the factors whose credentials count attempts have a counter on a device. */
+private fun LoginFactor.columns(): Pair<Field<Int?>, Field<OffsetDateTime?>> =
     when (this) {
-        CountedFactor.PASSWORD -> TRUSTED_DEVICES.PASSWORD_FAILED_ATTEMPTS to TRUSTED_DEVICES.PASSWORD_NEXT_ATTEMPT_AT
-        CountedFactor.TOTP -> TRUSTED_DEVICES.TOTP_FAILED_ATTEMPTS to TRUSTED_DEVICES.TOTP_NEXT_ATTEMPT_AT
+        LoginFactor.PASSWORD -> TRUSTED_DEVICES.PASSWORD_FAILED_ATTEMPTS to TRUSTED_DEVICES.PASSWORD_NEXT_ATTEMPT_AT
+        LoginFactor.TOTP -> TRUSTED_DEVICES.TOTP_FAILED_ATTEMPTS to TRUSTED_DEVICES.TOTP_NEXT_ATTEMPT_AT
+        LoginFactor.PASSKEY, LoginFactor.RECOVERY_CODE -> throw IllegalArgumentException("$this counts no attempts")
     }

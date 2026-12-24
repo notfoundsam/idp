@@ -25,7 +25,6 @@ import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotContain
-import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -704,20 +703,21 @@ class AdminUsersApiTest :
                 record.target shouldBe AuditTarget.tenant(acme.context.tenantId)
             }
 
-            test("ends the trust of every device of the tenant and of no other") {
-                val (browser, admin) = admin("untrusting-panicker")
-                val (_, member) = member("untrusted-panicked")
+            test("ends the trust of every device of the tenant and of no other, and counts them") {
+                val own = environment.ownTenant("panics-${UUID.randomUUID().toString().take(8)}.idp.test")
+                val (browser, admin) = admin("untrusting-panicker", own)
+                val (_, member) = member("untrusted-panicked", own)
                 val (_, foreign) = member("trusted-calm", globex)
-                environment.trustDevice(member)
+                environment.trustDevice(member, own)
                 environment.trustDevice(foreign, globex)
                 val outside = environment.devices(foreign, globex)
 
                 browser.delete(ALL_SESSIONS).status shouldBe 204
 
-                environment.sql.queryForObject("SELECT count(*) FROM ${acme.table("trusted_devices")}", Int::class.java) shouldBe 0
+                environment.sql.queryForObject("SELECT count(*) FROM ${own.table("trusted_devices")}", Int::class.java) shouldBe 0
                 environment.devices(foreign, globex) shouldBe outside
-                val details = audit(admin).single { it.action == "session.revoked_for_tenant" }.details.shouldNotBeNull()
-                details.getValue("devices").toInt() shouldBeGreaterThanOrEqual 2
+                val details = audit(admin, own).single { it.action == "session.revoked_for_tenant" }.details.shouldNotBeNull()
+                details["devices"] shouldBe "2"
             }
         }
     })

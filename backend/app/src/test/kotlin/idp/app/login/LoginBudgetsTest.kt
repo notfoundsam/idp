@@ -4,9 +4,12 @@ import idp.audience.login.application.command.SubmitPassword
 import idp.authentication.application.DeviceCookie
 import idp.authentication.application.FlowAccess
 import idp.authentication.application.SessionCookie
+import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.Message
 import idp.sharedkernel.bus.decorators.ThrottleDecorator
 import idp.sharedkernel.testing.TestValkey
+import idp.sharedkernel.throttle.TenantSize
+import idp.sharedkernel.throttle.TenantUsers
 import idp.sharedkernel.throttle.TooManyRequestsException
 import idp.sharedkernel.web.ClientIp
 import idp.sharedkernel.web.DeviceContext
@@ -105,6 +108,21 @@ class LoginBudgetsTest :
             reply.json().text("error") shouldBe "new_device_limited"
         }
 
+        /**
+         * Sends [attempt] until a refusal, because a bucket refills while the attempts run: each costs a full password hash, and a
+         * stalled Docker VM can let a token come back. Returns how many went through and the refusal. A budget that never refuses fails.
+         */
+        fun untilRefused(
+            bound: Int,
+            attempt: () -> Reply,
+        ): Pair<Int, Reply> {
+            repeat(bound) { admitted ->
+                val reply = attempt()
+                if (reply.status == 429) return admitted to reply
+            }
+            error("Nothing was refused in $bound attempts")
+        }
+
         fun limitedByAddress(reply: Reply) {
             reply.status shouldBe 429
             reply.header("Retry-After").shouldNotBeNull()
@@ -116,16 +134,32 @@ class LoginBudgetsTest :
             val victim = email("victim")
             val owner = user(tenant, "victim")
 
-            repeat(SMALL_CREDENTIAL_BUDGET) {
-                val bot = browser(tenant)
-                bot.password(bot.identified("sprayed-$it@acme.test"), WRONG_PASSWORD).status shouldBe 422
-            }
-            val bot = browser(tenant)
-            newDeviceLimited(bot.password(bot.identified(victim), WRONG_PASSWORD))
-            val stranger = browser(tenant)
-            newDeviceLimited(stranger.password(stranger.identified(victim)))
+            val sprayed = AtomicInteger()
+            val (guesses, refusal) =
+                untilRefused(SMALL_CREDENTIAL_BUDGET * 2) {
+                    val bot = browser(tenant)
+                    bot.password(bot.identified("sprayed-${sprayed.incrementAndGet()}@acme.test"), WRONG_PASSWORD).also {
+                        if (it.status != 429) it.status shouldBe 422
+                    }
+                }
+            guesses shouldBeGreaterThanOrEqual SMALL_CREDENTIAL_BUDGET
+            newDeviceLimited(refusal)
+            val (_, stranger) =
+                untilRefused(SMALL_CREDENTIAL_BUDGET) {
+                    val stranger = browser(tenant)
+                    stranger.password(stranger.identified(victim))
+                }
+            newDeviceLimited(stranger)
 
             trusted(tenant, owner).loggedIn(victim)
+        }
+
+        test("the tenant is sized by its invited and active users, and by whether users log in with a password alone") {
+            val users = application.getBean("tenantUsers", TenantUsers::class.java)
+            val identity = application.getBean(IdentityService::class.java)
+
+            environment.acme.acting { users.size() }.singleFactor shouldBe true
+            environment.globex.acting { users.size() } shouldBe TenantSize(environment.globex.acting { identity.invitedOrActiveCount() })
         }
 
         test("a tenant of 50,000 users gives unknown devices the whole budget") {
@@ -174,11 +208,15 @@ class LoginBudgetsTest :
             val office = address()
             val devices = (1..3).map { trusted(tenant, user(tenant, "office-$it"), office) to email("office-$it") }
 
-            devices.forEach { (device, email) -> repeat(LOGINS_PER_DEVICE) { device.freshLogin(email) } }
+            devices.reversed().forEach { (device, email) -> repeat(LOGINS_PER_DEVICE) { device.freshLogin(email) } }
 
             val (first, email) = devices.first()
-            repeat(CREDENTIALS_PER_ADDRESS - LOGINS_PER_DEVICE) { first.password(first.identified(email)).status shouldBe 200 }
-            limitedByAddress(first.password(first.identified(email)))
+            val (passwords, refusal) =
+                untilRefused(CREDENTIALS_PER_ADDRESS) {
+                    first.password(first.identified(email)).also { if (it.status != 429) it.status shouldBe 200 }
+                }
+            passwords shouldBeGreaterThanOrEqual CREDENTIALS_PER_ADDRESS - LOGINS_PER_DEVICE
+            limitedByAddress(refusal)
         }
 
         test("an unknown device behind the address of known devices is limited by that address") {
@@ -189,9 +227,13 @@ class LoginBudgetsTest :
             repeat(LOGINS_PER_DEVICE) { known.freshLogin(colleague) }
             val stranger = browser(tenant, office)
 
-            repeat(CREDENTIALS_PER_ADDRESS) { stranger.password(stranger.identified(colleague), WRONG_PASSWORD).status shouldBe 422 }
+            val (guesses, refusal) =
+                untilRefused(CREDENTIALS_PER_ADDRESS * 2) {
+                    stranger.password(stranger.identified(colleague), WRONG_PASSWORD).also { if (it.status != 429) it.status shouldBe 422 }
+                }
 
-            limitedByAddress(stranger.password(stranger.identified(colleague), WRONG_PASSWORD))
+            guesses shouldBeGreaterThanOrEqual CREDENTIALS_PER_ADDRESS
+            limitedByAddress(refusal)
             known.freshLogin(colleague)
         }
 

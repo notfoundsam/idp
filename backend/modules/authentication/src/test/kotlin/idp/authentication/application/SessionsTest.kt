@@ -985,7 +985,7 @@ class SessionsTest :
                     record.actor shouldBe Actor.User(user)
                     record.target shouldBe AuditTarget.user(user)
                     record.ip shouldBe IP
-                    record.details shouldBe mapOf("session" to "$id")
+                    record.details shouldBe mapOf("session" to "$id", "devices" to "0")
                 }
 
                 test("a session of someone else, an ended one and an unknown one read as missing") {

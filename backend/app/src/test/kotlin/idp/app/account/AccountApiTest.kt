@@ -576,7 +576,7 @@ class AccountApiTest :
                 browser.sessions().map { it.text("id") } shouldContainExactly listOf(current)
                 val record = audit(user).single { it.action == "session.revoked" }
                 record.target shouldBe AuditTarget.user(user)
-                record.details shouldBe mapOf("session" to ended)
+                record.details shouldBe mapOf("session" to ended, "devices" to "0")
             }
 
             test("ending the other sessions keeps the current one") {
@@ -684,6 +684,18 @@ class AccountApiTest :
                 refused(browser.post(PASSWORD_CHANGE, passwordChangeBody(WRONG_PASSWORD, NEW_PASSWORD)))
 
                 environment.devices(user) shouldHaveSize 2
+            }
+
+            test("ending one other session ends the trust its user gave that browser and is audited") {
+                val (browser, user, devices) = trustedWithOther("untrusts-one")
+                val other = Browser(application).loggedIn(email("untrusts-one"))
+                environment.linkDevice(checkNotNull(other.cookies[SessionCookie.NAME]), devices.second.toByteArray())
+                val ended = other.currentSession()
+
+                browser.delete("$SESSIONS/$ended").status shouldBe 204
+
+                environment.devices(user) shouldContainExactly listOf(devices.first)
+                audit(user).single { it.action == "session.revoked" }.details shouldBe mapOf("session" to ended, "devices" to "1")
             }
 
             test("ending the other sessions ends the trust of the other devices and keeps the current one") {

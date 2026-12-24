@@ -1,8 +1,8 @@
 package idp.authentication.application
 
-import idp.authentication.domain.DeviceGrant
+import idp.authentication.adapters.persistence.TrustedDevices
 import idp.authentication.domain.DeviceToken
-import idp.authentication.domain.DeviceTrust
+import idp.authentication.domain.TrustedDevice
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.TotpService
@@ -19,6 +19,7 @@ import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
+import idp.sharedkernel.testing.awaitLockWaits
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -39,9 +40,13 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 private val LIFETIME: Duration = Duration.ofDays(90)
 private val INVITER = Actor.User(UUID.randomUUID())
+private const val WAIT_SECONDS = 10L
 
 /** Moves only when told, in whole microseconds, so the instants it gives come back from Postgres unchanged. */
 private class SteppedClock : Clock() {
@@ -103,9 +108,9 @@ private class DevicesFixture {
     fun TenantContext.trust(
         user: UUID,
         presented: String? = null,
-    ): DeviceTrust = TenantContext.with(this) { transaction.execute { service.trustDevice(it, user, presented, clock.instant()) } }
+    ): IssuedDevice = TenantContext.with(this) { transaction.execute { service.trustDevice(it, user, presented, clock.instant()) } }
 
-    fun TenantContext.devices(token: DeviceToken): List<TrustedDeviceView> = TenantContext.with(this) { service.devices(token.hash()) }
+    fun TenantContext.devices(token: String): Set<UUID> = TenantContext.with(this) { service.devices(DeviceToken(token).hash()) }
 
     fun TenantContext.revoke(user: UUID): Int = TenantContext.with(this) { transaction.execute { service.revokeDevices(user, INVITER) } }
 
@@ -120,9 +125,9 @@ private class DevicesFixture {
 
     fun TenantContext.row(
         user: UUID,
-        token: DeviceToken,
+        token: String,
     ): Map<String, Any?> =
-        sql.queryForMap("SELECT * FROM ${table("trusted_devices")} WHERE user_id = ? AND token_hash = ?", user, token.hash())
+        sql.queryForMap("SELECT * FROM ${table("trusted_devices")} WHERE user_id = ? AND token_hash = ?", user, sha256(token))
 }
 
 private fun sha256(value: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
@@ -146,17 +151,17 @@ class TrustedDevicesTest :
 
                     val trust = tenant.trust(ada)
 
-                    trust.grant shouldBe DeviceGrant.NEW
+                    trust.renewed shouldBe false
                     trust.evicted shouldBe 0
-                    trust.token.value shouldMatch Regex("[A-Za-z0-9_-]{43}")
+                    trust.token shouldMatch Regex("[A-Za-z0-9_-]{43}")
                     val row = tenant.rows(ada).single()
-                    (row["token_hash"] as ByteArray).toList() shouldBe sha256(trust.token.value).toList()
+                    (row["token_hash"] as ByteArray).toList() shouldBe sha256(trust.token).toList()
                     row["created_at"].asInstant() shouldBe clock.now
                     row["last_login_at"].asInstant() shouldBe clock.now
                     row["expires_at"].asInstant() shouldBe clock.now.plus(LIFETIME)
                     row["password_failed_attempts"] shouldBe 0
                     row["totp_failed_attempts"] shouldBe 0
-                    tenant.devices(trust.token).map { it.userId }.shouldContainExactly(ada)
+                    tenant.devices(trust.token).shouldContainExactly(ada)
                 }
 
                 test("renews the row of the same browser, which moves its expiry 90 days past this login") {
@@ -166,26 +171,25 @@ class TrustedDevicesTest :
                     val createdAt = clock.now
                     clock.advance(Duration.ofDays(30))
 
-                    val renewed = tenant.trust(ada, first.token.value)
+                    val renewed = tenant.trust(ada, first.token)
 
-                    renewed.grant shouldBe DeviceGrant.RENEWED
-                    renewed.token.value shouldBe first.token.value
+                    renewed.renewed shouldBe true
+                    renewed.token shouldBe first.token
                     val row = tenant.rows(ada).single()
                     row["created_at"].asInstant() shouldBe createdAt
                     row["last_login_at"].asInstant() shouldBe clock.now
                     row["expires_at"].asInstant() shouldBe clock.now.plus(LIFETIME)
-                    tenant.devices(first.token).single().expiresAt shouldBe clock.now.plus(LIFETIME)
                 }
 
                 test("never adopts a token the tenant does not know") {
                     val tenant = tenant()
                     val ada = tenant.user("ada@acme.test")
-                    val made = DeviceToken("chosen-by-the-browser")
+                    val made = "chosen-by-the-browser"
 
-                    val trust = tenant.trust(ada, made.value)
+                    val trust = tenant.trust(ada, made)
 
-                    trust.grant shouldBe DeviceGrant.NEW
-                    trust.token.value shouldNotBe made.value
+                    trust.renewed shouldBe false
+                    trust.token shouldNotBe made
                     tenant.devices(made).shouldBeEmpty()
                 }
 
@@ -195,11 +199,11 @@ class TrustedDevicesTest :
                     val old = tenant.trust(ada)
                     clock.advance(LIFETIME)
 
-                    val trust = tenant.trust(ada, old.token.value)
+                    val trust = tenant.trust(ada, old.token)
 
-                    trust.grant shouldBe DeviceGrant.NEW
-                    trust.token.value shouldNotBe old.token.value
-                    tenant.devices(trust.token).map { it.userId }.shouldContainExactly(ada)
+                    trust.renewed shouldBe false
+                    trust.token shouldNotBe old.token
+                    tenant.devices(trust.token).shouldContainExactly(ada)
                 }
 
                 test("lets two users of one browser share its token, one row each") {
@@ -208,11 +212,11 @@ class TrustedDevicesTest :
                     val grace = tenant.user("grace@acme.test")
                     val first = tenant.trust(ada)
 
-                    val second = tenant.trust(grace, first.token.value)
+                    val second = tenant.trust(grace, first.token)
 
-                    second.grant shouldBe DeviceGrant.NEW
-                    second.token.value shouldBe first.token.value
-                    tenant.devices(first.token).map { it.userId }.shouldContainExactlyInAnyOrder(ada, grace)
+                    second.renewed shouldBe false
+                    second.token shouldBe first.token
+                    tenant.devices(first.token).shouldContainExactlyInAnyOrder(ada, grace)
                 }
 
                 test("starts afresh the expired row of a user under a token another user keeps live") {
@@ -221,14 +225,14 @@ class TrustedDevicesTest :
                     val grace = tenant.user("grace@acme.test")
                     val shared = tenant.trust(ada).token
                     clock.advance(Duration.ofDays(60))
-                    tenant.trust(grace, shared.value)
+                    tenant.trust(grace, shared)
                     clock.advance(Duration.ofDays(31))
                     sql.update("UPDATE ${tenant.table("trusted_devices")} SET password_failed_attempts = 4 WHERE user_id = ?", ada)
 
-                    val trust = tenant.trust(ada, shared.value)
+                    val trust = tenant.trust(ada, shared)
 
-                    trust.grant shouldBe DeviceGrant.NEW
-                    trust.token.value shouldBe shared.value
+                    trust.renewed shouldBe false
+                    trust.token shouldBe shared
                     val row = tenant.row(ada, shared)
                     row["created_at"].asInstant() shouldBe clock.now
                     row["password_failed_attempts"] shouldBe 0
@@ -245,7 +249,7 @@ class TrustedDevicesTest :
                             tenant.trust(ada).also { trust -> trust.evicted shouldBe 0 }.token
                         }
                     clock.advance(Duration.ofMinutes(1))
-                    tenant.trust(ada, tokens.first().value)
+                    tenant.trust(ada, tokens.first())
                     clock.advance(Duration.ofMinutes(1))
 
                     val twentyFirst = tenant.trust(ada)
@@ -253,9 +257,54 @@ class TrustedDevicesTest :
                     twentyFirst.evicted shouldBe 1
                     tenant.rows(ada) shouldHaveSize 20
                     tenant.devices(tokens[1]).shouldBeEmpty()
-                    tenant.devices(tokens.first()).map { it.userId }.shouldContainExactly(ada)
-                    tenant.devices(twentyFirst.token).map { it.userId }.shouldContainExactly(ada)
+                    tenant.devices(tokens.first()).shouldContainExactly(ada)
+                    tenant.devices(twentyFirst.token).shouldContainExactly(ada)
                     tenant.rows(grace) shouldHaveSize 1
+                }
+
+                test("two logins of one user that finish at once in one browser both trust it, in one row") {
+                    val tenant = tenant()
+                    val ada = tenant.user("ada@acme.test")
+                    val shared = tenant.trust(tenant.user("grace@acme.test")).token
+                    val inserted = CountDownLatch(1)
+                    val commit = CountDownLatch(1)
+                    val executor = Executors.newFixedThreadPool(2)
+                    try {
+                        val first =
+                            executor.submit<IssuedDevice> {
+                                TenantContext.with(tenant) {
+                                    transaction.execute { dsl ->
+                                        service.trustDevice(dsl, ada, shared, clock.instant()).also {
+                                            inserted.countDown()
+                                            commit.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                                        }
+                                    }
+                                }
+                            }
+                        inserted.await(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe true
+                        val second = executor.submit<IssuedDevice> { tenant.trust(ada, shared) }
+                        sql.awaitLockWaits { second.isDone } shouldBe true
+                        commit.countDown()
+
+                        listOf(first, second).map { it.get(WAIT_SECONDS, TimeUnit.SECONDS).token } shouldBe listOf(shared, shared)
+                    } finally {
+                        commit.countDown()
+                        executor.shutdownNow()
+                    }
+                    tenant.rows(ada) shouldHaveSize 1
+                }
+
+                test("a renewal of a row that a revocation deleted after it was read renews nothing") {
+                    val tenant = tenant()
+                    val ada = tenant.user("ada@acme.test")
+                    val device = TrustedDevice.trust(sha256("revoked-meanwhile"), ada, clock.now)
+                    val rows = TrustedDevices()
+                    TenantContext.with(tenant) { transaction.execute { rows.add(it, device) } }
+
+                    TenantContext.with(tenant) { transaction.execute { rows.renew(it, device) } } shouldBe true
+                    tenant.revoke(ada)
+                    TenantContext.with(tenant) { transaction.execute { rows.renew(it, device) } } shouldBe false
+                    tenant.rows(ada).shouldBeEmpty()
                 }
             }
 
@@ -287,12 +336,12 @@ class TrustedDevicesTest :
                     val grace = tenant.user("grace@acme.test")
                     val shared = tenant.trust(ada).token
                     tenant.trust(ada)
-                    tenant.trust(grace, shared.value)
+                    tenant.trust(grace, shared)
 
                     tenant.revoke(ada) shouldBe 2
 
                     tenant.rows(ada).shouldBeEmpty()
-                    tenant.devices(shared).map { it.userId }.shouldContainExactly(grace)
+                    tenant.devices(shared).shouldContainExactly(grace)
                     tenant.revoke(ada) shouldBe 0
                 }
 
@@ -319,7 +368,7 @@ class TrustedDevicesTest :
                     tenant.cleanup()
 
                     tenant.rows(ada).shouldBeEmpty()
-                    tenant.rows(grace).map { (it["token_hash"] as ByteArray).toList() }.shouldContainExactly(listOf(live.hash().toList()))
+                    tenant.rows(grace).map { (it["token_hash"] as ByteArray).toList() }.shouldContainExactly(listOf(sha256(live).toList()))
                 }
             }
         }

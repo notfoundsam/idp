@@ -9,9 +9,13 @@ object AuthenticationEvents {
     const val LOGIN_PRESSURE = "login.pressure"
 }
 
-/** [budget] is `known` or `unknown`, [steps] is `navigation`, `credential` or `mail`. [at] is when the budget refused. */
+/** [at] is when the budget refused. The enums are its own, because `worker` never sees the throttle. */
 data class LoginPressureAlert(
-    val budget: String,
-    val steps: String,
+    val budget: Budget,
+    val steps: Steps,
     val at: Instant,
-)
+) {
+    enum class Budget { KNOWN, UNKNOWN }
+
+    enum class Steps { NAVIGATION, CREDENTIAL, MAIL }
+}

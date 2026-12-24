@@ -44,8 +44,6 @@ internal class TrustedDevice(
     var expiresAt = expiresAt
         private set
 
-    fun isLive(now: Instant): Boolean = now.isBefore(expiresAt)
-
     fun renew(now: Instant) {
         lastLoginAt = now
         expiresAt = now.plus(LIFETIME)
@@ -62,18 +60,4 @@ internal class TrustedDevice(
             now: Instant,
         ): TrustedDevice = TrustedDevice(UUID.randomUUID(), tokenHash, userId, now, now, now.plus(LIFETIME))
     }
-}
-
-internal enum class DeviceGrant { NEW, RENEWED }
-
-/** The factors whose guesses a trusted device counts apart from the credential, as the credentials of those factors count them. */
-internal enum class CountedFactor { PASSWORD, TOTP }
-
-/** What one full login did to the trust of its browser. Not a data class: `toString` must not print the token. */
-internal class DeviceTrust(
-    val token: DeviceToken,
-    val grant: DeviceGrant,
-    val evicted: Int,
-) {
-    override fun toString(): String = "DeviceTrust($grant, evicted=$evicted)"
 }

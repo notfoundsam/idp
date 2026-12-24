@@ -2,6 +2,7 @@ package idp.app.throttle
 
 import com.github.benmanes.caffeine.cache.Ticker
 import idp.sharedkernel.tenant.TenantContext
+import idp.sharedkernel.throttle.TenantSize
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import java.time.Duration
@@ -25,7 +26,7 @@ class CachedTenantUsersTest :
         val acme = TenantContext(UUID.randomUUID(), null)
         val globex = TenantContext(UUID.randomUUID(), null)
 
-        test("the count is read once per tenant and kept until it expires") {
+        test("the size is read once per tenant and kept until it expires") {
             val ticker = MovableTicker()
             val counts = mutableMapOf(acme.tenantId to 30L, globex.tenantId to 50_000L)
             var reads = 0
@@ -33,22 +34,22 @@ class CachedTenantUsersTest :
                 CachedTenantUsers(
                     {
                         reads++
-                        counts.getValue(TenantContext.current().tenantId)
+                        TenantSize(counts.getValue(TenantContext.current().tenantId))
                     },
                     TTL,
                     ticker,
                 )
 
-            TenantContext.with(acme) { users.count() } shouldBe 30
-            TenantContext.with(globex) { users.count() } shouldBe 50_000
+            TenantContext.with(acme) { users.size() } shouldBe TenantSize(30)
+            TenantContext.with(globex) { users.size() } shouldBe TenantSize(50_000)
             counts[acme.tenantId] = 31
 
             ticker.advance(TTL.minusSeconds(1))
-            TenantContext.with(acme) { users.count() } shouldBe 30
+            TenantContext.with(acme) { users.size() } shouldBe TenantSize(30)
             reads shouldBe 2
 
             ticker.advance(Duration.ofSeconds(1))
-            TenantContext.with(acme) { users.count() } shouldBe 31
+            TenantContext.with(acme) { users.size() } shouldBe TenantSize(31)
             reads shouldBe 3
         }
     })

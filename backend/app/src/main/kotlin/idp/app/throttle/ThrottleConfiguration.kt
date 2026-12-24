@@ -1,10 +1,13 @@
 package idp.app.throttle
 
 import idp.authentication.application.AuthenticationService
+import idp.identity.application.FactorRequirement
 import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.decorators.ThrottleDecorator
+import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.throttle.RateLimiter
 import idp.sharedkernel.throttle.ScaledRateLimiter
+import idp.sharedkernel.throttle.TenantSize
 import idp.sharedkernel.throttle.TenantUsers
 import idp.sharedkernel.throttle.ThrottleConfig
 import idp.sharedkernel.throttle.ThrottleKeys
@@ -88,7 +91,17 @@ class ThrottleConfiguration {
     ) = ThrottleKeys(secret.toByteArray())
 
     @Bean
-    fun tenantUsers(identity: IdentityService): TenantUsers = CachedTenantUsers(identity::invitedOrActiveCount, TENANT_USERS_TTL)
+    fun tenantUsers(
+        identity: IdentityService,
+        authentication: AuthenticationService,
+    ): TenantUsers =
+        CachedTenantUsers(
+            {
+                val singleFactor = authentication.factorRequirementFor(UserRole.USER) == FactorRequirement.NONE
+                TenantSize(identity.invitedOrActiveCount(), singleFactor)
+            },
+            TENANT_USERS_TTL,
+        )
 
     @Bean
     fun loginPressure(

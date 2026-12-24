@@ -112,8 +112,8 @@ private fun decorator(
     configs: List<ThrottleConfig> = emptyList(),
     default: ThrottleLimit = ThrottleLimit(10, MINUTE),
     secret: ByteArray = SECRET,
-    users: TenantUsers = TenantUsers { SMALL_TENANT },
-    refusals: BudgetRefusals = BudgetRefusals.NONE,
+    users: TenantUsers = TenantUsers { TenantSize(SMALL_TENANT) },
+    refusals: BudgetRefusals = BudgetRefusals { _, _ -> },
 ) = ThrottleDecorator(configs, default, limiter, ThrottleKeys(secret), users, refusals)
 
 /** A device known to the tenant when [known], one with a cookie the tenant does not know otherwise. Counts its lookups. */
@@ -468,7 +468,7 @@ class ThrottleTest :
                 val device = Device(known = true)
 
                 request(device = device.context) {
-                    decorator(limiter, listOf(BUDGETED), users = { (++counted).toLong() }).pass()
+                    decorator(limiter, listOf(BUDGETED), users = { TenantSize((++counted).toLong()) }).pass()
                 }
 
                 limiter.calls.map { it.second }.shouldContainExactly(PER_DEVICE.limit, KNOWN_BUDGET.limit)
@@ -481,7 +481,7 @@ class ThrottleTest :
                 val limiter = SpyLimiter()
 
                 request(device = Device(known = false).context) { decorator(limiter, listOf(BUDGETED)).pass() }
-                request { decorator(limiter, listOf(BUDGETED), users = { LARGE_TENANT }).pass() }
+                request { decorator(limiter, listOf(BUDGETED), users = { TenantSize(LARGE_TENANT) }).pass() }
 
                 limiter.calls.map { it.second }.shouldContainExactly(
                     PER_DEVICE.limit,
@@ -495,6 +495,15 @@ class ThrottleTest :
                     .toSet()
                     .single() shouldContain
                     "${Action::class.java.name}.unknown:"
+            }
+
+            test("a small tenant that lets users log in with a password alone gives unknown devices today's numbers") {
+                val limiter = SpyLimiter()
+
+                request { decorator(limiter, listOf(BUDGETED), users = { TenantSize(SMALL_TENANT, singleFactor = true) }).pass() }
+
+                limiter.calls.map { it.second }.shouldContainExactly(PER_DEVICE.limit, ThrottleLimit(1_000, MINUTE))
+                limiter.calls.last().first shouldContain ":TENANT:${Action::class.java.name}.unknown:"
             }
 
             test("the known and the unknown budget of a tenant are distinct buckets") {
@@ -537,7 +546,7 @@ class ThrottleTest :
                 fun scaled(
                     capacity: Long,
                     users: Long,
-                ) = UnknownBudget.scale(ThrottleLimit(capacity, HOUR), users)
+                ) = UnknownBudget.scale(ThrottleLimit(capacity, HOUR), TenantSize(users))
 
                 scaled(6_000, SMALL_TENANT) shouldBe ThrottleLimit(120, HOUR)
                 scaled(1_000, SMALL_TENANT) shouldBe ThrottleLimit(20, HOUR)
@@ -547,6 +556,8 @@ class ThrottleTest :
                 scaled(1_000, 3_000) shouldBe ThrottleLimit(300, HOUR)
                 scaled(1_000, 10_000) shouldBe ThrottleLimit(1_000, HOUR)
                 scaled(1_000, LARGE_TENANT) shouldBe ThrottleLimit(1_000, HOUR)
+                UnknownBudget.scale(ThrottleLimit(1_000, HOUR), TenantSize(SMALL_TENANT, singleFactor = true)) shouldBe
+                    ThrottleLimit(1_000, HOUR)
             }
 
             test("two configs cannot limit one message") {

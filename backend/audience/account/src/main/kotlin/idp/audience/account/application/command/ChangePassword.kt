@@ -49,8 +49,11 @@ class ChangePasswordHandler(
         val ip = clientIp()
         transaction.atomically {
             passwords.store(prepared, user, ip)
-            if (message.endOtherSessions) authentication.revokeUserSessions(user.id, user, ip, kept = currentSession())
-            authentication.revokeDevices(user.id, user, ip, kept = currentSession())
+            if (message.endOtherSessions) {
+                authentication.revokeUserSessions(user.id, user, ip, kept = currentSession())
+            } else {
+                authentication.revokeDevices(user.id, user, ip, kept = currentSession())
+            }
         }
     }
 }

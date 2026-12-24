@@ -83,7 +83,7 @@ class SamlThrottleFilter(
             val decision = limiter.acquire(keys.key(scope, rule.dimension), rule.limit)
             if (decision is RateDecision.Rejected) {
                 securityEvents.warn(
-                    "event=throttle.rejected message={} dimension={} tenant={}",
+                    "event=throttle.rejected message={} dimension={} budget=none tenant={}",
                     scope,
                     rule.dimension,
                     TenantContext.current().tenantId,

@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit
 
 private const val WAIT_SECONDS = 30L
 private const val UNKNOWN = "nobody@acme.test"
+private const val MAX_DEVICES = 20
 
 private fun email(name: String) = "$name@acme.test"
 
@@ -479,6 +480,19 @@ class FlowApiTest :
 
                 again.deviceCookie().shouldNotBeNull().substringBefore(';') shouldBe token
                 succeeded(user).map { it.details.shouldNotBeNull()["device"] }.shouldContainExactlyInAnyOrder("new", "renewed")
+            }
+
+            test("a login that trusts a 21st device of the user evicts the one that logged in longest ago, and the record says so") {
+                val (user, secret, _) = browser(GLOBEX).enrolled("evicting")
+                repeat(MAX_DEVICES - 1) { environment.trustDevice(user, environment.globex) }
+
+                val completed = browser(GLOBEX).withTotp("evicting", secret)
+
+                completed.deviceCookie().shouldNotBeNull()
+                environment.devices(user, environment.globex) shouldHaveSize MAX_DEVICES
+                val details = succeeded(user).map { it.details.shouldNotBeNull() }.single { it.containsKey("evicted") }
+                details["device"] shouldBe "new"
+                details["evicted"] shouldBe "1"
             }
 
             test("a malformed device cookie is no error: the login completes and the browser gets a token of its own") {

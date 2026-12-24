@@ -3,6 +3,8 @@ package idp.worker.handlers
 import idp.audit.application.AuditService
 import idp.authentication.application.AuthenticationEvents
 import idp.authentication.application.LoginPressureAlert
+import idp.authentication.application.LoginPressureAlert.Budget
+import idp.authentication.application.LoginPressureAlert.Steps
 import idp.identity.application.IdentityService
 import idp.sharedkernel.outbox.EventHandler
 import idp.sharedkernel.outbox.EventScope
@@ -19,13 +21,6 @@ import java.time.format.DateTimeFormatter
 private val securityEvents = LoggerFactory.getLogger("idp.security")
 private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'")
 private val WINDOW: Duration = Duration.ofHours(1)
-
-private val STEPS =
-    mapOf(
-        "navigation" to "opening the sign-in",
-        "credential" to "checking passwords and codes",
-        "mail" to "sending recovery mails",
-    )
 
 /**
  * Mails each active admin of the tenant in English, as every mail is, with counts only: no login, no address. The counts are of the hour
@@ -61,18 +56,23 @@ class LoginPressureMailHandler(
         securityEvents.info(
             "event=login.pressure_mailed tenant={} budget={} steps={} admins={}",
             event.aggregateId,
-            alert.budget,
-            alert.steps,
+            alert.budget.name.lowercase(),
+            alert.steps.name.lowercase(),
             admins.size,
         )
     }
 
-    /** Only the budget of unknown devices spares the devices that signed in before. */
+    /** Each budget limits its own devices: the known one spares new devices, and the unknown one spares those that signed in before. */
     private fun limits(alert: LoginPressureAlert): String {
-        val what = STEPS[alert.steps] ?: "sign-ins"
+        val what =
+            when (alert.steps) {
+                Steps.NAVIGATION -> "opening the sign-in"
+                Steps.CREDENTIAL -> "checking passwords and codes"
+                Steps.MAIL -> "sending recovery mails"
+            }
         return when (alert.budget) {
-            "unknown" -> "For now, $what is limited for new devices. Devices that signed in before work as usual."
-            else -> "For now, $what is limited for every device, including those that signed in before."
+            Budget.UNKNOWN -> "For now, $what is limited for new devices. Devices that signed in before work as usual."
+            Budget.KNOWN -> "For now, $what is limited for devices that signed in before. New devices have a limit of their own."
         }
     }
 }

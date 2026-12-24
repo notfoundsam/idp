@@ -26,6 +26,7 @@ import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.throttle.RateDecision
 import idp.sharedkernel.throttle.RateLimiter
+import idp.sharedkernel.throttle.TenantSize
 import idp.sharedkernel.throttle.ThrottleKeys
 import idp.sharedkernel.throttle.ThrottleLimit
 import idp.sharedkernel.web.ClientIp
@@ -251,7 +252,8 @@ class BusDecoratorsTest :
                                 ThrottleLimit(1, Duration.ofMinutes(1)),
                                 limiter,
                                 ThrottleKeys(ByteArray(32)),
-                                { 0 },
+                                { TenantSize(0) },
+                                { _, _ -> },
                             ),
                     )
 

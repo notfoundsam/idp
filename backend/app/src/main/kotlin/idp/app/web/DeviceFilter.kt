@@ -1,6 +1,5 @@
 package idp.app.web
 
-import idp.authentication.application.AuthenticationService
 import idp.authentication.application.DeviceCookie
 import idp.sharedkernel.web.DeviceContext
 import jakarta.servlet.FilterChain
@@ -10,7 +9,7 @@ import org.springframework.web.filter.OncePerRequestFilter
 
 /** A value we never issued is no error: the browser counts as an unknown device, as one without the cookie does. */
 class DeviceFilter(
-    private val authentication: AuthenticationService,
+    private val lookups: DeviceLookups,
 ) : OncePerRequestFilter() {
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -23,7 +22,7 @@ class DeviceFilter(
             if (hash == null) {
                 DeviceContext.UNKNOWN
             } else {
-                DeviceContext(token, hash) { authentication.devices(it).map { row -> row.userId }.toSet() }
+                DeviceContext(token, hash, lookups::trustedUsers)
             }
         DeviceContext.with(device) { chain.doFilter(request, response) }
     }

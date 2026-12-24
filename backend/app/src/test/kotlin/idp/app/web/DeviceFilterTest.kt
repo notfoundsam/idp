@@ -23,6 +23,7 @@ import org.springframework.jdbc.datasource.DelegatingDataSource
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
@@ -31,6 +32,7 @@ import java.sql.Connection
 import java.sql.Timestamp
 import java.time.Instant
 import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import javax.sql.DataSource
 
@@ -40,14 +42,16 @@ private const val UNKNOWN = "false "
 private const val TOKEN_BYTES = 32
 private val random = SecureRandom()
 
-/** Asks twice, as a limit and then a login step would, so a second query would show. */
+/** Asks more than once, as a limit and then a login step would, so a second query would show. Prints which of [users] it trusts. */
 @RestController
 private class DeviceProbeController {
     @GetMapping(PROBE, "/saml/probe/device", "/open/probe/device")
-    fun probe(): String {
+    fun probe(
+        @RequestParam(required = false) users: List<UUID>?,
+    ): String {
         val device = DeviceContext.currentOrNull() ?: return UNBOUND
         val known = device.knownToTenant
-        return "$known ${device.trustedUserIds.sorted().joinToString(",")}"
+        return "$known ${users.orEmpty().filter(device::trustedFor).sorted().joinToString(",")}"
     }
 }
 
@@ -118,7 +122,10 @@ class DeviceFilterTest :
             environment.trustDevice(first, hash = sha256(token))
             environment.trustDevice(second, hash = sha256(token))
 
-            probe(browser(token)) shouldBe ("true ${listOf(first, second).sorted().joinToString(",")}" to 1)
+            val stranger = UUID.randomUUID()
+            val trusted = listOf(first, second).sorted().joinToString(",")
+
+            probe(browser(token), "$PROBE?users=$first,$second,$stranger") shouldBe ("true $trusted" to 1)
         }
 
         test("an expired token is unknown") {
@@ -146,7 +153,7 @@ class DeviceFilterTest :
             environment.trustDevice(user, environment.globex, sha256(token))
 
             probe(browser(token)) shouldBe (UNKNOWN to 1)
-            probe(browser(token, GLOBEX)) shouldBe ("true $user" to 1)
+            probe(browser(token, GLOBEX), "$PROBE?users=$user") shouldBe ("true $user" to 1)
         }
 
         test("the SAML endpoints see the device too, and other paths never do") {
@@ -154,7 +161,7 @@ class DeviceFilterTest :
             val user = user("saml-device")
             environment.trustDevice(user, hash = sha256(token))
 
-            probe(browser(token), "/saml/probe/device").first shouldBe "true $user"
+            probe(browser(token), "/saml/probe/device?users=$user").first shouldBe "true $user"
             probe(browser(token), "/open/probe/device") shouldBe (UNBOUND to 0)
         }
 
@@ -174,7 +181,7 @@ class DeviceFilterTest :
         }
 
         test("the context is bound for the chain and gone after the request") {
-            val filter = DeviceFilter(application.getBean(AuthenticationService::class.java))
+            val filter = DeviceFilter(DeviceLookups(application.getBean(AuthenticationService::class.java)::devices))
             val request = MockHttpServletRequest().apply { setCookies(Cookie(DeviceCookie.NAME, deviceToken())) }
             var inside: DeviceContext? = null
 

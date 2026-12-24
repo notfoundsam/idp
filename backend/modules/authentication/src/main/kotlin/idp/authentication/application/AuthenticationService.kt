@@ -10,10 +10,7 @@ import idp.authentication.adapters.persistence.TrustedDevices
 import idp.authentication.domain.Assurance
 import idp.authentication.domain.AuthFactor
 import idp.authentication.domain.AuthFlow
-import idp.authentication.domain.CountedFactor
-import idp.authentication.domain.DeviceGrant
 import idp.authentication.domain.DeviceToken
-import idp.authentication.domain.DeviceTrust
 import idp.authentication.domain.FlowExpired
 import idp.authentication.domain.FlowStep
 import idp.authentication.domain.FlowUser
@@ -101,14 +98,6 @@ class UserSessionView(
     val lastSeenAt: Instant,
     val ip: String?,
     val userAgent: String?,
-)
-
-/** A live row of a browser's device token: the browser is a known device of the tenant, and a trusted one of [userId]. */
-class TrustedDeviceView(
-    val id: UUID,
-    val userId: UUID,
-    val lastLoginAt: Instant,
-    val expiresAt: Instant,
 )
 
 class SessionNotFound(
@@ -362,10 +351,9 @@ class AuthenticationService(
             previous?.let { sessions.save(dsl, it.apply { revoke(now) }) }
             val authenticatedAt = previous?.authenticatedAt?.takeIf { flow.continuesSession } ?: now
             val trust = if (flow.reached() >= Assurance.MULTI_FACTOR) trustDevice(dsl, userId, deviceToken, now) else null
-            val deviceHash = (trust?.token ?: deviceToken?.let(::DeviceToken))?.hash()
+            val deviceHash = (trust?.token ?: deviceToken)?.let(::DeviceToken)?.hash()
             val session = open(dsl, userId, flow.proved, authenticatedAt, ip, userAgent, now, deviceHash)
-            val device = trust?.let { IssuedDevice(it.token.value, it.grant == DeviceGrant.RENEWED, it.evicted) }
-            CompletedFlow(userId, factors, flow.returnUrl, session, device)
+            CompletedFlow(userId, factors, flow.returnUrl, session, trust)
         }
 
     /** The role and the status are read on every request, so a change reaches a live session on its next request. */
@@ -401,7 +389,10 @@ class AuthenticationService(
             }
         }
 
-    /** Ends one live session of [userId]. A session of someone else reads as missing, the same as one that is gone. */
+    /**
+     * Ends one live session of [userId], and the trust [userId] gave the browser of that session: a session the user does not
+     * recognise must not leave its browser known. A session of someone else reads as missing, the same as one that is gone.
+     */
     fun revokeSession(
         userId: UUID,
         sessionId: UUID,
@@ -409,8 +400,10 @@ class AuthenticationService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            if (!end(dsl, userId, sessionId)) throw SessionNotFound(sessionId)
-            audit.recordChange(AuditRecord(actor, SESSION_REVOKED, AuditTarget.user(userId), ip, mapOf(SESSION to "$sessionId")))
+            val session = end(dsl, userId, sessionId) ?: throw SessionNotFound(sessionId)
+            val untrusted = session.deviceHash?.let { devices.deleteOfTokenAndUser(dsl, it, userId) } ?: 0
+            val details = mapOf(SESSION to "$sessionId", DEVICES to "$untrusted")
+            audit.recordChange(AuditRecord(actor, SESSION_REVOKED, AuditTarget.user(userId), ip, details))
         }
     }
 
@@ -421,7 +414,7 @@ class AuthenticationService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            if (end(dsl, userId, sessionId)) {
+            if (end(dsl, userId, sessionId) != null) {
                 val user = Actor.User(userId)
                 audit.recordChange(AuditRecord(user, SESSION_LOGGED_OUT, AuditTarget.user(userId), ip, mapOf(SESSION to "$sessionId")))
             }
@@ -432,11 +425,11 @@ class AuthenticationService(
         dsl: DSLContext,
         userId: UUID,
         sessionId: UUID,
-    ): Boolean {
+    ): SsoSession? {
         val now = clock.instant()
-        val session = sessions.find(dsl, sessionId)?.takeIf { it.userId == userId && it.isLive(policies.load(dsl), now) } ?: return false
+        val session = sessions.find(dsl, sessionId)?.takeIf { it.userId == userId && it.isLive(policies.load(dsl), now) } ?: return null
         sessions.save(dsl, session.apply { revoke(now) })
-        return true
+        return session
     }
 
     /** Null for a session that is gone, timed out or revoked, or whose user may no longer log in. */
@@ -556,11 +549,9 @@ class AuthenticationService(
         }
     }
 
-    /** The live rows of the device whose token hashes to [tokenHash], in this tenant. None means an unknown device. */
-    fun devices(tokenHash: ByteArray): List<TrustedDeviceView> =
-        transaction.execute { dsl ->
-            devices.liveOfToken(dsl, tokenHash, clock.instant()).map { TrustedDeviceView(it.id, it.userId, it.lastLoginAt, it.expiresAt) }
-        }
+    /** The users for whom the device whose token hashes to [tokenHash] has a live row in this tenant. None means an unknown device. */
+    fun devices(tokenHash: ByteArray): Set<UUID> =
+        transaction.execute { dsl -> devices.liveOfToken(dsl, tokenHash, clock.instant()).map { it.userId }.toSet() }
 
     /**
      * The delay counter of [factor] that the device whose token hashes to [tokenHash] keeps for [userId], so the guesses of others at
@@ -571,19 +562,15 @@ class AuthenticationService(
         tokenHash: ByteArray,
         userId: UUID,
         factor: LoginFactor,
-    ): AttemptCounter = DeviceAttempts(tokenHash.copyOf(), userId, counted(factor))
-
-    private fun counted(factor: LoginFactor): CountedFactor =
-        when (factor) {
-            LoginFactor.PASSWORD -> CountedFactor.PASSWORD
-            LoginFactor.TOTP -> CountedFactor.TOTP
-            LoginFactor.PASSKEY, LoginFactor.RECOVERY_CODE -> throw IllegalArgumentException("$factor counts no attempts")
-        }
+    ): AttemptCounter {
+        require(factor == LoginFactor.PASSWORD || factor == LoginFactor.TOTP) { "$factor counts no attempts" }
+        return DeviceAttempts(tokenHash.copyOf(), userId, factor)
+    }
 
     private inner class DeviceAttempts(
         private val tokenHash: ByteArray,
         private val userId: UUID,
-        private val factor: CountedFactor,
+        private val factor: LoginFactor,
     ) : AttemptCounter {
         override fun current(): Attempts? = transaction.execute { dsl -> devices.attempts(dsl, tokenHash, userId, factor, clock.instant()) }
 
@@ -627,8 +614,20 @@ class AuthenticationService(
         steps: ThrottleSteps,
     ) {
         val tenantId = TenantContext.current().tenantId
-        val alert = LoginPressureAlert(budget.name.lowercase(), steps.name.lowercase(), clock.instant())
-        val details = mapOf("budget" to alert.budget, "steps" to alert.steps)
+        val alert =
+            LoginPressureAlert(
+                when (budget) {
+                    ThrottleBudget.KNOWN -> LoginPressureAlert.Budget.KNOWN
+                    ThrottleBudget.UNKNOWN -> LoginPressureAlert.Budget.UNKNOWN
+                },
+                when (steps) {
+                    ThrottleSteps.NAVIGATION -> LoginPressureAlert.Steps.NAVIGATION
+                    ThrottleSteps.CREDENTIAL -> LoginPressureAlert.Steps.CREDENTIAL
+                    ThrottleSteps.MAIL -> LoginPressureAlert.Steps.MAIL
+                },
+                clock.instant(),
+            )
+        val details = mapOf("budget" to budget.name.lowercase(), "steps" to steps.name.lowercase())
         val record = AuditRecord(Actor.System, AuthenticationEvents.LOGIN_PRESSURE, AuditTarget.tenant(tenantId), details = details)
         transaction.executeSeparately { dsl ->
             audit.recordChange(record)
@@ -651,22 +650,18 @@ class AuthenticationService(
         userId: UUID,
         presented: String?,
         now: Instant,
-    ): DeviceTrust {
+    ): IssuedDevice {
         val offered = presented?.let(::DeviceToken)
         val live = offered?.let { devices.liveOfToken(dsl, it.hash(), now) }.orEmpty()
         val token = offered?.takeIf { live.isNotEmpty() } ?: DeviceToken.generate(random)
         val hash = token.hash()
-        val own = live.find { it.userId == userId }
-        val grant =
-            if (own != null) {
-                devices.renew(dsl, own.apply { renew(now) })
-                DeviceGrant.RENEWED
-            } else {
-                devices.deleteOfTokenAndUser(dsl, hash, userId)
-                devices.add(dsl, TrustedDevice.trust(hash, userId, now))
-                DeviceGrant.NEW
-            }
-        return DeviceTrust(token, grant, devices.deleteBeyond(dsl, userId, maxDevices))
+        val renewed = live.find { it.userId == userId }?.let { devices.renew(dsl, it.apply { renew(now) }) } ?: false
+        if (!renewed) {
+            // An expired row of the user under this token would otherwise come back to life with the counters it had.
+            devices.deleteOfTokenAndUser(dsl, hash, userId)
+            devices.add(dsl, TrustedDevice.trust(hash, userId, now))
+        }
+        return IssuedDevice(token.value, renewed, devices.deleteBeyond(dsl, userId, maxDevices))
     }
 
     private fun open(

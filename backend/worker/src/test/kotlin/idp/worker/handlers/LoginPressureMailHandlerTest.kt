@@ -143,8 +143,11 @@ private class Pressure(
         acting { AuditService(transaction, keys, Clock.fixed(at, ZoneOffset.UTC)).recordDenial(record) }
     }
 
-    fun publish(budget: String = "unknown") {
-        val alert = LoginPressureAlert(budget, "credential", AT)
+    fun publish(
+        budget: LoginPressureAlert.Budget = LoginPressureAlert.Budget.UNKNOWN,
+        steps: LoginPressureAlert.Steps = LoginPressureAlert.Steps.CREDENTIAL,
+    ) {
+        val alert = LoginPressureAlert(budget, steps, AT)
         acting {
             transaction.execute { dsl ->
                 OutboxPublisher().publish(
@@ -279,17 +282,49 @@ class LoginPressureMailHandlerTest :
                 }
             }
 
-            test("does not spare known devices when their budget ran out") {
+            test("says devices that signed in before are limited when their budget ran out, and spares new devices") {
                 Pressure(mailpit).run {
                     active(ADA)
-                    publish(budget = "known")
+                    publish(budget = LoginPressureAlert.Budget.KNOWN)
 
                     dispatch()
 
                     val mail = mailpit.messages().single()
-                    mail.text shouldContain
-                        "checking passwords and codes is limited for every device, including those that signed in before."
+                    mail.text shouldContain "checking passwords and codes is limited for devices that signed in before."
+                    mail.text shouldContain "New devices have a limit of their own."
                     mail.text shouldNotContain "work as usual"
+                    mail.text shouldNotContain "every device"
+                }
+            }
+
+            test("names the steps that are limited") {
+                mapOf(
+                    LoginPressureAlert.Steps.NAVIGATION to "opening the sign-in is limited",
+                    LoginPressureAlert.Steps.MAIL to "sending recovery mails is limited",
+                ).forEach { (steps, text) ->
+                    mailpit.clear()
+                    Pressure(mailpit).run {
+                        active(ADA)
+                        publish(steps = steps)
+
+                        dispatch()
+
+                        mailpit.messages().single().text shouldContain text
+                    }
+                }
+            }
+
+            test("reaches the log of security events with the tenant, budget, steps and count of admins, and no address") {
+                Pressure(mailpit).run {
+                    active(ADA)
+                    active(GRACE)
+                    publish()
+
+                    val lines = SecurityEvents().use { events -> dispatch().let { events.lines } }
+
+                    lines.filter { it.startsWith("event=login.pressure_mailed") } shouldContainExactly
+                        listOf("event=login.pressure_mailed tenant=${tenant.tenantId} budget=unknown steps=credential admins=2")
+                    lines.forEach { it shouldNotContain "@" }
                 }
             }
 
@@ -394,7 +429,7 @@ class LoginPressureMailHandlerTest :
                                 id,
                                 0,
                                 AuthenticationEvents.LOGIN_PRESSURE,
-                                LoginPressureAlert("unknown", "credential", AT),
+                                LoginPressureAlert(LoginPressureAlert.Budget.UNKNOWN, LoginPressureAlert.Steps.CREDENTIAL, AT),
                             ),
                         )
                     }

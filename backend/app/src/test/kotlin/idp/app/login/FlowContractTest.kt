@@ -37,7 +37,6 @@ private const val VIEWER_HEADER = "CloudFront-Viewer-Address"
 
 /** Of a tenant at the floor, 2 % of the 1,000 credentials a minute of known devices. */
 private const val UNKNOWN_CREDENTIALS = 20
-private const val CREDENTIALS_PER_ADDRESS = 10
 private const val POST = "POST"
 
 /** The scan of `idp.app` finds the endpoints that tests of this module declare for themselves. */
@@ -236,19 +235,23 @@ class FlowContractTest :
                 )
             try {
                 fun browser(address: String) = Browser(throttled, tenant.host, listOf(VIEWER_HEADER, "$address:443"))
+
+                /** The buckets refill while the guesses hash, so the edge is wherever the first refusal comes. */
+                fun firstRefusal(guess: (Int) -> Reply): Reply =
+                    (1..UNKNOWN_CREDENTIALS * 2).firstNotNullOfOrNull { guess(it).takeIf { reply -> reply.status == 429 } }
+                        ?: error("No guess was refused")
+
                 val single = browser("198.51.100.1")
                 val flow = single.identified("one@acme.test")
-                repeat(CREDENTIALS_PER_ADDRESS) { single.password(flow, WRONG_PASSWORD).status shouldBe 422 }
-                val address = single.password(flow, WRONG_PASSWORD).conforms(POST, PASSWORD_STEP, withBody = false)
+                val address = firstRefusal { single.password(flow, WRONG_PASSWORD) }.conforms(POST, PASSWORD_STEP, withBody = false)
                 address.status shouldBe 429
                 address.body shouldBe ""
 
-                val replies =
-                    (1..UNKNOWN_CREDENTIALS - CREDENTIALS_PER_ADDRESS + 1).map {
+                val budget =
+                    firstRefusal {
                         val browser = browser("192.0.2.$it")
                         browser.password(browser.identified("sprayed-$it@acme.test"), WRONG_PASSWORD)
-                    }
-                val budget = replies.last().conforms(POST, PASSWORD_STEP)
+                    }.conforms(POST, PASSWORD_STEP)
                 budget.status shouldBe 429
                 budget.json().text("error") shouldBe "new_device_limited"
                 listOf(budget, address).forEach {

@@ -525,8 +525,8 @@ class PasswordServiceTest :
                 }
             }
 
-            test("a claim lost to a parallel attempt fails like a wrong password") {
-                Fixture().run {
+            test("a claim lost to a parallel attempt fails like a wrong password, at the cost of a full hash") {
+                Fixture(hasher = PasswordHasher()).run {
                     val tenant = tenant()
                     val user = tenant.userWithPassword()
                     val counter =
@@ -537,7 +537,7 @@ class PasswordServiceTest :
                             ) = false
                         }
 
-                    tenant.acting { verify(user, PASSWORD, counter) } shouldBe false
+                    allocatedBytes { tenant.acting { verify(user, PASSWORD, counter) } shouldBe false } shouldBeGreaterThan ONE_HASH_BYTES
                 }
             }
 
@@ -557,11 +557,14 @@ class PasswordServiceTest :
                             clock,
                         )
                     val before = tenant.hash(user)
+                    val counter = MemoryCounter().apply { attempts = Attempts(1, null) }
 
-                    TenantContext.with(tenant) { stronger.verify(user, PASSWORD, MemoryCounter()) } shouldBe true
+                    TenantContext.with(tenant) { stronger.verify(user, PASSWORD, counter) } shouldBe true
 
                     tenant.hash(user) shouldNotBe before
                     tenant.failedAttempts(user) shouldBe 2
+                    counter.cleared shouldBe 1
+                    counter.attempts.failed shouldBe 0
                 }
             }
         }

@@ -35,19 +35,16 @@ class TrustedDeviceTest :
                 val token = DeviceToken.generate(SecureRandom())
 
                 "$token" shouldNotContain token.value
-                "${DeviceTrust(token, DeviceGrant.NEW, 0)}" shouldNotContain token.value
             }
         }
 
         context("a trusted device") {
-            test("lives 90 days from its first login, and not a moment longer") {
+            test("lives 90 days from its first login") {
                 val device = TrustedDevice.trust(ByteArray(32), UUID.randomUUID(), MOMENT)
 
                 device.createdAt shouldBe MOMENT
                 device.lastLoginAt shouldBe MOMENT
                 device.expiresAt shouldBe MOMENT.plus(Duration.ofDays(90))
-                device.isLive(MOMENT.plus(Duration.ofDays(90)).minusNanos(1)) shouldBe true
-                device.isLive(MOMENT.plus(Duration.ofDays(90))) shouldBe false
             }
 
             test("a renewal moves its expiry 90 days past the login and keeps when it was first trusted") {

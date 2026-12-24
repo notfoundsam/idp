@@ -1,8 +1,6 @@
 package idp.sharedkernel.web
 
 import io.kotest.core.spec.style.FunSpec
-import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
@@ -26,7 +24,6 @@ class DeviceContextTest :
             lookups shouldBe 0
             device.knownToTenant shouldBe true
             device.trustedFor(user) shouldBe true
-            device.trustedUserIds shouldBe setOf(user)
 
             lookups shouldBe 1
         }
@@ -49,14 +46,14 @@ class DeviceContextTest :
 
             device.knownToTenant shouldBe false
             device.trustedFor(UUID.randomUUID()) shouldBe false
-            device.trustedUserIds.shouldBeEmpty()
         }
 
         test("a device trusted by several users of one browser is trusted for each, and for no one else") {
             val (first, second) = UUID.randomUUID() to UUID.randomUUID()
             val device = DeviceContext(TOKEN, hash) { setOf(first, second) }
 
-            device.trustedUserIds shouldContainExactlyInAnyOrder listOf(first, second)
+            device.trustedFor(first) shouldBe true
+            device.trustedFor(second) shouldBe true
             device.trustedFor(UUID.randomUUID()) shouldBe false
         }
 

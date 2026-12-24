@@ -117,8 +117,8 @@ class LoginPressureReportTest :
                     json = event["payload"] as String,
                 )
             val alert = delivered.payload<LoginPressureAlert>()
-            alert.budget shouldBe "unknown"
-            alert.steps shouldBe "credential"
+            alert.budget shouldBe LoginPressureAlert.Budget.UNKNOWN
+            alert.steps shouldBe LoginPressureAlert.Steps.CREDENTIAL
             alert.at shouldBeIn before..after
         }
 
