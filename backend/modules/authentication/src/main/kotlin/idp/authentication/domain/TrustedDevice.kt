@@ -66,6 +66,9 @@ internal class TrustedDevice(
 
 internal enum class DeviceGrant { NEW, RENEWED }
 
+/** The factors whose guesses a trusted device counts apart from the credential, as the credentials of those factors count them. */
+internal enum class CountedFactor { PASSWORD, TOTP }
+
 /** What one full login did to the trust of its browser. Not a data class: `toString` must not print the token. */
 internal class DeviceTrust(
     val token: DeviceToken,

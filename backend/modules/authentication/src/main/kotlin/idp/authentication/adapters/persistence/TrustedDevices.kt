@@ -1,10 +1,14 @@
 package idp.authentication.adapters.persistence
 
+import idp.authentication.domain.CountedFactor
 import idp.authentication.domain.TrustedDevice
 import idp.db.jooq.tenant.tables.TrustedDevices.TRUSTED_DEVICES
 import idp.db.jooq.tenant.tables.records.TrustedDevicesRecord
+import idp.identity.application.Attempts
 import idp.sharedkernel.scheduling.TenantCleanup
+import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.impl.DSL
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -91,6 +95,56 @@ internal class TrustedDevices {
             .where(TRUSTED_DEVICES.USER_ID.eq(userId), keptHash?.let { TRUSTED_DEVICES.TOKEN_HASH.ne(it) } ?: DSL.noCondition())
             .execute()
 
+    /** Null when [userId] has no live row under [tokenHash]. */
+    fun attempts(
+        dsl: DSLContext,
+        tokenHash: ByteArray,
+        userId: UUID,
+        factor: CountedFactor,
+        now: Instant,
+    ): Attempts? {
+        val (failed, next) = factor.columns()
+        return dsl
+            .select(failed, next)
+            .from(TRUSTED_DEVICES)
+            .where(row(tokenHash, userId), TRUSTED_DEVICES.EXPIRES_AT.gt(now.utc()))
+            .fetchOne { Attempts(it.value1()!!, it.value2()?.toInstant()) }
+    }
+
+    /** One statement, so of two attempts on one device only one goes on, and parallel flows of a stolen cookie wait their turn. */
+    fun claimAttempt(
+        dsl: DSLContext,
+        tokenHash: ByteArray,
+        userId: UUID,
+        factor: CountedFactor,
+        seen: Attempts,
+        nextAttemptAt: Instant?,
+        now: Instant,
+    ): Boolean {
+        val (failed, next) = factor.columns()
+        return dsl
+            .update(TRUSTED_DEVICES)
+            .set(failed, failed.plus(1))
+            .set(next, nextAttemptAt?.utc())
+            .where(row(tokenHash, userId), TRUSTED_DEVICES.EXPIRES_AT.gt(now.utc()), failed.eq(seen.failed))
+            .execute() == 1
+    }
+
+    fun clearAttempts(
+        dsl: DSLContext,
+        tokenHash: ByteArray,
+        userId: UUID,
+        factor: CountedFactor,
+    ) {
+        val (failed, next) = factor.columns()
+        dsl
+            .update(TRUSTED_DEVICES)
+            .set(failed, 0)
+            .setNull(next)
+            .where(row(tokenHash, userId))
+            .execute()
+    }
+
     fun deleteAll(dsl: DSLContext): Int = dsl.deleteFrom(TRUSTED_DEVICES).execute()
 
     private fun toDevice(row: TrustedDevicesRecord) =
@@ -116,3 +170,14 @@ internal class DeviceCleanup : TenantCleanup {
 }
 
 private fun Instant.utc(): OffsetDateTime = atOffset(ZoneOffset.UTC)
+
+private fun row(
+    tokenHash: ByteArray,
+    userId: UUID,
+): Condition = TRUSTED_DEVICES.TOKEN_HASH.eq(tokenHash).and(TRUSTED_DEVICES.USER_ID.eq(userId))
+
+private fun CountedFactor.columns(): Pair<Field<Int?>, Field<OffsetDateTime?>> =
+    when (this) {
+        CountedFactor.PASSWORD -> TRUSTED_DEVICES.PASSWORD_FAILED_ATTEMPTS to TRUSTED_DEVICES.PASSWORD_NEXT_ATTEMPT_AT
+        CountedFactor.TOTP -> TRUSTED_DEVICES.TOTP_FAILED_ATTEMPTS to TRUSTED_DEVICES.TOTP_NEXT_ATTEMPT_AT
+    }

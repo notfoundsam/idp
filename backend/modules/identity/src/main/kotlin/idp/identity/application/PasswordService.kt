@@ -77,23 +77,35 @@ class PasswordService internal constructor(
     /**
      * False for a wrong password, a running delay and a missing user alike, each at the cost of one hash, so neither the answer nor
      * its time tells them apart. Pass null when the login matched nobody. The permit comes first: overload must not count as a guess.
+     *
+     * With a [counter], the attempt counts there and the credential's own counter is neither read nor claimed nor cleared, so the
+     * guesses of others at this user do not delay a device the user trusts.
      */
     fun verify(
         userId: UUID?,
         password: String,
+        counter: AttemptCounter? = null,
     ): Boolean {
         if (!policy.fitsHash(password)) return false
         return limit.run {
-            val credential = userId?.let(::claimAttempt)
+            val credential = userId?.let { if (counter == null) claimAttempt(it) else claimAttempt(it, counter) }
             if (credential == null) {
                 hasher.hash(password)
                 return@run false
             }
             hasher.matches(password, credential.hash).also { matches ->
-                if (matches) succeed(credential, password)
+                if (matches) succeed(credential, password, counter)
             }
         }
     }
+
+    private fun claimAttempt(
+        userId: UUID,
+        counter: AttemptCounter,
+    ): PasswordCredential? =
+        transaction.execute { dsl ->
+            passwords.find(dsl, userId)?.takeIf { counter.claimAt(clock.instant()) }
+        }
 
     /** The attempt counts before the hash, so a crash or a parallel burst cannot win free guesses. */
     private fun claimAttempt(userId: UUID): PasswordCredential? =
@@ -105,10 +117,11 @@ class PasswordService internal constructor(
     private fun succeed(
         credential: PasswordCredential,
         password: String,
+        counter: AttemptCounter?,
     ) {
         val upgraded = if (hasher.isCurrent(credential.hash)) null else hasher.hash(password)
         transaction.execute { dsl ->
-            passwords.clearAttempts(dsl, credential.userId)
+            if (counter == null) passwords.clearAttempts(dsl, credential.userId) else counter.clear()
             upgraded?.let { passwords.upgradeHash(dsl, credential, it) }
         }
     }

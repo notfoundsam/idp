@@ -10,6 +10,7 @@ import idp.authentication.adapters.persistence.TrustedDevices
 import idp.authentication.domain.Assurance
 import idp.authentication.domain.AuthFactor
 import idp.authentication.domain.AuthFlow
+import idp.authentication.domain.CountedFactor
 import idp.authentication.domain.DeviceGrant
 import idp.authentication.domain.DeviceToken
 import idp.authentication.domain.DeviceTrust
@@ -25,6 +26,8 @@ import idp.authentication.domain.StepInProgress
 import idp.authentication.domain.StepNotAllowed
 import idp.authentication.domain.TenantPolicy
 import idp.authentication.domain.TrustedDevice
+import idp.identity.application.AttemptCounter
+import idp.identity.application.Attempts
 import idp.identity.application.FactorRequirement
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
@@ -553,6 +556,44 @@ class AuthenticationService(
         transaction.execute { dsl ->
             devices.liveOfToken(dsl, tokenHash, clock.instant()).map { TrustedDeviceView(it.id, it.userId, it.lastLoginAt, it.expiresAt) }
         }
+
+    /**
+     * The delay counter of [factor] that the device whose token hashes to [tokenHash] keeps for [userId], so the guesses of others at
+     * the user do not delay that device. Only [LoginFactor.PASSWORD] and [LoginFactor.TOTP] count attempts. Each call joins the
+     * transaction of the caller, so a claim commits with the check it guards.
+     */
+    fun deviceAttempts(
+        tokenHash: ByteArray,
+        userId: UUID,
+        factor: LoginFactor,
+    ): AttemptCounter = DeviceAttempts(tokenHash.copyOf(), userId, counted(factor))
+
+    private fun counted(factor: LoginFactor): CountedFactor =
+        when (factor) {
+            LoginFactor.PASSWORD -> CountedFactor.PASSWORD
+            LoginFactor.TOTP -> CountedFactor.TOTP
+            LoginFactor.PASSKEY, LoginFactor.RECOVERY_CODE -> throw IllegalArgumentException("$factor counts no attempts")
+        }
+
+    private inner class DeviceAttempts(
+        private val tokenHash: ByteArray,
+        private val userId: UUID,
+        private val factor: CountedFactor,
+    ) : AttemptCounter {
+        override fun current(): Attempts? = transaction.execute { dsl -> devices.attempts(dsl, tokenHash, userId, factor, clock.instant()) }
+
+        override fun claim(
+            seen: Attempts,
+            nextAttemptAt: Instant?,
+        ): Boolean =
+            transaction.execute { dsl -> devices.claimAttempt(dsl, tokenHash, userId, factor, seen, nextAttemptAt, clock.instant()) }
+
+        override fun clear() {
+            transaction.execute { dsl -> devices.clearAttempts(dsl, tokenHash, userId, factor) }
+        }
+
+        override fun toString(): String = "DeviceAttempts($factor, user=$userId)"
+    }
 
     /**
      * Ends the trust of the devices of [userId] and leaves the sessions alone. Joins the transaction of the caller, like

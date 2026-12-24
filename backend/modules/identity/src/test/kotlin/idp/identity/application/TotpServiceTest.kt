@@ -611,6 +611,98 @@ class TotpServiceTest :
             }
         }
 
+        context("verifying against a counter of the caller") {
+            test("the right code passes past a shared delay at its cap, and the shared counter stays as it was") {
+                TotpFixture().run {
+                    val tenant = tenant()
+                    val user = tenant.user()
+                    val secret = tenant.confirmed(user)
+                    tenant.wrongAttempts(user, secret, 4)
+                    val counter = MemoryCounter()
+
+                    tenant.acting { verify(user, secret.current(), counter) } shouldBe true
+
+                    tenant.failedAttempts(user) shouldBe 4
+                    tenant.credential(user).shouldNotBeNull()["next_attempt_at"].shouldNotBeNull()
+                    counter.attempts.failed shouldBe 0
+                    counter.cleared shouldBe 1
+                }
+            }
+
+            test("a wrong code counts on the counter and not on the credential") {
+                TotpFixture().run {
+                    val tenant = tenant()
+                    val user = tenant.user()
+                    val secret = tenant.confirmed(user)
+                    val counter = MemoryCounter()
+
+                    repeat(4) { tenant.acting { verify(user, secret.wrong(), counter) } shouldBe false }
+
+                    counter.attempts.failed shouldBe 4
+                    counter.attempts.nextAttemptAt shouldBe clock.now.plusSeconds(1)
+                    tenant.failedAttempts(user) shouldBe 0
+                }
+            }
+
+            test("during the delay of the counter even the right code fails, and it passes after") {
+                TotpFixture().run {
+                    val tenant = tenant()
+                    val user = tenant.user()
+                    val secret = tenant.confirmed(user)
+                    val counter = MemoryCounter()
+                    repeat(4) { tenant.acting { verify(user, secret.wrong(), counter) } }
+
+                    tenant.acting { verify(user, secret.current(), counter) } shouldBe false
+                    counter.attempts.failed shouldBe 4
+
+                    clock.now = clock.now.plusSeconds(2)
+                    tenant.acting { verify(user, secret.current(), counter) } shouldBe true
+                }
+            }
+
+            test("a code still works once, and its repetition counts on the counter") {
+                TotpFixture().run {
+                    val tenant = tenant()
+                    val user = tenant.user()
+                    val secret = tenant.confirmed(user)
+                    val code = secret.current()
+                    val counter = MemoryCounter()
+                    tenant.acting { verify(user, code, counter) } shouldBe true
+
+                    tenant.acting { verify(user, code, counter) } shouldBe false
+
+                    counter.attempts.failed shouldBe 1
+                    tenant.failedAttempts(user) shouldBe 0
+                }
+            }
+
+            test("a counter that is gone fails, and nothing is spent") {
+                TotpFixture().run {
+                    val tenant = tenant()
+                    val user = tenant.user()
+                    val secret = tenant.confirmed(user)
+                    val counter = MemoryCounter().apply { gone = true }
+
+                    tenant.acting { verify(user, secret.current(), counter) } shouldBe false
+
+                    tenant.credential(user).shouldNotBeNull()["last_used_step"] shouldBe TotpSecret.stepAt(clock.now) - 2
+                    tenant.failedAttempts(user) shouldBe 0
+                }
+            }
+
+            test("a user without TOTP claims nothing on the counter") {
+                TotpFixture().run {
+                    val tenant = tenant()
+                    val user = tenant.user()
+                    val counter = MemoryCounter()
+
+                    tenant.acting { verify(user, "123456", counter) } shouldBe false
+
+                    counter.attempts.failed shouldBe 0
+                }
+            }
+        }
+
         context("recovery codes") {
             test("ten are issued and only their hashes reach the database") {
                 TotpFixture().run {

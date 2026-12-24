@@ -26,7 +26,8 @@ class SubmitTotpHandler(
 
     override fun handle(message: SubmitTotp): FlowView =
         attempts.step(message.flow, LoginFactor.TOTP) { attempt ->
-            val matches = totp.verify(checkNotNull(attempt.userId), message.code)
+            val userId = checkNotNull(attempt.userId)
+            val matches = totp.verify(userId, message.code, attempts.deviceCounter(userId, LoginFactor.TOTP))
             if (matches && attempt.active) authentication.totpPassed(message.flow) else null
         }
 }

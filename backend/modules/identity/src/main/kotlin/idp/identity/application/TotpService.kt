@@ -86,15 +86,25 @@ class TotpService(
 
     fun hasConfirmedTotp(userId: UUID): Boolean = transaction.execute { dsl -> totps.find(dsl, userId)?.isConfirmed == true }
 
-    /** False for a wrong code, a repeated code, a running delay and a user without TOTP alike. */
+    /**
+     * False for a wrong code, a repeated code, a running delay and a user without TOTP alike. With a [counter], the attempt counts
+     * there and the credential's own counter is neither read nor claimed nor cleared, as in [PasswordService.verify].
+     */
     fun verify(
         userId: UUID,
         code: String,
+        counter: AttemptCounter? = null,
     ): Boolean =
         transaction.execute { dsl ->
+            val now = clock.instant()
             val credential = totps.find(dsl, userId)?.takeIf { it.isConfirmed } ?: return@execute false
-            val step = checkedStep(dsl, credential, code, clock.instant()) ?: return@execute false
-            totps.markUsed(dsl, credential, step)
+            if (counter == null) {
+                val step = checkedStep(dsl, credential, code, now) ?: return@execute false
+                return@execute totps.markUsed(dsl, credential, step)
+            }
+            if (!counter.claimAt(now)) return@execute false
+            val step = matchedStep(credential, code, now) ?: return@execute false
+            totps.markUsed(dsl, credential, step, clearAttempts = false).also { used -> if (used) counter.clear() }
         }
 
     /** New codes replace the old ones: asking for them means the old ones may be lost. */
@@ -155,6 +165,14 @@ class TotpService(
         now: Instant,
     ): Long? {
         if (!credential.canAttemptAt(now) || !totps.claimAttempt(dsl, credential, now)) return null
+        return matchedStep(credential, code, now)
+    }
+
+    private fun matchedStep(
+        credential: TotpCredential,
+        code: String,
+        now: Instant,
+    ): Long? {
         val secret = keys.userCipher(credential.userId).decrypt(credential.secretCiphertext, FieldContext(SECRET_FIELD, credential.userId))
         return TotpSecret(secret).matchedStep(code, now)
     }
