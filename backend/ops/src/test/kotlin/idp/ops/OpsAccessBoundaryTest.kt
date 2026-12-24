@@ -137,6 +137,32 @@ class OpsAccessBoundaryTest :
                 api.get("/api/requests").body shouldNotContain CONTACT
             }
 
+            test("a scheduled re-invite shows the domain of its contact alone until a veto or a failure erases it") {
+                val tenant = activeTenant()
+                val vetoed = UUID.fromString(requestReinvite(tenant).json().get("id").asString()).also(approver::approve)
+                val failed = UUID.fromString(requestReinvite(tenant).json().get("id").asString()).also(approver::approve)
+
+                listOf(vetoed, failed).forEach { id ->
+                    val response = api.get("/api/requests/$id")
+                    response.json().get("status").asString() shouldBe "SCHEDULED"
+                    response.json().get("contactMask").asString() shouldBe REQUEST_MASK
+                    response.body shouldNotContain CONTACT
+                }
+                api.post("/api/requests/$vetoed/veto", """{"reason":"no"}""").status shouldBe 204
+                environment.sql.update("UPDATE platform.tenants SET status = 'SUSPENDED', version = version + 1 WHERE id = ?", tenant)
+                environment.applyDueRequest(failed)
+
+                listOf(vetoed, failed).forEach { id ->
+                    val response = api.get("/api/requests/$id")
+                    response.json().get("contactMask").isNull shouldBe true
+                    response.body shouldNotContain CONTACT
+                }
+                environment.database
+                    .scan(listOf(Plaintext.text("contact", CONTACT)))
+                    .findings
+                    .shouldBeEmpty()
+            }
+
             test("the answer to a tenant request carries only the id") {
                 val response = api.post("/api/requests/tenants", """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE"}""")
 

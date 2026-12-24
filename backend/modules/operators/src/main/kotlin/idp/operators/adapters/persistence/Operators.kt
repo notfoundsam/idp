@@ -119,6 +119,19 @@ internal class Operators {
             .fetch(::toOperator)
             .associateBy { it.id }
 
+    /** As [share] for each of [ids], taken in the order of the ids, so two callers that hold some of the same rows never deadlock. */
+    fun shareAll(
+        dsl: DSLContext,
+        ids: Collection<UUID>,
+    ): Map<UUID, Operator> =
+        dsl
+            .selectFrom(OPERATORS)
+            .where(OPERATORS.ID.`in`(ids))
+            .orderBy(OPERATORS.ID)
+            .forShare()
+            .fetch(::toOperator)
+            .associateBy { it.id }
+
     fun countLiveInvitations(
         dsl: DSLContext,
         now: Instant,
@@ -128,6 +141,62 @@ internal class Operators {
             OPERATORS.STATUS.eq(OperatorStatus.INVITED.name),
             OPERATORS.INVITED_UNTIL.gt(now.atOffset(ZoneOffset.UTC)),
         )
+
+    /** Approvers who are active or hold a live invitation, so could approve once they log in. */
+    fun countLiveApprovers(
+        dsl: DSLContext,
+        now: Instant,
+    ): Int =
+        dsl.fetchCount(
+            OPERATORS,
+            OPERATORS.APPROVER.isTrue,
+            OPERATORS.STATUS
+                .eq(OperatorStatus.ACTIVE.name)
+                .or(OPERATORS.STATUS.eq(OperatorStatus.INVITED.name).and(OPERATORS.INVITED_UNTIL.gt(now.atOffset(ZoneOffset.UTC)))),
+        )
+
+    /** Every approver who is not removed, an expired invitation included, as the cap of approvers counts them. */
+    fun countApprovers(dsl: DSLContext): Int =
+        dsl.fetchCount(OPERATORS, OPERATORS.APPROVER.isTrue, OPERATORS.STATUS.ne(OperatorStatus.REMOVED.name))
+
+    /** The approvers who can log in and approve now. */
+    fun activeApprovers(dsl: DSLContext): Set<UUID> =
+        dsl
+            .select(OPERATORS.ID)
+            .from(OPERATORS)
+            .where(OPERATORS.APPROVER.isTrue, OPERATORS.STATUS.eq(OperatorStatus.ACTIVE.name))
+            .fetchSet(OPERATORS.ID)
+            .filterNotNull()
+            .toSet()
+
+    /** Only approvals made after [now] count for the operator. */
+    fun grantApprover(
+        dsl: DSLContext,
+        id: UUID,
+        now: Instant,
+    ) {
+        dsl
+            .update(OPERATORS)
+            .set(OPERATORS.APPROVER, true)
+            .set(OPERATORS.APPROVER_SINCE, now.atOffset(ZoneOffset.UTC))
+            .set(OPERATORS.VERSION, OPERATORS.VERSION.plus(1))
+            .where(OPERATORS.ID.eq(id))
+            .execute()
+    }
+
+    /** Every approval of the operator goes void with `approver_since`. Its sessions stay: it remains an operator. */
+    fun revokeApprover(
+        dsl: DSLContext,
+        id: UUID,
+    ) {
+        dsl
+            .update(OPERATORS)
+            .set(OPERATORS.APPROVER, false)
+            .setNull(OPERATORS.APPROVER_SINCE)
+            .set(OPERATORS.VERSION, OPERATORS.VERSION.plus(1))
+            .where(OPERATORS.ID.eq(id))
+            .execute()
+    }
 
     /**
      * Held until the transaction ends, so two runs of the break-glass, or one and an approved `ADD`, cannot both count the last free
@@ -143,15 +212,35 @@ internal class Operators {
         id: UUID,
         invitedUntil: Instant,
         now: Instant,
-    ): Long = changeStatus(dsl, id, OperatorStatus.INVITED, invitedUntil, now)
+    ): Long =
+        checkNotNull(
+            dsl
+                .update(OPERATORS)
+                .set(OPERATORS.STATUS, OperatorStatus.INVITED.name)
+                .set(OPERATORS.INVITED_UNTIL, invitedUntil.atOffset(ZoneOffset.UTC))
+                .set(OPERATORS.SESSIONS_VALID_AFTER, now.atOffset(ZoneOffset.UTC))
+                .set(OPERATORS.VERSION, OPERATORS.VERSION.plus(1))
+                .where(OPERATORS.ID.eq(id))
+                .returningResult(OPERATORS.VERSION)
+                .fetchOne(OPERATORS.VERSION),
+        ) { "No operator $id" }
 
-    /** Frees the address and the display name. Every session ends. */
+    /** Frees the address and the display name and takes the approver flag. Every session ends. */
     fun remove(
         dsl: DSLContext,
         id: UUID,
         now: Instant,
     ) {
-        changeStatus(dsl, id, OperatorStatus.REMOVED, invitedUntil = null, now)
+        dsl
+            .update(OPERATORS)
+            .set(OPERATORS.STATUS, OperatorStatus.REMOVED.name)
+            .setNull(OPERATORS.INVITED_UNTIL)
+            .set(OPERATORS.SESSIONS_VALID_AFTER, now.atOffset(ZoneOffset.UTC))
+            .set(OPERATORS.APPROVER, false)
+            .setNull(OPERATORS.APPROVER_SINCE)
+            .set(OPERATORS.VERSION, OPERATORS.VERSION.plus(1))
+            .where(OPERATORS.ID.eq(id))
+            .execute()
     }
 
     /** Every session that started until [now] ends at its next request. */
@@ -168,25 +257,6 @@ internal class Operators {
             .execute()
     }
 
-    private fun changeStatus(
-        dsl: DSLContext,
-        id: UUID,
-        status: OperatorStatus,
-        invitedUntil: Instant?,
-        now: Instant,
-    ): Long =
-        checkNotNull(
-            dsl
-                .update(OPERATORS)
-                .set(OPERATORS.STATUS, status.name)
-                .set(OPERATORS.INVITED_UNTIL, invitedUntil?.atOffset(ZoneOffset.UTC))
-                .set(OPERATORS.SESSIONS_VALID_AFTER, now.atOffset(ZoneOffset.UTC))
-                .set(OPERATORS.VERSION, OPERATORS.VERSION.plus(1))
-                .where(OPERATORS.ID.eq(id))
-                .returningResult(OPERATORS.VERSION)
-                .fetchOne(OPERATORS.VERSION),
-        ) { "No operator $id" }
-
     private fun toOperator(row: OperatorsRecord) =
         Operator(
             row.id!!,
@@ -199,5 +269,6 @@ internal class Operators {
             AddedVia.valueOf(row.addedVia!!),
             row.createdAt!!.toInstant(),
             row.version!!,
+            row.approverSince?.toInstant(),
         )
 }

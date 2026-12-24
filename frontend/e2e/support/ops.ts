@@ -147,6 +147,18 @@ export async function enrolAndLogInUi(page: Page, request: APIRequestContext, em
   await expect(page.getByTestId('operator')).toBeVisible()
 }
 
+/**
+ * Waits until `worker` applied the operator change [id], which its last approval scheduled for `OPS_CHANGE_DELAY` later, ten seconds
+ * locally, so a test acts on its effect only once there is one.
+ */
+export async function changeApplied(page: Page, id: string): Promise<void> {
+  await expect
+    .poll(async () => (JSON.parse((await opsApi(page, 'GET', `/api/operator-changes/${id}`)).body) as { status: string }).status, {
+      timeout: 60_000,
+    })
+    .toBe('APPROVED')
+}
+
 /** Opens a waiting request or operator change at [url] and approves it in the UI, confirmation included. */
 export async function approveInUi(page: Page, url: string): Promise<void> {
   await page.goto(url)

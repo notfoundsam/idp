@@ -125,6 +125,9 @@ variables {
   ops_alb_arn                 = "arn:aws:elasticloadbalancing:eu-central-1:111111111111:loadbalancer/app/idp-test-ops/60dc6c495c0c9188"
   ops_certificate_arn         = "arn:aws:acm:eu-central-1:111111111111:certificate/0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41"
   ops_client_cidrs            = ["10.100.0.0/22"]
+  ops_operator_email_domains  = ["example.com", "corp.example.com"]
+  ops_working_hours           = { zone = "Europe/Berlin" }
+  ops_security_alert_email    = "security@example.org"
   server_tls = {
     app = { cert_pem = "app certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/app-Tl51Ap" }
     ops = { cert_pem = "ops certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/ops-Tl52Op" }
@@ -433,36 +436,42 @@ run "each_task_gets_its_database_role_and_settings" {
   }
 }
 
-run "ops_and_the_cli_require_one_approval_by_default" {
+run "ops_the_cli_and_worker_require_one_approval_and_five_approvers_by_default" {
   command = plan
 
   assert {
     condition = alltrue([
-      for name in ["ops", "cli"] :
-      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_REQUIRED_APPROVALS", value = "1" })
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_REQUIRED_APPROVALS", value = "1" }) &&
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_MAX_APPROVERS", value = "5" })
     ])
-    error_message = "ops or the CLI does not require one approval when the root sets none."
+    error_message = "ops, the CLI or worker does not require one approval and five approvers at most when the root sets none."
   }
 
   assert {
-    condition     = alltrue([for name in ["app", "worker", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_REQUIRED_APPROVALS")])
-    error_message = "A task other than ops and the CLI gets the approvals of ops."
+    condition = alltrue([
+      for name in ["app", "migrator", "recovery"] :
+      !contains(keys(local.tasks[name].environment), "OPS_REQUIRED_APPROVALS") && !contains(keys(local.tasks[name].environment), "OPS_MAX_APPROVERS")
+    ])
+    error_message = "A task other than ops, the CLI and worker gets the approvals or the approvers of ops."
   }
 }
 
-run "ops_and_the_cli_require_the_approvals_of_the_root" {
+run "ops_the_cli_and_worker_require_the_approvals_and_approvers_of_the_root" {
   command = plan
 
   variables {
     ops_required_approvals = 3
+    ops_max_approvers      = 4
   }
 
   assert {
     condition = alltrue([
-      for name in ["ops", "cli"] :
-      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_REQUIRED_APPROVALS", value = "3" })
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_REQUIRED_APPROVALS", value = "3" }) &&
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_MAX_APPROVERS", value = "4" })
     ])
-    error_message = "ops or the CLI does not require the approvals that the root sets."
+    error_message = "ops, the CLI or worker does not take the approvals and approvers that the root sets."
   }
 }
 
@@ -473,7 +482,7 @@ run "the_root_cannot_override_the_approvals_through_services" {
     services = {
       app      = { environment = {}, secrets = {} }
       worker   = { environment = {}, secrets = {} }
-      ops      = { environment = { OPS_REQUIRED_APPROVALS = "0" }, secrets = {} }
+      ops      = { environment = { OPS_REQUIRED_APPROVALS = "0", OPS_MAX_APPROVERS = "100" }, secrets = {} }
       migrator = { environment = {}, secrets = {} }
     }
   }
@@ -482,6 +491,260 @@ run "the_root_cannot_override_the_approvals_through_services" {
     condition     = local.tasks.ops.environment.OPS_REQUIRED_APPROVALS == "1" && local.tasks.cli.environment.OPS_REQUIRED_APPROVALS == "1"
     error_message = "The environment of the root overrides ops_required_approvals."
   }
+
+  assert {
+    condition     = local.tasks.ops.environment.OPS_MAX_APPROVERS == "5" && local.tasks.cli.environment.OPS_MAX_APPROVERS == "5"
+    error_message = "The environment of the root overrides ops_max_approvers."
+  }
+}
+
+run "ops_the_cli_and_worker_take_the_operator_email_domains" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_OPERATOR_EMAIL_DOMAINS", value = "example.com,corp.example.com" })
+    ])
+    error_message = "ops, the CLI or worker does not get the operator email domains of the root."
+  }
+
+  assert {
+    condition     = alltrue([for name in ["app", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_OPERATOR_EMAIL_DOMAINS")])
+    error_message = "A task that adds no operator gets the operator email domains."
+  }
+}
+
+run "the_root_cannot_override_the_operator_email_domains_through_services" {
+  command = plan
+
+  variables {
+    services = {
+      app      = { environment = {}, secrets = {} }
+      worker   = { environment = { OPS_OPERATOR_EMAIL_DOMAINS = "attacker.example" }, secrets = {} }
+      ops      = { environment = { OPS_OPERATOR_EMAIL_DOMAINS = "attacker.example" }, secrets = {} }
+      migrator = { environment = {}, secrets = {} }
+    }
+  }
+
+  assert {
+    condition     = alltrue([for name in ["ops", "cli", "worker"] : local.tasks[name].environment.OPS_OPERATOR_EMAIL_DOMAINS == "example.com,corp.example.com"])
+    error_message = "The environment of the root overrides ops_operator_email_domains."
+  }
+}
+
+run "no_operator_email_domain_refused" {
+  command = plan
+
+  variables {
+    ops_operator_email_domains = []
+  }
+
+  expect_failures = [var.ops_operator_email_domains]
+}
+
+run "an_operator_email_domain_that_is_no_lowercase_dns_name_refused" {
+  command = plan
+
+  variables {
+    ops_operator_email_domains = ["example.com", "Example.org"]
+  }
+
+  expect_failures = [var.ops_operator_email_domains]
+}
+
+run "an_address_in_place_of_an_operator_email_domain_refused" {
+  command = plan
+
+  variables {
+    ops_operator_email_domains = ["ops@example.com"]
+  }
+
+  expect_failures = [var.ops_operator_email_domains]
+}
+
+run "ops_and_the_cli_take_the_working_hours_with_their_defaults" {
+  command = plan
+
+  assert {
+    condition = alltrue(flatten([
+      for name in ["ops", "cli"] : [
+        for setting in [
+          { name = "OPS_WORKING_HOURS_ZONE", value = "Europe/Berlin" },
+          { name = "OPS_WORKING_HOURS_START", value = "10:00" },
+          { name = "OPS_WORKING_HOURS_END", value = "15:00" },
+          { name = "OPS_WORKING_HOURS_DAYS", value = "MON-FRI" },
+        ] : contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, setting)
+      ]
+    ]))
+    error_message = "ops or the CLI does not get the zone of the root and the default window."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for name in ["app", "migrator", "recovery"] : [
+        for setting in ["ZONE", "START", "END", "DAYS"] : !contains(keys(local.tasks[name].environment), "OPS_WORKING_HOURS_${setting}")
+      ]
+    ]))
+    error_message = "A task other than ops, the CLI and worker gets the working hours."
+  }
+
+  assert {
+    condition = (
+      contains(jsondecode(aws_ecs_task_definition.this["worker"].container_definitions)[0].environment, { name = "OPS_WORKING_HOURS_ZONE", value = "Europe/Berlin" }) &&
+      alltrue([for setting in ["START", "END", "DAYS"] : !contains(keys(local.tasks.worker.environment), "OPS_WORKING_HOURS_${setting}")])
+    )
+    error_message = "worker does not get the zone alone, which its alerts show the time of a scheduled change in."
+  }
+}
+
+run "worker_alone_takes_the_security_alert_email" {
+  command = plan
+
+  assert {
+    condition     = contains(jsondecode(aws_ecs_task_definition.this["worker"].container_definitions)[0].environment, { name = "OPS_SECURITY_ALERT_EMAIL", value = "security@example.org" })
+    error_message = "worker does not get the security alert email of the root."
+  }
+
+  assert {
+    condition     = alltrue([for name in ["app", "ops", "cli", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_SECURITY_ALERT_EMAIL")])
+    error_message = "A task that mails no alert gets the security alert email."
+  }
+}
+
+run "the_root_cannot_override_the_security_alert_email_or_the_zone_of_worker_through_services" {
+  command = plan
+
+  variables {
+    services = {
+      app      = { environment = {}, secrets = {} }
+      worker   = { environment = { OPS_SECURITY_ALERT_EMAIL = "attacker@example.net", OPS_WORKING_HOURS_ZONE = "UTC" }, secrets = {} }
+      ops      = { environment = {}, secrets = {} }
+      migrator = { environment = {}, secrets = {} }
+    }
+  }
+
+  assert {
+    condition     = local.tasks.worker.environment.OPS_SECURITY_ALERT_EMAIL == "security@example.org" && local.tasks.worker.environment.OPS_WORKING_HOURS_ZONE == "Europe/Berlin"
+    error_message = "The environment of the root overrides ops_security_alert_email or the zone of ops_working_hours."
+  }
+}
+
+run "a_security_alert_email_that_is_no_address_refused" {
+  command = plan
+
+  variables {
+    ops_security_alert_email = "security"
+  }
+
+  expect_failures = [var.ops_security_alert_email]
+}
+
+run "two_security_alert_emails_refused" {
+  command = plan
+
+  variables {
+    ops_security_alert_email = "security@example.org, soc@example.org"
+  }
+
+  expect_failures = [var.ops_security_alert_email]
+}
+
+run "ops_and_the_cli_take_the_working_hours_of_the_root" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "Asia/Tokyo", start = "09:30", end = "24:00", days = "MON,WED-FRI" }
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli"] :
+      local.tasks[name].environment.OPS_WORKING_HOURS_ZONE == "Asia/Tokyo" &&
+      local.tasks[name].environment.OPS_WORKING_HOURS_START == "09:30" &&
+      local.tasks[name].environment.OPS_WORKING_HOURS_END == "24:00" &&
+      local.tasks[name].environment.OPS_WORKING_HOURS_DAYS == "MON,WED-FRI"
+    ])
+    error_message = "ops or the CLI does not get the working hours of the root."
+  }
+}
+
+run "the_root_cannot_override_the_working_hours_through_services" {
+  command = plan
+
+  variables {
+    services = {
+      app      = { environment = {}, secrets = {} }
+      worker   = { environment = {}, secrets = {} }
+      ops      = { environment = { OPS_WORKING_HOURS_DAYS = "MON-SUN", OPS_WORKING_HOURS_END = "24:00" }, secrets = {} }
+      migrator = { environment = {}, secrets = {} }
+    }
+  }
+
+  assert {
+    condition     = alltrue([for name in ["ops", "cli"] : local.tasks[name].environment.OPS_WORKING_HOURS_DAYS == "MON-FRI" && local.tasks[name].environment.OPS_WORKING_HOURS_END == "15:00"])
+    error_message = "The environment of the root overrides ops_working_hours."
+  }
+}
+
+run "a_working_hours_zone_that_is_no_name_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "" }
+  }
+
+  expect_failures = [var.ops_working_hours]
+}
+
+run "a_working_hours_time_that_is_no_hh_mm_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "UTC", start = "9:00" }
+  }
+
+  expect_failures = [var.ops_working_hours]
+}
+
+run "a_working_hours_start_of_24_00_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "UTC", start = "24:00", end = "24:00" }
+  }
+
+  expect_failures = [var.ops_working_hours]
+}
+
+run "a_working_hours_start_after_the_end_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "UTC", start = "15:00", end = "10:00" }
+  }
+
+  expect_failures = [var.ops_working_hours]
+}
+
+run "a_working_hours_day_with_another_name_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "UTC", days = "MONDAY-FRIDAY" }
+  }
+
+  expect_failures = [var.ops_working_hours]
+}
+
+run "a_working_hours_range_that_runs_backwards_refused" {
+  command = plan
+
+  variables {
+    ops_working_hours = { zone = "UTC", days = "MON,FRI-TUE" }
+  }
+
+  expect_failures = [var.ops_working_hours]
 }
 
 run "no_approval_refused" {
@@ -502,6 +765,82 @@ run "a_fraction_of_an_approval_refused" {
   }
 
   expect_failures = [var.ops_required_approvals]
+}
+
+run "no_room_for_a_target_beside_the_approvals_refused" {
+  command = plan
+
+  variables {
+    ops_required_approvals = 3
+    ops_max_approvers      = 3
+  }
+
+  expect_failures = [var.ops_max_approvers]
+}
+
+run "a_fraction_of_an_approver_refused" {
+  command = plan
+
+  variables {
+    ops_max_approvers = 4.5
+  }
+
+  expect_failures = [var.ops_max_approvers]
+}
+
+run "ops_the_cli_and_worker_wait_thirty_days_between_new_approvers_by_default" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_APPROVER_GRANT_COOLDOWN", value = "P30D" })
+    ])
+    error_message = "ops, the CLI or worker does not wait 30 days between new approvers when the root sets nothing."
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["app", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_APPROVER_GRANT_COOLDOWN")
+    ])
+    error_message = "A task other than ops, the CLI and worker gets the cooldown of approvers."
+  }
+}
+
+run "ops_the_cli_and_worker_take_the_cooldown_of_the_root" {
+  command = plan
+
+  variables {
+    ops_approver_grant_cooldown = "P7DT12H"
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_APPROVER_GRANT_COOLDOWN", value = "P7DT12H" })
+    ])
+    error_message = "ops, the CLI or worker does not take the cooldown of approvers that the root sets."
+  }
+}
+
+run "a_cooldown_that_is_no_duration_refused" {
+  command = plan
+
+  variables {
+    ops_approver_grant_cooldown = "30 days"
+  }
+
+  expect_failures = [var.ops_approver_grant_cooldown]
+}
+
+run "a_cooldown_without_a_value_refused" {
+  command = plan
+
+  variables {
+    ops_approver_grant_cooldown = "PT"
+  }
+
+  expect_failures = [var.ops_approver_grant_cooldown]
 }
 
 run "ops_runs_alone_in_its_task_and_shows_the_name_of_the_environment" {
@@ -1076,4 +1415,59 @@ run "a_release_that_is_no_image_tag_refused" {
   }
 
   expect_failures = [var.release]
+}
+
+run "ops_the_cli_and_worker_wait_a_day_before_an_operator_change_applies_by_default" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_CHANGE_DELAY", value = "PT24H" })
+    ])
+    error_message = "ops, the CLI or worker does not wait 24 hours before an operator change applies when the root sets nothing."
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["app", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "OPS_CHANGE_DELAY")
+    ])
+    error_message = "A task other than ops, the CLI and worker gets the delay of operator changes."
+  }
+}
+
+run "ops_the_cli_and_worker_take_the_change_delay_of_the_root" {
+  command = plan
+
+  variables {
+    ops_change_delay = "P2DT6H"
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["ops", "cli", "worker"] :
+      contains(jsondecode(aws_ecs_task_definition.this[name].container_definitions)[0].environment, { name = "OPS_CHANGE_DELAY", value = "P2DT6H" })
+    ])
+    error_message = "ops, the CLI or worker does not take the delay of operator changes that the root sets."
+  }
+}
+
+run "a_change_delay_of_zero_refused" {
+  command = plan
+
+  variables {
+    ops_change_delay = "PT0S"
+  }
+
+  expect_failures = [var.ops_change_delay]
+}
+
+run "a_change_delay_that_is_no_duration_refused" {
+  command = plan
+
+  variables {
+    ops_change_delay = "24 hours"
+  }
+
+  expect_failures = [var.ops_change_delay]
 }

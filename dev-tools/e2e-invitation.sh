@@ -40,6 +40,24 @@ forget_mail() {
     "https://mail.$IDP_DOMAIN/api/v1/search?query=to:%22$1%22"
 }
 
+# A re-invite takes effect idp.ops.change-delay after its approval, and `worker` erases its contact once it invited the admin, so the
+# mails exist once no re-invite waits any more. One that failed meanwhile invites nobody.
+await_reinvites() {
+  local since=$1
+  for _ in $(seq 1 60); do
+    if [ "$(sql "select count(*) from platform.tenant_requests where kind = 'REINVITE' and (status = 'SCHEDULED' or (status = 'APPROVED' and contact_domain is not null))")" = 0 ]; then
+      if [ "$(sql "select count(*) from platform.tenant_requests where kind = 'REINVITE' and status = 'FAILED' and decided_at >= '$since'")" != 0 ]; then
+        echo "a re-invite failed, see platform.tenant_requests" >&2
+        exit 1
+      fi
+      return
+    fi
+    sleep 1
+  done
+  echo "the re-invites did not take effect within a minute" >&2
+  exit 1
+}
+
 reinvite() {
   local domain=$1 contact=$2 tenant
   tenant="$(tenant_of "$domain")"
@@ -59,6 +77,7 @@ local_operators() {
 # A refusal here belongs to an earlier run, and the approver rejects what it refuses, so the run goes on.
 approve_local || true
 
+since="$(sql "select now()")"
 reinvite acme.$IDP_DOMAIN invitee@acme.test
 reinvite acme.$IDP_DOMAIN passkey@acme.test
 reinvite acme.$IDP_DOMAIN account@acme.test
@@ -84,5 +103,6 @@ if [ "$limit" != 1 ] || [ "$own_address" != 1 ]; then
   cli request-entitlements "$globex" FREE "${grants[@]}" --limit MAX_USERS=1
 fi
 approve_local
+await_reinvites "$since"
 
-local_operators operator@ops.test onboarding@ops.test approver@ops.test changes@ops.test reviewer@ops.test
+local_operators operator@ops.test onboarding@ops.test approver@ops.test changes@ops.test reviewer@ops.test vetoer@ops.test scheduler@ops.test

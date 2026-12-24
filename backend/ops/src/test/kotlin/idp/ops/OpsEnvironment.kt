@@ -2,11 +2,15 @@ package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audit.application.OperatorAuditService
+import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
+import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.audit.Actor
+import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.MovableClock
@@ -14,6 +18,7 @@ import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
 import idp.sharedkernel.testing.awaitLockWaits
+import idp.tenancy.application.TenancyService
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ApplicationContextInitializer
 import org.springframework.context.ConfigurableApplicationContext
@@ -26,6 +31,8 @@ import java.net.http.HttpHeaders
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.sql.Timestamp
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -33,8 +40,11 @@ import java.util.concurrent.TimeUnit
 const val CONTACT = "admin@acme.example"
 const val REQUEST_MASK = "***@acme.example"
 
+/** The only domain of `idp.ops.operator-email-domains` in the tests. */
+const val OPERATOR_DOMAIN = "platform.example"
+
 /** The operator of the tests, who requests what [APPROVER_EMAIL] approves. */
-const val OPERATOR_EMAIL = "operator@platform.example"
+const val OPERATOR_EMAIL = "operator@$OPERATOR_DOMAIN"
 const val OPERATOR_NAME = "Olga Operator"
 
 /** The second operator of the tests, who approves what [OPERATOR_EMAIL] requests. */
@@ -45,8 +55,38 @@ const val SESSION_COOKIE = "__Host-ops-session"
 const val CSRF_COOKIE = "__Host-csrf"
 const val CSRF_HEADER = "X-CSRF-Token"
 
-/** So many approvals that the break-glass always finds too few operators, and adds whoever a test needs. */
-private const val NO_QUORUM = Int.MAX_VALUE - 1
+/** Working hours that never close, so only a test of the window depends on the clock. */
+val ALWAYS_OPEN =
+    arrayOf(
+        "--OPS_WORKING_HOURS_ZONE=UTC",
+        "--OPS_WORKING_HOURS_START=00:00",
+        "--OPS_WORKING_HOURS_END=24:00",
+        "--OPS_WORKING_HOURS_DAYS=MON-SUN",
+    )
+
+/** [base] with each setting of [extra] in place of its own, since Spring would join the two with a comma. */
+fun replaced(
+    base: Array<String>,
+    vararg extra: String,
+): Array<String> {
+    val names = extra.map { it.substringBefore('=') }.toSet()
+    return base.filterNot { it.substringBefore('=') in names }.toTypedArray() + extra
+}
+
+/**
+ * The delay of `idp.ops.change-delay` in the tests: short, so [OpsEnvironment.applyDue] moves the clock by at most this much, and a
+ * session never ends on the way.
+ */
+val CHANGE_DELAY: Duration = Duration.ofSeconds(1)
+
+/**
+ * So many approvals that the break-glass always finds too few operators, and adds whoever a test needs, and no cap on approvers, so a
+ * test makes as many as it needs.
+ */
+private val NO_QUORUM = ApprovalRules(Int.MAX_VALUE - 1, Int.MAX_VALUE, Duration.ZERO)
+
+/** The rules of `worker`, which match those [OpsEnvironment.start] gives `ops`. */
+private val WORKER_RULES = ApprovalRules(1, 5, Duration.ofDays(30))
 private const val WAIT_SECONDS = 30L
 
 /** An operator invited as the break-glass would, with the token of the link `worker` would mail. Not a data class: it holds a token. */
@@ -88,7 +128,45 @@ class OpsEnvironment {
     private val changes =
         PlatformTransaction(
             owner,
-        ).let { OperatorChangesService(it, OperatorAuditService(it), OutboxPublisher(clock), clock) }
+        ).let {
+            OperatorChangesService(
+                it,
+                OperatorAuditService(it),
+                OutboxPublisher(clock),
+                OperatorEmailDomains(listOf(OPERATOR_DOMAIN)),
+                NO_QUORUM,
+                CHANGE_DELAY,
+                clock,
+            )
+        }
+
+    private val workerPlatform = PlatformTransaction(database.pooled("worker_runtime"))
+
+    /** The service of `worker` under [rules], on its role, which applies what `ops` scheduled. */
+    private fun worker(rules: ApprovalRules = WORKER_RULES) =
+        OperatorChangesService(
+            workerPlatform,
+            OperatorAuditService(workerPlatform),
+            OutboxPublisher(clock),
+            OperatorEmailDomains(listOf(OPERATOR_DOMAIN)),
+            rules,
+            CHANGE_DELAY,
+            clock,
+        )
+
+    /** The re-invites of `worker`, on its role, which counts approvals by the rule of `operators` and records in the operator journal. */
+    private val workerTenancy =
+        TenancyService(
+            workerPlatform,
+            OperatorAuditService(workerPlatform),
+            OutboxPublisher(clock),
+            FieldCipher.platform(root, platformKekUri),
+            "idp.test",
+            clock,
+            changeDelay = CHANGE_DELAY,
+        )
+
+    private val workerOperators = OperatorsService(workerPlatform, OperatorAuditService(workerPlatform), clock)
 
     val settings =
         arrayOf(
@@ -100,6 +178,10 @@ class OpsEnvironment {
             "--PLATFORM_KEK_URI=$platformKekUri",
             "--OPENBAO_ADDRESS=${TestOpenBao.address}",
             "--OPENBAO_TOKEN=$encryptOnly",
+            "--OPS_OPERATOR_EMAIL_DOMAINS=$OPERATOR_DOMAIN",
+            "--OPS_APPROVER_GRANT_COOLDOWN=P30D",
+            "--OPS_CHANGE_DELAY=$CHANGE_DELAY",
+            *ALWAYS_OPEN,
         )
 
     private val server = settings + arrayOf("--server.port=0", "--management.server.port=0", "--OPS_ENVIRONMENT_LABEL=test")
@@ -115,42 +197,126 @@ class OpsEnvironment {
         server + arrayOf("--SERVER_TLS_CERT=$certificate", "--SERVER_TLS_KEY=$key")
     }
 
-    /** `ops` on [arguments] with [clock] in place of the system clock. */
+    /**
+     * `ops` on [arguments] with [clock] in place of the system clock. A setting in [extra] replaces the one of [arguments], since
+     * Spring would join the two with a comma.
+     */
     fun start(vararg extra: String): ConfigurableApplicationContext =
         SpringApplicationBuilder(OpsApplication::class.java)
             .initializers(
                 ApplicationContextInitializer<ConfigurableApplicationContext> { it.beanFactory.registerSingleton("clock", clock) },
-            ).run(*arguments, *extra)
+            ).run(*replaced(arguments, *extra))
 
+    /** Moves [clock] to [instant], which then runs on with the time. */
+    fun moveTo(instant: Instant) {
+        clock.offset = Duration.between(Instant.now(), instant)
+    }
+
+    /**
+     * What `worker` does once the delay of the scheduled change [id] ran out: [clock] moves on to its `effective_at` if it is not there
+     * yet, and the change applies under the settings of `worker`, by default those of [start].
+     */
+    fun applyDue(
+        id: UUID,
+        rules: ApprovalRules = WORKER_RULES,
+    ): ScheduledOutcome {
+        val (version, effectiveAt) =
+            sql
+                .queryForObject("SELECT version, effective_at FROM platform.operator_changes WHERE id = ? AND status = 'SCHEDULED'", {
+                    row,
+                    _,
+                    ->
+                    row.getLong("version") to row.getTimestamp("effective_at").toInstant()
+                }, id)!!
+        val ahead = Duration.between(clock.instant(), effectiveAt)
+        if (!ahead.isNegative) clock.offset = clock.offset.plus(ahead).plusNanos(1_000)
+        return worker(rules).applyScheduled(id, version)
+    }
+
+    /** What `worker` does with an event that asks it to apply change [id] at [version], whatever became of the change since. */
+    fun deliverDue(
+        id: UUID,
+        version: Long,
+    ): ScheduledOutcome = worker().applyScheduled(id, version)
+
+    /**
+     * What `worker` does once the delay of the scheduled re-invite [id] ran out: [clock] moves on to its `effective_at` if it is not
+     * there yet, and the request applies under [requiredApprovals], by default the setting of [start].
+     */
+    fun applyDueRequest(
+        id: UUID,
+        requiredApprovals: Int = 1,
+    ): ScheduledOutcome {
+        val (version, effectiveAt) =
+            sql.queryForObject("SELECT version, effective_at FROM platform.tenant_requests WHERE id = ? AND status = 'SCHEDULED'", {
+                row,
+                _,
+                ->
+                row.getLong("version") to row.getTimestamp("effective_at").toInstant()
+            }, id)!!
+        val ahead = Duration.between(clock.instant(), effectiveAt)
+        if (!ahead.isNegative) clock.offset = clock.offset.plus(ahead).plusNanos(1_000)
+        return deliverDueRequest(id, version, requiredApprovals)
+    }
+
+    /** What `worker` does with an event that asks it to apply request [id] at [version], whatever became of the request since. */
+    fun deliverDueRequest(
+        id: UUID,
+        version: Long,
+        requiredApprovals: Int = 1,
+    ): ScheduledOutcome = workerTenancy.applyScheduledReinvite(id, version, requiredApprovals, workerOperators::holdsApproval)
+
+    /** An approver unless [approver] says otherwise, so the operators of a test approve what the others submit. */
     fun invite(
         email: String,
         displayName: String = email,
+        approver: Boolean = true,
     ): InvitedOperator {
-        val id = changes.breakGlassAdd(displayName, email, Actor.Operator("test"), NO_QUORUM)
+        val id = changes.breakGlassAdd(displayName, email, Actor.Operator("test"))
+        if (approver) grantApprover(id)
         return InvitedOperator(id, checkNotNull(operators.issueEnrolment(id)).token)
+    }
+
+    fun grantApprover(operator: UUID) = changes.breakGlassGrantApprover(operator, Actor.Operator("test"))
+
+    /** Removed as an operator change would leave it: no longer an approver, and every session ends at its next request. */
+    fun removeDirectly(operator: UUID) {
+        sql.update(
+            "UPDATE platform.operators SET status = 'REMOVED', approver = false, approver_since = NULL, version = version + 1 WHERE id = ?",
+            operator,
+        )
+    }
+
+    /** Takes the flag as a removal or a revocation would. */
+    fun revokeApprover(operator: UUID) {
+        sql.update("UPDATE platform.operators SET approver = false, approver_since = NULL, version = version + 1 WHERE id = ?", operator)
     }
 
     /** Another link of the same invitation, as a second delivery of the mail would bring. */
     fun anotherLink(operator: UUID): String = checkNotNull(operators.issueEnrolment(operator)).token
 
-    fun reenrol(operator: UUID) = changes.breakGlassReenrol(operator, Actor.Operator("test"), NO_QUORUM)
+    fun reenrol(operator: UUID) = changes.breakGlassReenrol(operator, Actor.Operator("test"))
 
-    /** A browser of an operator who enrolled a passkey and logged in with it. */
+    /** A browser of an operator who enrolled a passkey and logged in with it, an approver unless [approver] says otherwise. */
     fun signedIn(
         port: String?,
         email: String = "${UUID.randomUUID()}@platform.example",
         displayName: String = email,
+        approver: Boolean = true,
     ): OpsClient {
         val client = OpsClient(port)
-        val operator = invite(email, displayName)
+        val operator = invite(email, displayName, approver)
         check(client.enrol(operator.token).status == 204) { "Enrolling $email failed" }
         check(client.login().status == 200) { "Logging in $email failed" }
         return client
     }
 
     /** A session of an active operator, as a browser would hand it to the bus, for a test that dispatches without one. */
-    fun operatorSession(email: String = "${UUID.randomUUID()}@platform.example"): Principal {
-        val id = invite(email).id
+    fun operatorSession(
+        email: String = "${UUID.randomUUID()}@platform.example",
+        approver: Boolean = true,
+    ): Principal {
+        val id = invite(email, approver = approver).id
         sql.update("UPDATE platform.operators SET status = 'ACTIVE', invited_until = NULL WHERE id = ?", id)
         return Principal(Actor.Operator(id.toString()), OperatorSecurityConfig.OPERATOR, clock.instant())
     }

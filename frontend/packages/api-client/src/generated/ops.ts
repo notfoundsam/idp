@@ -193,12 +193,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List every waiting operator change and the newest 100 decided ones, of one status or of all */
+        /** List every pending or scheduled operator change and the newest 100 others, of one status or of all */
         get: operations["listOperatorChanges"];
         put?: never;
         /**
          * Ask to add an operator, re-enrol one who lost their passkeys, or remove one
-         * @description Nothing changes until the last approval by operators other than the author and the target. An added or re-enrolled operator then gets an enrolment link by email, valid for 72 hours, so the author never sees it. A re-enrolment or a removal takes the passkeys of the operator and ends its sessions. One change waits per operator, and one per email or display name to add.
+         * @description Nothing changes until the last approval by approvers other than the author and the target schedules the change, and `worker` applies it at its `effectiveAt`, `idp.ops.change-delay` later. An added or re-enrolled operator then gets an enrolment link by email, valid for 72 hours, so the author never sees it. A re-enrolment or a removal takes the passkeys of the operator and ends its sessions. `GRANT_APPROVER` makes an active operator an approver, within the cap of approvers of `ops`, which counts every approver not removed and the grant that waits, and only once the cooldown since the last grant took effect ran out. `REVOKE_APPROVER` takes the flag and keeps the operator logged in. One change waits per operator, one per email or display name to add, and one `GRANT_APPROVER` at a time, pending or scheduled.
          */
         post: operations["submitOperatorChange"];
         delete?: never;
@@ -239,7 +239,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a waiting operator change
-         * @description Each operator but the author and the target approves once, as for a tenant request. The approval that reaches the number the `ops` setting asks for now applies the change at once. Of two operators approving at the same moment one gets 409 and tries again.
+         * @description Each approver but the author and the target approves once, as for a tenant request. An approval counts while its operator is an active approver who approved after becoming one. The approval that reaches the number the change needs now schedules the change for `idp.ops.change-delay` later, and is refused if the change could not apply now; a `GRANT_APPROVER` checks the cap and the cooldown of approvers again. At its time `worker` checks everything again, approvals included, and the change becomes `APPROVED` or `FAILED`. Of two operators approving at the same moment one gets 409 and tries again.
          */
         post: operations["approveOperatorChange"];
         delete?: never;
@@ -260,10 +260,32 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reject a waiting operator change
-         * @description Neither the author nor the target rejects. The reason stays in the change and never goes into the journal.
+         * Reject a pending operator change
+         * @description Neither the author nor the target rejects. The reason stays in the change and never goes into the journal. A scheduled change is no longer pending: it is vetoed instead.
          */
         post: operations["rejectOperatorChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operator-changes/{id}/veto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a scheduled operator change before it takes effect
+         * @description Any active operator but the target vetoes a `SCHEDULED` change at any hour, the author and its approvers included, until `worker` applies it. The change becomes `VETOED` for good, and its author submits it again if it is still wanted; its target, email and display name are free again. The reason stays in the change and never goes into the journal. Of a veto and the apply at the same moment only the first wins.
+         */
+        post: operations["vetoOperatorChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -281,7 +303,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Withdraw an own waiting operator change */
+        /** Withdraw an own pending operator change */
         post: operations["cancelOperatorChange"];
         delete?: never;
         options?: never;
@@ -360,7 +382,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the newest 100 requests, of one status or of all */
+        /** List the newest 100 requests, of one status or of all, and every scheduled one */
         get: operations["listRequests"];
         put?: never;
         post?: never;
@@ -402,7 +424,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a waiting request of another operator
-         * @description Each operator but the author approves once, and an approval cannot be taken back. The approval that reaches the number the `ops` setting asks for now applies the request at once. Of two operators approving at the same moment one gets 409 and tries again.
+         * @description Each approver but the author approves once, and an approval cannot be taken back. An approval counts while its operator is an active approver who approved after becoming one. The approval that reaches the number the `ops` setting asks for now applies a `CREATE` or `ENTITLEMENTS` request at once. It schedules a `REINVITE` instead, which `worker` applies at its `effectiveAt`, `idp.ops.change-delay` later, unless an operator vetoes it first; at that time its approvals must still count and its tenant must still be active, or it becomes `FAILED`. Of two operators approving at the same moment one gets 409 and tries again.
          */
         post: operations["approveRequest"];
         delete?: never;
@@ -427,6 +449,28 @@ export interface paths {
          * @description The reason stays in the request and never goes into the journal.
          */
         post: operations["rejectRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/requests/{id}/veto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a scheduled re-invite before it takes effect
+         * @description Any active operator vetoes a `SCHEDULED` request at any hour, its author and approvers included, until `worker` applies it. The request becomes `VETOED` for good and its contact is erased; its author submits it again if it is still wanted. The reason stays in the request and never goes into the journal. Of a veto and the apply at the same moment only the first wins.
+         */
+        post: operations["vetoRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -558,6 +602,22 @@ export interface components {
             /** Format: uuid */
             id: string;
             displayName: string;
+            workingHours: components["schemas"]["WorkingHours"];
+        };
+        /** @description The window in which operators submit and approve tenant requests and operator changes, from the UI and the CLI alike. Rejecting, cancelling, vetoing and the break-glass work at any hour */
+        WorkingHours: {
+            /** @description The time zone of the window, such as Europe/Berlin */
+            zone: string;
+            start: string;
+            /** @description Exclusive; `24:00` is midnight at the end of the day */
+            end: string;
+            days: ("MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN")[];
+            openNow: boolean;
+            /**
+             * Format: date-time
+             * @description Null while the window is open
+             */
+            nextOpening: string | null;
         };
         EnrolmentToken: {
             /** @description From the fragment of the mailed link */
@@ -593,6 +653,30 @@ export interface components {
         ReauthenticationRequired: {
             /** @enum {string} */
             error: "reauthentication_required";
+        };
+        OutsideWorkingHoursError: {
+            /** @enum {string} */
+            error: "outside_working_hours";
+            /** Format: date-time */
+            nextOpening: string;
+        };
+        ApproverCapReachedError: {
+            /** @enum {string} */
+            error: "approver_cap_reached";
+        };
+        ApproverCooldownError: {
+            /** @enum {string} */
+            error: "approver_cooldown";
+            /** Format: date-time */
+            earliest: string;
+        };
+        ApproverRequiredError: {
+            /** @enum {string} */
+            error: "approver_required";
+        };
+        OperatorChangeError: {
+            /** @enum {string} */
+            error: "operator_email_domain";
         };
         PasskeyList: {
             passkeys: components["schemas"]["Passkey"][];
@@ -637,6 +721,13 @@ export interface components {
             addedVia: "BREAK_GLASS" | "REQUEST";
             /** Format: date-time */
             createdAt: string;
+            /** @description Whether the operator approves tenant requests and operator changes. A re-enrolment keeps it, a removal takes it */
+            approver: boolean;
+            /**
+             * Format: date-time
+             * @description Since when the operator is an approver. Only an approval made after it counts
+             */
+            approverSince: string | null;
         };
         /**
          * @description Only an active operator logs in; an invited one enrols first
@@ -654,7 +745,7 @@ export interface components {
             email?: string | null;
             /**
              * Format: uuid
-             * @description Required for `REENROL` and `REMOVE`
+             * @description Required for every kind but `ADD`
              */
             operatorId?: string | null;
         };
@@ -663,10 +754,14 @@ export interface components {
             id: string;
         };
         /** @enum {string} */
-        OperatorChangeKind: "ADD" | "REENROL" | "REMOVE";
-        /** @enum {string} */
-        OperatorChangeStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        OperatorChangeKind: "ADD" | "REENROL" | "REMOVE" | "GRANT_APPROVER" | "REVOKE_APPROVER";
+        /**
+         * @description `SCHEDULED` reached its approvals and waits for its `effectiveAt`. `APPROVED` took effect. `VETOED` was stopped before its time. `FAILED` no longer applied at its time, see `failure`.
+         * @enum {string}
+         */
+        OperatorChangeStatus: "PENDING" | "SCHEDULED" | "APPROVED" | "REJECTED" | "CANCELLED" | "VETOED" | "FAILED";
         OperatorChangeList: {
+            /** @description The newest 100 decided, and every `PENDING` and `SCHEDULED` change besides, since each can still be decided or vetoed */
             changes: components["schemas"]["OperatorChange"][];
         };
         OperatorChange: {
@@ -679,7 +774,7 @@ export interface components {
             authorName: string | null;
             /**
              * Format: uuid
-             * @description The operator a `REENROL` or a `REMOVE` targets
+             * @description The operator every kind but `ADD` targets
              */
             operatorId: string | null;
             operatorName: string | null;
@@ -687,9 +782,9 @@ export interface components {
             displayName: string | null;
             /** @description The address an `ADD` asks for, in full */
             email: string | null;
-            /** @description While it waits, only the approvals that count, by operators still active. Once decided, every approval */
+            /** @description While it is pending or scheduled, only the approvals that count, by approvers still active. Once decided, every approval */
             approvals: components["schemas"]["Approval"][];
-            /** @description The approvals the setting of `ops` asks for now, not when the change was decided */
+            /** @description The approvals the change needs now, not when it was decided: the setting of `ops`, or for a `GRANT_APPROVER` every active approver but its author and its target if they are more */
             requiredApprovals: number;
             /** Format: uuid */
             decidedBy: string | null;
@@ -700,6 +795,23 @@ export interface components {
             reason: string | null;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description When `worker` applies a change scheduled by its last approval
+             */
+            effectiveAt: string | null;
+            /** @description Why a `FAILED` change no longer applied at its time */
+            failure: string | null;
+            /**
+             * Format: uuid
+             * @description The operator who vetoed a `VETOED` change
+             */
+            vetoedBy: string | null;
+            vetoedByName: string | null;
+            /** Format: date-time */
+            vetoedAt: string | null;
+            /** @description Why the change was vetoed */
+            vetoReason: string | null;
         };
         TenantRequestBody: {
             companyName: string;
@@ -728,11 +840,15 @@ export interface components {
         RejectRequestBody: {
             reason: string;
         };
+        VetoBody: {
+            reason: string;
+        };
         RequestCreated: {
             /** Format: uuid */
             id: string;
         };
         RequestList: {
+            /** @description The newest 100, and every `SCHEDULED` request besides, since each can still be vetoed */
             requests: components["schemas"]["Request"][];
         };
         Request: {
@@ -753,7 +869,7 @@ export interface components {
             companyName: string | null;
             customerRef: string | null;
             subdomain: string | null;
-            /** @description The domain of the contact as `***@domain`, null once `worker` erased it or for an entitlement request */
+            /** @description The domain of the contact as `***@domain`, null for an entitlement request and once the contact is erased: by `worker` after the invitation, or with a rejection, cancellation, veto or failure */
             contactMask: string | null;
             /** @description The entitlements of the tenant when an entitlement request was submitted */
             from: components["schemas"]["RequestedEntitlements"] | null;
@@ -771,9 +887,26 @@ export interface components {
             reason: string | null;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description When `worker` applies a `REINVITE` scheduled by its last approval
+             */
+            effectiveAt: string | null;
+            /** @description Why a `FAILED` request no longer applied at its time */
+            failure: string | null;
+            /** @description The id of the operator who vetoed a `VETOED` request */
+            vetoedBy: string | null;
+            vetoedByName: string | null;
+            /** Format: date-time */
+            vetoedAt: string | null;
+            /** @description Why the request was vetoed */
+            vetoReason: string | null;
         };
-        /** @enum {string} */
-        RequestStatus: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+        /**
+         * @description `APPROVED` took effect. Only a `REINVITE` waits for its time: `SCHEDULED` reached its approvals and waits for its `effectiveAt`, `VETOED` was stopped before it, `FAILED` no longer applied at its time, see `failure`.
+         * @enum {string}
+         */
+        RequestStatus: "PENDING" | "SCHEDULED" | "APPROVED" | "REJECTED" | "CANCELLED" | "VETOED" | "FAILED";
         RequestedEntitlements: {
             plan: components["schemas"]["Plan"];
             grants: components["schemas"]["Grants"];
@@ -873,6 +1006,15 @@ export interface components {
             };
             content?: never;
         };
+        /** @description As `Forbidden`, with no body; or the operator is no approver, with `approver_required` in the body: any operator submits, rejects and cancels, but only an approver approves */
+        ApproverRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApproverRequiredError"];
+            };
+        };
         /** @description No such tenant or request */
         NotFound: {
             headers: {
@@ -889,19 +1031,44 @@ export interface components {
                 "application/json": components["schemas"]["ReauthenticationRequired"];
             };
         };
-        /** @description Someone changed the same change first, or a concurrent change of the operators got in the way, so the action can be repeated; another change of the operator waits; an operator or a waiting change holds the email or the display name; or what the change asks for no longer applies, as when its operator was removed or the name was taken in between, so it has to be rejected or cancelled */
+        /** @description Someone changed the same change first, or a concurrent change of the operators got in the way, so the action can be repeated; another change of the operator or another `GRANT_APPROVER` waits; an operator or a waiting change holds the email or the display name; or what the change asks for no longer applies, as when its operator was removed, the name was taken or the operator became an approver in between, so it has to be rejected or cancelled */
         OperatorConflict: {
             headers: {
                 [name: string]: unknown;
             };
             content?: never;
         };
-        /** @description The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid */
+        /** @description The change or request is not scheduled: it still waits for approvals, took effect, failed, or was vetoed first; or someone changed it first */
+        NotScheduled: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
+        /** @description As `OperatorConflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in the body; or a `GRANT_APPROVER` would pass the cap of approvers, with `approver_cap_reached`; or the last grant that applied is younger than the cooldown of approvers, with `approver_cooldown` and the earliest moment of the next grant */
+        OperatorChangeConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OutsideWorkingHoursError"] | components["schemas"]["ApproverCapReachedError"] | components["schemas"]["ApproverCooldownError"];
+            };
+        };
+        /** @description The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, the target vetoes, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid */
         OperatorRuleViolated: {
             headers: {
                 [name: string]: unknown;
             };
             content?: never;
+        };
+        /** @description The action breaks a rule, with no body: the caller is not an active operator, the author or the target approves, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid. Or the email of the operator to add is outside the corporate domains of `ops`, matched exactly, when it is submitted or when the last approval would apply it, with `operator_email_domain` in the body */
+        OperatorChangeRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OperatorChangeError"];
+            };
         };
         /** @description Someone changed the same record first, so the action can be repeated; or another entitlement request of the tenant waits; or the entitlements of the tenant changed since the request was submitted, which then has to be rejected or cancelled */
         Conflict: {
@@ -909,6 +1076,24 @@ export interface components {
                 [name: string]: unknown;
             };
             content?: never;
+        };
+        /** @description As `Conflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in the body */
+        RequestConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OutsideWorkingHoursError"];
+            };
+        };
+        /** @description The working hours of `ops` are closed, so nothing is submitted until they open */
+        OutsideWorkingHours: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OutsideWorkingHoursError"];
+            };
         };
         /** @description The action breaks a domain rule, for example the author approves or rejects their own request, an operator approves twice, the request is decided already, the subdomain is missing, not allowed or taken, the entitlements of a tenant that is neither active nor suspended change, a limit is negative, or a field is invalid */
         RuleViolated: {
@@ -1284,8 +1469,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            409: components["responses"]["OperatorConflict"];
-            422: components["responses"]["OperatorRuleViolated"];
+            409: components["responses"]["OperatorChangeConflict"];
+            422: components["responses"]["OperatorChangeRefused"];
         };
     };
     getOperatorChange: {
@@ -1331,7 +1516,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Approved, and applied if it was the last approval */
+            /** @description Approved, and scheduled if it was the last approval */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1340,7 +1525,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ApproverRequired"];
             /** @description No such change */
             404: {
                 headers: {
@@ -1348,8 +1533,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            409: components["responses"]["OperatorConflict"];
-            422: components["responses"]["OperatorRuleViolated"];
+            409: components["responses"]["OperatorChangeConflict"];
+            422: components["responses"]["OperatorChangeRefused"];
         };
     };
     rejectOperatorChange: {
@@ -1385,6 +1570,42 @@ export interface operations {
                 content?: never;
             };
             409: components["responses"]["OperatorConflict"];
+            422: components["responses"]["OperatorRuleViolated"];
+        };
+    };
+    vetoOperatorChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VetoBody"];
+            };
+        };
+        responses: {
+            /** @description Vetoed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such change */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["NotScheduled"];
             422: components["responses"]["OperatorRuleViolated"];
         };
     };
@@ -1445,6 +1666,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["OutsideWorkingHours"];
             422: components["responses"]["RuleViolated"];
         };
     };
@@ -1476,7 +1698,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            409: components["responses"]["RequestConflict"];
             422: components["responses"]["RuleViolated"];
         };
     };
@@ -1508,6 +1730,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["OutsideWorkingHours"];
             422: components["responses"]["RuleViolated"];
         };
     };
@@ -1573,7 +1796,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Approved, and applied if it was the last approval */
+            /** @description Approved, and applied or scheduled if it was the last approval */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1582,9 +1805,9 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["ApproverRequired"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            409: components["responses"]["RequestConflict"];
             422: components["responses"]["RuleViolated"];
         };
     };
@@ -1615,6 +1838,36 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolated"];
+        };
+    };
+    vetoRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VetoBody"];
+            };
+        };
+        responses: {
+            /** @description Vetoed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["NotScheduled"];
             422: components["responses"]["RuleViolated"];
         };
     };

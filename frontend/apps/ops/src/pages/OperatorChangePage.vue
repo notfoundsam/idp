@@ -5,6 +5,7 @@ import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { problemOf } from '../api'
 import DecisionPanel from '../components/DecisionPanel.vue'
+import ScheduleDetails from '../components/ScheduleDetails.vue'
 import { useOps } from '../context'
 import { approvalsOf, changeKindOf, changeSubjectOf, statusVariant, timeOf, whoOf } from '../format'
 
@@ -39,9 +40,11 @@ onMounted(load)
       noun="change"
       :item="change"
       :target="change.operatorId"
+      delayed
       :approve="() => ops.client.approveOperatorChange(id)"
       :reject="(reason) => ops.client.rejectOperatorChange(id, reason)"
       :cancel="() => ops.client.cancelOperatorChange(id)"
+      :veto="(reason) => ops.client.vetoOperatorChange(id, reason)"
       @decided="load"
     />
     <Section title="Change">
@@ -69,6 +72,7 @@ onMounted(load)
           <dd data-testid="change-decided">{{ whoOf(change.decidedBy, change.decidedByName) }}, {{ timeOf(change.decidedAt) }}</dd>
         </div>
         <div v-if="change.reason !== null"><dt>Reason</dt><dd data-testid="change-reason">{{ change.reason }}</dd></div>
+        <ScheduleDetails :item="change" prefix="change" />
       </DescriptionList>
       <p v-if="change.kind === 'ADD' && change.status === 'PENDING'" class="muted">
         Check the address: the enrolment link goes there after the last approval.

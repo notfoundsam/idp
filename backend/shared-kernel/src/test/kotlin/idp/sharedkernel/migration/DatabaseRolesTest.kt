@@ -353,11 +353,103 @@ class DatabaseRolesTest :
                     )
 
                     owner.query("SELECT count(*) FROM platform.tenant_requests WHERE contact_domain IS NULL") shouldBe "1"
-                    denied { worker.update("UPDATE platform.tenant_requests SET status = 'CANCELLED' WHERE id = '$id'") }
-                    denied { worker.query("SELECT plan FROM platform.tenant_requests") }
+                    listOf(
+                        "decided_by = 'mallory'",
+                        "decided_at = now()",
+                        "reason = 'x'",
+                        "tenant_id = NULL",
+                        "author = 'mallory'",
+                        "kind = 'CREATE'",
+                        "effective_at = now()",
+                        "vetoed_by = 'mallory'",
+                        "vetoed_at = now()",
+                        "veto_reason = 'x'",
+                    ).forEach { change -> denied { worker.update("UPDATE platform.tenant_requests SET $change WHERE id = '$id'") } }
                     denied { worker.update(reinvite()) }
                     denied { worker.update("DELETE FROM platform.tenant_requests") }
-                    denied { worker.query("SELECT count(*) FROM platform.tenant_request_approvals") }
+                    denied { worker.update("INSERT INTO platform.tenant_request_approvals (request_id, operator) VALUES ('$id', 'x')") }
+                    denied { worker.update("UPDATE platform.tenant_request_approvals SET approved_at = now()") }
+                    denied { worker.update("DELETE FROM platform.tenant_request_approvals") }
+                }
+            }
+
+            test("worker_runtime reads a scheduled request with its approvals, and writes only its outcome") {
+                Requests().run {
+                    owner.update(reinvite())
+                    val id = request()
+                    owner.update(
+                        """
+                        UPDATE platform.tenant_requests
+                        SET status = 'SCHEDULED', decided_by = 'bob', decided_at = now(), effective_at = now(), version = 1
+                        WHERE id = '$id'
+                        """,
+                    )
+                    owner.update("INSERT INTO platform.tenant_request_approvals (request_id, operator) VALUES ('$id', 'bob')")
+
+                    worker.query("SELECT status || ' ' || decided_by || ' ' || version FROM platform.tenant_requests") shouldBe
+                        "SCHEDULED bob 1"
+                    worker.query("SELECT count(*) FROM platform.tenant_requests WHERE effective_at IS NOT NULL") shouldBe "1"
+                    worker.query("SELECT count(*) FROM platform.tenant_requests WHERE vetoed_by IS NULL AND failure IS NULL") shouldBe "1"
+                    worker.query("SELECT operator FROM platform.tenant_request_approvals WHERE request_id = '$id'") shouldBe "bob"
+                    worker.query("SELECT id FROM platform.tenant_requests WHERE id = '$id' FOR UPDATE") shouldBe id
+                    worker.update(
+                        """
+                        UPDATE platform.tenant_requests SET status = 'FAILED', failure = 'gone', version = version + 1
+                        WHERE id = '$id' AND version = 1
+                        """,
+                    )
+
+                    owner.query("SELECT status || ' ' || failure || ' ' || version FROM platform.tenant_requests") shouldBe "FAILED gone 2"
+                }
+            }
+
+            test("ops_runtime schedules and vetoes a request, but never writes why it failed") {
+                Requests().run {
+                    owner.update(reinvite())
+                    val id = request()
+
+                    ops.update(
+                        "UPDATE platform.tenant_requests SET status = 'SCHEDULED', decided_by = 'bob', effective_at = now() WHERE id = '$id'",
+                    )
+                    ops.update(
+                        """
+                        UPDATE platform.tenant_requests SET status = 'VETOED', vetoed_by = 'carol', vetoed_at = now(), veto_reason = 'no'
+                        WHERE id = '$id'
+                        """,
+                    )
+
+                    ops.query("SELECT status || ' ' || vetoed_by || ' ' || veto_reason FROM platform.tenant_requests") shouldBe
+                        "VETOED carol no"
+                    ops.query("SELECT count(*) FROM platform.tenant_requests WHERE effective_at IS NOT NULL AND failure IS NULL") shouldBe
+                        "1"
+                    denied { ops.update("UPDATE platform.tenant_requests SET failure = 'x' WHERE id = '$id'") }
+                }
+            }
+
+            test("only a re-invite waits for its time, and each delayed status keeps what it needs") {
+                Requests().run {
+                    owner.update(reinvite())
+                    owner.update(entitlements())
+                    val reinvite = owner.query("SELECT id FROM platform.tenant_requests WHERE kind = 'REINVITE'")
+                    val other = owner.query("SELECT id FROM platform.tenant_requests WHERE kind = 'ENTITLEMENTS'")
+
+                    fun set(
+                        id: String,
+                        change: String,
+                    ) = owner.update("UPDATE platform.tenant_requests SET $change WHERE id = '$id'")
+
+                    violates("tenant_requests_scheduled_effective_at") { set(reinvite, "status = 'SCHEDULED'") }
+                    violates("tenant_requests_vetoed_reason") { set(reinvite, "status = 'VETOED', vetoed_by = 'x', vetoed_at = now()") }
+                    violates("tenant_requests_failed_failure") { set(reinvite, "status = 'FAILED'") }
+                    listOf(
+                        "status = 'SCHEDULED', effective_at = now()",
+                        "status = 'VETOED', vetoed_by = 'x', vetoed_at = now(), veto_reason = 'x'",
+                        "status = 'FAILED', failure = 'x'",
+                    ).forEach { change ->
+                        violates("tenant_requests_delayed_kind") { set(other, change) }
+                        set(reinvite, change)
+                    }
+                    violates("tenant_requests_status_check") { set(reinvite, "status = 'DUE'") }
                 }
             }
 

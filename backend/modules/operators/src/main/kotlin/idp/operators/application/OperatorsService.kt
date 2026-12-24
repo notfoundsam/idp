@@ -12,6 +12,7 @@ import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
+import idp.sharedkernel.persistence.stored
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.webauthn.AssertionCheck
 import idp.sharedkernel.webauthn.PasskeyVerifier
@@ -34,6 +35,9 @@ private const val REASON = "reason"
 private const val ENROLMENT_REFUSED = "operator.enrolment_refused"
 private const val RANDOM_BYTES = 32
 
+/** A refused approval by an operator who is no approver, recorded as Security records a missing permission. */
+private const val APPROVER_REQUIRED = "access.approver_required"
+
 /** The same answer for an expired, spent or unknown link and for an operator who may no longer enrol: each tells an attacker something. */
 class EnrolmentNotValid : DomainRuleViolation("The enrolment link is not valid")
 
@@ -41,6 +45,9 @@ class EnrolmentNotValid : DomainRuleViolation("The enrolment link is not valid")
 class OperatorPasskeyNotValid : DomainRuleViolation("The passkey is not valid")
 
 class LastOperatorPasskey : DomainRuleViolation("An operator keeps at least one passkey")
+
+/** Any active operator submits a change, but only an approver approves one: the flag is data, so a role cannot say it. */
+class ApproverRequired : DomainRuleViolation("Only an active approver approves")
 
 class OperatorNotFound(
     id: UUID,
@@ -100,8 +107,10 @@ class OperatorView internal constructor(
     val addedVia: String = operator.addedVia.name
     val createdAt: Instant = operator.createdAt
     val removed: Boolean = operator.status == OperatorStatus.REMOVED
+    val approver: Boolean = operator.approver
+    val approverSince: Instant? = operator.approverSince
 
-    /** Whether this operator's approval made at [approvedAt] still counts, by the rule an operator change counts it by. */
+    /** Whether this operator's approval made at [approvedAt] still counts, by the rule of [OperatorsService.countsApproval]. */
     fun countsApprovalAt(approvedAt: Instant): Boolean = operator.countsApprovalAt(approvedAt)
 }
 
@@ -228,6 +237,57 @@ class OperatorsService(
             val operator = if (exclusive) operators.lock(dsl, operatorId) else operators.share(dsl, operatorId)
             operator?.acceptsSessionFrom(validFrom) ?: false
         }
+
+    /**
+     * For a command that approves, after [holdSession]: the operator must be an active approver, and its row stays held, so the flag
+     * still holds when the approval commits. A refusal is recorded against [target] in a transaction of its own.
+     */
+    fun ensureApprover(
+        operatorId: UUID,
+        target: AuditTarget? = null,
+        ip: String? = null,
+    ) {
+        transaction.execute { dsl ->
+            val operator = operators.share(dsl, operatorId)
+            if (operator?.status != OperatorStatus.ACTIVE || !operator.approver) {
+                audit.recordDenial(AuditRecord(actorOf(operatorId), APPROVER_REQUIRED, target, ip))
+                throw ApproverRequired()
+            }
+        }
+    }
+
+    /**
+     * Whether the approval of the operator named [name] made at [approvedAt] counts: while the operator is an active approver who
+     * approved after its sessions last ended and after it became an approver. Contexts that keep approvals of their own, such as
+     * `tenancy`, count them by this rule, since only `operators` knows who is an operator and since when.
+     */
+    fun countsApproval(
+        name: String,
+        approvedAt: Instant,
+    ): Boolean = approvalCounts(name, approvedAt, hold = false)
+
+    /**
+     * As [countsApproval], for a caller that acts on the approval: inside its transaction, holding the operator's row until it ends, so
+     * a removal, a re-enrolment, a removed passkey or a lost flag cannot void the approval before the caller commits. A caller asks for
+     * the approvals of one decision in the order of the names, which for operators is the order of their ids, as the apply of an
+     * operator change holds its approvers.
+     */
+    fun holdsApproval(
+        name: String,
+        approvedAt: Instant,
+    ): Boolean = approvalCounts(name, approvedAt, hold = true)
+
+    private fun approvalCounts(
+        name: String,
+        approvedAt: Instant,
+        hold: Boolean,
+    ): Boolean {
+        val id = operatorIdOf(name) ?: return false
+        return transaction.execute { dsl ->
+            val operator = if (hold) operators.share(dsl, id) else operators.find(dsl, id)
+            operator?.countsApprovalAt(approvedAt) ?: false
+        }
+    }
 
     fun passkeyOptions(operatorId: UUID): OperatorRegistrationOptions =
         transaction.execute { dsl ->

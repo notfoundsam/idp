@@ -181,7 +181,7 @@ class OpsLoginTest :
                 val reenrolled = signedIn()
                 val removed = signedIn()
                 environment.reenrol(reenrolled.operator)
-                sql.update("UPDATE platform.operators SET status = 'REMOVED' WHERE id = ?", removed.operator)
+                environment.removeDirectly(removed.operator)
                 sql.update("DELETE FROM platform.operator_audit")
 
                 OpsClient(port).login(reenrolled.passkey).status shouldBe 422
@@ -196,7 +196,7 @@ class OpsLoginTest :
                 val operator = signedIn()
                 operator.actsAsOperator() shouldBe true
 
-                sql.update("UPDATE platform.operators SET status = 'REMOVED', version = version + 1 WHERE id = ?", operator.operator)
+                environment.removeDirectly(operator.operator)
 
                 operator.get("/api/tenants/${UUID.randomUUID()}").status shouldBe 401
                 operator.signedIn() shouldBe false

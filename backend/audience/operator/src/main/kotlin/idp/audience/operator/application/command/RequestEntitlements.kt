@@ -1,5 +1,6 @@
 package idp.audience.operator.application.command
 
+import idp.audience.operator.application.WorkingHours
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
@@ -24,10 +25,12 @@ data class RequestEntitlements(
 class RequestEntitlementsHandler(
     private val tenancy: TenancyService,
     private val operators: OperatorsService,
+    private val hours: WorkingHours,
 ) : MessageHandler<RequestEntitlements, UUID> {
     override val messageType = RequestEntitlements::class
 
     override fun handle(message: RequestEntitlements): UUID {
+        hours.ensureOpen()
         operators.holdCallerSessionUnlessCli()
         return tenancy.requestEntitlements(
             message.tenantId,

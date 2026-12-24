@@ -25,16 +25,20 @@ class OpsContractTest :
 
         afterSpec { application.close() }
 
+        /** A refusal may come without the body its status can carry, as most broken rules do. */
         fun OpsResponse.conforms(
             method: String,
             template: String,
         ): OpsResponse {
             contract.statuses(method, template) shouldContain status
-            contract.responseSchema(method, template, status)?.let { contract.shouldMatch(json(), it) }
+            if (status < 300 || body.isNotEmpty()) {
+                contract.responseSchema(method, template, status)?.let { contract.shouldMatch(json(), it) }
+            }
             return this
         }
 
         val approver = environment.signedIn(port, APPROVER_EMAIL, APPROVER_NAME)
+        val bystander = environment.signedIn(port, approver = false)
         val requestTenant = "/api/requests/tenants"
         val request = "/api/requests/{id}"
 
@@ -69,6 +73,7 @@ class OpsContractTest :
             contract.requestSchema("POST", "/api/tenants/{id}/requests/admin-reinvite")["properties"].asMap().keys shouldBe
                 setOf("contact")
             contract.requestSchema("POST", "$request/reject")["properties"].asMap().keys shouldBe setOf("reason")
+            contract.requestSchema("POST", "$request/veto")["properties"].asMap().keys shouldBe setOf("reason")
             contract.queryParameters("GET", "/api/requests") shouldBe setOf("status")
             contract.requestSchema("POST", "/api/session")["properties"].asMap().keys shouldBe
                 setOf("credentialId", "userHandle", "authenticatorData", "clientDataJson", "signature")
@@ -83,10 +88,12 @@ class OpsContractTest :
             contract.requestSchema("POST", "/api/operator-changes")["properties"].asMap().keys shouldBe
                 setOf("kind", "displayName", "email", "operatorId")
             contract.requestSchema("POST", "/api/operator-changes/{id}/reject")["properties"].asMap().keys shouldBe setOf("reason")
+            contract.requestSchema("POST", "/api/operator-changes/{id}/veto")["properties"].asMap().keys shouldBe setOf("reason")
             contract.queryParameters("GET", "/api/operator-changes") shouldBe setOf("status")
             contract.schema("OperatorChangeKind")["enum"] shouldBe OperatorChangeKind.entries.map { it.name }
             contract.schema("OperatorStatus")["enum"] shouldBe listOf("INVITED", "ACTIVE", "REMOVED")
-            contract.schema("OperatorChangeStatus")["enum"] shouldBe listOf("PENDING", "APPROVED", "REJECTED", "CANCELLED")
+            contract.schema("OperatorChangeStatus")["enum"] shouldBe
+                listOf("PENDING", "SCHEDULED", "APPROVED", "REJECTED", "CANCELLED", "VETOED", "FAILED")
         }
 
         test("listing, adding and removing own passkeys conform, a stale login too") {
@@ -141,6 +148,18 @@ class OpsContractTest :
             val id = idOf(api.post(changes, add).conforms("POST", changes))
             api.post(changes, add).conforms("POST", changes).status shouldBe 409
             api.post(changes, """{"kind":"ADD"}""").conforms("POST", changes).status shouldBe 422
+            api.post(changes, """{"kind":"GRANT_APPROVER"}""").conforms("POST", changes).status shouldBe 422
+            api
+                .post(changes, """{"kind":"REVOKE_APPROVER","operatorId":"${bystander.operator}"}""")
+                .conforms("POST", changes)
+                .status shouldBe 422
+            api
+                .post(changes, """{"kind":"ADD","displayName":"Outsider","email":"outsider@other.example"}""")
+                .conforms("POST", changes)
+                .run {
+                    status shouldBe 422
+                    json().get("error").asString() shouldBe "operator_email_domain"
+                }
             api.post(changes, """{"kind":"REMOVE","operatorId":"${UUID.randomUUID()}"}""").conforms("POST", changes).status shouldBe 404
             api.post(changes, """{"kind":"PROMOTE"}""").conforms("POST", changes).status shouldBe 400
             api.get("$changes/$id").conforms("GET", change).status shouldBe 200
@@ -152,14 +171,33 @@ class OpsContractTest :
                 api.get("$changes?status=$it").conforms("GET", changes).status shouldBe 200
             }
             api.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 422
+            bystander.post("$changes/$id/approve").conforms("POST", "$change/approve").run {
+                status shouldBe 403
+                json().get("error").asString() shouldBe "approver_required"
+            }
             other.post("$changes/${UUID.randomUUID()}/approve").conforms("POST", "$change/approve").status shouldBe 404
             other.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 204
             other.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 422
             api.get("$changes/$id").conforms("GET", change).status shouldBe 200
+            val veto = "$change/veto"
+            bystander.post("$changes/$id/veto", "{}").conforms("POST", veto).status shouldBe 400
+            bystander.post("$changes/$id/veto", """{"reason":" "}""").conforms("POST", veto).status shouldBe 422
+            bystander.post("$changes/$id/veto", """{"reason":"not yet"}""").conforms("POST", veto).status shouldBe 204
+            bystander.post("$changes/$id/veto", """{"reason":"not yet"}""").conforms("POST", veto).status shouldBe 409
+            bystander.post("$changes/${UUID.randomUUID()}/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 404
+            bystander.post("$changes/nonsense/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 400
+            api
+                .get("$changes/$id")
+                .conforms("GET", change)
+                .json()
+                .get("status")
+                .asString() shouldBe "VETOED"
+            api.get("$changes?status=VETOED").conforms("GET", changes).status shouldBe 200
 
             val target = environment.signedIn(port)
             val removal = idOf(api.post(changes, """{"kind":"REMOVE","operatorId":"${target.operator}"}""").conforms("POST", changes))
             val reenrol = idOf(other.post(changes, """{"kind":"REENROL","operatorId":"${api.operator}"}""").conforms("POST", changes))
+            target.post("$changes/$removal/veto", """{"reason":"keep me"}""").conforms("POST", "$change/veto").status shouldBe 422
             other.post("$changes/$removal/reject", "{}").conforms("POST", "$change/reject").status shouldBe 400
             other.post("$changes/$removal/reject", """{"reason":" "}""").conforms("POST", "$change/reject").status shouldBe 422
             other.post("$changes/$removal/reject", """{"reason":"no"}""").conforms("POST", "$change/reject").status shouldBe 204
@@ -233,7 +271,8 @@ class OpsContractTest :
         }
 
         test("the request statuses of the contract are those of the code") {
-            contract.schema("RequestStatus")["enum"] shouldBe listOf("PENDING", "APPROVED", "REJECTED", "CANCELLED")
+            contract.schema("RequestStatus")["enum"] shouldBe
+                listOf("PENDING", "SCHEDULED", "APPROVED", "REJECTED", "CANCELLED", "VETOED", "FAILED")
             api.get("/api/requests?status=WAITING").conforms("GET", "/api/requests").status shouldBe 422
             contract.schema("RequestStatus")["enum"].let { it as List<*> }.forEach {
                 api.get("/api/requests?status=$it").conforms("GET", "/api/requests").status shouldBe 200
@@ -246,6 +285,10 @@ class OpsContractTest :
             api.get("/api/requests/$id").conforms("GET", request).status shouldBe 200
             api.get("/api/requests").conforms("GET", "/api/requests").status shouldBe 200
             api.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 422
+            bystander.post("/api/requests/$id/approve").conforms("POST", "$request/approve").run {
+                status shouldBe 403
+                json().get("error").asString() shouldBe "approver_required"
+            }
             api.post("/api/requests/$id/reject", """{"reason":"own"}""").conforms("POST", "$request/reject").status shouldBe 422
             approver.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 204
             approver.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 422
@@ -315,6 +358,55 @@ class OpsContractTest :
                     .asString()
             api.get("/api/requests/$id").conforms("GET", request).status shouldBe 200
             approver.post("/api/requests/$id/approve").conforms("POST", "$request/approve").status shouldBe 204
+            api
+                .get("/api/requests/$id")
+                .conforms("GET", request)
+                .json()
+                .get("status")
+                .asString() shouldBe "SCHEDULED"
+            val veto = "$request/veto"
+            bystander.post("/api/requests/$id/veto", "{}").conforms("POST", veto).status shouldBe 400
+            bystander.post("/api/requests/$id/veto", """{"reason":" "}""").conforms("POST", veto).status shouldBe 422
+            bystander.post("/api/requests/$id/veto", """{"reason":"not the admin"}""").conforms("POST", veto).status shouldBe 204
+            bystander.post("/api/requests/$id/veto", """{"reason":"not the admin"}""").conforms("POST", veto).status shouldBe 409
+            bystander.post("/api/requests/${UUID.randomUUID()}/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 404
+            bystander.post("/api/requests/nonsense/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 400
+            api
+                .get("/api/requests/$id")
+                .conforms("GET", request)
+                .json()
+                .get("status")
+                .asString() shouldBe "VETOED"
+            val applied =
+                api
+                    .post("/api/tenants/$tenant/requests/admin-reinvite", body)
+                    .json()
+                    .get("id")
+                    .asString()
+            val failed =
+                api
+                    .post("/api/tenants/$tenant/requests/admin-reinvite", body)
+                    .json()
+                    .get("id")
+                    .asString()
+            listOf(applied, failed).forEach { approver.post("/api/requests/$it/approve").status shouldBe 204 }
+            environment.applyDueRequest(UUID.fromString(applied))
+            environment.sql.update("UPDATE platform.tenants SET status = 'SUSPENDED', version = version + 1 WHERE id = ?", tenant)
+            environment.applyDueRequest(UUID.fromString(failed))
+            api
+                .get("/api/requests/$applied")
+                .conforms("GET", request)
+                .json()
+                .get("status")
+                .asString() shouldBe "APPROVED"
+            api
+                .get("/api/requests/$failed")
+                .conforms("GET", request)
+                .json()
+                .get("status")
+                .asString() shouldBe "FAILED"
+            api.get("/api/requests?status=FAILED").conforms("GET", "/api/requests").status shouldBe 200
+            activate(tenant)
             api.post("/api/tenants/$tenant/requests/admin-reinvite", "{}").conforms("POST", path).status shouldBe 400
             api
                 .post("/api/tenants/$tenant/requests/admin-reinvite", """{"contact":"nonsense"}""")

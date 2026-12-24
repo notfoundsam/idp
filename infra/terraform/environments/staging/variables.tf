@@ -70,9 +70,47 @@ variable "ops_client_cidrs" {
 }
 
 variable "ops_required_approvals" {
-  description = "Distinct operators who approve a tenant request, such as a new tenant or a plan change, or an operator change before ops applies it. The break-glass of the CLI acts only below this number plus one."
+  description = "Distinct approvers who approve a tenant request, such as a new tenant or a plan change, or an operator change before it applies. The break-glass of the CLI acts only below this number plus one."
   type        = number
-  default     = 1
+  default     = 3
+}
+
+variable "ops_max_approvers" {
+  description = "The most operators who are approvers at once, invited ones included. At least ops_required_approvals + 1."
+  type        = number
+  default     = 5
+}
+
+variable "ops_approver_grant_cooldown" {
+  description = "How long after an operator change made someone an approver the next one may join, such as P30D, so a colluding quorum cannot fill the set of approvers at once."
+  type        = string
+  default     = "P30D"
+}
+
+variable "ops_change_delay" {
+  description = "How long after its last approval an operator change takes effect, such as PT24H, so any other operator can still veto it."
+  type        = string
+  default     = "PT24H"
+}
+
+variable "ops_operator_email_domains" {
+  description = "Domains of the company's mailboxes. An operator's email must be in one of them, matched exactly, so an enrolment link never leaves the company."
+  type        = list(string)
+}
+
+variable "ops_security_alert_email" {
+  description = "A mailbox outside the operators' control, such as a shared security inbox or a ticket system, that gets an alert of every scheduled, vetoed, applied or failed operator change or re-invite of a tenant admin and of every break-glass run. It need not be in ops_operator_email_domains."
+  type        = string
+}
+
+variable "ops_working_hours" {
+  description = "When operators submit and approve tenant requests and operator changes: the time zone of the operators, required, and the start, the exclusive end and the days, 10:00 to 15:00 from Monday to Friday unless set, such as { zone = \"Europe/Berlin\", start = \"09:00\", end = \"17:00\", days = \"MON-FRI\" }."
+  type = object({
+    zone  = string
+    start = optional(string, "10:00")
+    end   = optional(string, "15:00")
+    days  = optional(string, "MON-FRI")
+  })
 }
 
 variable "desired_counts" {

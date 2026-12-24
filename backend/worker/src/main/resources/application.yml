@@ -40,6 +40,19 @@ spring:
             certificate: ${OTLP_TLS_CA:}
 
 idp:
+  # The same values as for ops, since worker applies the operator changes ops schedules and checks the rules of ops again.
+  ops:
+    # The domains an operator's email may be in, comma-separated, matched exactly.
+    operator-email-domains: ${OPS_OPERATOR_EMAIL_DOMAINS}
+    required-approvals: ${OPS_REQUIRED_APPROVALS:1}
+    max-approvers: ${OPS_MAX_APPROVERS:5}
+    approver-grant-cooldown: ${OPS_APPROVER_GRANT_COOLDOWN:P30D}
+    change-delay: ${OPS_CHANGE_DELAY:PT24H}
+    # Every alert of a scheduled, vetoed, applied or failed change and of every break-glass run also goes here, outside ops.
+    security-alert-email: ${OPS_SECURITY_ALERT_EMAIL}
+    working-hours:
+      # Only for the alerts, which show when a scheduled change takes effect in this zone besides UTC.
+      zone: ${OPS_WORKING_HOURS_ZONE}
   tenants:
     base-domain: ${TENANTS_BASE_DOMAIN}
   local-fixtures:

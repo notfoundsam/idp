@@ -81,6 +81,7 @@ describe('the client of ops', () => {
     await client.getOperatorChange(id)
     await client.approveOperatorChange(id)
     await client.rejectOperatorChange(id, 'not ours')
+    await client.vetoOperatorChange(id, 'not now')
     await client.cancelOperatorChange(id)
     await client.requestTenant({ companyName: 'Acme', contact: 'a@acme.test', plan: 'FREE' })
     await client.requestTenantEntitlements(id, { plan: 'HUB', grants: [], overrides: {} })
@@ -90,6 +91,7 @@ describe('the client of ops', () => {
     await client.getRequest(id)
     await client.approveRequest(id)
     await client.rejectRequest(id, 'unknown customer')
+    await client.vetoRequest(id, 'wrong address')
     await client.cancelRequest(id)
     await client.getTenant(id)
     await client.suspendTenant(id)
@@ -108,6 +110,7 @@ describe('the client of ops', () => {
       'GET /api/operator-changes/7c1f',
       'POST /api/operator-changes/7c1f/approve',
       'POST /api/operator-changes/7c1f/reject',
+      'POST /api/operator-changes/7c1f/veto',
       'POST /api/operator-changes/7c1f/cancel',
       'POST /api/requests/tenants',
       'POST /api/tenants/7c1f/requests/entitlements',
@@ -117,6 +120,7 @@ describe('the client of ops', () => {
       'GET /api/requests/7c1f',
       'POST /api/requests/7c1f/approve',
       'POST /api/requests/7c1f/reject',
+      'POST /api/requests/7c1f/veto',
       'POST /api/requests/7c1f/cancel',
       'GET /api/tenants/7c1f',
       'POST /api/tenants/7c1f/suspend',
@@ -125,8 +129,10 @@ describe('the client of ops', () => {
       'DELETE /api/tenants/7c1f/offboarding',
     ])
     expect(JSON.parse(String(sent[10]?.init.body))).toEqual({ reason: 'not ours' })
-    expect(JSON.parse(String(sent[14]?.init.body))).toEqual({ contact: 'a@acme.test' })
-    expect(JSON.parse(String(sent[19]?.init.body))).toEqual({ reason: 'unknown customer' })
+    expect(JSON.parse(String(sent[11]?.init.body))).toEqual({ reason: 'not now' })
+    expect(JSON.parse(String(sent[15]?.init.body))).toEqual({ contact: 'a@acme.test' })
+    expect(JSON.parse(String(sent[20]?.init.body))).toEqual({ reason: 'unknown customer' })
+    expect(JSON.parse(String(sent[21]?.init.body))).toEqual({ reason: 'wrong address' })
   })
 
   test('an id from a page never leaves its segment of the path', async () => {

@@ -40,6 +40,27 @@ class ArchitectureRulesTest :
             stale.shouldBeEmpty()
         }
 
+        test("every command of the working hours and every command of any hour still exists, and none is in both lists") {
+            val listed = ArchitectureRules.workingHoursCommands + ArchitectureRules.anyHourOperatorCommands.keys
+
+            listed.filterNot { code.contain("idp.$it") }.shouldBeEmpty()
+            ArchitectureRules.workingHoursCommands.intersect(ArchitectureRules.anyHourOperatorCommands.keys).shouldBeEmpty()
+        }
+
+        test("a late check of the working hours, one for a command of any hour and one for a query are caught, a first check passes") {
+            val failure =
+                shouldThrow<AssertionError> {
+                    ArchitectureRules.all.getValue("workinghours")("archfixtures.workinghours").check(fixtures)
+                }
+            listOf(
+                "Violation needs a place in workingHoursCommands",
+                "SubmitTenantRequestHandler must call ensureOpen first",
+                "RejectRequestHandler checks the working hours",
+                "GetRequestHandler answers a query",
+            ).forEach { failure.message shouldContain it }
+            failure.message shouldNotContain "ApproveRequestHandler"
+        }
+
         test("an admin message with a feature passes without a place in the list") {
             val failure =
                 shouldThrow<AssertionError> {

@@ -5,6 +5,7 @@ import idp.sharedkernel.domain.isRefusal
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.tenancy.application.TenancyService
 import idp.tenancy.application.TenantRequestView
+import idp.worker.operatorJournalTenancy
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.builder.SpringApplicationBuilder
@@ -12,6 +13,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Profile
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import java.io.PrintStream
+import java.time.Duration
 import java.util.UUID
 
 const val APPROVE_LOCAL = "approve-local"
@@ -23,9 +25,10 @@ private const val NOT_LOCAL = 2
 
 /**
  * The second operator of local scripts, who has no browser to log in to `ops` with: it approves every pending request as
- * `local-seed-approver`, like [LocalSeed] does, oldest first within each batch the capped list returns. It rejects a request it may not
- * apply, so one that never can, such as a re-invite to a tenant offboarded since, stops no later run. The CLI never approves, and no
- * deployed profile has this.
+ * `local-seed-approver`, like [LocalSeed] does, oldest first within each batch the capped list returns. A re-invite it approves is
+ * scheduled, and the local `worker` applies it once `idp.ops.change-delay` ran out. It rejects a request it may not approve, so one
+ * that never can, such as a re-invite to a tenant offboarded since, stops no later run. The CLI never approves, and no deployed profile
+ * has this.
  */
 class LocalApprover(
     private val tenancy: TenancyService,
@@ -85,10 +88,11 @@ class LocalApproval {
         @Value("\${idp.kms.openbao.token}") openBaoToken: String,
         @Value("\${idp.kms.aws.region}") awsRegion: String,
         @Value("\${idp.kms.aws.key-policy}") awsKeyPolicy: String,
+        @Value("\${idp.ops.change-delay}") changeDelay: Duration,
     ): LocalApprover {
         val kms = KeyManagementSettings(newKeys, openBaoAddress, openBaoToken, awsRegion, awsKeyPolicy).service()
         val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
-        return LocalApprover(localOperatorTenancy(platform, kms, platformKekUri, baseDomain))
+        return LocalApprover(operatorJournalTenancy(platform, kms, platformKekUri, baseDomain, changeDelay))
     }
 }
 

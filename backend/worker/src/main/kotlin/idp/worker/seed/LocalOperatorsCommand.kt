@@ -1,7 +1,9 @@
 package idp.worker.seed
 
 import idp.audit.application.OperatorAuditService
+import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
+import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.domain.isRefusal
 import idp.sharedkernel.outbox.OutboxPublisher
@@ -13,6 +15,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Profile
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import java.io.PrintStream
+import java.time.Duration
 import java.util.UUID
 
 const val LOCAL_OPERATORS = "local-operators"
@@ -22,14 +25,17 @@ private const val REFUSED = 1
 private const val NOT_LOCAL = 2
 private const val REMOVED = "REMOVED"
 
-/** So many approvals that the break-glass always finds too few operators to give them. */
-private const val NO_QUORUM = Int.MAX_VALUE - 1
+/**
+ * So many approvals that the break-glass always finds too few operators to give them, and no cap, so every local operator approves,
+ * however many a machine piled up.
+ */
+private val NO_QUORUM = ApprovalRules(Int.MAX_VALUE - 1, Int.MAX_VALUE, Duration.ZERO)
 
 /**
- * The operators of local scripts and e2e. Each address becomes an invited operator, new or put back to invited with its passkeys, links
+ * The operators of local scripts and e2e. Each address becomes an invited approver, new or put back to invited with its passkeys, links
  * and sessions gone, and `worker` mails it a link that lands in Mailpit. Repeatable, so every run enrols fresh virtual authenticators.
- * It goes through the break-glass as `local-seed` with no quorum to stop it, on the provisioner connection, since `worker_runtime` writes
- * no operator. The display name is the address, which is unique already. No deployed profile has this.
+ * It goes through the break-glass as `local-seed` with no quorum or cap to stop it, on the provisioner connection, since `worker_runtime`
+ * writes no operator. The display name is the address, which is unique already. No deployed profile has this.
  */
 class LocalOperatorsCommand(
     private val operators: OperatorsService,
@@ -55,9 +61,15 @@ class LocalOperatorsCommand(
 
     private fun invite(email: String): UUID {
         val held = operators.operators().find { it.status != REMOVED && it.email.equals(email, ignoreCase = true) }
-        if (held == null) return changes.breakGlassAdd(email, email, LOCAL_AUTHOR, NO_QUORUM)
-        changes.breakGlassReenrol(held.id, LOCAL_AUTHOR, NO_QUORUM)
-        return held.id
+        val id =
+            if (held == null) {
+                changes.breakGlassAdd(email, email, LOCAL_AUTHOR)
+            } else {
+                changes.breakGlassReenrol(held.id, LOCAL_AUTHOR)
+                held.id
+            }
+        if (held?.approver != true) changes.breakGlassGrantApprover(id, LOCAL_AUTHOR)
+        return id
     }
 }
 
@@ -69,10 +81,13 @@ class LocalOperatorsSetup {
         @Value("\${idp.provisioner.url}") url: String,
         @Value("\${idp.provisioner.username}") username: String,
         @Value("\${idp.provisioner.password}") password: String,
+        @Value("\${idp.ops.operator-email-domains}") emailDomains: List<String>,
+        @Value("\${idp.ops.change-delay}") changeDelay: Duration,
     ): LocalOperatorsCommand {
         val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
         val audit = OperatorAuditService(platform)
-        return LocalOperatorsCommand(OperatorsService(platform, audit), OperatorChangesService(platform, audit, OutboxPublisher()))
+        val changes = OperatorChangesService(platform, audit, OutboxPublisher(), OperatorEmailDomains(emailDomains), NO_QUORUM, changeDelay)
+        return LocalOperatorsCommand(OperatorsService(platform, audit), changes)
     }
 }
 

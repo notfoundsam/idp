@@ -70,8 +70,8 @@ After a downgrade or a lowered override a tenant may hold more users than its li
 | Upload of SP metadata, `POST /api/admin/service-providers` | 160 KiB for the form, kept in memory. The importer refuses a file over 128 KiB | `413`, then `422` |
 | Users in one assignment or revocation | 500 | `400` |
 | Records in one page of the journal, `GET /api/admin/audit` | 100, 50 when not asked | `400` |
-| Requests in one answer of `GET /api/requests` of `ops` and `cli requests`, operator changes in one answer of `GET /api/operator-changes` | 100, newest first | Older ones are not listed |
-| Reason of a rejected request or operator change | 500 characters | `422` |
+| Requests in one answer of `GET /api/requests` of `ops` and `cli requests`, operator changes in one answer of `GET /api/operator-changes` | 100, newest first, besides every pending or scheduled operator change and every scheduled request, which stay listed while they can be decided or vetoed | Older ones are not listed |
+| Reason of a rejected or vetoed request or of a rejected or vetoed operator change | 500 characters | `422` |
 | Body without a length | Refused, a browser always sends one | `411` |
 | Client version | At least `MIN_CLIENT_VERSION`, when set | `426` |
 | AuthnRequest, decoded and inflated | 32 KiB, counted while inflating | Error page |

@@ -27,15 +27,19 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Users of an assignment | `POST .../users`, `.../users/removal` | 1 to 500 UUIDs, none null | `400` |
 | Name of an SP | Upload | 1 to 200 characters after trimming | `422` |
 | Subdomain | Tenant request | 3 to 30 characters of `a-z`, `0-9` and `-`, a letter first, a letter or a digit last, no `--`, no `t-` prefix, not reserved, and only with `CUSTOM_SUBDOMAIN` in the target entitlements, which then requires it (`Subdomain.chosen`) | `422` |
-| Company name, customer reference, reason of a rejection | Tenant request, `POST /api/requests/{id}/reject` | Trimmed, at most 200, 100 and 500 characters. A company name and a reason not blank (`TenantRequest`) | `422` |
+| Company name, customer reference, reason of a rejection or a veto | Tenant request, `POST /api/requests/{id}/reject`, `POST /api/requests/{id}/veto` | Trimmed, at most 200, 100 and 500 characters. A company name and a reason not blank (`TenantRequest`) | `422` |
 | Plan, feature, limit | Tenant and entitlement requests of the operator API and the CLI | One of the values the contract lists, in upper case | `400`, a usage error of the CLI |
 | Limit override | Tenant and entitlement requests, `--limit <LIMIT>=<value>` of the CLI | A whole number of at least 0 (`TenantRequest`, and a CHECK of the table) | `400` for no number, `422` for a negative one, a usage error of the CLI |
 | Sales contact | `idp.sales-contact` (`SALES_CONTACT`) of `app` | Blank for none, else an `https:` link with a host or a `mailto:` link with an address, schemes in lower case, not trimmed (`salesContactOf`) | `app` does not start |
+| Corporate domains of operators | `idp.ops.operator-email-domains` (`OPS_OPERATOR_EMAIL_DOMAINS`) of `ops` and `worker` | At least one, each a DNS name alone, compared in lower case (`OperatorEmailDomains`) | `ops` and `worker` do not start |
+| Working hours | `idp.ops.working-hours.zone`, `.start`, `.end`, `.days` of `ops`, the zone also of `worker` | A zone is required. `HH:MM` for the start and `HH:MM` or `24:00` for the end, the start first, days as a list or ranges such as `MON-FRI` (`WorkingHours.of`) | `ops` does not start, `worker` for a zone that is no zone |
+| Security mailbox | `idp.ops.security-alert-email` (`OPS_SECURITY_ALERT_EMAIL`) of `worker` | One email address (`OperatorAlertMailHandler`) | `worker` does not start |
+| Rules of approvals | `idp.ops.required-approvals`, `idp.ops.max-approvers`, `idp.ops.approver-grant-cooldown`, `idp.ops.change-delay` of `ops` and `worker` | At least 1 approval, at least one approver more than the approvals, a cooldown not negative (`ApprovalRules`), and a positive delay | `ops` and `worker` do not start |
 | Display name of an operator, label of a passkey | Operator change `ADD`, break-glass of the CLI, enrolment and own passkeys of `ops` | Trimmed, 1 to 80 code points, none a control, format, private-use, unassigned or separator character (`Operator.displayName`, `Operator.label`) | `422`, a refusal of the CLI |
-| Email of an operator | Operator change `ADD`, break-glass of the CLI | Trimmed and lowercased, at most 254 characters, one `@` with no whitespace and no unprintable character (`Operator.email`) | `422`, a refusal of the CLI |
-| Kind of an operator change | `POST /api/operator-changes` | `ADD`, `REENROL` or `REMOVE`, with the display name and email of an `ADD` or the operator of the others (`OperatorChangeIncomplete`) | `400` for another kind, `422` for missing fields |
+| Email of an operator | Operator change `ADD`, break-glass of the CLI | Trimmed and lowercased, at most 254 characters, one `@` with no whitespace and no unprintable character (`Operator.email`), and the part after the last `@` exactly one of `idp.ops.operator-email-domains` (`OperatorEmailDomains`). The domain is checked for an addition and a re-enrolment on submit, at the last approval and when `worker` applies it, and by the break-glass | `422`, `422` `operator_email_domain`, a refusal of the CLI |
+| Kind of an operator change | `POST /api/operator-changes` | `ADD`, `REENROL`, `REMOVE`, `GRANT_APPROVER` or `REVOKE_APPROVER`, with the display name and email of an `ADD` or the operator of the others (`OperatorChangeIncomplete`) | `400` for another kind, `422` for missing fields |
 | Enrolment token | `POST /api/enrolment/options`, `POST /api/enrolment` | Any string, looked up by its SHA-256, and only while unspent, unexpired and its operator still invited | `422` alike for every case (`EnrolmentNotValid`), recorded as `operator.enrolment_refused` |
-| Reason of a rejected operator change | `POST /api/operator-changes/{id}/reject` | 1 to 500 characters after trimming (`OperatorChange`) | `422` |
+| Reason of a rejected or vetoed operator change | `POST /api/operator-changes/{id}/reject`, `POST /api/operator-changes/{id}/veto` | 1 to 500 characters after trimming (`OperatorChange`) | `422` |
 | SAML messages | `/saml/*` | See [limits.md](limits.md) and `AuthnRequestValidator`: one value per parameter, size, age, issuer, signature and ACS of a registered SP | Error page or SAML error at the ACS |
 
 ## Combinations
@@ -49,8 +53,8 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | ACS endpoints of metadata | At least one for HTTP-POST, each index once | `422` |
 | SP settings | NameID format, signed part, algorithm and attributes are independent, every combination of listed values is valid | |
 | MFA of the policy | No field switches it off for `TENANT_ADMIN`, and a body that names one is refused as an unknown field | `400` |
-| Email and display name of an operator | Each unique in lower case among operators not removed and pending additions, checked again when the addition applies (`Operators.add`, the partial unique indexes of `operator_changes`) | `409`, and an addition that went stale before its last approval stays pending |
-| Target of an operator change | One pending change per operator, never a removed one (`operator_changes_pending_target`) | `409`, `422` for a removed operator |
+| Email and display name of an operator | Each unique in lower case among operators not removed and pending or scheduled additions, checked again at the last approval and when `worker` applies it (`Operators.add`, the partial unique indexes of `operator_changes`) | `409`. An addition that went stale before its last approval stays pending, one that goes stale before `worker` applies it ends `FAILED` |
+| Target of an operator change | One pending or scheduled change per operator, never a removed one, and one pending or scheduled `GRANT_APPROVER` at a time (`operator_changes_pending_target`, `operator_changes_pending_grant`) | `409`, `422` for a removed operator |
 
 ## Upload of SP metadata
 

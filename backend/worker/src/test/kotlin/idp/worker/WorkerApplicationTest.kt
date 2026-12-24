@@ -1,14 +1,19 @@
 package idp.worker
 
 import idp.audit.application.AuditService
+import idp.audit.application.OperatorAuditService
 import idp.identity.application.IdentityEvents
+import idp.operators.application.OperatorEvents
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
+import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.erasure.ErasureJournal
 import idp.sharedkernel.erasure.adapter.FileErasureJournal
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.scheduling.TenantCleanup
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Plan
+import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.testing.OTLP_EXPORT
 import idp.sharedkernel.testing.OTLP_SSL_BUNDLES
@@ -21,13 +26,18 @@ import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
 import idp.tenancy.application.TenantCreation
 import idp.worker.handlers.ErasureJournalHandler
+import idp.worker.handlers.OperatorAlertMailHandler
+import idp.worker.handlers.OperatorChangeDueHandler
+import idp.worker.handlers.TenantRequestDueHandler
 import idp.worker.offboarding.TenantOffboardingProcess
+import idp.worker.seed.LOCAL_APPROVER
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.maps.shouldNotBeEmpty
@@ -49,6 +59,7 @@ import java.net.http.HttpResponse
 import java.security.cert.X509Certificate
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 private val ALL: (String, Instant) -> Boolean = { _, _ -> true }
@@ -59,6 +70,10 @@ class WorkerApplicationTest :
     StringSpec({
         val environment = WorkerEnvironment()
         val arguments = environment.arguments
+
+        /** [arguments] with [setting] in place of its own, since Spring would join the two with a comma. */
+        fun replaced(setting: String) =
+            arguments.filterNot { it.substringBefore('=') == setting.substringBefore('=') }.toTypedArray() + setting
 
         "health answers on the management port" {
             runApplication<WorkerApplication>(*arguments).use { context ->
@@ -173,6 +188,95 @@ class WorkerApplicationTest :
 
             shouldThrowAny { runApplication<WorkerApplication>(*withoutJournal) }.stackTraceToString() shouldContain
                 "The erasure journal needs either a bucket or a file"
+        }
+
+        "worker does not start without the corporate domains of operators, nor with an empty list" {
+            val withoutDomains = arguments.filterNot { it.startsWith("--OPS_OPERATOR_EMAIL_DOMAINS=") }.toTypedArray()
+
+            shouldThrowAny { runApplication<WorkerApplication>(*withoutDomains) }.stackTraceToString() shouldContain
+                "OPS_OPERATOR_EMAIL_DOMAINS"
+            shouldThrowAny {
+                runApplication<WorkerApplication>(
+                    *withoutDomains,
+                    "--OPS_OPERATOR_EMAIL_DOMAINS=",
+                )
+            }.stackTraceToString() shouldContain
+                "idp.ops.operator-email-domains must"
+        }
+
+        "worker applies scheduled operator changes under the settings of ops, and refuses to start under ones ops would refuse" {
+            runApplication<WorkerApplication>(*arguments).use { context ->
+                context.getBean(OperatorChangeDueHandler::class.java).eventType shouldBe OperatorEvents.CHANGE_DUE
+            }
+            mapOf(
+                "--OPS_CHANGE_DELAY=PT0S" to "idp.ops.change-delay must be positive",
+                "--OPS_REQUIRED_APPROVALS=0" to "idp.ops.required-approvals must be at least 1",
+                "--OPS_MAX_APPROVERS=1" to "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1",
+                "--OPS_APPROVER_GRANT_COOLDOWN=-P1D" to "idp.ops.approver-grant-cooldown must not be negative",
+            ).forEach { (setting, refusal) ->
+                shouldThrowAny { runApplication<WorkerApplication>(*replaced(setting)) }.stackTraceToString() shouldContain refusal
+            }
+        }
+
+        "a deployed worker applies scheduled re-invites by the rule of operators alone, never counting the local approver" {
+            val platform = PlatformTransaction(environment.database.pooled("ops_runtime"))
+            val ops =
+                TenancyService(
+                    platform,
+                    OperatorAuditService(platform),
+                    OutboxPublisher(),
+                    FieldCipher.platform(environment.kms, environment.platformKekUri),
+                    "idp.test",
+                    changeDelay = Duration.ZERO,
+                )
+            val tenant = UUID.randomUUID()
+            environment.jdbc.update("INSERT INTO platform.tenants (id, name, status) VALUES (?, 'Acme', 'ACTIVE')", tenant)
+            val id =
+                ops.requestReinvite(
+                    tenant,
+                    "new.admin@acme.test",
+                    Actor.Operator("arn:aws:iam::123456789012:user/ada"),
+                    RequestChannel.CLI,
+                )
+            ops.approveRequest(id, LOCAL_APPROVER, 1, counts = ALL)
+
+            runApplication<WorkerApplication>(*arguments).use { context ->
+                context.getBean(TenantRequestDueHandler::class.java).eventType shouldBe TenancyEvents.REQUEST_DUE
+                eventually(30.seconds) {
+                    environment.jdbc.queryForObject(
+                        "SELECT status FROM platform.tenant_requests WHERE id = ?",
+                        String::class.java,
+                        id,
+                    ) shouldBe
+                        "FAILED"
+                }
+            }
+        }
+
+        "worker mails the alerts of both contexts, and does not start without one security address and the zone of the working hours" {
+            runApplication<WorkerApplication>(*arguments).use { context ->
+                context
+                    .getBeansOfType(
+                        OperatorAlertMailHandler::class.java,
+                    ).values
+                    .map { it.eventType to it.name } shouldContainExactlyInAnyOrder
+                    listOf(
+                        OperatorEvents.ALERT to "operator-alert-mail",
+                        TenancyEvents.REQUEST_ALERT to "tenant-request-alert-mail",
+                    )
+            }
+            listOf("--OPS_SECURITY_ALERT_EMAIL=", "--OPS_WORKING_HOURS_ZONE=").forEach { setting ->
+                val without = arguments.filterNot { it.startsWith(setting) }.toTypedArray()
+                shouldThrowAny { runApplication<WorkerApplication>(*without) }.stackTraceToString() shouldContain
+                    setting.drop(2).dropLast(1)
+            }
+            mapOf(
+                "--OPS_SECURITY_ALERT_EMAIL=security" to "idp.ops.security-alert-email must be one email address",
+                "--OPS_SECURITY_ALERT_EMAIL=a@ops.test,b@ops.test" to "idp.ops.security-alert-email must be one email address",
+                "--OPS_WORKING_HOURS_ZONE=Mars/Olympus" to "idp.ops.working-hours.zone must name a time zone",
+            ).forEach { (setting, refusal) ->
+                shouldThrowAny { runApplication<WorkerApplication>(*replaced(setting)) }.stackTraceToString() shouldContain refusal
+            }
         }
 
         "the offboarding and the user erasure listen to their events through the beans of worker" {

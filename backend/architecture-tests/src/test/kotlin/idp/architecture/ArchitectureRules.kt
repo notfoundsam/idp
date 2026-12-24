@@ -17,6 +17,7 @@ import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods
 import com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.Message
+import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.RequiresFreshAuthentication
 import idp.sharedkernel.security.SecurityConfig
@@ -150,6 +151,48 @@ object ArchitectureRules {
             "audience.admin.application.query.ReadJournal" to "reads only",
             "audience.admin.application.query.GetEntitlements" to "tells the console what the plan gives",
         )
+
+    /**
+     * Names below the root package of the commands of `operator` that submit or approve a tenant request or an operator change. Their
+     * handlers call [WORKING_HOURS_CHECK] first, so nothing is submitted or approved outside the working hours.
+     */
+    val workingHoursCommands =
+        setOf(
+            "audience.operator.application.command.SubmitTenantRequest",
+            "audience.operator.application.command.RequestEntitlements",
+            "audience.operator.application.command.RequestAdminReinvite",
+            "audience.operator.application.command.ApproveRequest",
+            "audience.operator.application.command.SubmitOperatorChange",
+            "audience.operator.application.command.ApproveOperatorChange",
+        )
+
+    /** Names below the root package of the other commands of `operator`, which work at any hour, and why. */
+    val anyHourOperatorCommands =
+        mapOf(
+            "audience.operator.application.command.RejectRequest" to "stops a request",
+            "audience.operator.application.command.CancelRequest" to "stops a request",
+            "audience.operator.application.command.RejectOperatorChange" to "stops a change",
+            "audience.operator.application.command.CancelOperatorChange" to "stops a change",
+            "audience.operator.application.command.VetoOperatorChange" to "stops a scheduled change, whose time comes at any hour",
+            "audience.operator.application.command.VetoRequest" to "stops a scheduled re-invite, whose time comes at any hour",
+            "audience.operator.application.command.BreakGlassAddOperator" to "recovers from a lockout, which can happen at any hour",
+            "audience.operator.application.command.BreakGlassReenrolOperator" to "recovers from a lockout, which can happen at any hour",
+            "audience.operator.application.command.BreakGlassGrantApprover" to "recovers from a lockout, which can happen at any hour",
+            "audience.operator.application.command.BeginOperatorLogin" to "logs in",
+            "audience.operator.application.command.FinishOperatorLogin" to "logs in",
+            "audience.operator.application.command.BeginOperatorEnrolment" to "enrols the passkey of an approved invitation",
+            "audience.operator.application.command.FinishOperatorEnrolment" to "enrols the passkey of an approved invitation",
+            "audience.operator.application.command.BeginPasskeyAddition" to "the own passkeys give no power over anyone else",
+            "audience.operator.application.command.AddPasskey" to "the own passkeys give no power over anyone else",
+            "audience.operator.application.command.RemovePasskey" to "the own passkeys give no power over anyone else",
+            "audience.operator.application.command.SuspendTenant" to "protective: stops a tenant at once",
+            "audience.operator.application.command.ResumeTenant" to "gives back no more than the suspension took",
+            "audience.operator.application.command.OffboardTenant" to "deletes only after a grace that the customer can cancel",
+            "audience.operator.application.command.CancelOffboarding" to "protective: keeps the data of a tenant",
+        )
+
+    /** Matched by name alone, so the fixture brings a check of its own. */
+    private const val WORKING_HOURS_CHECK = "ensureOpen"
 
     private const val JOOQ_SCHEMAS = """db\.jooq\.(platform|tenant)\.tables"""
     private const val CONTROLLER = "org.springframework.stereotype.Controller"
@@ -413,6 +456,58 @@ object ArchitectureRules {
             .areNotInterfaces()
             .should(featureOrListed(root))
 
+    private fun messageOf(handler: JavaClass): Class<*> =
+        handler
+            .reflect()
+            .declaredMethods
+            .single { it.name == "handle" && !it.isBridge }
+            .parameterTypes
+            .single()
+
+    /** Kotlin checks the parameters of a public function before its first line, so those calls do not count. */
+    private fun firstCallOf(handler: JavaClass) =
+        handler.methodCallsFromSelf
+            .filter { it.origin.name == "handle" && JavaModifier.BRIDGE !in it.origin.modifiers }
+            .filterNot { it.targetOwner.name == "kotlin.jvm.internal.Intrinsics" }
+            .minByOrNull { it.lineNumber }
+
+    private fun workingHoursOrListed(root: String) =
+        object : ArchCondition<JavaClass>("check the working hours first exactly for a command in workingHoursCommands") {
+            override fun check(
+                handler: JavaClass,
+                events: ConditionEvents,
+            ) {
+                val message = messageOf(handler)
+                val name = message.name.removePrefix("$root.")
+                val calls = handler.methodCallsFromSelf.any { it.name == WORKING_HOURS_CHECK }
+                val failure =
+                    when {
+                        !Command::class.java.isAssignableFrom(message) ->
+                            "${handler.name} answers a query, which needs no working hours".takeIf { calls }
+                        name in workingHoursCommands ->
+                            "${handler.name} must call $WORKING_HOURS_CHECK first".takeUnless {
+                                firstCallOf(handler)?.name == WORKING_HOURS_CHECK
+                            }
+                        calls -> "${handler.name} checks the working hours, but ${message.name} is not in workingHoursCommands"
+                        name !in anyHourOperatorCommands ->
+                            "${message.name} needs a place in workingHoursCommands or a reason to work at any hour"
+                        else -> null
+                    }
+                failure?.let { events.add(SimpleConditionEvent.violated(handler, it)) }
+            }
+        }
+
+    /** A new command of `operator` decides whether it waits for the working hours. */
+    private fun workingHours(root: String): ArchRule =
+        classes()
+            .that()
+            .resideInAPackage("$root.audience.operator..")
+            .and()
+            .areAssignableTo(MessageHandler::class.java)
+            .and()
+            .areNotInterfaces()
+            .should(workingHoursOrListed(root))
+
     private fun isContextType(
         type: JavaClass,
         root: String,
@@ -517,6 +612,7 @@ object ArchitectureRules {
             "audiencemessages" to ::audienceMessages,
             "freshauthentication" to ::freshAuthentication,
             "adminfeatures" to ::adminFeatures,
+            "workinghours" to ::workingHours,
             "publicmessages" to ::publicMessagesListed,
             "audienceresponses" to ::audienceResponses,
             "jooqusage" to ::jooqUsage,

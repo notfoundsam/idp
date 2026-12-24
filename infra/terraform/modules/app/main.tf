@@ -27,10 +27,20 @@ locals {
     OTLP_TLS_CA                                       = var.telemetry.ca_pem
   }
 
+  operator_email_domains = join(",", var.ops_operator_email_domains)
+
   ops_environment = merge(var.services.ops.environment, local.shared_environment, local.pooled_database, local.telemetry, {
-    DB_USERNAME            = "ops_runtime"
-    TENANTS_BASE_DOMAIN    = var.domain
-    OPS_REQUIRED_APPROVALS = tostring(var.ops_required_approvals)
+    DB_USERNAME                 = "ops_runtime"
+    TENANTS_BASE_DOMAIN         = var.domain
+    OPS_REQUIRED_APPROVALS      = tostring(var.ops_required_approvals)
+    OPS_MAX_APPROVERS           = tostring(var.ops_max_approvers)
+    OPS_APPROVER_GRANT_COOLDOWN = var.ops_approver_grant_cooldown
+    OPS_CHANGE_DELAY            = var.ops_change_delay
+    OPS_OPERATOR_EMAIL_DOMAINS  = local.operator_email_domains
+    OPS_WORKING_HOURS_ZONE      = var.ops_working_hours.zone
+    OPS_WORKING_HOURS_START     = var.ops_working_hours.start
+    OPS_WORKING_HOURS_END       = var.ops_working_hours.end
+    OPS_WORKING_HOURS_DAYS      = var.ops_working_hours.days
   })
 
   migrator_environment = merge(var.services.migrator.environment, local.shared_environment, {
@@ -71,7 +81,14 @@ locals {
         TENANTS_BASE_DOMAIN     = var.domain
         KMS_AWS_KEY_POLICY      = var.tenant_kek_policy
         # A KEK replaced by a move still opens the backups taken before it.
-        KMS_PREVIOUS_KEK_RETENTION = "${var.previous_kek_retention_days}d"
+        KMS_PREVIOUS_KEK_RETENTION  = "${var.previous_kek_retention_days}d"
+        OPS_OPERATOR_EMAIL_DOMAINS  = local.operator_email_domains
+        OPS_REQUIRED_APPROVALS      = tostring(var.ops_required_approvals)
+        OPS_MAX_APPROVERS           = tostring(var.ops_max_approvers)
+        OPS_APPROVER_GRANT_COOLDOWN = var.ops_approver_grant_cooldown
+        OPS_CHANGE_DELAY            = var.ops_change_delay
+        OPS_SECURITY_ALERT_EMAIL    = var.ops_security_alert_email
+        OPS_WORKING_HOURS_ZONE      = var.ops_working_hours.zone
       })
       secrets = merge(var.services.worker.secrets, {
         DB_PASSWORD             = var.database.role_secret_arns["worker_runtime"]

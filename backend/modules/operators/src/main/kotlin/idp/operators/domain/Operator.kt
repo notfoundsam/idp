@@ -50,7 +50,11 @@ internal class Operator(
     val addedVia: AddedVia,
     val createdAt: Instant,
     val version: Long,
+    val approverSince: Instant? = null,
 ) {
+    /** Kept through a re-enrolment, so the cap still counts an approver who enrols again. A removal takes it. */
+    val approver: Boolean get() = approverSince != null
+
     fun hasLiveInvitation(now: Instant): Boolean = status == OperatorStatus.INVITED && invitedUntil!! > now
 
     /**
@@ -61,9 +65,10 @@ internal class Operator(
 
     /**
      * An approval counts while the session it was made in could still be live, so one made before a re-enrolment, a removal or a
-     * removed passkey stays void, even once the operator enrols again.
+     * removed passkey stays void, even once the operator enrols again. It also counts only while the operator is an approver who
+     * became one before it, so one made before the flag was taken stays void once the flag comes back.
      */
-    fun countsApprovalAt(approvedAt: Instant): Boolean = acceptsSessionFrom(approvedAt)
+    fun countsApprovalAt(approvedAt: Instant): Boolean = acceptsSessionFrom(approvedAt) && approverSince?.let { approvedAt > it } == true
 
     override fun toString(): String = "Operator($id, $status)"
 
@@ -100,6 +105,12 @@ internal class Operator(
             }
             return value
         }
+
+        /** The part after the last `@`, matched exactly, so a subdomain of an allowed domain is another domain. */
+        fun emailIn(
+            raw: String,
+            domains: Set<String>,
+        ): Boolean = email(raw).substringAfterLast('@') in domains
 
         /** WebAuthn forbids personal data here, and a random id has none. */
         fun userHandle(operatorId: UUID): ByteArray =

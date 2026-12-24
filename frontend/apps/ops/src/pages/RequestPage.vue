@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { problemOf } from '../api'
 import DecisionPanel from '../components/DecisionPanel.vue'
+import ScheduleDetails from '../components/ScheduleDetails.vue'
 import EntitlementsTable from '../components/EntitlementsTable.vue'
 import { useOps } from '../context'
 import { approvalsOf, requestKindOf, requestSubjectOf, statusVariant, timeOf, whoOf } from '../format'
@@ -59,9 +60,11 @@ onMounted(load)
     <DecisionPanel
       noun="request"
       :item="request"
+      :delayed="request.kind === 'REINVITE'"
       :approve="() => ops.client.approveRequest(id)"
       :reject="(reason) => ops.client.rejectRequest(id, reason)"
       :cancel="() => ops.client.cancelRequest(id)"
+      :veto="(reason) => ops.client.vetoRequest(id, reason)"
       @decided="load"
     />
     <Section title="Request">
@@ -80,6 +83,7 @@ onMounted(load)
           <dd data-testid="request-decided">{{ whoOf(request.decidedBy, request.decidedByName) }}, {{ timeOf(request.decidedAt) }}</dd>
         </div>
         <div v-if="request.reason !== null"><dt>Reason</dt><dd data-testid="request-reason">{{ request.reason }}</dd></div>
+        <ScheduleDetails :item="request" prefix="request" />
         <div v-if="request.companyName !== null"><dt>Company</dt><dd>{{ request.companyName }}</dd></div>
         <div v-if="request.customerRef !== null"><dt>Customer reference</dt><dd>{{ request.customerRef }}</dd></div>
         <div>

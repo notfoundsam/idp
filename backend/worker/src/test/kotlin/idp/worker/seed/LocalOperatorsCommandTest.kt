@@ -106,7 +106,7 @@ class LocalOperatorsCommandTest :
             run.err shouldBe "usage: local-operators <email>..."
         }
 
-        test("invites each new address as an operator named by it, and asks worker to mail the link") {
+        test("invites each new address as an approver named by it, and asks worker to mail the link") {
             val run = run(local, ADA, GRACE)
 
             run.code shouldBe 0
@@ -116,6 +116,8 @@ class LocalOperatorsCommandTest :
             run.err shouldBe ""
             listOf(ada, grace).forEach {
                 column(it, "status") shouldBe "INVITED"
+                column(it, "approver") shouldBe true
+                column(it, "approver_since") shouldNotBe null
                 column(it, "added_by") shouldBe "local-seed"
                 column(it, "added_via") shouldBe "BREAK_GLASS"
                 events(it) shouldBe 1
@@ -125,7 +127,7 @@ class LocalOperatorsCommandTest :
                 "SELECT actor || ' ' || action FROM platform.operator_audit WHERE details ->> 'target' = ?",
                 String::class.java,
                 "operator:$ada",
-            ) shouldContainExactly listOf("local-seed operator.break_glass_added")
+            ) shouldContainExactly listOf("local-seed operator.break_glass_added", "local-seed operator.break_glass_approver_granted")
         }
 
         test("puts an operator it knows back to invited: passkeys, links and sessions go, and a new link is mailed") {
@@ -145,6 +147,21 @@ class LocalOperatorsCommandTest :
             count("operator_passkeys", operator) shouldBe 0
             count("operator_enrolments", operator) shouldBe 0
             events(operator) shouldBe 2
+            column(operator, "approver") shouldBe true
+        }
+
+        test("keeps an approver an approver and makes one of an operator it knows that is none") {
+            run(local, "keeps@ops.test", "becomes@ops.test").code shouldBe 0
+            val keeps = operatorOf("keeps@ops.test").shouldNotBeNull()
+            val becomes = operatorOf("becomes@ops.test").shouldNotBeNull()
+            val since = column(keeps, "approver_since")
+            jdbc.update("UPDATE platform.operators SET approver = false, approver_since = NULL WHERE id = ?", becomes)
+
+            run(local, "keeps@ops.test", "becomes@ops.test").code shouldBe 0
+
+            column(keeps, "approver_since") shouldBe since
+            column(becomes, "approver") shouldBe true
+            column(becomes, "approver_since") shouldNotBe null
         }
 
         test("is repeatable on an operator still invited") {
@@ -162,7 +179,11 @@ class LocalOperatorsCommandTest :
         test("adds a new operator for the address of a removed one") {
             run(local, "back@ops.test").code shouldBe 0
             val removed = operatorOf("back@ops.test").shouldNotBeNull()
-            jdbc.update("UPDATE platform.operators SET status = 'REMOVED', invited_until = NULL WHERE id = ?", removed)
+            jdbc.update(
+                "UPDATE platform.operators SET status = 'REMOVED', invited_until = NULL, approver = false, approver_since = NULL " +
+                    "WHERE id = ?",
+                removed,
+            )
 
             run(local, "back@ops.test").code shouldBe 0
 
@@ -178,6 +199,14 @@ class LocalOperatorsCommandTest :
             run.err shouldBe "refused not-an-address: InvalidOperator"
             run.out shouldContain "invited fine@ops.test"
             jdbc.queryForList("SELECT id FROM platform.operators WHERE display_name = 'not-an-address'").shouldBeEmpty()
+        }
+
+        test("refuses an address outside the domains of the local operators") {
+            val run = run(local, "ada@platform.example")
+
+            run.code shouldBe 1
+            run.err shouldBe "refused ada@platform.example: OperatorEmailDomainRefused"
+            operatorOf("ada@platform.example") shouldBe null
         }
     })
 

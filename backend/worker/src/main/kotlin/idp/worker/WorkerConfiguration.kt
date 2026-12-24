@@ -7,6 +7,10 @@ import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.TotpService
+import idp.operators.application.ApprovalRules
+import idp.operators.application.OperatorChangesService
+import idp.operators.application.OperatorEmailDomains
+import idp.operators.application.OperatorEvents
 import idp.operators.application.OperatorsService
 import idp.operators.application.OpsHost
 import idp.sharedkernel.audit.AuditLog
@@ -24,6 +28,7 @@ import idp.sharedkernel.scheduling.ScheduledJob
 import idp.sharedkernel.scheduling.TenantCleanup
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantTransaction
+import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
 import idp.worker.crypto.KekMoveJob
 import idp.worker.crypto.PreviousKekJob
@@ -31,26 +36,40 @@ import idp.worker.handlers.EmailChangeMailHandler
 import idp.worker.handlers.EmailChangedMailHandler
 import idp.worker.handlers.ErasureJournalHandler
 import idp.worker.handlers.InvitationMailHandler
+import idp.worker.handlers.OperatorAlertMailHandler
+import idp.worker.handlers.OperatorChangeDueHandler
 import idp.worker.handlers.OperatorEnrolmentMailHandler
 import idp.worker.handlers.PasswordResetMailHandler
 import idp.worker.handlers.ReinviteAdminHandler
+import idp.worker.handlers.TenantRequestDueHandler
 import idp.worker.handlers.TenantSuspendedHandler
+import idp.worker.handlers.operatorAlert
+import idp.worker.handlers.tenantRequestAlert
 import idp.worker.mail.MailAddress
 import idp.worker.mail.MailDispatcher
 import idp.worker.mail.MailRecipients
 import idp.worker.mail.MailTemplates
 import idp.worker.offboarding.TenantOffboardingProcess
 import idp.worker.provisioning.TenantProvisioningProcess
+import idp.worker.seed.LOCAL_ONLY
+import idp.worker.seed.localApprovalCounts
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.env.Environment
+import org.springframework.core.env.Profiles
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.mail.javamail.JavaMailSender
 import java.time.Duration
 import javax.sql.DataSource
 
 @Configuration(proxyBeanMethods = false)
-class WorkerConfiguration {
+class WorkerConfiguration(
+    @Value("\${idp.ops.change-delay}") changeDelay: Duration,
+) {
+    /** Positive, as `ops` refuses any other, so every change and re-invite waited long enough for a veto. */
+    private val changeDelay = changeDelay.also { require(it.isPositive) { "idp.ops.change-delay must be positive, not $it" } }
+
     @Bean
     fun platformTransaction(dataSource: DataSource) = PlatformTransaction(dataSource)
 
@@ -190,9 +209,57 @@ class WorkerConfiguration {
         mail: MailDispatcher,
     ) = EmailChangedMailHandler(identity, tenancy, mail)
 
-    /** Only [OperatorsService.issueEnrolment] runs here. It records nothing, so the log needs no grant of `worker_runtime`. */
+    /**
+     * Only [OperatorsService.issueEnrolment], which records nothing, [OperatorsService.holdsApproval] and [OperatorsService.operators],
+     * which the alerts read, run here.
+     */
     @Bean
     fun operatorsService(platform: PlatformTransaction) = OperatorsService(platform, OperatorAuditService(platform))
+
+    /** Read at startup, so a task without the domains fails at once rather than when it first applies an added operator. */
+    @Bean
+    fun operatorEmailDomains(
+        @Value("\${idp.ops.operator-email-domains}") domains: List<String>,
+    ) = OperatorEmailDomains(domains)
+
+    /** The rules of `ops`, checked again when a change applies, and refused at startup as `ops` refuses them. */
+    @Bean
+    fun approvalRules(
+        @Value("\${idp.ops.required-approvals}") requiredApprovals: Int,
+        @Value("\${idp.ops.max-approvers}") maxApprovers: Int,
+        @Value("\${idp.ops.approver-grant-cooldown}") cooldown: Duration,
+    ) = ApprovalRules(requiredApprovals, maxApprovers, cooldown)
+
+    /** Applies the operator changes `ops` scheduled, recording in the operator journal as `ops` does. */
+    @Bean
+    fun operatorChangesService(
+        platform: PlatformTransaction,
+        domains: OperatorEmailDomains,
+        rules: ApprovalRules,
+    ) = OperatorChangesService(platform, OperatorAuditService(platform), OutboxPublisher(), domains, rules, changeDelay)
+
+    @Bean
+    fun operatorChangeDueHandler(changes: OperatorChangesService) = OperatorChangeDueHandler(changes)
+
+    /**
+     * Applies the re-invites `ops` scheduled, recording in the operator journal as `ops` does, never in the tenant's. An approval counts
+     * by the rule of `operators`, its operator's row held until the apply commits; locally the approvals of `approve-local` count too, as
+     * its operator stands in for a second one.
+     */
+    @Bean
+    fun tenantRequestDueHandler(
+        platform: PlatformTransaction,
+        operators: OperatorsService,
+        kms: KeyManagementService,
+        environment: Environment,
+        rules: ApprovalRules,
+        @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
+        @Value("\${idp.tenants.base-domain}") baseDomain: String,
+    ): TenantRequestDueHandler {
+        val tenancy = operatorJournalTenancy(platform, kms, platformKekUri, baseDomain, changeDelay)
+        val counts = if (environment.acceptsProfiles(Profiles.of(LOCAL_ONLY))) localApprovalCounts(operators) else operators::holdsApproval
+        return TenantRequestDueHandler(tenancy, rules.requiredApprovals, counts)
+    }
 
     @Bean
     fun operatorEnrolmentMailHandler(
@@ -201,6 +268,42 @@ class WorkerConfiguration {
         mail: MailDispatcher,
         @Value("\${idp.tenants.base-domain}") baseDomain: String,
     ) = OperatorEnrolmentMailHandler(operators, platform, mail, OpsHost.of(baseDomain))
+
+    @Bean
+    fun operatorAlertMailHandler(
+        operators: OperatorsService,
+        mail: MailDispatcher,
+        @Value("\${idp.tenants.base-domain}") baseDomain: String,
+        @Value("\${idp.ops.security-alert-email}") securityAddress: String,
+        @Value("\${idp.ops.working-hours.zone}") zone: String,
+    ) = OperatorAlertMailHandler(
+        "operator-alert-mail",
+        OperatorEvents.ALERT,
+        ::operatorAlert,
+        operators,
+        mail,
+        OpsHost.of(baseDomain),
+        securityAddress,
+        zone,
+    )
+
+    @Bean
+    fun tenantRequestAlertMailHandler(
+        operators: OperatorsService,
+        mail: MailDispatcher,
+        @Value("\${idp.tenants.base-domain}") baseDomain: String,
+        @Value("\${idp.ops.security-alert-email}") securityAddress: String,
+        @Value("\${idp.ops.working-hours.zone}") zone: String,
+    ) = OperatorAlertMailHandler(
+        "tenant-request-alert-mail",
+        TenancyEvents.REQUEST_ALERT,
+        ::tenantRequestAlert,
+        operators,
+        mail,
+        OpsHost.of(baseDomain),
+        securityAddress,
+        zone,
+    )
 
     @Bean
     fun reinviteAdminHandler(
@@ -264,3 +367,23 @@ class WorkerConfiguration {
             }
         }
 }
+
+/**
+ * Decides tenant requests as `ops` does, recording in the operator journal, never in a tenant's: the re-invites `worker` applies, and
+ * locally, through the provisioner since `worker_runtime` may not decide requests, those of the local operators. A re-invite they
+ * approve waits [changeDelay], as one of `ops` does.
+ */
+internal fun operatorJournalTenancy(
+    platform: PlatformTransaction,
+    kms: KeyManagementService,
+    platformKekUri: String,
+    baseDomain: String,
+    changeDelay: Duration,
+) = TenancyService(
+    platform,
+    OperatorAuditService(platform),
+    OutboxPublisher(),
+    FieldCipher.platform(kms, platformKekUri),
+    baseDomain,
+    changeDelay = changeDelay,
+)

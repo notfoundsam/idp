@@ -2,6 +2,7 @@ package idp.worker.handlers
 
 import idp.authentication.application.AuthenticationService
 import idp.identity.application.IdentityService
+import idp.operators.application.OpsHost
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.migration.TenantSchema
@@ -13,6 +14,8 @@ import idp.sharedkernel.testing.ReceivedMail
 import idp.sharedkernel.testing.TestMailpit
 import idp.tenancy.application.RequestChannel
 import idp.tenancy.application.TenancyEvents
+import idp.worker.BASE_DOMAIN
+import idp.worker.SECURITY_ADDRESS
 import idp.worker.WorkerApplication
 import idp.worker.WorkerEnvironment
 import io.kotest.assertions.nondeterministic.eventually
@@ -36,8 +39,8 @@ import kotlin.time.Duration.Companion.seconds
 private val ALL: (String, Instant) -> Boolean = { _, _ -> true }
 
 private const val ADMIN = "new.admin@acme.test"
+private val OPS_HOST = OpsHost.of(BASE_DOMAIN)
 private val OPERATOR = Actor.Operator("alice")
-private val APPROVER = Actor.Operator("bob")
 private val TOKEN = Regex("""#token=([\w-]+)""")
 
 private fun WorkerEnvironment.tenant(context: ConfigurableApplicationContext): TenantContext {
@@ -70,6 +73,7 @@ class ReinviteAdminHandlerTest :
         val identity = context.getBean(IdentityService::class.java)
         val authentication = context.getBean(AuthenticationService::class.java)
         val operator = environment.operatorService()
+        val approver = environment.approver()
 
         afterSpec {
             context.close()
@@ -78,10 +82,13 @@ class ReinviteAdminHandlerTest :
 
         beforeTest { mailpit.clear() }
 
+        /** Each re-invite also alerts the operators and the security address, as the last test here shows: those mails are left out. */
+        fun received(): List<ReceivedMail> = mailpit.messages().filterNot { it.subject.endsWith(" on $OPS_HOST") }
+
         suspend fun mails(count: Int): List<ReceivedMail> {
             lateinit var received: List<ReceivedMail>
             eventually(30.seconds) {
-                received = mailpit.messages()
+                received = received()
                 received shouldHaveSize count
             }
             return received
@@ -95,10 +102,13 @@ class ReinviteAdminHandlerTest :
             return user
         }
 
-        /** Submitted by one operator and approved by another, which publishes the event under the request. */
+        /**
+         * Submitted by one operator and approved by an approver, which schedules it at once here, so `worker` applies it as soon as it
+         * polls and publishes the event under the request.
+         */
         fun reinvite(tenant: TenantContext): UUID =
             operator.requestReinvite(tenant.tenantId, ADMIN, OPERATOR, RequestChannel.API).also {
-                operator.approveRequest(it, APPROVER, 1, counts = ALL)
+                operator.approveRequest(it, approver, 1, counts = ALL)
             }
 
         /** Re-invite requests of [tenant] that still hold a contact. */
@@ -202,6 +212,27 @@ class ReinviteAdminHandlerTest :
             actors.shouldContainExactly("SYSTEM")
         }
 
+        test("worker applies the scheduled request in the operator journal under its approver, never in the tenant's") {
+            val tenant = environment.tenant(context)
+
+            val request = reinvite(tenant)
+
+            mails(1)
+            val applied =
+                environment.jdbc.queryForMap(
+                    "SELECT actor, details::text AS details FROM platform.operator_audit " +
+                        "WHERE action = 'tenant.admin_reinvite_requested' AND tenant_id = ?",
+                    tenant.tenantId,
+                )
+            applied["actor"] shouldBe approver.name
+            applied["details"].toString() shouldContain "\"applied_by\": \"worker\""
+            applied["details"].toString() shouldContain "\"request_id\": \"$request\""
+            environment.jdbc.queryForObject(
+                "SELECT count(*) FROM ${tenant.table("audit_entries")} WHERE action LIKE 'tenant%'",
+                Int::class.java,
+            ) shouldBe 0
+        }
+
         test("the address stays out of the outbox and the audit of the operator") {
             val tenant = environment.tenant(context)
 
@@ -239,7 +270,7 @@ class ReinviteAdminHandlerTest :
 
             handler.handle(event)
 
-            mailpit.messages().shouldBeEmpty()
+            received().shouldBeEmpty()
         }
 
         test("an event that names another tenant than its request invites nobody and keeps the contact") {
@@ -265,6 +296,32 @@ class ReinviteAdminHandlerTest :
 
             TenantContext.with(other) { identity.findByEmail(ADMIN) }.shouldBeNull()
             contacts(tenant) shouldBe 1
-            mailpit.messages().shouldBeEmpty()
+            received().shouldBeEmpty()
+        }
+
+        test("the approver and the security address get the alerts of the schedule and the apply, naming the host, never the contact") {
+            val tenant = environment.tenant(context)
+
+            val request = reinvite(tenant)
+
+            mails(1)
+            lateinit var alerts: List<ReceivedMail>
+            eventually(30.seconds) {
+                alerts = mailpit.messages().filter { "https://$OPS_HOST/requests/$request" in it.text }
+                alerts shouldHaveSize 4
+            }
+            alerts.map { it.subject to it.to.single() }.toSet() shouldBe
+                setOf("is scheduled", "took effect")
+                    .flatMap { fact ->
+                        listOf(SECURITY_ADDRESS, "${approver.name}@ops.test").map {
+                            "A tenant request $fact on $OPS_HOST" to
+                                it
+                        }
+                    }.toSet()
+            alerts.forEach { mail ->
+                mail.text shouldContain "Who it is about: ${tenant.tenantId.toString().take(8)}.$BASE_DOMAIN"
+                mail.text shouldContain "Submitted by: ${OPERATOR.name}"
+                listOf(mail.subject, mail.text, mail.html).forEach { it shouldNotContain ADMIN }
+            }
         }
     })

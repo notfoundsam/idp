@@ -4,17 +4,21 @@ import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.ApproveOperatorChange
 import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BreakGlassAddOperator
+import idp.audience.operator.application.command.BreakGlassGrantApprover
 import idp.audience.operator.application.command.CancelOperatorChange
 import idp.audience.operator.application.command.OperatorChangeKind
 import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RequestAdminReinvite
 import idp.audience.operator.application.command.SubmitOperatorChange
+import idp.audience.operator.application.command.VetoOperatorChange
+import idp.audience.operator.application.command.VetoRequest
 import idp.ops.APPROVER_EMAIL
 import idp.ops.CONTACT
 import idp.ops.OpsApplication
 import idp.ops.OpsEnvironment
 import idp.ops.REQUEST_MASK
+import idp.ops.replaced
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -29,6 +33,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -37,9 +42,16 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.builder.SpringApplicationBuilder
+import org.springframework.context.ApplicationContextInitializer
+import org.springframework.context.ConfigurableApplicationContext
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.sql.Timestamp
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 
 private const val IAM_ACTOR = "arn:aws:sts::123456789012:assumed-role/ops-cli/0123456789abcdef"
@@ -409,6 +421,9 @@ class OpsCliTest :
                 listOf("break-glass-reenrol"),
                 listOf("break-glass-reenrol", "not-an-id"),
                 listOf("break-glass-reenrol", id, "extra"),
+                listOf("break-glass-grant-approver"),
+                listOf("break-glass-grant-approver", "not-an-id"),
+                listOf("break-glass-grant-approver", id, "extra"),
             ).forEach { arguments ->
                 test("'${arguments.joinToString(" ")}' exits with 2 and prints the usage") {
                     cli.run(arguments) shouldBe 2
@@ -461,6 +476,7 @@ class OpsCliTest :
                     this shouldContain "cli operators"
                     this shouldContain "cli break-glass-add <display-name> <email>"
                     this shouldContain "cli break-glass-reenrol <operator-id>"
+                    this shouldContain "cli break-glass-grant-approver <operator-id>"
                     this shouldContain "cli kms-check"
                 }
             }
@@ -538,7 +554,7 @@ class OpsCliTest :
                     "$count operators can already log in or enrol, enough for 1 approvals: submit an operator change in ops instead"
             }
 
-            test("break-glass-add invites an operator, asks worker to mail the link and is audited with the IAM actor") {
+            test("break-glass-add invites an operator, asks worker to mail the link and the alert, and is audited with the IAM actor") {
                 val id = added("Olga Operator", "Olga@Platform.example")
 
                 operatorRow(id).run {
@@ -548,7 +564,7 @@ class OpsCliTest :
                     get("added_by") shouldBe IAM_ACTOR
                     get("added_via") shouldBe "BREAK_GLASS"
                 }
-                own.events(id) shouldBe listOf("operator.enrolment_requested")
+                own.events(id) shouldContainExactlyInAnyOrder listOf("operator.enrolment_requested", "operator.alert")
                 own.audit().map { it["action"] to it["actor"] } shouldBe listOf("operator.break_glass_added" to IAM_ACTOR)
             }
 
@@ -560,6 +576,7 @@ class OpsCliTest :
 
                 printed() shouldContain "id=$id name=Olga Operator email=olga@platform.example status=INVITED invitedUntil="
                 printed() shouldContain "addedVia=BREAK_GLASS"
+                printed() shouldContain "approver=false approverSince=null"
                 own.audit().shouldBeEmpty()
             }
 
@@ -573,6 +590,17 @@ class OpsCliTest :
 
                 glass.run(listOf("break-glass-add", "Someone Else", "not an address")) shouldBe 1
                 err.toString().trim() shouldBe "refused: InvalidOperator"
+                own.audit().shouldBeEmpty()
+            }
+
+            test("break-glass-add of an address outside the corporate domains exits with 1, names the rule alone and adds nobody") {
+                listOf("olga@other.example", "olga@sub.platform.example").forEach { email ->
+                    glass.run(listOf("break-glass-add", "Olga Operator", email)) shouldBe 1
+                    err.toString().trim() shouldBe "refused: OperatorEmailDomainRefused"
+                    err.reset()
+                }
+
+                own.sql.queryForObject("SELECT count(*) FROM platform.operators", Int::class.java) shouldBe 0
                 own.audit().shouldBeEmpty()
             }
 
@@ -616,6 +644,133 @@ class OpsCliTest :
                 operatorRow(id)["status"] shouldBe "ACTIVE"
             }
 
+            test("break-glass-grant-approver makes an operator an approver, and operators shows since when") {
+                val id = added("Olga Operator", "olga@platform.example").also(::enrolled)
+                own.sql.update("DELETE FROM platform.operator_audit")
+
+                glass.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 0
+
+                printed() shouldBe "operator $id is an approver"
+                val since = (operatorRow(id)["approver_since"] as Timestamp).toInstant()
+                operatorRow(id)["approver"] shouldBe true
+                own.audit().map { it["action"] to it["actor"] } shouldBe listOf("operator.break_glass_approver_granted" to IAM_ACTOR)
+                out.reset()
+                glass.run(listOf("operators")) shouldBe 0
+                printed() shouldContain "approver=true approverSince=$since"
+            }
+
+            test("break-glass-grant-approver is refused once as many approvers as the quorum can log in or enrol") {
+                val olga = added("Olga Operator", "olga@platform.example").also(::enrolled)
+                val pavel = added("Pavel Operator", "pavel@platform.example")
+                val third = UUID.randomUUID()
+                own.sql.update(
+                    """
+                    INSERT INTO platform.operators (id, display_name, email, status, sessions_valid_after, added_by, added_via)
+                    VALUES (?, 'Third Operator', 'third@platform.example', 'ACTIVE', now(), 'test', 'BREAK_GLASS')
+                    """,
+                    third,
+                )
+                listOf(olga, pavel).forEach { glass.run(listOf("break-glass-grant-approver", it.toString())) shouldBe 0 }
+                own.sql.update("DELETE FROM platform.operator_audit")
+
+                glass.run(listOf("break-glass-grant-approver", third.toString())) shouldBe 1
+
+                err.toString().trim() shouldBe
+                    "refused: BreakGlassNotNeeded\n" +
+                    "2 approvers can already log in or enrol, enough for 1 approvals: submit an operator change in ops instead"
+                operatorRow(third)["approver"] shouldBe false
+                own.audit().shouldBeEmpty()
+            }
+
+            test("break-glass-grant-approver never goes past the cap of approvers, and says so") {
+                repeat(5) { index ->
+                    own.sql.update(
+                        """
+                        INSERT INTO platform.operators (id, display_name, email, status, invited_until, sessions_valid_after, added_by,
+                            added_via, approver, approver_since)
+                        VALUES (gen_random_uuid(), 'Expired $index', 'expired-$index@platform.example', 'INVITED',
+                            now() - interval '1 hour', now() - interval '4 days', 'test', 'BREAK_GLASS', true, now() - interval '4 days')
+                        """,
+                    )
+                }
+                val id = added("Olga Operator", "olga@platform.example")
+                own.sql.update("DELETE FROM platform.operator_audit")
+
+                glass.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 1
+
+                err.toString().trim() shouldBe
+                    "refused: ApproverCapReached\n5 operators are approvers already, as many as idp.ops.max-approvers allows"
+                operatorRow(id)["approver"] shouldBe false
+                own.audit().shouldBeEmpty()
+            }
+
+            test("break-glass-grant-approver of an unknown operator or an approver exits with 1") {
+                glass.run(listOf("break-glass-grant-approver", UUID.randomUUID().toString())) shouldBe 1
+                err.toString().trim() shouldBe "refused: OperatorNotFound"
+                err.reset()
+                val id = added("Olga Operator", "olga@platform.example")
+                glass.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 0
+
+                glass.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 1
+                err.toString().trim() shouldBe "refused: ForbiddenOperatorChange"
+            }
+
+            test("every break-glass runs outside the working hours and alerts, while a request there waits for them") {
+                own.moveTo(
+                    LocalDate
+                        .now(ZoneOffset.UTC)
+                        .with(TemporalAdjusters.next(DayOfWeek.SATURDAY))
+                        .atTime(12, 0)
+                        .toInstant(ZoneOffset.UTC),
+                )
+                val closed =
+                    SpringApplicationBuilder(OpsApplication::class.java)
+                        .web(WebApplicationType.NONE)
+                        .initializers(
+                            ApplicationContextInitializer<ConfigurableApplicationContext> {
+                                it.beanFactory.registerSingleton("clock", own.clock)
+                            },
+                        ).run(
+                            *replaced(
+                                own.settings,
+                                "--spring.profiles.active=local",
+                                "--OPS_WORKING_HOURS_START=10:00",
+                                "--OPS_WORKING_HOURS_END=15:00",
+                                "--OPS_WORKING_HOURS_DAYS=MON-FRI",
+                            ),
+                        )
+
+                try {
+                    val late =
+                        OpsCli(
+                            closed.getBean(CommandBus::class.java),
+                            closed.getBean(QueryBus::class.java),
+                            CallerIdentity { IAM_ACTOR },
+                            {},
+                            PrintStream(out),
+                            PrintStream(err),
+                        )
+                    late.run(listOf("request-tenant", "Acme", CONTACT, "FREE")) shouldBe 1
+                    err.toString() shouldContain "refused: OutsideWorkingHours\n"
+
+                    late.run(listOf("break-glass-add", "Olga Operator", "olga@platform.example")) shouldBe 0
+                    val id = printedOperator().also(::enrolled)
+                    late.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 0
+                    late.run(listOf("break-glass-reenrol", id.toString())) shouldBe 0
+
+                    own.audit().map { it["action"] } shouldContainExactlyInAnyOrder
+                        listOf(
+                            "operator.break_glass_added",
+                            "operator.break_glass_approver_granted",
+                            "operator.break_glass_reenrolled",
+                        )
+                    own.events(id).count { it == "operator.alert" } shouldBe 3
+                } finally {
+                    closed.close()
+                    own.clock.offset = Duration.ZERO
+                }
+            }
+
             test("break-glass-reenrol of an unknown operator exits with 1") {
                 glass.run(listOf("break-glass-reenrol", UUID.randomUUID().toString())) shouldBe 1
 
@@ -634,6 +789,8 @@ class OpsCliTest :
                     ApproveOperatorChange(UUID.randomUUID()),
                     RejectOperatorChange(UUID.randomUUID(), "no"),
                     CancelOperatorChange(UUID.randomUUID()),
+                    VetoOperatorChange(UUID.randomUUID(), "no"),
+                    VetoRequest(UUID.randomUUID(), "no"),
                 ).forEach { message ->
                     shouldThrow<AccessDeniedException> { SecurityContext.with(cliPrincipal) { ownCommands.dispatch(message) } }
                 }
@@ -642,9 +799,74 @@ class OpsCliTest :
                         apiPrincipal,
                     ) { ownCommands.dispatch(BreakGlassAddOperator("Mallory", "mallory@platform.example")) }
                 }
+                shouldThrow<AccessDeniedException> {
+                    SecurityContext.with(apiPrincipal) { ownCommands.dispatch(BreakGlassGrantApprover(operator)) }
+                }
 
-                own.audit().map { it["action"] } shouldBe List(6) { "access.denied" }
+                own.audit().map { it["action"] } shouldBe List(9) { "access.denied" }
                 own.sql.queryForObject("SELECT count(*) FROM platform.operator_changes", Int::class.java) shouldBe 0
+            }
+        }
+
+        context("working hours") {
+            test("request-tenant, request-entitlements and request-reinvite are refused outside them with the next opening") {
+                val closed =
+                    SpringApplicationBuilder(OpsApplication::class.java)
+                        .web(WebApplicationType.NONE)
+                        .initializers(
+                            ApplicationContextInitializer<ConfigurableApplicationContext> {
+                                it.beanFactory.registerSingleton("clock", environment.clock)
+                            },
+                        ).run(
+                            *replaced(
+                                environment.settings,
+                                "--spring.profiles.active=local",
+                                "--OPS_WORKING_HOURS_START=10:00",
+                                "--OPS_WORKING_HOURS_END=15:00",
+                                "--OPS_WORKING_HOURS_DAYS=MON-FRI",
+                            ),
+                        )
+                val saturday = LocalDate.now(ZoneOffset.UTC).with(TemporalAdjusters.next(DayOfWeek.SATURDAY))
+                val opening = saturday.plusDays(2).atTime(10, 0).toInstant(ZoneOffset.UTC)
+                environment.moveTo(saturday.atTime(12, 0).toInstant(ZoneOffset.UTC))
+                val tenant = UUID.randomUUID().toString()
+                val requests = "SELECT count(*) FROM platform.tenant_requests"
+                val before = sql.queryForObject(requests, Int::class.java)
+
+                closed.use {
+                    val late =
+                        OpsCli(
+                            it.getBean(CommandBus::class.java),
+                            it.getBean(QueryBus::class.java),
+                            CallerIdentity { IAM_ACTOR },
+                            usePlatformKek,
+                            PrintStream(out),
+                            PrintStream(err),
+                        )
+                    listOf(
+                        listOf("request-tenant", "Acme", CONTACT, "FREE"),
+                        listOf("request-entitlements", tenant, "HUB"),
+                        listOf("request-reinvite", tenant, CONTACT),
+                    ).forEach { operation ->
+                        err.reset()
+                        late.run(operation) shouldBe 1
+                        err.toString().trim().lines() shouldBe
+                            listOf(
+                                "refused: OutsideWorkingHours",
+                                "Requests and approvals wait for the working hours, which open next at $opening",
+                            )
+                    }
+                    sql.queryForObject(requests, Int::class.java) shouldBe before
+                    environment.audit().shouldBeEmpty()
+                    late.run(listOf("requests")) shouldBe 0
+                    late.run(listOf("cancel", UUID.randomUUID().toString())) shouldBe 1
+                    err
+                        .toString()
+                        .trim()
+                        .lines()
+                        .last() shouldBe "refused: TenantRequestNotFound"
+                }
+                environment.clock.offset = Duration.ZERO
             }
         }
 

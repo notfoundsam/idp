@@ -1,5 +1,6 @@
 package idp.audience.operator.application.command
 
+import idp.audience.operator.application.WorkingHours
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
@@ -28,10 +29,12 @@ class SubmitTenantRequest(
 class SubmitTenantRequestHandler(
     private val tenancy: TenancyService,
     private val operators: OperatorsService,
+    private val hours: WorkingHours,
 ) : MessageHandler<SubmitTenantRequest, UUID> {
     override val messageType = SubmitTenantRequest::class
 
     override fun handle(message: SubmitTenantRequest): UUID {
+        hours.ensureOpen()
         operators.holdCallerSessionUnlessCli()
         return tenancy.submitCreation(
             TenantCreation(

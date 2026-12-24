@@ -17,15 +17,34 @@ class Mail(
 )
 
 /**
- * A mail to someone outside every tenant, such as an operator of `ops`, whose address the caller already holds. [recipientId] names
- * the recipient in the log, which never holds an address. Not a data class, for the same reason as [Mail].
+ * A mail to someone outside every tenant, such as an operator of `ops`, whose address the caller already holds. [recipient] names the
+ * recipient in the log, which never holds an address: an operator's id, or `security` for the security address of the environment.
+ * Not a data class, for the same reason as [Mail].
  */
-class AddressedMail(
+class AddressedMail private constructor(
     val address: String,
-    val recipientId: UUID,
+    val recipient: String,
     val template: MailTemplate,
     val variables: Map<String, String>,
-)
+) {
+    constructor(
+        address: String,
+        recipientId: UUID,
+        template: MailTemplate,
+        variables: Map<String, String>,
+    ) : this(address, recipientId.toString(), template, variables)
+
+    companion object {
+        const val SECURITY = "security"
+
+        /** To the security address, which belongs to no operator, so it has no id. */
+        fun toSecurity(
+            address: String,
+            template: MailTemplate,
+            variables: Map<String, String>,
+        ) = AddressedMail(address, SECURITY, template, variables)
+    }
+}
 
 /** Names only the type of the cause: SMTP errors quote the address, and `OutboxDispatcher` logs what it catches in full. */
 class MailNotSent(
@@ -55,7 +74,7 @@ class MailDispatcher(
     }
 
     fun send(mail: AddressedMail) {
-        deliver(mail.address, mail.template, mail.variables, "recipient ${mail.recipientId}")
+        deliver(mail.address, mail.template, mail.variables, "recipient ${mail.recipient}")
     }
 
     private fun deliver(

@@ -9,7 +9,18 @@ import io.kotest.matchers.string.shouldNotContain
 private const val LINK = "https://acme.idp.test/flow?token=secret"
 
 /** Every variable any template asks for, each naming Acme. */
-private val VARIABLES = mapOf("tenant" to "Acme", "host" to "ops.acme.test", "link" to LINK)
+private val VARIABLES =
+    mapOf(
+        "tenant" to "Acme",
+        "host" to "ops.acme.test",
+        "link" to LINK,
+        "headline" to "Acme changed",
+        "kind" to "add Acme",
+        "target" to "Acme",
+        "author" to "Acme",
+        "actor" to "Run by: Acme",
+        "timing" to "Acme took effect.",
+    )
 
 class MailTemplatesTest :
     FunSpec({
@@ -31,6 +42,7 @@ class MailTemplatesTest :
             MailTemplate.PASSWORD_RESET,
             MailTemplate.EMAIL_CHANGE_CONFIRMATION,
             MailTemplate.OPERATOR_ENROLMENT,
+            MailTemplate.OPERATOR_ALERT,
         ).forEach { template ->
             test("$template carries the link in both bodies") {
                 val mail = templates.render(template, VARIABLES)

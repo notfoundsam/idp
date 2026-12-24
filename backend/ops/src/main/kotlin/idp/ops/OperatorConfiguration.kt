@@ -1,6 +1,7 @@
 package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
+import idp.audience.operator.application.WorkingHours
 import idp.audience.operator.application.command.AddPasskeyHandler
 import idp.audience.operator.application.command.ApproveOperatorChangeHandler
 import idp.audience.operator.application.command.ApproveRequestHandler
@@ -8,6 +9,7 @@ import idp.audience.operator.application.command.BeginOperatorEnrolmentHandler
 import idp.audience.operator.application.command.BeginOperatorLoginHandler
 import idp.audience.operator.application.command.BeginPasskeyAdditionHandler
 import idp.audience.operator.application.command.BreakGlassAddOperatorHandler
+import idp.audience.operator.application.command.BreakGlassGrantApproverHandler
 import idp.audience.operator.application.command.BreakGlassReenrolOperatorHandler
 import idp.audience.operator.application.command.CancelOffboardingHandler
 import idp.audience.operator.application.command.CancelOperatorChangeHandler
@@ -24,6 +26,8 @@ import idp.audience.operator.application.command.ResumeTenantHandler
 import idp.audience.operator.application.command.SubmitOperatorChangeHandler
 import idp.audience.operator.application.command.SubmitTenantRequestHandler
 import idp.audience.operator.application.command.SuspendTenantHandler
+import idp.audience.operator.application.command.VetoOperatorChangeHandler
+import idp.audience.operator.application.command.VetoRequestHandler
 import idp.audience.operator.application.query.GetOperatorChangeHandler
 import idp.audience.operator.application.query.GetRequestHandler
 import idp.audience.operator.application.query.GetTenantHandler
@@ -32,12 +36,15 @@ import idp.audience.operator.application.query.ListOperatorsHandler
 import idp.audience.operator.application.query.ListPasskeysHandler
 import idp.audience.operator.application.query.ListRequestsHandler
 import idp.audience.operator.web.EnvironmentOpsController
+import idp.audience.operator.web.OperatorFailureAdvice
 import idp.audience.operator.web.OperatorOpsController
 import idp.audience.operator.web.OperatorSessions
 import idp.audience.operator.web.RequestOpsController
 import idp.audience.operator.web.SessionOpsController
 import idp.audience.operator.web.TenantOpsController
+import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
+import idp.operators.application.OperatorEmailDomains
 import idp.operators.application.OperatorsService
 import idp.ops.web.LOCAL
 import idp.sharedkernel.audit.AuditLog
@@ -63,9 +70,16 @@ import java.time.Duration
 @Configuration(proxyBeanMethods = false)
 class OperatorConfiguration(
     @Value("\${idp.ops.required-approvals}") count: Int,
+    @Value("\${idp.ops.max-approvers}") max: Int,
+    @Value("\${idp.ops.approver-grant-cooldown}") grantCooldown: Duration,
+    @Value("\${idp.ops.change-delay}") changeDelay: Duration,
 ) {
-    /** Below one a request would apply without any approval but its author's submission. */
-    private val requiredApprovals = count.also { require(it >= 1) { "idp.ops.required-approvals must be at least 1, not $it" } }
+    private val rules = ApprovalRules(count, max, grantCooldown)
+
+    private val requiredApprovals = rules.requiredApprovals
+
+    /** Positive, so every change waits long enough for a veto before `worker` applies it. */
+    private val changeDelay = changeDelay.also { require(it.isPositive) { "idp.ops.change-delay must be positive, not $it" } }
 
     /** The credentials allow `Encrypt` alone, so `FieldCipher` here can store a contact and never read one. */
     @Bean
@@ -94,6 +108,7 @@ class OperatorConfiguration(
         baseDomain,
         clock,
         offboardingGrace,
+        changeDelay = changeDelay,
     )
 
     /** Tests move it to reach the end of a challenge or a session. */
@@ -112,11 +127,26 @@ class OperatorConfiguration(
     fun operatorChangesService(
         platform: PlatformTransaction,
         audit: AuditLog,
+        @Value("\${idp.ops.operator-email-domains}") emailDomains: List<String>,
         clock: Clock,
-    ) = OperatorChangesService(platform, audit, OutboxPublisher(clock), clock)
+    ) = OperatorChangesService(platform, audit, OutboxPublisher(clock), OperatorEmailDomains(emailDomains), rules, changeDelay, clock)
+
+    /** `start` before `end`, or `ops` does not start. */
+    @Bean
+    fun workingHours(
+        @Value("\${idp.ops.working-hours.zone}") zone: String,
+        @Value("\${idp.ops.working-hours.start}") start: String,
+        @Value("\${idp.ops.working-hours.end}") end: String,
+        @Value("\${idp.ops.working-hours.days}") days: String,
+        clock: Clock,
+    ) = WorkingHours.of(zone, start, end, days, clock)
 
     @Bean
     fun operatorSecurityConfig(): SecurityConfig = OperatorSecurityConfig
+
+    @Bean
+    @ConditionalOnWebApplication
+    fun operatorFailureAdvice() = OperatorFailureAdvice()
 
     @Bean
     fun beginOperatorLoginHandler(operators: OperatorsService) = BeginOperatorLoginHandler(operators)
@@ -161,31 +191,41 @@ class OperatorConfiguration(
     fun submitTenantRequestHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
-    ) = SubmitTenantRequestHandler(tenancy, operators)
+        hours: WorkingHours,
+    ) = SubmitTenantRequestHandler(tenancy, operators, hours)
 
     @Bean
     fun requestEntitlementsHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
-    ) = RequestEntitlementsHandler(tenancy, operators)
+        hours: WorkingHours,
+    ) = RequestEntitlementsHandler(tenancy, operators, hours)
 
     @Bean
     fun requestAdminReinviteHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
-    ) = RequestAdminReinviteHandler(tenancy, operators)
+        hours: WorkingHours,
+    ) = RequestAdminReinviteHandler(tenancy, operators, hours)
 
     @Bean
     fun approveRequestHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
-    ) = ApproveRequestHandler(tenancy, operators, requiredApprovals)
+        hours: WorkingHours,
+    ) = ApproveRequestHandler(tenancy, operators, requiredApprovals, hours)
 
     @Bean
     fun rejectRequestHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
     ) = RejectRequestHandler(tenancy, operators)
+
+    @Bean
+    fun vetoRequestHandler(
+        tenancy: TenancyService,
+        operators: OperatorsService,
+    ) = VetoRequestHandler(tenancy, operators)
 
     @Bean
     fun cancelRequestHandler(
@@ -212,25 +252,27 @@ class OperatorConfiguration(
     fun listOperatorChangesHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
-    ) = ListOperatorChangesHandler(changes, operators, requiredApprovals)
+    ) = ListOperatorChangesHandler(changes, operators)
 
     @Bean
     fun getOperatorChangeHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
-    ) = GetOperatorChangeHandler(changes, operators, requiredApprovals)
+    ) = GetOperatorChangeHandler(changes, operators)
 
     @Bean
     fun submitOperatorChangeHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
-    ) = SubmitOperatorChangeHandler(changes, operators)
+        hours: WorkingHours,
+    ) = SubmitOperatorChangeHandler(changes, operators, hours)
 
     @Bean
     fun approveOperatorChangeHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
-    ) = ApproveOperatorChangeHandler(changes, operators, requiredApprovals)
+        hours: WorkingHours,
+    ) = ApproveOperatorChangeHandler(changes, operators, hours)
 
     @Bean
     fun rejectOperatorChangeHandler(
@@ -239,16 +281,25 @@ class OperatorConfiguration(
     ) = RejectOperatorChangeHandler(changes, operators)
 
     @Bean
+    fun vetoOperatorChangeHandler(
+        changes: OperatorChangesService,
+        operators: OperatorsService,
+    ) = VetoOperatorChangeHandler(changes, operators)
+
+    @Bean
     fun cancelOperatorChangeHandler(
         changes: OperatorChangesService,
         operators: OperatorsService,
     ) = CancelOperatorChangeHandler(changes, operators)
 
     @Bean
-    fun breakGlassAddOperatorHandler(changes: OperatorChangesService) = BreakGlassAddOperatorHandler(changes, requiredApprovals)
+    fun breakGlassAddOperatorHandler(changes: OperatorChangesService) = BreakGlassAddOperatorHandler(changes)
 
     @Bean
-    fun breakGlassReenrolOperatorHandler(changes: OperatorChangesService) = BreakGlassReenrolOperatorHandler(changes, requiredApprovals)
+    fun breakGlassReenrolOperatorHandler(changes: OperatorChangesService) = BreakGlassReenrolOperatorHandler(changes)
+
+    @Bean
+    fun breakGlassGrantApproverHandler(changes: OperatorChangesService) = BreakGlassGrantApproverHandler(changes)
 
     @Bean
     fun listPasskeysHandler(operators: OperatorsService) = ListPasskeysHandler(operators)
@@ -279,7 +330,8 @@ class OperatorConfiguration(
     fun sessionOpsController(
         commands: CommandBus,
         sessions: OperatorSessions,
-    ) = SessionOpsController(commands, sessions)
+        hours: WorkingHours,
+    ) = SessionOpsController(commands, sessions, hours)
 
     @Bean
     @ConditionalOnWebApplication

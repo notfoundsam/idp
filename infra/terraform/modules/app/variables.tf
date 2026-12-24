@@ -255,13 +255,101 @@ variable "ops_client_cidrs" {
 }
 
 variable "ops_required_approvals" {
-  description = "Distinct operators who approve a tenant request or an operator change before ops applies it, and below which plus one the break-glass of the CLI acts, OPS_REQUIRED_APPROVALS of ops and the CLI."
+  description = "Distinct approvers who approve a tenant request or an operator change before it applies, and below which plus one the break-glass of the CLI acts, OPS_REQUIRED_APPROVALS of ops, the CLI and worker."
   type        = number
   default     = 1
 
   validation {
     condition     = var.ops_required_approvals >= 1 && floor(var.ops_required_approvals) == var.ops_required_approvals
     error_message = "A whole number of operators, at least 1."
+  }
+}
+
+variable "ops_max_approvers" {
+  description = "The most operators who are approvers at once, invited ones included, OPS_MAX_APPROVERS of ops, the CLI and worker. At least ops_required_approvals + 1, so a change of an approver still finds its approvals."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = floor(var.ops_max_approvers) == var.ops_max_approvers && var.ops_max_approvers >= var.ops_required_approvals + 1
+    error_message = "A whole number of operators, at least ops_required_approvals + 1."
+  }
+}
+
+variable "ops_approver_grant_cooldown" {
+  description = "How long after an operator change made someone an approver the next one may join, an ISO-8601 duration of days, hours, minutes and seconds such as P30D. OPS_APPROVER_GRANT_COOLDOWN of ops, the CLI and worker."
+  type        = string
+  default     = "P30D"
+
+  validation {
+    condition     = can(regex("^P([0-9]+D)?(T([0-9]+H)?([0-9]+M)?([0-9]+S)?)?$", var.ops_approver_grant_cooldown)) && !contains(["P", "PT"], var.ops_approver_grant_cooldown) && !endswith(var.ops_approver_grant_cooldown, "T")
+    error_message = "An ISO-8601 duration of whole days, hours, minutes and seconds, such as P30D or PT12H."
+  }
+}
+
+variable "ops_change_delay" {
+  description = "How long after its last approval worker applies an operator change, so the other operators can still veto it, an ISO-8601 duration of days, hours, minutes and seconds such as PT24H, not zero. OPS_CHANGE_DELAY of ops, the CLI and worker."
+  type        = string
+  default     = "PT24H"
+
+  validation {
+    condition     = can(regex("^P([0-9]+D)?(T([0-9]+H)?([0-9]+M)?([0-9]+S)?)?$", var.ops_change_delay)) && can(regex("[1-9]", var.ops_change_delay)) && !endswith(var.ops_change_delay, "T")
+    error_message = "An ISO-8601 duration of whole days, hours, minutes and seconds longer than zero, such as PT24H or P1D."
+  }
+}
+
+variable "ops_operator_email_domains" {
+  description = "Domains an operator's email may be in, matched exactly, so a subdomain needs an entry of its own. OPS_OPERATOR_EMAIL_DOMAINS of ops, the CLI and worker."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.ops_operator_email_domains) > 0 && alltrue([for domain in var.ops_operator_email_domains : can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", domain))])
+    error_message = "At least one lowercase DNS name such as example.com."
+  }
+}
+
+variable "ops_security_alert_email" {
+  description = "The mailbox outside the operators' control, such as a shared security inbox, that worker mails besides every active operator when an operator change or a re-invite of a tenant admin is scheduled, vetoed, applied or failed, and on every break-glass run. OPS_SECURITY_ALERT_EMAIL of worker."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", var.ops_security_alert_email))
+    error_message = "One email address in a lowercase DNS domain, such as security@example.com."
+  }
+}
+
+variable "ops_working_hours" {
+  description = "When operators submit and approve tenant requests and operator changes, from ops and the CLI alike: a time zone such as Europe/Berlin, a start and an exclusive end as HH:MM, 24:00 for midnight, and days such as MON-FRI or MON,WED,FRI. OPS_WORKING_HOURS_* of ops and the CLI, and the zone also of worker, whose alerts show the time of a scheduled change in it."
+  type = object({
+    zone  = string
+    start = optional(string, "10:00")
+    end   = optional(string, "15:00")
+    days  = optional(string, "MON-FRI")
+  })
+
+  validation {
+    condition     = can(regex("^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$", var.ops_working_hours.zone))
+    error_message = "zone names a time zone such as Europe/Berlin or UTC."
+  }
+
+  validation {
+    condition = (
+      can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", var.ops_working_hours.start)) &&
+      can(regex("^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$", var.ops_working_hours.end)) &&
+      try(tonumber(replace(var.ops_working_hours.start, ":", "")) < tonumber(replace(var.ops_working_hours.end, ":", "")), false)
+    )
+    error_message = "start and end are HH:MM, end may be 24:00, and start comes before end."
+  }
+
+  validation {
+    condition = (
+      can(regex("^(MON|TUE|WED|THU|FRI|SAT|SUN)(-(MON|TUE|WED|THU|FRI|SAT|SUN))?(,(MON|TUE|WED|THU|FRI|SAT|SUN)(-(MON|TUE|WED|THU|FRI|SAT|SUN))?)*$", var.ops_working_hours.days)) &&
+      try(alltrue([
+        for range in split(",", var.ops_working_hours.days) :
+        index(["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"], split("-", range)[0]) <= index(["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"], reverse(split("-", range))[0])
+      ]), false)
+    )
+    error_message = "days lists days by their first three letters, or ranges from an earlier to a later day of the week, such as MON-FRI or MON,WED,FRI."
   }
 }
 

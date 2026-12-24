@@ -21,9 +21,9 @@ data class GetRequest(
 }
 
 /**
- * What a request holds, without the address of its contact: operators see its domain alone. Not a data class: the reason is what an
- * operator wrote about a customer, and `toString` must not print it. An operator acts under its id, and its display name stands beside
- * it; a run of the CLI acts under its IAM name and has none.
+ * What a request holds, without the address of its contact: operators see its domain alone. Not a data class: the reasons of a
+ * rejection and a veto are what an operator wrote about a customer, and `toString` must not print them. An operator acts under its
+ * id, and its display name stands beside it; a run of the CLI acts under its IAM name and has none.
  */
 class RequestResponse(
     val id: UUID,
@@ -45,6 +45,12 @@ class RequestResponse(
     val decidedAt: Instant?,
     val reason: String?,
     val createdAt: Instant,
+    val effectiveAt: Instant?,
+    val failure: String?,
+    val vetoedBy: String?,
+    val vetoedByName: String?,
+    val vetoedAt: Instant?,
+    val vetoReason: String?,
 )
 
 data class RequestedEntitlements(
@@ -85,6 +91,12 @@ internal fun TenantRequestView.response(
     decidedAt,
     reason,
     createdAt,
+    effectiveAt,
+    failure,
+    vetoedBy,
+    vetoedBy?.let(operators::nameOf),
+    vetoedAt,
+    vetoReason,
 )
 
 private fun Entitlements.response() = RequestedEntitlements(plan, grants.sorted(), overrides.toSortedMap())

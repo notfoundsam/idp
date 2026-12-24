@@ -9,7 +9,8 @@ info:
     since; a session that fails, or is past 12 hours from its login, answers 401 and ends. It also ends after 30 idle minutes. A
     call that changes something in a live session echoes the `__Host-csrf` cookie in `X-CSRF-Token`, and gets 403 without it.
     Binary values of WebAuthn travel as base64url without padding. Who is an operator changes only by an operator change, which
-    waits for the approvals of operators other than its author and its target, as a tenant request does.
+    waits for the approvals of operators other than its author and its target, as a tenant request does. Submitting and approving
+    either happen only inside the working hours that `GET /api/session` names, and answer 409 with `outside_working_hours` outside.
 paths:
   /api/session/options:
     post:
@@ -242,7 +243,7 @@ paths:
   /api/operator-changes:
     get:
       operationId: listOperatorChanges
-      summary: List every waiting operator change and the newest 100 decided ones, of one status or of all
+      summary: List every pending or scheduled operator change and the newest 100 others, of one status or of all
       parameters:
         - name: status
           in: query
@@ -266,9 +267,13 @@ paths:
       operationId: submitOperatorChange
       summary: Ask to add an operator, re-enrol one who lost their passkeys, or remove one
       description: >-
-        Nothing changes until the last approval by operators other than the author and the target. An added or re-enrolled operator
-        then gets an enrolment link by email, valid for 72 hours, so the author never sees it. A re-enrolment or a removal takes the
-        passkeys of the operator and ends its sessions. One change waits per operator, and one per email or display name to add.
+        Nothing changes until the last approval by approvers other than the author and the target schedules the change, and
+        `worker` applies it at its `effectiveAt`, `idp.ops.change-delay` later. An added or re-enrolled operator then gets an
+        enrolment link by email, valid for 72 hours, so the author never sees it. A re-enrolment or a removal takes the
+        passkeys of the operator and ends its sessions. `GRANT_APPROVER` makes an active operator an approver, within the cap of
+        approvers of `ops`, which counts every approver not removed and the grant that waits, and only once the cooldown since the
+        last grant took effect ran out. `REVOKE_APPROVER` takes the flag and keeps the operator logged in. One change waits per
+        operator, one per email or display name to add, and one `GRANT_APPROVER` at a time, pending or scheduled.
       requestBody:
         required: true
         content:
@@ -291,9 +296,9 @@ paths:
         "404":
           description: No such operator
         "409":
-          $ref: "#/components/responses/OperatorConflict"
+          $ref: "#/components/responses/OperatorChangeConflict"
         "422":
-          $ref: "#/components/responses/OperatorRuleViolated"
+          $ref: "#/components/responses/OperatorChangeRefused"
   /api/operator-changes/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -322,31 +327,35 @@ paths:
       operationId: approveOperatorChange
       summary: Approve a waiting operator change
       description: >-
-        Each operator but the author and the target approves once, as for a tenant request. The approval that reaches the number the
-        `ops` setting asks for now applies the change at once. Of two operators approving at the same moment one gets 409 and tries
-        again.
+        Each approver but the author and the target approves once, as for a tenant request. An approval counts while its operator is
+        an active approver who approved after becoming one. The approval that reaches the number the change needs now schedules the
+        change for `idp.ops.change-delay` later, and is refused if the change could not apply now; a `GRANT_APPROVER` checks the cap
+        and the cooldown of approvers again. At its time `worker` checks everything again, approvals included, and the change
+        becomes `APPROVED` or `FAILED`. Of two operators approving at the same moment one gets 409 and tries again.
       responses:
         "204":
-          description: Approved, and applied if it was the last approval
+          description: Approved, and scheduled if it was the last approval
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/ApproverRequired"
         "404":
           description: No such change
         "409":
-          $ref: "#/components/responses/OperatorConflict"
+          $ref: "#/components/responses/OperatorChangeConflict"
         "422":
-          $ref: "#/components/responses/OperatorRuleViolated"
+          $ref: "#/components/responses/OperatorChangeRefused"
   /api/operator-changes/{id}/reject:
     parameters:
       - $ref: "#/components/parameters/Id"
     post:
       operationId: rejectOperatorChange
-      summary: Reject a waiting operator change
-      description: Neither the author nor the target rejects. The reason stays in the change and never goes into the journal.
+      summary: Reject a pending operator change
+      description: >-
+        Neither the author nor the target rejects. The reason stays in the change and never goes into the journal. A scheduled
+        change is no longer pending: it is vetoed instead.
       requestBody:
         required: true
         content:
@@ -368,12 +377,44 @@ paths:
           $ref: "#/components/responses/OperatorConflict"
         "422":
           $ref: "#/components/responses/OperatorRuleViolated"
+  /api/operator-changes/{id}/veto:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: vetoOperatorChange
+      summary: Stop a scheduled operator change before it takes effect
+      description: >-
+        Any active operator but the target vetoes a `SCHEDULED` change at any hour, the author and its approvers included, until
+        `worker` applies it. The change becomes `VETOED` for good, and its author submits it again if it is still wanted; its
+        target, email and display name are free again. The reason stays in the change and never goes into the journal. Of a veto
+        and the apply at the same moment only the first wins.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VetoBody"
+      responses:
+        "204":
+          description: Vetoed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such change
+        "409":
+          $ref: "#/components/responses/NotScheduled"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
   /api/operator-changes/{id}/cancel:
     parameters:
       - $ref: "#/components/parameters/Id"
     post:
       operationId: cancelOperatorChange
-      summary: Withdraw an own waiting operator change
+      summary: Withdraw an own pending operator change
       responses:
         "204":
           description: Cancelled
@@ -416,6 +457,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/OutsideWorkingHours"
         "422":
           $ref: "#/components/responses/RuleViolated"
   /api/tenants/{id}/requests/entitlements:
@@ -450,7 +493,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Conflict"
+          $ref: "#/components/responses/RequestConflict"
         "422":
           $ref: "#/components/responses/RuleViolated"
   /api/tenants/{id}/requests/admin-reinvite:
@@ -484,12 +527,14 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/OutsideWorkingHours"
         "422":
           $ref: "#/components/responses/RuleViolated"
   /api/requests:
     get:
       operationId: listRequests
-      summary: List the newest 100 requests, of one status or of all
+      summary: List the newest 100 requests, of one status or of all, and every scheduled one
       parameters:
         - name: status
           in: query
@@ -537,22 +582,24 @@ paths:
       operationId: approveRequest
       summary: Approve a waiting request of another operator
       description: >-
-        Each operator but the author approves once, and an approval cannot be taken back. The approval that reaches the number the
-        `ops` setting asks for now applies the request at once. Of two operators approving at the same moment one gets 409 and tries
-        again.
+        Each approver but the author approves once, and an approval cannot be taken back. An approval counts while its operator is an
+        active approver who approved after becoming one. The approval that reaches the number the `ops` setting asks for now applies
+        a `CREATE` or `ENTITLEMENTS` request at once. It schedules a `REINVITE` instead, which `worker` applies at its `effectiveAt`,
+        `idp.ops.change-delay` later, unless an operator vetoes it first; at that time its approvals must still count and its tenant
+        must still be active, or it becomes `FAILED`. Of two operators approving at the same moment one gets 409 and tries again.
       responses:
         "204":
-          description: Approved, and applied if it was the last approval
+          description: Approved, and applied or scheduled if it was the last approval
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/ApproverRequired"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Conflict"
+          $ref: "#/components/responses/RequestConflict"
         "422":
           $ref: "#/components/responses/RuleViolated"
   /api/requests/{id}/reject:
@@ -581,6 +628,37 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+  /api/requests/{id}/veto:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: vetoRequest
+      summary: Stop a scheduled re-invite before it takes effect
+      description: >-
+        Any active operator vetoes a `SCHEDULED` request at any hour, its author and approvers included, until `worker` applies it.
+        The request becomes `VETOED` for good and its contact is erased; its author submits it again if it is still wanted. The
+        reason stays in the request and never goes into the journal. Of a veto and the apply at the same moment only the first wins.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VetoBody"
+      responses:
+        "204":
+          description: Vetoed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotScheduled"
         "422":
           $ref: "#/components/responses/RuleViolated"
   /api/requests/{id}/cancel:
@@ -738,6 +816,14 @@ components:
         answer is the same for each
     Forbidden:
       description: The role of the operator does not allow this action, or the CSRF token is missing
+    ApproverRequired:
+      description: >-
+        As `Forbidden`, with no body; or the operator is no approver, with `approver_required` in the body: any operator submits,
+        rejects and cancels, but only an approver approves
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApproverRequiredError"
     NotFound:
       description: No such tenant or request
     Refused:
@@ -751,17 +837,58 @@ components:
     OperatorConflict:
       description: >-
         Someone changed the same change first, or a concurrent change of the operators got in the way, so the action can be
-        repeated; another change of the operator waits; an operator or
+        repeated; another change of the operator or another `GRANT_APPROVER` waits; an operator or
         a waiting change holds the email or the display name; or what the change asks for no longer applies, as when its operator
-        was removed or the name was taken in between, so it has to be rejected or cancelled
+        was removed, the name was taken or the operator became an approver in between, so it has to be rejected or cancelled
+    NotScheduled:
+      description: >-
+        The change or request is not scheduled: it still waits for approvals, took effect, failed, or was vetoed first; or someone
+        changed it first
+    OperatorChangeConflict:
+      description: >-
+        As `OperatorConflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next
+        opening in the body; or a `GRANT_APPROVER` would pass the cap of approvers, with `approver_cap_reached`; or the last grant
+        that applied is younger than the cooldown of approvers, with `approver_cooldown` and the earliest moment of the next grant
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/OutsideWorkingHoursError"
+              - $ref: "#/components/schemas/ApproverCapReachedError"
+              - $ref: "#/components/schemas/ApproverCooldownError"
     OperatorRuleViolated:
       description: >-
-        The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, an operator
-        approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid
+        The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, the target
+        vetoes, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a
+        field is invalid
+    OperatorChangeRefused:
+      description: >-
+        The action breaks a rule, with no body: the caller is not an active operator, the author or the target approves, an operator
+        approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid. Or
+        the email of the operator to add is outside the corporate domains of `ops`, matched exactly, when it is submitted or when
+        the last approval would apply it, with `operator_email_domain` in the body
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OperatorChangeError"
     Conflict:
       description: >-
         Someone changed the same record first, so the action can be repeated; or another entitlement request of the tenant waits;
         or the entitlements of the tenant changed since the request was submitted, which then has to be rejected or cancelled
+    RequestConflict:
+      description: >-
+        As `Conflict`, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in
+        the body
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OutsideWorkingHoursError"
+    OutsideWorkingHours:
+      description: The working hours of `ops` are closed, so nothing is submitted until they open
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OutsideWorkingHoursError"
     RuleViolated:
       description: >-
         The action breaks a domain rule, for example the author approves or rejects their own request, an operator approves twice,
@@ -800,13 +927,44 @@ components:
     Session:
       type: object
       additionalProperties: false
-      required: [id, displayName]
+      required: [id, displayName, workingHours]
       properties:
         id:
           type: string
           format: uuid
         displayName:
           type: string
+        workingHours:
+          $ref: "#/components/schemas/WorkingHours"
+    WorkingHours:
+      type: object
+      additionalProperties: false
+      description: >-
+        The window in which operators submit and approve tenant requests and operator changes, from the UI and the CLI alike.
+        Rejecting, cancelling, vetoing and the break-glass work at any hour
+      required: [zone, start, end, days, openNow, nextOpening]
+      properties:
+        zone:
+          type: string
+          description: The time zone of the window, such as Europe/Berlin
+        start:
+          type: string
+          pattern: "^[0-2][0-9]:[0-5][0-9]$"
+        end:
+          type: string
+          pattern: "^[0-2][0-9]:[0-5][0-9]$"
+          description: Exclusive; `24:00` is midnight at the end of the day
+        days:
+          type: array
+          items:
+            type: string
+            enum: [MON, TUE, WED, THU, FRI, SAT, SUN]
+        openNow:
+          type: boolean
+        nextOpening:
+          type: [string, "null"]
+          format: date-time
+          description: Null while the window is open
     EnrolmentToken:
       type: object
       additionalProperties: false
@@ -880,6 +1038,52 @@ components:
         error:
           type: string
           enum: [reauthentication_required]
+    OutsideWorkingHoursError:
+      type: object
+      additionalProperties: false
+      required: [error, nextOpening]
+      properties:
+        error:
+          type: string
+          enum: [outside_working_hours]
+        nextOpening:
+          type: string
+          format: date-time
+    ApproverCapReachedError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [approver_cap_reached]
+    ApproverCooldownError:
+      type: object
+      additionalProperties: false
+      required: [error, earliest]
+      properties:
+        error:
+          type: string
+          enum: [approver_cooldown]
+        earliest:
+          type: string
+          format: date-time
+    ApproverRequiredError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [approver_required]
+    OperatorChangeError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [operator_email_domain]
     PasskeyList:
       type: object
       additionalProperties: false
@@ -941,7 +1145,7 @@ components:
     Operator:
       type: object
       additionalProperties: false
-      required: [id, displayName, email, status, invitedUntil, addedVia, createdAt]
+      required: [id, displayName, email, status, invitedUntil, addedVia, createdAt, approver, approverSince]
       properties:
         id:
           type: string
@@ -963,6 +1167,13 @@ components:
         createdAt:
           type: string
           format: date-time
+        approver:
+          type: boolean
+          description: Whether the operator approves tenant requests and operator changes. A re-enrolment keeps it, a removal takes it
+        approverSince:
+          type: [string, "null"]
+          format: date-time
+          description: Since when the operator is an approver. Only an approval made after it counts
     OperatorStatus:
       type: string
       description: Only an active operator logs in; an invited one enrols first
@@ -986,7 +1197,7 @@ components:
         operatorId:
           type: [string, "null"]
           format: uuid
-          description: Required for `REENROL` and `REMOVE`
+          description: Required for every kind but `ADD`
     OperatorChangeCreated:
       type: object
       additionalProperties: false
@@ -997,10 +1208,13 @@ components:
           format: uuid
     OperatorChangeKind:
       type: string
-      enum: [ADD, REENROL, REMOVE]
+      enum: [ADD, REENROL, REMOVE, GRANT_APPROVER, REVOKE_APPROVER]
     OperatorChangeStatus:
       type: string
-      enum: [PENDING, APPROVED, REJECTED, CANCELLED]
+      description: >-
+        `SCHEDULED` reached its approvals and waits for its `effectiveAt`. `APPROVED` took effect. `VETOED` was stopped before its
+        time. `FAILED` no longer applied at its time, see `failure`.
+      enum: [PENDING, SCHEDULED, APPROVED, REJECTED, CANCELLED, VETOED, FAILED]
     OperatorChangeList:
       type: object
       additionalProperties: false
@@ -1008,7 +1222,7 @@ components:
       properties:
         changes:
           type: array
-          maxItems: 100
+          description: The newest 100 decided, and every `PENDING` and `SCHEDULED` change besides, since each can still be decided or vetoed
           items:
             $ref: "#/components/schemas/OperatorChange"
     OperatorChange:
@@ -1031,6 +1245,12 @@ components:
         - decidedAt
         - reason
         - createdAt
+        - effectiveAt
+        - failure
+        - vetoedBy
+        - vetoedByName
+        - vetoedAt
+        - vetoReason
       properties:
         id:
           type: string
@@ -1047,7 +1267,7 @@ components:
         operatorId:
           type: [string, "null"]
           format: uuid
-          description: The operator a `REENROL` or a `REMOVE` targets
+          description: The operator every kind but `ADD` targets
         operatorName:
           type: [string, "null"]
         displayName:
@@ -1058,13 +1278,16 @@ components:
           description: The address an `ADD` asks for, in full
         approvals:
           type: array
-          description: While it waits, only the approvals that count, by operators still active. Once decided, every approval
+          description: >-
+            While it is pending or scheduled, only the approvals that count, by approvers still active. Once decided, every approval
           items:
             $ref: "#/components/schemas/Approval"
         requiredApprovals:
           type: integer
           minimum: 1
-          description: The approvals the setting of `ops` asks for now, not when the change was decided
+          description: >-
+            The approvals the change needs now, not when it was decided: the setting of `ops`, or for a `GRANT_APPROVER` every
+            active approver but its author and its target if they are more
         decidedBy:
           type: [string, "null"]
           format: uuid
@@ -1079,6 +1302,25 @@ components:
         createdAt:
           type: string
           format: date-time
+        effectiveAt:
+          type: [string, "null"]
+          format: date-time
+          description: When `worker` applies a change scheduled by its last approval
+        failure:
+          type: [string, "null"]
+          description: Why a `FAILED` change no longer applied at its time
+        vetoedBy:
+          type: [string, "null"]
+          format: uuid
+          description: The operator who vetoed a `VETOED` change
+        vetoedByName:
+          type: [string, "null"]
+        vetoedAt:
+          type: [string, "null"]
+          format: date-time
+        vetoReason:
+          type: [string, "null"]
+          description: Why the change was vetoed
     TenantRequestBody:
       type: object
       additionalProperties: false
@@ -1139,6 +1381,15 @@ components:
           type: string
           minLength: 1
           maxLength: 500
+    VetoBody:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
     RequestCreated:
       type: object
       additionalProperties: false
@@ -1154,7 +1405,7 @@ components:
       properties:
         requests:
           type: array
-          maxItems: 100
+          description: The newest 100, and every `SCHEDULED` request besides, since each can still be vetoed
           items:
             $ref: "#/components/schemas/Request"
     Request:
@@ -1180,6 +1431,12 @@ components:
         - decidedAt
         - reason
         - createdAt
+        - effectiveAt
+        - failure
+        - vetoedBy
+        - vetoedByName
+        - vetoedAt
+        - vetoReason
       properties:
         id:
           type: string
@@ -1207,7 +1464,9 @@ components:
           type: [string, "null"]
         contactMask:
           type: [string, "null"]
-          description: The domain of the contact as `***@domain`, null once `worker` erased it or for an entitlement request
+          description: >-
+            The domain of the contact as `***@domain`, null for an entitlement request and once the contact is erased: by `worker`
+            after the invitation, or with a rejection, cancellation, veto or failure
         from:
           description: The entitlements of the tenant when an entitlement request was submitted
           oneOf:
@@ -1240,9 +1499,30 @@ components:
         createdAt:
           type: string
           format: date-time
+        effectiveAt:
+          type: [string, "null"]
+          format: date-time
+          description: When `worker` applies a `REINVITE` scheduled by its last approval
+        failure:
+          type: [string, "null"]
+          description: Why a `FAILED` request no longer applied at its time
+        vetoedBy:
+          type: [string, "null"]
+          description: The id of the operator who vetoed a `VETOED` request
+        vetoedByName:
+          type: [string, "null"]
+        vetoedAt:
+          type: [string, "null"]
+          format: date-time
+        vetoReason:
+          type: [string, "null"]
+          description: Why the request was vetoed
     RequestStatus:
       type: string
-      enum: [PENDING, APPROVED, REJECTED, CANCELLED]
+      description: >-
+        `APPROVED` took effect. Only a `REINVITE` waits for its time: `SCHEDULED` reached its approvals and waits for its
+        `effectiveAt`, `VETOED` was stopped before it, `FAILED` no longer applied at its time, see `failure`.
+      enum: [PENDING, SCHEDULED, APPROVED, REJECTED, CANCELLED, VETOED, FAILED]
     RequestedEntitlements:
       type: object
       additionalProperties: false

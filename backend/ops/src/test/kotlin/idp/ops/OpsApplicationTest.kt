@@ -1,5 +1,6 @@
 package idp.ops
 
+import idp.audience.operator.application.WorkingHours
 import idp.ops.cli.KMS_CHECK
 import idp.ops.cli.runCli
 import idp.sharedkernel.testing.OTLP_EXPORT
@@ -134,6 +135,132 @@ class OpsApplicationTest :
                 "idp.ops.required-approvals must be at least 1, not 0"
         }
 
+        "ops does not start when the cap of approvers leaves no room for the approvals and a target" {
+            val failure =
+                shouldThrow<Exception> {
+                    runApplication<OpsApplication>(*arguments, "--OPS_REQUIRED_APPROVALS=3", "--OPS_MAX_APPROVERS=3")
+                }
+
+            NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
+                "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1, 4, not 3"
+        }
+
+        "the CLI does not start either when the cap of approvers is too low" {
+            val failure =
+                shouldThrow<Exception> {
+                    runCli(listOf("requests"), *environment.settings, "--spring.profiles.active=local", "--OPS_MAX_APPROVERS=1")
+                }
+
+            NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
+                "idp.ops.max-approvers must be at least idp.ops.required-approvals + 1, 2, not 1"
+        }
+
+        "ops starts with exactly one approver more than the approvals" {
+            runApplication<OpsApplication>(*arguments, "--OPS_REQUIRED_APPROVALS=3", "--OPS_MAX_APPROVERS=4").close()
+        }
+
+        "neither ops nor the CLI starts with a negative cooldown of approvers" {
+            val service =
+                shouldThrow<Exception> { runApplication<OpsApplication>(*replaced(arguments, "--OPS_APPROVER_GRANT_COOLDOWN=-P1D")) }
+            val cli =
+                shouldThrow<Exception> {
+                    runCli(
+                        listOf("requests"),
+                        *replaced(environment.settings, "--OPS_APPROVER_GRANT_COOLDOWN=-PT1S"),
+                        "--spring.profiles.active=local",
+                    )
+                }
+
+            listOf(service, cli).forEach {
+                NestedExceptionUtils.getMostSpecificCause(it).message.shouldNotBeNull() shouldContain
+                    "idp.ops.approver-grant-cooldown must not be negative"
+            }
+        }
+
+        "neither ops nor the CLI starts with a change delay that is not positive" {
+            listOf("PT0S", "-PT1H").forEach { delay ->
+                val service = shouldThrow<Exception> { runApplication<OpsApplication>(*replaced(arguments, "--OPS_CHANGE_DELAY=$delay")) }
+                val cli =
+                    shouldThrow<Exception> {
+                        runCli(
+                            listOf("requests"),
+                            *replaced(environment.settings, "--OPS_CHANGE_DELAY=$delay"),
+                            "--spring.profiles.active=local",
+                        )
+                    }
+
+                listOf(service, cli).forEach {
+                    NestedExceptionUtils.getMostSpecificCause(it).message.shouldNotBeNull() shouldContain
+                        "idp.ops.change-delay must be positive"
+                }
+            }
+        }
+
+        fun withoutDomains(settings: Array<String>) = settings.filterNot { it.startsWith("--OPS_OPERATOR_EMAIL_DOMAINS=") }.toTypedArray()
+
+        "neither ops nor the CLI starts without the corporate domains of operators" {
+            val service = shouldThrow<Exception> { runApplication<OpsApplication>(*withoutDomains(arguments)) }
+            val cli =
+                shouldThrow<Exception> {
+                    runCli(
+                        listOf("requests"),
+                        *withoutDomains(environment.settings),
+                        "--spring.profiles.active=local",
+                    )
+                }
+
+            listOf(service, cli).forAll {
+                NestedExceptionUtils.getMostSpecificCause(it).message.shouldNotBeNull() shouldContain "OPS_OPERATOR_EMAIL_DOMAINS"
+            }
+        }
+
+        listOf("", " , ", "ops@platform.example").forEach { domains ->
+            "ops does not start with the corporate domains '$domains'" {
+                val failure =
+                    shouldThrow<Exception> {
+                        runApplication<OpsApplication>(*withoutDomains(arguments), "--OPS_OPERATOR_EMAIL_DOMAINS=$domains")
+                    }
+
+                NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
+                    "idp.ops.operator-email-domains must"
+            }
+        }
+
+        fun withoutWorkingHours(settings: Array<String>) = settings.filterNot { it.startsWith("--OPS_WORKING_HOURS_") }.toTypedArray()
+
+        "neither ops nor the CLI starts without the time zone of the working hours" {
+            val service = shouldThrow<Exception> { runApplication<OpsApplication>(*withoutWorkingHours(arguments)) }
+            val cli =
+                shouldThrow<Exception> {
+                    runCli(listOf("requests"), *withoutWorkingHours(environment.settings), "--spring.profiles.active=local")
+                }
+
+            listOf(service, cli).forAll {
+                NestedExceptionUtils.getMostSpecificCause(it).message.shouldNotBeNull() shouldContain "OPS_WORKING_HOURS_ZONE"
+            }
+        }
+
+        "the working hours default to 10:00 until 15:00 from Monday to Friday" {
+            runApplication<OpsApplication>(*withoutWorkingHours(arguments), "--OPS_WORKING_HOURS_ZONE=Europe/Berlin").use {
+                val hours = it.getBean(WorkingHours::class.java)
+
+                listOf(hours.zone.id, hours.startText, hours.endText) shouldBe listOf("Europe/Berlin", "10:00", "15:00")
+                hours.days.map(WorkingHours::code) shouldBe listOf("MON", "TUE", "WED", "THU", "FRI")
+            }
+        }
+
+        listOf(
+            arrayOf("--OPS_WORKING_HOURS_START=15:00", "--OPS_WORKING_HOURS_END=10:00") to "start must be before",
+            arrayOf("--OPS_WORKING_HOURS_ZONE=Mars/Olympus") to "idp.ops.working-hours.zone must",
+            arrayOf("--OPS_WORKING_HOURS_DAYS=FRI-MON") to "idp.ops.working-hours.days must",
+        ).forEach { (settings, message) ->
+            "ops does not start with the working hours ${settings.joinToString(" ")}" {
+                val failure = shouldThrow<Exception> { runApplication<OpsApplication>(*replaced(arguments, *settings)) }
+
+                NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain message
+            }
+        }
+
         "ops does not start without the name of its environment outside the local profile" {
             val unnamed = arguments.filterNot { it.startsWith("--OPS_ENVIRONMENT_LABEL=") }.toTypedArray()
 
@@ -155,9 +282,16 @@ class OpsApplicationTest :
             runCli(listOf(KMS_CHECK), *environment.settings, "--KMS_AWS_REGION=eu-central-1") shouldBe 0
         }
 
-        "one approval is the default" {
+        "one approval, five approvers, a cooldown of 30 days and a change delay of 24 hours are the default" {
             runApplication<OpsApplication>(*arguments).use { context ->
                 context.environment.getProperty("idp.ops.required-approvals") shouldBe "1"
+                context.environment.getProperty("idp.ops.max-approvers") shouldBe "5"
+            }
+            runApplication<OpsApplication>(*arguments.filterNot { it.startsWith("--OPS_APPROVER_GRANT_COOLDOWN=") }.toTypedArray()).use {
+                it.environment.getProperty("idp.ops.approver-grant-cooldown") shouldBe "P30D"
+            }
+            runApplication<OpsApplication>(*arguments.filterNot { it.startsWith("--OPS_CHANGE_DELAY=") }.toTypedArray()).use {
+                it.environment.getProperty("idp.ops.change-delay") shouldBe "PT24H"
             }
         }
 

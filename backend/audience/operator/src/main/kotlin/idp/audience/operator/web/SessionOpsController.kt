@@ -1,5 +1,6 @@
 package idp.audience.operator.web
 
+import idp.audience.operator.application.WorkingHours
 import idp.audience.operator.application.command.BeginOperatorEnrolment
 import idp.audience.operator.application.command.BeginOperatorLogin
 import idp.audience.operator.application.command.FinishOperatorEnrolment
@@ -109,9 +110,20 @@ data class EnrolmentOptionsResponse(
     val attestation: String,
 )
 
+/** [end] is exclusive, `24:00` for midnight. [nextOpening] is null while the window is open. */
+data class WorkingHoursResponse(
+    val zone: String,
+    val start: String,
+    val end: String,
+    val days: List<String>,
+    val openNow: Boolean,
+    val nextOpening: Instant?,
+)
+
 data class SessionResponse(
     val id: UUID,
     val displayName: String,
+    val workingHours: WorkingHoursResponse,
 )
 
 internal fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
@@ -143,7 +155,10 @@ internal fun OperatorRegistrationOptions.response(rpId: String) =
         ATTESTATION,
     )
 
-private fun LoggedInOperator.response() = SessionResponse(id, displayName)
+private fun WorkingHours.response(): WorkingHoursResponse {
+    val next = nextOpening()
+    return WorkingHoursResponse(zone.id, startText, endText, days.map(WorkingHours::code), next == null, next)
+}
 
 /**
  * Login, enrolment and logout need no session, and the options of a login or an enrolment open one to keep the challenge in. The
@@ -154,6 +169,7 @@ private fun LoggedInOperator.response() = SessionResponse(id, displayName)
 class SessionOpsController(
     private val commands: CommandBus,
     private val sessions: OperatorSessions,
+    private val hours: WorkingHours,
 ) {
     /** No `allowCredentials`: passkeys are discoverable, and listing them would tell who is an operator. */
     @PostMapping("/session/options")
@@ -179,12 +195,12 @@ class SessionOpsController(
             )
         val operator = commands.dispatch(FinishOperatorLogin(assertion, sessions.challenge(http), http.serverName))
         sessions.start(http, response, operator)
-        return operator.response()
+        return response(operator)
     }
 
     @GetMapping("/session")
     fun session(http: HttpServletRequest): SessionResponse =
-        sessions.current(http)?.response() ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
+        sessions.current(http)?.let(::response) ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
 
     /** Answers the same without a session, so a client can always leave. */
     @DeleteMapping("/session")
@@ -193,6 +209,8 @@ class SessionOpsController(
         http: HttpServletRequest,
         response: HttpServletResponse,
     ) = sessions.end(http, response)
+
+    private fun response(operator: LoggedInOperator) = SessionResponse(operator.id, operator.displayName, hours.response())
 
     @PostMapping("/enrolment/options")
     fun enrolmentOptions(

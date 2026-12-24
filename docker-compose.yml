@@ -258,6 +258,14 @@ services:
       MAIL_HOST: mail
       MAIL_PORT: "1025"
       MAIL_FROM: no-reply@${IDP_DOMAIN:-idp.test}
+      # The rules of ops, which worker checks again when it applies an operator change: the same values as for ops below.
+      OPS_OPERATOR_EMAIL_DOMAINS: ops.test
+      OPS_MAX_APPROVERS: "10"
+      OPS_APPROVER_GRANT_COOLDOWN: PT0S
+      OPS_CHANGE_DELAY: PT10S
+      OPS_WORKING_HOURS_ZONE: UTC
+      # Alerts of operator changes and of the break-glass, in Mailpit beside the mails of the operators.
+      OPS_SECURITY_ALERT_EMAIL: security@ops.test
       ERASURE_JOURNAL_FILE: /var/lib/idp/erasures/journal
       LOCAL_SP_METADATA: /fixtures/sp-metadata.xml
     depends_on:
@@ -293,6 +301,18 @@ services:
       DB_PASSWORD: ops_runtime
       TENANTS_BASE_DOMAIN: ${IDP_DOMAIN:-idp.test}
       OPS_ENVIRONMENT_LABEL: local
+      OPS_OPERATOR_EMAIL_DOMAINS: ops.test
+      # Room for every operator that local-operators makes an approver: the local scripts, e2e and the dev-tools README.
+      OPS_MAX_APPROVERS: "10"
+      # A new approver may follow the last one at once, so a local test grants as many as it needs.
+      OPS_APPROVER_GRANT_COOLDOWN: PT0S
+      # A local operator change takes effect ten seconds after its last approval, so e2e sees it wait and then apply.
+      OPS_CHANGE_DELAY: PT10S
+      # Open all day, every day, so a local change never waits for an hour of the day.
+      OPS_WORKING_HOURS_ZONE: UTC
+      OPS_WORKING_HOURS_START: "00:00"
+      OPS_WORKING_HOURS_END: "24:00"
+      OPS_WORKING_HOURS_DAYS: MON-SUN
       # The pages that the frontend service rebuilds on every change, in place of those packed into ops.jar.
       SPRING_WEB_RESOURCES_STATIC_LOCATIONS: file:/srv/ops-web/
       KMS_NEW_KEYS: hcvault

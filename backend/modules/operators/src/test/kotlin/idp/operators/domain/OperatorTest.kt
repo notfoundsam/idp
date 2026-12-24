@@ -18,7 +18,8 @@ private fun invited(
 private fun Operator.with(
     status: OperatorStatus,
     sessionsValidAfter: Instant = this.sessionsValidAfter,
-) = Operator(id, displayName, email, status, invitedUntil, sessionsValidAfter, addedBy, addedVia, createdAt, version)
+    approverSince: Instant? = NOW,
+) = Operator(id, displayName, email, status, invitedUntil, sessionsValidAfter, addedBy, addedVia, createdAt, version, approverSince)
 
 class OperatorTest :
     FunSpec({
@@ -75,6 +76,21 @@ class OperatorTest :
                 invited().countsApprovalAt(NOW.plusSeconds(1)) shouldBe false
                 invited().with(OperatorStatus.REMOVED).countsApprovalAt(NOW.plusSeconds(1)) shouldBe false
             }
+
+            test("counts only while its operator is an approver who became one before it") {
+                val later = NOW.plusSeconds(60)
+                val operator = invited().with(OperatorStatus.ACTIVE, approverSince = later)
+
+                operator.approver shouldBe true
+                operator.countsApprovalAt(later.plusMillis(1)) shouldBe true
+                operator.countsApprovalAt(later) shouldBe false
+                operator.countsApprovalAt(NOW.plusSeconds(1)) shouldBe false
+                invited().with(OperatorStatus.ACTIVE, approverSince = null).run {
+                    approver shouldBe false
+                    countsApprovalAt(later.plusSeconds(1)) shouldBe false
+                }
+                invited().approver shouldBe false
+            }
         }
 
         context("a display name") {
@@ -129,6 +145,25 @@ class OperatorTest :
                 test("is refused with $case") {
                     shouldThrow<InvalidOperator> { Operator.email(email) }
                 }
+            }
+        }
+
+        context("a domain of an email") {
+            val domains = setOf("ops.test", "corp.example")
+
+            test("is the part after the at sign, compared in lower case") {
+                Operator.emailIn(" Ada@OPS.Test ", domains) shouldBe true
+                Operator.emailIn("ada@corp.example", domains) shouldBe true
+            }
+
+            test("is matched exactly, so neither a subdomain nor a longer name passes") {
+                listOf("ada@sub.ops.test", "ada@evilops.test", "ada@ops.test.evil", "ada@other.test").forEach {
+                    Operator.emailIn(it, domains) shouldBe false
+                }
+            }
+
+            test("needs a valid address first") {
+                shouldThrow<InvalidOperator> { Operator.emailIn("ada@@ops.test", domains) }
             }
         }
 

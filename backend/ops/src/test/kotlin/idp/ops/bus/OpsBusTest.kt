@@ -6,6 +6,7 @@ import idp.audience.operator.application.command.ApproveOperatorChange
 import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BeginPasskeyAddition
 import idp.audience.operator.application.command.BreakGlassAddOperator
+import idp.audience.operator.application.command.BreakGlassGrantApprover
 import idp.audience.operator.application.command.BreakGlassReenrolOperator
 import idp.audience.operator.application.command.CancelOperatorChange
 import idp.audience.operator.application.command.OperatorChangeKind
@@ -13,6 +14,8 @@ import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RemovePasskey
 import idp.audience.operator.application.command.SubmitOperatorChange
+import idp.audience.operator.application.command.VetoOperatorChange
+import idp.audience.operator.application.command.VetoRequest
 import idp.audience.operator.application.query.GetOperatorChange
 import idp.audience.operator.application.query.ListOperatorChanges
 import idp.audience.operator.application.query.ListOperators
@@ -70,8 +73,10 @@ private val operatorGrants =
         Grant(CancelOperatorChange::class, "operators.request", operator = true, cli = false),
         Grant(ApproveOperatorChange::class, "operators.approve", operator = true, cli = false),
         Grant(RejectOperatorChange::class, "operators.approve", operator = true, cli = false),
+        Grant(VetoOperatorChange::class, "operators.veto", operator = true, cli = false),
         Grant(BreakGlassAddOperator::class, "operators.break_glass", operator = false, cli = true),
         Grant(BreakGlassReenrolOperator::class, "operators.break_glass", operator = false, cli = true),
+        Grant(BreakGlassGrantApprover::class, "operators.break_glass", operator = false, cli = true),
         Grant(ListPasskeys::class, "operators.own_passkeys", operator = true, cli = false),
         Grant(BeginPasskeyAddition::class, "operators.own_passkeys", operator = true, cli = false),
         Grant(AddPasskey::class, "operators.own_passkeys", operator = true, cli = false),
@@ -162,17 +167,27 @@ class OpsBusTest :
             sql.queryForObject("SELECT count(*) FROM platform.operator_audit", Int::class.java) shouldBe 0
         }
 
-        test("the role of the CLI can neither approve nor reject, and the role of an operator can") {
+        test("the role of the CLI can neither approve, reject nor veto, and the role of an operator can") {
             val cli = Principal(Actor.Operator("cli"), OperatorSecurityConfig.OPERATOR_CLI)
             val unknown = UUID.randomUUID()
 
             shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(ApproveRequest(unknown)) } }
             shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(RejectRequest(unknown, "no")) } }
+            shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(VetoRequest(unknown, "no")) } }
             shouldThrow<TenantRequestNotFound> { SecurityContext.with(oncall) { bus.dispatch(ApproveRequest(unknown)) } }
             shouldThrow<TenantRequestNotFound> { SecurityContext.with(oncall) { bus.dispatch(RejectRequest(unknown, "no")) } }
+            shouldThrow<TenantRequestNotFound> { SecurityContext.with(oncall) { bus.dispatch(VetoRequest(unknown, "no")) } }
 
             sql.queryForList("SELECT actor, action FROM platform.operator_audit").map { it["actor"] to it["action"] } shouldBe
-                listOf("cli" to "access.denied", "cli" to "access.denied")
+                List(3) { "cli" to "access.denied" }
+        }
+
+        test("only the role of an operator holds tenants.veto") {
+            val veto = OperatorSecurityConfig.permissions.getValue(VetoRequest::class).shouldNotBeNull()
+
+            veto.name shouldBe "tenants.veto"
+            (veto in OperatorSecurityConfig.roles.getValue(OperatorSecurityConfig.OPERATOR)) shouldBe true
+            (veto in OperatorSecurityConfig.roles.getValue(OperatorSecurityConfig.OPERATOR_CLI)) shouldBe false
         }
 
         operatorGrants.forEach { grant ->
@@ -186,7 +201,7 @@ class OpsBusTest :
             }
         }
 
-        test("the role of the CLI never submits, cancels, approves or rejects an operator change, and each refusal is recorded") {
+        test("the role of the CLI never submits, cancels, approves, rejects or vetoes an operator change, and each refusal is recorded") {
             val cli = Principal(Actor.Operator("cli"), OperatorSecurityConfig.OPERATOR_CLI)
             val unknown = UUID.randomUUID()
 
@@ -195,13 +210,14 @@ class OpsBusTest :
                 CancelOperatorChange(unknown),
                 ApproveOperatorChange(unknown),
                 RejectOperatorChange(unknown, "no"),
+                VetoOperatorChange(unknown, "no"),
             ).forEach { message ->
                 val failure = shouldThrow<AccessDeniedException> { SecurityContext.with(cli) { bus.dispatch(message) } }
                 failure.authenticated shouldBe true
             }
 
             sql.queryForList("SELECT actor, action FROM platform.operator_audit").map { it["actor"] to it["action"] } shouldBe
-                List(4) { "cli" to "access.denied" }
+                List(5) { "cli" to "access.denied" }
             sql.queryForObject("SELECT count(*) FROM platform.operator_changes", Int::class.java) shouldBe 0
         }
 
@@ -214,8 +230,11 @@ class OpsBusTest :
             shouldThrow<AccessDeniedException> {
                 SecurityContext.with(operator) { bus.dispatch(BreakGlassReenrolOperator(UUID.randomUUID())) }
             }
+            shouldThrow<AccessDeniedException> {
+                SecurityContext.with(operator) { bus.dispatch(BreakGlassGrantApprover(UUID.randomUUID())) }
+            }
 
-            sql.queryForList("SELECT action FROM platform.operator_audit", String::class.java) shouldBe List(2) { "access.denied" }
+            sql.queryForList("SELECT action FROM platform.operator_audit", String::class.java) shouldBe List(3) { "access.denied" }
             val mallory = "SELECT count(*) FROM platform.operators WHERE email = 'mallory@platform.example'"
             sql.queryForObject(mallory, Int::class.java) shouldBe 0
         }

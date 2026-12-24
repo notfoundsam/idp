@@ -5,6 +5,7 @@ import idp.sharedkernel.crypto.FieldContext
 import idp.sharedkernel.domain.Conflict
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.tenant.Entitlements
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -32,17 +33,43 @@ class StaleEntitlements(
     tenantId: UUID,
 ) : Conflict("The entitlements of tenant $tenantId changed since the request was submitted")
 
+/** A scheduled re-invite whose time has not come yet, so the event comes back later. */
+class RequestNotDue(
+    id: UUID,
+    effectiveAt: Instant,
+) : Conflict("Request $id takes effect at $effectiveAt")
+
+/** Only a scheduled request is vetoed: a pending one is rejected or cancelled, and a decided one is over. */
+class RequestNotScheduled(
+    id: UUID,
+    status: String,
+) : Conflict("Request $id is $status, not scheduled")
+
+/** At the time of the apply, too few of the request's approvals still count. */
+class TooFewRequestApprovals(
+    id: UUID,
+    counted: Int,
+    required: Int,
+) : Conflict("Request $id holds $counted of the $required approvals it needs")
+
 internal enum class RequestKind {
     CREATE,
     ENTITLEMENTS,
     REINVITE,
 }
 
+/**
+ * `APPROVED` means the request took effect. Only a re-invite waits for its time first: `SCHEDULED` until then, `VETOED` when an
+ * operator stopped it meanwhile, `FAILED` when it no longer applied at that time.
+ */
 internal enum class RequestStatus {
     PENDING,
+    SCHEDULED,
     APPROVED,
     REJECTED,
     CANCELLED,
+    VETOED,
+    FAILED,
 }
 
 /** Only `worker` can open the ciphertext. `ops` writes it and reads back the domain alone, which is all operators see. */
@@ -108,16 +135,16 @@ internal class Reinvite(
     override val kind get() = RequestKind.REINVITE
 }
 
-/** Whether an approval added or renewed its row, and whether the request now applies. */
+/** Whether an approval added or renewed its row, and whether the request is now decided: applied at once, or scheduled. */
 internal enum class ApprovalOutcome(
     val added: Boolean,
-    val applies: Boolean,
+    val decides: Boolean,
 ) {
-    ADDED(added = true, applies = false),
-    ADDED_AND_APPLIES(added = true, applies = true),
+    ADDED(added = true, decides = false),
+    ADDED_AND_DECIDES(added = true, decides = true),
 
-    /** Lowering the required number left a request with enough approvals, which nothing else would apply. */
-    REPEAT_APPLIES(added = false, applies = true),
+    /** Lowering the required number left a request with enough approvals, which nothing else would decide. */
+    REPEAT_DECIDES(added = false, decides = true),
 }
 
 /** Stored lowercased, so `Alice` and `alice` count once. */
@@ -143,6 +170,11 @@ internal class TenantRequest(
     approvals: List<Approval>,
     val createdAt: Instant,
     val version: Long,
+    effectiveAt: Instant? = null,
+    failure: String? = null,
+    vetoedBy: String? = null,
+    vetoedAt: Instant? = null,
+    vetoReason: String? = null,
 ) {
     var tenantId = tenantId
         private set
@@ -154,13 +186,24 @@ internal class TenantRequest(
         private set
     var reason = reason
         private set
+    var effectiveAt = effectiveAt
+        private set
+    var failure = failure
+        private set
+    var vetoedBy = vetoedBy
+        private set
+    var vetoedAt = vetoedAt
+        private set
+    var vetoReason = vetoReason
+        private set
     private val approved = approvals.toMutableList()
     val approvals: List<Approval> get() = approved.toList()
 
     val kind get() = payload.kind
 
     /**
-     * A request that holds [required] approvals with this one applies, and the caller applies it in the same transaction. Only an
+     * A request that holds [required] approvals with this one is decided. A re-invite is scheduled to take effect after [delay], since
+     * it hands a tenant to a new admin; any other request applies at once, and the caller applies it in the same transaction. Only an
      * approval for which [counts] holds is one of them, so the caller can void the approvals of an operator who left or was
      * re-enrolled. An operator whose earlier approval went void approves again, and the new approval takes the place of the old one,
      * last. A repeated approval is refused unless the request already holds enough.
@@ -169,6 +212,7 @@ internal class TenantRequest(
         operator: String,
         required: Int,
         now: Instant,
+        delay: Duration,
         counts: (Approval) -> Boolean,
     ): ApprovalOutcome {
         require(required >= 1) { "A request needs at least one approval" }
@@ -183,11 +227,53 @@ internal class TenantRequest(
         val counted = counted { it.operator == name || counts(it) }
         if (repeated && counted < required) throw ForbiddenRequestChange("$operator already approved request $id")
         if (counted < required) return ApprovalOutcome.ADDED
-        decide(RequestStatus.APPROVED, operator, now)
-        return if (repeated) ApprovalOutcome.REPEAT_APPLIES else ApprovalOutcome.ADDED_AND_APPLIES
+        if (kind == RequestKind.REINVITE) {
+            decide(RequestStatus.SCHEDULED, operator, now)
+            effectiveAt = now.plus(delay)
+        } else {
+            decide(RequestStatus.APPROVED, operator, now)
+        }
+        return if (repeated) ApprovalOutcome.REPEAT_DECIDES else ApprovalOutcome.ADDED_AND_DECIDES
     }
 
     fun counted(counts: (Approval) -> Boolean): Int = approved.count(counts)
+
+    /** Refuses until [effectiveAt], so nothing applies a request before its time, whatever delivers it early. */
+    fun ensureDue(now: Instant) {
+        ensureScheduled()
+        val at = checkNotNull(effectiveAt)
+        if (now < at) throw RequestNotDue(id, at)
+    }
+
+    /** The request took effect. Who decided it and when stays as the last approval left it. */
+    fun applied() {
+        ensureScheduled()
+        status = RequestStatus.APPROVED
+    }
+
+    /** The request no longer applies at its time, for the reason [why], which `ops` shows beside it. */
+    fun fail(why: String) {
+        ensureScheduled()
+        status = RequestStatus.FAILED
+        failure = why
+    }
+
+    /**
+     * Any operator stops a scheduled request before it applies, its author and approvers included, and the request is final: its author
+     * submits it again. Who decided it and when stays as the last approval left it.
+     */
+    fun veto(
+        operator: String,
+        reason: String,
+        now: Instant,
+    ) {
+        ensureScheduled()
+        val trimmed = validReason(reason)
+        status = RequestStatus.VETOED
+        vetoedBy = operator
+        vetoedAt = now
+        vetoReason = trimmed
+    }
 
     fun reject(
         operator: String,
@@ -195,10 +281,7 @@ internal class TenantRequest(
         now: Instant,
     ) {
         ensureDecidable(operator, "reject")
-        val trimmed = reason.trim()
-        if (trimmed.isEmpty() || trimmed.length > MAX_REASON_LENGTH) {
-            throw InvalidRequest("A reason needs 1 to $MAX_REASON_LENGTH characters")
-        }
+        val trimmed = validReason(reason)
         decide(RequestStatus.REJECTED, operator, now)
         this.reason = trimmed
     }
@@ -220,6 +303,18 @@ internal class TenantRequest(
             throw ForbiddenRequestChange("Request $id links no tenant")
         }
         this.tenantId = tenantId
+    }
+
+    private fun validReason(reason: String): String {
+        val trimmed = reason.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_REASON_LENGTH) {
+            throw InvalidRequest("A reason needs 1 to $MAX_REASON_LENGTH characters")
+        }
+        return trimmed
+    }
+
+    private fun ensureScheduled() {
+        if (status != RequestStatus.SCHEDULED) throw RequestNotScheduled(id, status.name)
     }
 
     private fun ensureDecidable(

@@ -15,10 +15,8 @@ data class BreakGlassReenrolOperator(
 /** Only while too few operators can log in to approve an operator change. */
 class BreakGlassReenrolOperatorHandler(
     private val changes: OperatorChangesService,
-    private val requiredApprovals: Int,
 ) : MessageHandler<BreakGlassReenrolOperator, Unit> {
     override val messageType = BreakGlassReenrolOperator::class
 
-    override fun handle(message: BreakGlassReenrolOperator) =
-        changes.breakGlassReenrol(message.operatorId, operator(), requiredApprovals, operatorIp())
+    override fun handle(message: BreakGlassReenrolOperator) = changes.breakGlassReenrol(message.operatorId, operator(), operatorIp())
 }

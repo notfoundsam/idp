@@ -10,6 +10,7 @@ import idp.sharedkernel.tenant.TenantStatus
 import idp.tenancy.application.RequestChannel
 import idp.tenancy.application.TenancyService
 import idp.tenancy.application.TenantCreation
+import idp.worker.operatorJournalTenancy
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
@@ -43,11 +44,12 @@ class LocalSeed(
     @Value("\${idp.provisioner.password}") password: String,
     @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
     @Value("\${idp.tenants.base-domain}") baseDomain: String,
+    @Value("\${idp.ops.change-delay}") changeDelay: Duration,
     kms: KeyManagementService,
     private val tenancy: TenancyService,
 ) : ApplicationRunner {
     private val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
-    private val operator = localOperatorTenancy(platform, kms, platformKekUri, baseDomain)
+    private val operator = operatorJournalTenancy(platform, kms, platformKekUri, baseDomain, changeDelay)
 
     /** A tenant that exists already is left as it is, whatever was changed on it since. */
     override fun run(args: ApplicationArguments) {

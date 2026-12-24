@@ -83,6 +83,19 @@ internal class TenantRequests {
         id: UUID,
     ): TenantRequest? = select(dsl, TENANT_REQUESTS.ID.eq(id)).singleOrNull()
 
+    /** Holds the row to the end of the transaction, so a veto, a second delivery and an apply of one request run one after the other. */
+    fun lock(
+        dsl: DSLContext,
+        id: UUID,
+    ): TenantRequest? =
+        dsl
+            .select(WITHOUT_CIPHERTEXT)
+            .from(TENANT_REQUESTS)
+            .where(TENANT_REQUESTS.ID.eq(id))
+            .forUpdate()
+            .of(TENANT_REQUESTS)
+            .fetchOne(::toRequest)
+
     fun pendingCreationExists(
         dsl: DSLContext,
         subdomain: Subdomain,
@@ -98,11 +111,25 @@ internal class TenantRequests {
                 ),
         )
 
-    /** Newest first. */
+    /** Newest first. A scheduled request is never cut off by the cap, so operators see every one they can still veto. */
     fun list(
         dsl: DSLContext,
         status: RequestStatus?,
-    ): List<TenantRequest> = select(dsl, status?.let { TENANT_REQUESTS.STATUS.eq(it.name) } ?: DSL.noCondition())
+    ): List<TenantRequest> {
+        val scheduled = TENANT_REQUESTS.STATUS.eq(RequestStatus.SCHEDULED.name)
+        val newest =
+            DSL
+                .select(TENANT_REQUESTS.ID)
+                .from(TENANT_REQUESTS)
+                .where(status?.let { TENANT_REQUESTS.STATUS.eq(it.name) } ?: scheduled.not())
+                .orderBy(TENANT_REQUESTS.CREATED_AT.desc(), TENANT_REQUESTS.ID.desc())
+                .limit(MAX_LISTED)
+        return when (status) {
+            RequestStatus.SCHEDULED -> select(dsl, scheduled)
+            null -> select(dsl, scheduled.or(TENANT_REQUESTS.ID.`in`(newest)))
+            else -> select(dsl, TENANT_REQUESTS.ID.`in`(newest))
+        }
+    }
 
     /**
      * Stores the request's newest approval, in place of a void earlier one by the same operator. The version moves first, so of two
@@ -141,6 +168,36 @@ internal class TenantRequests {
                 TENANT_REQUESTS.DECIDED_AT to request.decidedAt?.atOffset(ZoneOffset.UTC),
                 TENANT_REQUESTS.REASON to request.reason,
                 TENANT_REQUESTS.TENANT_ID to request.tenantId,
+                TENANT_REQUESTS.EFFECTIVE_AT to request.effectiveAt?.atOffset(ZoneOffset.UTC),
+            ),
+        )
+
+    /** What `worker` writes once a scheduled request applied or failed: its status and why it failed, nothing of the decision. */
+    fun saveOutcome(
+        dsl: DSLContext,
+        request: TenantRequest,
+    ): Long =
+        versioned.execute(
+            dsl,
+            request.id,
+            request.version,
+            mapOf(TENANT_REQUESTS.STATUS to request.status.name, TENANT_REQUESTS.FAILURE to request.failure),
+        )
+
+    /** A veto leaves the decision as the last approval wrote it. The reason stays here alone. */
+    fun saveVeto(
+        dsl: DSLContext,
+        request: TenantRequest,
+    ): Long =
+        versioned.execute(
+            dsl,
+            request.id,
+            request.version,
+            mapOf(
+                TENANT_REQUESTS.STATUS to request.status.name,
+                TENANT_REQUESTS.VETOED_BY to request.vetoedBy,
+                TENANT_REQUESTS.VETOED_AT to request.vetoedAt?.atOffset(ZoneOffset.UTC),
+                TENANT_REQUESTS.VETO_REASON to request.vetoReason,
             ),
         )
 
@@ -183,7 +240,6 @@ internal class TenantRequests {
             .from(TENANT_REQUESTS)
             .where(condition)
             .orderBy(TENANT_REQUESTS.CREATED_AT.desc(), TENANT_REQUESTS.ID.desc())
-            .limit(MAX_LISTED)
             .fetch(::toRequest)
 
     private fun contacts(
@@ -260,6 +316,11 @@ internal class TenantRequests {
             record.get(APPROVALS).map { Approval(it.value1()!!, it.value2()!!.toInstant()) },
             row.createdAt!!.toInstant(),
             row.version!!,
+            row.effectiveAt?.toInstant(),
+            row.failure,
+            row.vetoedBy,
+            row.vetoedAt?.toInstant(),
+            row.vetoReason,
         )
     }
 

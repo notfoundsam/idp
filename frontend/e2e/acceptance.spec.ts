@@ -444,6 +444,9 @@ test.describe('a new tenant', () => {
     const reinvite = (JSON.parse(answer.body) as { id: string }).id
     requests.push(reinvite)
     expect((await opsApi(approver, 'POST', `/api/requests/${reinvite}/approve`)).status).toBe(204)
+    const statusOf = async () => (JSON.parse((await opsApi(operator, 'GET', `/api/requests/${reinvite}`)).body) as { status: string }).status
+    expect(await statusOf()).toBe('SCHEDULED')
+    await expect.poll(statusOf, { timeout: 60_000, intervals: [1_000] }).toBe('APPROVED')
     const link = await linkFromMail(request, { to: first.admin, subject: 'You are invited', path: '/invite', skip: earlier })
     await expect.poll(async () => (await api(admin.page, 'GET', `/api/admin/users/${member.id}`)).status).toBe(401)
 
