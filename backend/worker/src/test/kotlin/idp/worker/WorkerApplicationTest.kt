@@ -348,7 +348,14 @@ class WorkerApplicationTest :
             runApplication<WorkerApplication>(*isolated.arguments, "--idp.jobs.tick-interval=PT0.05S").use {
                 eventually(30.seconds) {
                     isolated.jdbc.queryForList("SELECT name FROM platform.scheduled_locks", String::class.java) shouldContainAll
-                        listOf("cleanup:outbox", "cleanup:processed-events", "cleanup:invitations", "cleanup:flows", "cleanup:sso-sessions")
+                        listOf(
+                            "cleanup:outbox",
+                            "cleanup:processed-events",
+                            "cleanup:invitations",
+                            "cleanup:flows",
+                            "cleanup:sso-sessions",
+                            "cleanup:trusted-devices",
+                        )
                 }
             }
         }

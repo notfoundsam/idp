@@ -73,6 +73,7 @@ object ArchitectureRules {
             "PasskeyChallenges" to listOf("identity"),
             "TenantPolicies" to listOf("authentication"),
             "SsoSessions" to listOf("authentication"),
+            "TrustedDevices" to listOf("authentication"),
             "Flows" to listOf("authentication"),
             "SamlIdentity" to listOf("federation"),
             "SamlSigningKeys" to listOf("federation"),

@@ -172,6 +172,9 @@ class WorkerConfiguration(
     fun sessionCleanup(authentication: AuthenticationService): TenantCleanup = authentication.sessionCleanup
 
     @Bean
+    fun deviceCleanup(authentication: AuthenticationService): TenantCleanup = authentication.deviceCleanup
+
+    @Bean
     fun tenantSuspendedHandler(authentication: AuthenticationService) = TenantSuspendedHandler(authentication)
 
     @Bean

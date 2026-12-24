@@ -1,13 +1,18 @@
 package idp.authentication.application
 
+import idp.authentication.adapters.persistence.DeviceCleanup
 import idp.authentication.adapters.persistence.FlowCleanup
 import idp.authentication.adapters.persistence.Flows
 import idp.authentication.adapters.persistence.SessionCleanup
 import idp.authentication.adapters.persistence.Sessions
 import idp.authentication.adapters.persistence.TenantPolicies
+import idp.authentication.adapters.persistence.TrustedDevices
 import idp.authentication.domain.Assurance
 import idp.authentication.domain.AuthFactor
 import idp.authentication.domain.AuthFlow
+import idp.authentication.domain.DeviceGrant
+import idp.authentication.domain.DeviceToken
+import idp.authentication.domain.DeviceTrust
 import idp.authentication.domain.FlowExpired
 import idp.authentication.domain.FlowStep
 import idp.authentication.domain.FlowUser
@@ -19,6 +24,7 @@ import idp.authentication.domain.SsoSession
 import idp.authentication.domain.StepInProgress
 import idp.authentication.domain.StepNotAllowed
 import idp.authentication.domain.TenantPolicy
+import idp.authentication.domain.TrustedDevice
 import idp.identity.application.FactorRequirement
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
@@ -88,6 +94,14 @@ class UserSessionView(
     val userAgent: String?,
 )
 
+/** A live row of a browser's device token: the browser is a known device of the tenant, and a trusted one of [userId]. */
+class TrustedDeviceView(
+    val id: UUID,
+    val userId: UUID,
+    val lastLoginAt: Instant,
+    val expiresAt: Instant,
+)
+
 class SessionNotFound(
     id: UUID,
 ) : NotFound("No live session $id")
@@ -130,15 +144,19 @@ class AuthenticationService(
     private val maxSessions: Int = 10,
     private val maxOpenFlows: Int = 100_000,
     private val stepLease: Duration = Duration.ofSeconds(30),
+    private val maxDevices: Int = 20,
 ) {
     private val policies = TenantPolicies()
     private val flows = Flows()
     private val sessions = Sessions()
+    private val devices = TrustedDevices()
     private val random = SecureRandom()
 
     val flowCleanup: TenantCleanup = FlowCleanup()
 
     val sessionCleanup: TenantCleanup = SessionCleanup()
+
+    val deviceCleanup: TenantCleanup = DeviceCleanup()
 
     /**
      * A session in [sessionToken] that is no longer good counts as none. A browser that already holds [browserSecret] keeps it, so its
@@ -497,6 +515,42 @@ class AuthenticationService(
             val target = AuditTarget.tenant(TenantContext.current().tenantId)
             audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_TENANT, target, ip, mapOf("sessions" to "$revoked")))
         }
+    }
+
+    /** The live rows of the device whose token hashes to [tokenHash], in this tenant. None means an unknown device. */
+    fun devices(tokenHash: ByteArray): List<TrustedDeviceView> =
+        transaction.execute { dsl ->
+            devices.liveOfToken(dsl, tokenHash, clock.instant()).map { TrustedDeviceView(it.id, it.userId, it.lastLoginAt, it.expiresAt) }
+        }
+
+    /** Joins the transaction of the caller, like [revokeUserSessions], and returns how many devices [userId] lost. */
+    fun revokeDevices(userId: UUID): Int = transaction.join { dsl -> devices.deleteOfUser(dsl, userId) }
+
+    /**
+     * Trusts the browser for [userId] inside the transaction that completes the login. A [presented] token is reused only while it is
+     * known to the tenant, so a browser cannot choose its own token. Beyond [maxDevices] the device that logged in longest ago goes.
+     */
+    internal fun trustDevice(
+        dsl: DSLContext,
+        userId: UUID,
+        presented: String?,
+        now: Instant,
+    ): DeviceTrust {
+        val offered = presented?.let(::DeviceToken)
+        val live = offered?.let { devices.liveOfToken(dsl, it.hash(), now) }.orEmpty()
+        val token = offered?.takeIf { live.isNotEmpty() } ?: DeviceToken.generate(random)
+        val hash = token.hash()
+        val own = live.find { it.userId == userId }
+        val grant =
+            if (own != null) {
+                devices.renew(dsl, own.apply { renew(now) })
+                DeviceGrant.RENEWED
+            } else {
+                devices.deleteOfTokenAndUser(dsl, hash, userId)
+                devices.add(dsl, TrustedDevice.trust(hash, userId, now))
+                DeviceGrant.NEW
+            }
+        return DeviceTrust(token, grant, devices.deleteBeyond(dsl, userId, maxDevices))
     }
 
     private fun open(
