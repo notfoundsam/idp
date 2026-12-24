@@ -8,7 +8,7 @@ The first step takes a login or a passkey. A login that matches nobody leads to 
 
 MFA is required by default, and a tenant can relax it only for the `USER` role. The policy has no switch for `TENANT_ADMIN`, and the admin API refuses a body that names one. Relaxing needs a login at most 10 minutes old and the feature `CUSTOM_POLICY` of the plan, and is audited. A relaxed policy saved under a former plan keeps applying after a downgrade until an admin resets it to the defaults, which every plan may do and which requires MFA again. A passkey with user verification is enough on its own. A second factor the user enrolled is asked for even under a relaxed policy.
 
-A user with no second factor enrolls one right after the password when MFA is required, so until then the password alone stands behind that enrollment. A user who already has a factor must pass it first, so a stolen password cannot add a new one. When a passkey is required, neither TOTP nor a recovery code replaces it.
+A user with no second factor enrolls one right after the password when MFA is required, so until then the password alone stands behind that enrollment. That login therefore never trusts its browser, see [sessions.md](sessions.md#trusted-devices). A user who already has a factor must pass it first, so a stolen password cannot add a new one. When a passkey is required, neither TOTP nor a recovery code replaces it.
 
 A flow can start from a session and then asks only for what is missing. A demand for a fresh login makes the session count for nothing. The role, the factors and the policy are read again at every step, so a tighter policy or a new factor reaches a login in progress. See [sessions.md](sessions.md) for what a completed flow opens.
 
@@ -22,7 +22,7 @@ Every session starts from a completed `AuthFlow`, and no other code opens one. T
 | Password and recovery code | Something known, a code saved once | Multi-factor, weaker in practice because a saved code can be copied |
 | Passkey with user verification | A device and a local check | Multi-factor, phishing-resistant |
 | Password alone | Something known | Single factor, only where a tenant relaxed MFA for the `USER` role |
-| Password, then enrolling a factor | Something known, then a new factor | Multi-factor from then on. Until then the password alone stands behind the enrollment |
+| Password, then enrolling a factor | Something known, then a new factor | Multi-factor from then on. Until then the password alone stands behind the enrollment, so that login trusts no device |
 | Invitation and a new password | Access to the mailbox, then a password of one's choice | Single factor. The flow goes on as after a password, so MFA follows unless a tenant relaxed it for the `USER` role |
 | Password reset | Access to the mailbox | Replaces the password and opens no session. Other factors still apply |
 | Operator passkey | A device and a local check, a discoverable passkey of `ops.<domain>` with user verification | Multi-factor, phishing-resistant. The only login of `ops`, see [sessions.md](sessions.md#the-session-of-ops) |
@@ -94,9 +94,13 @@ After any of these changes the user can end their other sessions at once, see [s
 
 ## Limits and lockout
 
-An attacker who only wants to lock a user out can keep the delay of an account running by guessing once in every window. The delay stops at 15 minutes, so the owner can still log in between guesses, and it applies to passwords and TOTP but not to passkeys or recovery codes. Only the limits by address and by tenant stand against this, see [ADR-003](../adr/003-password-hashing.md). No account is ever locked outright, because a lock would hand this attack a guaranteed result.
+An attacker who only wants to lock a user out can keep the delay of an account running by guessing once in every window. The delay stops at 15 minutes, so the owner can still log in between guesses, and it applies to passwords and TOTP but not to passkeys or recovery codes. No account is ever locked outright, because a lock would hand this attack a guaranteed result.
 
-An attacker who wants to shut a whole tenant out needs its bucket of 1,000 attempts a minute. That is a hundred addresses at the full rate, so the bucket is far above what a single address can spend, and each refused address spends nothing of it. [limits.md](limits.md) lists every limit.
+A device trusted for the user, see [ADR-015](../adr/015-trusted-devices-and-login-budgets.md), keeps a delay of its own for the password and for TOTP, in its row of `trusted_devices`. A login step from it counts there, and the counter of the credential is neither read nor claimed nor cleared, so the guesses of others at the account do not delay the owner's own browsers. The rule is the same: the attempt is claimed before the hash by a single `UPDATE` that loses to a parallel attempt, because parallel flows can share one stolen cookie, three failures are free, then one second doubling up to 15 minutes, and a success clears only that device's counter of that factor. A delayed device still computes the hash and gets the same `422` and `login.failed`, so neither the answer nor its time tells the delay apart. Every other browser, including a device trusted only for another user of the same browser, counts on the credential as before. `identity` keeps the check and the rule of the delay. `authentication` only stores the counter, behind the `AttemptCounter` port of `identity.application`.
+
+The current-password check of `ChangePassword` and the TOTP checks in the account still count on the credential, so an attacker at the cap can delay those for a signed-in user. Against guesses from untrusted browsers only the limits by address and by tenant stand, see [ADR-003](../adr/003-password-hashing.md).
+
+An attacker who wants to shut a whole tenant out can spend only the budget of unknown devices. For a small tenant two addresses do that, but it refuses only browsers no user logged in from before, with `new_device_limited`. The budget of known devices, 1,000 attempts a minute, is out of an attacker's reach without a trusted device, and each refused address spends nothing of either. A tenant that lets users log in with a password alone gives unknown devices the whole 1,000, because its users never become known, so there a hundred addresses are needed as before. [limits.md](limits.md) lists every limit.
 
 ## Context words
 

@@ -7,7 +7,6 @@ import idp.authentication.domain.FlowUser
 import idp.authentication.domain.SpRequirements
 import idp.authentication.domain.TenantPolicy
 import idp.db.jooq.tenant.tables.Flows.FLOWS
-import idp.db.jooq.tenant.tables.records.FlowsRecord
 import idp.sharedkernel.persistence.VersionConflictException
 import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.scheduling.TenantCleanup
@@ -32,6 +31,7 @@ internal class Flows {
             .set(FLOWS.USER_ID, flow.userId)
             .set(FLOWS.LOGIN_CIPHERTEXT, flow.login)
             .set(FLOWS.PROVED, flow.proved.names())
+            .set(FLOWS.ENROLLED, flow.enrollments.names())
             .set(FLOWS.REQUIRED_ASSURANCE, flow.requirements.assurance.name)
             .set(FLOWS.FRESH_LOGIN, flow.requirements.freshLogin)
             .set(FLOWS.RETURN_URL, flow.returnUrl)
@@ -56,7 +56,8 @@ internal class Flows {
                 row.id!!,
                 row.userId?.let(userOf),
                 row.loginCiphertext,
-                row.factors(),
+                row.proved!!.factors(),
+                row.enrolled!!.factors(),
                 policy,
                 SpRequirements(Assurance.valueOf(row.requiredAssurance!!), row.freshLogin!!),
                 row.returnUrl,
@@ -74,7 +75,12 @@ internal class Flows {
             dsl,
             flow.id,
             flow.version,
-            mapOf(FLOWS.USER_ID to flow.userId, FLOWS.LOGIN_CIPHERTEXT to flow.login, FLOWS.PROVED to flow.proved.names()),
+            mapOf(
+                FLOWS.USER_ID to flow.userId,
+                FLOWS.LOGIN_CIPHERTEXT to flow.login,
+                FLOWS.PROVED to flow.proved.names(),
+                FLOWS.ENROLLED to flow.enrollments.names(),
+            ),
         )
 
     /** By version, so of two parallel completions only one opens a session. */
@@ -133,7 +139,7 @@ internal class Flows {
 
     private fun Set<AuthFactor>.names(): Array<String> = map { it.name }.toTypedArray()
 
-    private fun FlowsRecord.factors(): Set<AuthFactor> = proved!!.map { AuthFactor.valueOf(it!!) }.toSet()
+    private fun Array<String?>.factors(): Set<AuthFactor> = map { AuthFactor.valueOf(it!!) }.toSet()
 }
 
 internal class FlowCleanup : TenantCleanup {

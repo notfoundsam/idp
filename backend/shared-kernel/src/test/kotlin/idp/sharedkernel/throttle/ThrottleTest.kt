@@ -30,6 +30,8 @@ import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestValkey
 import idp.sharedkernel.throttle.adapter.ValkeyRateLimiter
 import idp.sharedkernel.web.ClientIp
+import idp.sharedkernel.web.DeviceContext
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
@@ -37,6 +39,7 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
@@ -46,8 +49,11 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.jdbc.datasource.DelegatingDataSource
 import java.net.ServerSocket
+import java.security.MessageDigest
 import java.sql.Connection
 import java.time.Duration
+import java.util.Base64
+import java.util.HexFormat
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
@@ -69,6 +75,10 @@ private val OTHER_TENANT = TenantContext(UUID.randomUUID(), null)
 private val USER: UUID = UUID.randomUUID()
 private val MEMBER = Role("member")
 private val PRINCIPAL = Principal(Actor.User(USER), MEMBER)
+private val HOUR: Duration = Duration.ofHours(1)
+private val GATE_PERIOD: Duration = Duration.ofMillis(500)
+private const val SMALL_TENANT = 30L
+private const val LARGE_TENANT = 50_000L
 
 private class Action : Command<Unit> {
     override val transaction = TransactionScope.PLATFORM
@@ -102,19 +112,45 @@ private fun decorator(
     configs: List<ThrottleConfig> = emptyList(),
     default: ThrottleLimit = ThrottleLimit(10, MINUTE),
     secret: ByteArray = SECRET,
-) = ThrottleDecorator(configs, default, limiter, ThrottleKeys(secret))
+    sizes: TenantSizes = TenantSizes { TenantSize(SMALL_TENANT) },
+    refusals: BudgetRefusals = BudgetRefusals { _, _ -> },
+) = ThrottleDecorator(configs, default, limiter, ThrottleKeys(secret), sizes, refusals)
+
+/** A device known to the tenant when [known], one with a cookie the tenant does not know otherwise. Counts its lookups. */
+private class Device(
+    known: Boolean,
+    token: String = UUID.randomUUID().toString(),
+) {
+    var lookups = 0
+    val hash: ByteArray = MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
+    val context =
+        DeviceContext(token, hash) {
+            lookups++
+            if (known) setOf(USER) else emptySet()
+        }
+}
 
 private fun <T> request(
     principal: Principal? = null,
     tenant: TenantContext = TENANT,
     address: String = ADDRESS,
+    device: DeviceContext = DeviceContext.UNKNOWN,
     block: () -> T,
 ): T =
     ClientIp.with(ClientIp(address)) {
         TenantContext.with(tenant) {
-            if (principal == null) block() else SecurityContext.with(principal, block)
+            DeviceContext.with(device) {
+                if (principal == null) block() else SecurityContext.with(principal, block)
+            }
         }
     }
+
+private val PER_DEVICE = ThrottleRule(ThrottleLimit(10, MINUTE), ThrottleDimension.DEVICE_OR_IP)
+private val KNOWN_BUDGET =
+    ThrottleRule(ThrottleLimit(1_000, MINUTE), ThrottleDimension.TENANT, TenantBudget(ThrottleBudget.KNOWN, ThrottleSteps.CREDENTIAL))
+private val UNKNOWN_BUDGET =
+    ThrottleRule(ThrottleLimit(1_000, MINUTE), ThrottleDimension.TENANT, TenantBudget(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL))
+private val BUDGETED = config(Action::class to listOf(PER_DEVICE, KNOWN_BUDGET, UNKNOWN_BUDGET))
 
 private fun ThrottleDecorator.pass(message: Message<Unit> = Action()) = around(message) {}
 
@@ -222,6 +258,79 @@ class ThrottleTest :
                 key shouldNotBe keyWith(ByteArray(32) { 2 })
             }
 
+            test("DEVICE_OR_IP keys a known device by the HMAC of its token hash, never by the hash or the address") {
+                val limiter = SpyLimiter()
+                val device = Device(known = true)
+                val rules = config(Action::class to listOf(PER_DEVICE))
+
+                request(device = device.context) { decorator(limiter, listOf(rules)).pass() }
+
+                val key = limiter.calls.single().first
+                key shouldContain ":DEVICE:"
+                key shouldNotContain ADDRESS
+                key shouldNotContain HexFormat.of().formatHex(device.hash)
+                key shouldNotContain Base64.getUrlEncoder().withoutPadding().encodeToString(device.hash)
+            }
+
+            test("known devices behind one address count apart, and each keeps its key from any address") {
+                val limiter = SpyLimiter()
+                val first = Device(known = true)
+                val second = Device(known = true)
+                val decorator = decorator(limiter, listOf(config(Action::class to listOf(PER_DEVICE))))
+
+                request(device = first.context) { decorator.pass() }
+                request(device = second.context) { decorator.pass() }
+                request(address = OTHER_ADDRESS, device = first.context) { decorator.pass() }
+
+                val (one, two, again) = limiter.calls.map { it.first }
+                one shouldNotBe two
+                again shouldBe one
+            }
+
+            test("DEVICE_OR_IP keys an unknown device by the address, in the bucket the IP dimension uses, also when signed in") {
+                val limiter = SpyLimiter()
+                val stranger = Device(known = false)
+                val decorator =
+                    decorator(
+                        limiter,
+                        listOf(
+                            config(Action::class to listOf(PER_DEVICE)),
+                            config(
+                                Lookup::class to listOf(PER_DEVICE),
+                            ),
+                        ),
+                    )
+                val byIp =
+                    decorator(
+                        limiter,
+                        listOf(
+                            config(
+                                Action::class to listOf(ThrottleRule(ThrottleLimit(10, MINUTE), ThrottleDimension.IP)),
+                            ),
+                        ),
+                    )
+
+                request(device = stranger.context) { decorator.pass() }
+                request { decorator.pass() }
+                request(PRINCIPAL) { decorator.pass() }
+                request { byIp.pass() }
+
+                limiter.calls.map { it.first }.toSet() shouldHaveSize 1
+                limiter.calls.first().first shouldContain ":IP:"
+            }
+
+            test("a rule without a device or a budget never reads the device") {
+                val device = Device(known = true)
+                val rules = config(Action::class to listOf(ThrottleRule(ThrottleLimit(5, MINUTE), ThrottleDimension.IP)))
+
+                request(device = device.context) {
+                    decorator(SpyLimiter(), listOf(rules)).pass()
+                    decorator(SpyLimiter()).pass()
+                }
+
+                device.lookups shouldBe 0
+            }
+
             test("each message has its own bucket") {
                 val limiter = SpyLimiter()
                 val decorator = decorator(limiter)
@@ -288,8 +397,169 @@ class ThrottleTest :
                 line shouldContain "event=throttle.rejected"
                 line shouldContain Action::class.java.name
                 line shouldContain "dimension=IP"
+                line shouldContain "budget=none"
                 line shouldContain TENANT.tenantId.toString()
                 line shouldNotContain ADDRESS
+            }
+
+            test("a refusal by a budget reaches the listener with its budget and steps in the tenant's scope, and only one line") {
+                val logger = LoggerFactory.getLogger("idp.security") as Logger
+                val appender = ListAppender<ILoggingEvent>().also { it.start() }
+                val heard = mutableListOf<Triple<ThrottleBudget, ThrottleSteps, UUID>>()
+                val refusals = BudgetRefusals { budget, steps -> heard += Triple(budget, steps, TenantContext.current().tenantId) }
+                val refusing = SpyLimiter(RateDecision.Rejected(Duration.ofSeconds(5)))
+
+                fun refuse(
+                    rules: ThrottleConfig,
+                    device: Device,
+                ) = shouldThrow<TooManyRequestsException> {
+                    request(device = device.context) { decorator(refusing, listOf(rules), refusals = refusals).pass() }
+                }
+
+                logger.addAppender(appender)
+                try {
+                    refuse(config(Action::class to listOf(UNKNOWN_BUDGET)), Device(known = false))
+                    refuse(config(Action::class to listOf(KNOWN_BUDGET)), Device(known = true))
+                } finally {
+                    logger.detachAppender(appender)
+                }
+
+                heard.shouldContainExactly(
+                    Triple(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL, TENANT.tenantId),
+                    Triple(ThrottleBudget.KNOWN, ThrottleSteps.CREDENTIAL, TENANT.tenantId),
+                )
+                appender.list.map { it.formattedMessage }.let { lines ->
+                    lines shouldHaveSize 2
+                    lines[0] shouldContain "event=throttle.rejected"
+                    lines[0] shouldContain "budget=unknown"
+                    lines[1] shouldContain "budget=known"
+                }
+            }
+
+            test("a refusal by an address, a device or a rule without a budget reaches no listener") {
+                var heard = 0
+                val refusals = BudgetRefusals { _, _ -> heard++ }
+                val refusing = SpyLimiter(RateDecision.Rejected(Duration.ofSeconds(5)))
+
+                listOf(PER_DEVICE, ThrottleRule(ThrottleLimit(1, MINUTE), ThrottleDimension.TENANT)).forEach { rule ->
+                    listOf(Device(known = true), Device(known = false)).forEach { device ->
+                        shouldThrow<TooManyRequestsException> {
+                            request(device = device.context) {
+                                decorator(refusing, listOf(config(Action::class to listOf(rule))), refusals = refusals).pass()
+                            }
+                        }
+                    }
+                }
+
+                heard shouldBe 0
+            }
+
+            test("an admitted request reaches no listener") {
+                var heard = 0
+
+                request { decorator(SpyLimiter(), listOf(BUDGETED), refusals = { _, _ -> heard++ }).pass() }
+
+                heard shouldBe 0
+            }
+
+            test("a known device spends the known budget at today's numbers, and the users are not counted") {
+                val limiter = SpyLimiter()
+                var counted = 0
+                val device = Device(known = true)
+
+                request(device = device.context) {
+                    decorator(limiter, listOf(BUDGETED), sizes = { TenantSize((++counted).toLong()) }).pass()
+                }
+
+                limiter.calls.map { it.second }.shouldContainExactly(PER_DEVICE.limit, KNOWN_BUDGET.limit)
+                limiter.calls.last().first shouldContain ":TENANT:${Action::class.java.name}.known:"
+                counted shouldBe 0
+                device.lookups shouldBe 1
+            }
+
+            test("an unknown device spends the unknown budget, scaled by the tenant's users") {
+                val limiter = SpyLimiter()
+
+                request(device = Device(known = false).context) { decorator(limiter, listOf(BUDGETED)).pass() }
+                request { decorator(limiter, listOf(BUDGETED), sizes = { TenantSize(LARGE_TENANT) }).pass() }
+
+                limiter.calls.map { it.second }.shouldContainExactly(
+                    PER_DEVICE.limit,
+                    ThrottleLimit(20, MINUTE),
+                    PER_DEVICE.limit,
+                    ThrottleLimit(1_000, MINUTE),
+                )
+                limiter.calls
+                    .filter { ":TENANT:" in it.first }
+                    .map { it.first }
+                    .toSet()
+                    .single() shouldContain
+                    "${Action::class.java.name}.unknown:"
+            }
+
+            test("a small tenant that lets users log in with a password alone gives unknown devices today's numbers") {
+                val limiter = SpyLimiter()
+
+                request { decorator(limiter, listOf(BUDGETED), sizes = { TenantSize(SMALL_TENANT, singleFactor = true) }).pass() }
+
+                limiter.calls.map { it.second }.shouldContainExactly(PER_DEVICE.limit, ThrottleLimit(1_000, MINUTE))
+                limiter.calls.last().first shouldContain ":TENANT:${Action::class.java.name}.unknown:"
+            }
+
+            test("the known and the unknown budget of a tenant are distinct buckets") {
+                val limiter = SpyLimiter()
+                val decorator = decorator(limiter, listOf(BUDGETED))
+
+                request(device = Device(known = true).context) { decorator.pass() }
+                request(device = Device(known = false).context) { decorator.pass() }
+
+                val (known, unknown) = limiter.calls.filter { ":TENANT:" in it.first }.map { it.first }
+                known shouldNotBe unknown
+            }
+
+            test("a refusal by a budget names the budget, and any other refusal names none") {
+                val refusing = SpyLimiter(RateDecision.Rejected(Duration.ofSeconds(5)))
+
+                fun refusal(
+                    rules: ThrottleConfig,
+                    device: Device,
+                ) = shouldThrow<TooManyRequestsException> { request(device = device.context) { decorator(refusing, listOf(rules)).pass() } }
+
+                refusal(config(Action::class to listOf(UNKNOWN_BUDGET)), Device(known = false)).budget shouldBe ThrottleBudget.UNKNOWN
+                refusal(config(Action::class to listOf(KNOWN_BUDGET)), Device(known = true)).budget shouldBe ThrottleBudget.KNOWN
+                refusal(config(Action::class to listOf(PER_DEVICE)), Device(known = false)).budget.shouldBeNull()
+                refusal(config(Action::class to listOf(PER_DEVICE)), Device(known = true)).budget.shouldBeNull()
+            }
+
+            test("a budget belongs to the tenant") {
+                val budget = TenantBudget(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL)
+
+                shouldThrow<IllegalArgumentException> { ThrottleRule(ThrottleLimit(1, MINUTE), ThrottleDimension.DEVICE_OR_IP, budget) }
+                shouldThrow<IllegalArgumentException> { ThrottleRule(ThrottleLimit(1, MINUTE), budget = budget) }
+            }
+
+            test("the wire form of a budget and its steps is the lowercase name, and none without a budget") {
+                ThrottleBudget.entries.map { it.wire }.shouldContainExactly("known", "unknown")
+                ThrottleSteps.entries.map { it.wire }.shouldContainExactly("navigation", "credential", "mail")
+                ThrottleBudget.NONE shouldBe "none"
+            }
+
+            test("the unknown budget is the limit times users / 10,000, between 2 % and all of it, rounded up") {
+                fun scaled(
+                    capacity: Long,
+                    users: Long,
+                ) = UnknownBudget.scale(ThrottleLimit(capacity, HOUR), TenantSize(users))
+
+                scaled(6_000, SMALL_TENANT) shouldBe ThrottleLimit(120, HOUR)
+                scaled(1_000, SMALL_TENANT) shouldBe ThrottleLimit(20, HOUR)
+                scaled(500, SMALL_TENANT) shouldBe ThrottleLimit(10, HOUR)
+                scaled(1_000, 0) shouldBe ThrottleLimit(20, HOUR)
+                scaled(1_000, 201) shouldBe ThrottleLimit(21, HOUR)
+                scaled(1_000, 3_000) shouldBe ThrottleLimit(300, HOUR)
+                scaled(1_000, 10_000) shouldBe ThrottleLimit(1_000, HOUR)
+                scaled(1_000, LARGE_TENANT) shouldBe ThrottleLimit(1_000, HOUR)
+                UnknownBudget.scale(ThrottleLimit(1_000, HOUR), TenantSize(SMALL_TENANT, singleFactor = true)) shouldBe
+                    ThrottleLimit(1_000, HOUR)
             }
 
             test("two configs cannot limit one message") {
@@ -444,6 +714,57 @@ class ThrottleTest :
                         val elapsed = measureTime { limiter.decide(uniqueKey()) shouldBe RateDecision.Allowed }
 
                         elapsed.toJavaDuration() shouldBeGreaterThan CONNECT.dividedBy(2)
+                    }
+                }
+            }
+
+            test("a gate is claimed once across instances, and again after its period") {
+                limiter(TestValkey.shared.url).use { first ->
+                    limiter(TestValkey.shared.url).use { second ->
+                        val key = uniqueKey()
+
+                        first.claim(key, GATE_PERIOD) shouldBe GateClaim.CLAIMED
+                        second.claim(key, GATE_PERIOD) shouldBe GateClaim.TAKEN
+                        first.claim(key, GATE_PERIOD) shouldBe GateClaim.TAKEN
+                        first.claim(uniqueKey(), GATE_PERIOD) shouldBe GateClaim.CLAIMED
+
+                        eventually(5.seconds) { second.claim(key, GATE_PERIOD) shouldBe GateClaim.CLAIMED }
+                    }
+                }
+            }
+
+            test("an unreachable Valkey claims no gate, counts the failure, and its breaker spares the next gate and limit") {
+                val registry = SimpleMeterRegistry()
+                val port = ServerSocket(0).use { it.localPort }
+
+                limiter("redis://127.0.0.1:$port", registry).use { limiter ->
+                    limiter.claim(uniqueKey(), HOUR) shouldBe GateClaim.UNAVAILABLE
+                    limiter.claim(uniqueKey(), HOUR) shouldBe GateClaim.UNAVAILABLE
+                    limiter.decide(uniqueKey()) shouldBe RateDecision.Allowed
+                }
+
+                registry.counter(MESSAGE_FAILURES).count() shouldBe 1.0
+            }
+
+            test("a hung Valkey claims no gate within a short timeout, and gates return after it recovers") {
+                val registry = SimpleMeterRegistry()
+                val clock = MovableClock()
+
+                TestValkey.start().use { server ->
+                    limiter(server.url, registry, clock, timeout = CONNECT).use { limiter ->
+                        limiter.decide(uniqueKey()) shouldBe RateDecision.Allowed
+
+                        server.pause()
+                        measureTime { limiter.claim(uniqueKey(), HOUR) shouldBe GateClaim.UNAVAILABLE } shouldBeLessThan 3.seconds
+                        registry.counter(MESSAGE_FAILURES).count() shouldBe 1.0
+
+                        server.unpause()
+                        val key = uniqueKey()
+                        limiter.claim(key, HOUR) shouldBe GateClaim.UNAVAILABLE
+                        clock.offset = COOLDOWN.plusSeconds(1)
+
+                        limiter.claim(key, HOUR) shouldBe GateClaim.CLAIMED
+                        limiter.claim(key, HOUR) shouldBe GateClaim.TAKEN
                     }
                 }
             }

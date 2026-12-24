@@ -10,9 +10,30 @@ sealed interface RateDecision {
     ) : RateDecision
 }
 
+/** [budget] is the budget of the tenant that refused, null for any other limit. */
 class TooManyRequestsException(
     val retryAfter: Duration,
+    val budget: ThrottleBudget? = null,
 ) : RuntimeException("Too many requests")
+
+enum class GateClaim {
+    /** This call set the key. */
+    CLAIMED,
+
+    /** The key was set already, by this instance or another. */
+    TAKEN,
+
+    /** The store could not tell, so nobody claims. */
+    UNAVAILABLE,
+}
+
+/** A key that one caller of all instances sets, and that stays set for a period. */
+fun interface ThrottleGate {
+    fun claim(
+        key: String,
+        period: Duration,
+    ): GateClaim
+}
 
 interface RateLimiter {
     fun acquire(

@@ -56,18 +56,25 @@ internal class Totps {
                 TOTP_CREDENTIALS.VERSION.eq(credential.version),
             ).execute() == 1
 
-    /** Refusing a step that is not newer is what makes a code work once: a check before this update would lose to a parallel request. */
+    /**
+     * Refusing a step that is not newer is what makes a code work once: a check before this update would lose to a parallel request.
+     * [clearAttempts] is false when the attempt counted elsewhere, as on a trusted device.
+     */
     fun markUsed(
         dsl: DSLContext,
         credential: TotpCredential,
         step: Long,
+        clearAttempts: Boolean = true,
     ): Boolean =
         dsl
             .update(TOTP_CREDENTIALS)
             .set(TOTP_CREDENTIALS.LAST_USED_STEP, step)
-            .set(TOTP_CREDENTIALS.FAILED_ATTEMPTS, 0)
-            .setNull(TOTP_CREDENTIALS.NEXT_ATTEMPT_AT)
-            .where(
+            .apply {
+                if (clearAttempts) {
+                    set(TOTP_CREDENTIALS.FAILED_ATTEMPTS, 0)
+                    setNull(TOTP_CREDENTIALS.NEXT_ATTEMPT_AT)
+                }
+            }.where(
                 TOTP_CREDENTIALS.USER_ID.eq(credential.userId),
                 TOTP_CREDENTIALS.VERSION.eq(credential.version),
                 TOTP_CREDENTIALS.LAST_USED_STEP.isNull.or(TOTP_CREDENTIALS.LAST_USED_STEP.lt(step)),

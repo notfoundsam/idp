@@ -3,6 +3,7 @@ package idp.app.observability
 import idp.app.login.ACME
 import idp.app.login.Browser
 import idp.app.login.EMAIL
+import idp.app.login.GLOBEX
 import idp.app.login.LoginEnvironment
 import idp.app.login.PASSWORD
 import idp.app.login.WRONG_PASSWORD
@@ -10,6 +11,9 @@ import idp.app.login.codeBody
 import idp.app.login.loginBody
 import idp.app.login.passwordBody
 import idp.app.login.text
+import idp.app.login.totpCode
+import idp.authentication.application.DeviceCookie
+import idp.authentication.application.SessionCookie
 import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.federation.authnRequest
@@ -80,6 +84,32 @@ class NoPiiInLogsTest :
             console.text() shouldContain "LoginRejected"
             console.text() shouldContain "event=failure"
             shouldHoldNothingPersonal()
+        }
+
+        test("a login that trusts its browser and one that renews the trust leave no device token in the lines") {
+            val login = "device.owner@globex.test"
+            val owner = with(environment) { application.user(login, environment.globex) }
+            val browser = Browser(application, GLOBEX)
+            val enrolling = browser.identified(login)
+            browser.password(enrolling).status shouldBe 200
+            val secret = browser.post("/api/flows/$enrolling/enrollment/totp").json().text("secret")
+            browser.post("/api/flows/$enrolling/enrollment/totp/confirmation", codeBody(totpCode(secret))).status shouldBe 200
+            browser.complete(enrolling).status shouldBe 200
+            environment.forgetTotpStep(owner, environment.globex)
+
+            fun withTotp(shift: Long) {
+                browser.cookies.remove(SessionCookie.NAME)
+                val flow = browser.identified(login)
+                browser.password(flow).status shouldBe 200
+                browser.post("/api/flows/$flow/totp", codeBody(totpCode(secret, shift))).status shouldBe 200
+                browser.complete(flow).status shouldBe 200
+            }
+            withTotp(shift = 0)
+            val token = browser.cookies[DeviceCookie.NAME].shouldNotBeNull()
+            withTotp(shift = 1)
+
+            browser.cookies[DeviceCookie.NAME] shouldBe token
+            shouldHoldNothingPersonal(token, login)
         }
 
         test("a SAML login and a forged message leave no SAML message in the lines") {

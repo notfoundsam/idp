@@ -199,12 +199,13 @@ run "the_local_alerts_hold_in_aws_with_their_thresholds" {
     condition = {
       for key, alarm in aws_cloudwatch_metric_alarm.metrics : key => one(alarm.metric_query).expression
       } == {
-      "unexpected-failures"  = "SELECT SUM(\"idp.failures\") FROM SCHEMA(\"idp-test\", \"service.name\", source, tls) WHERE tls = 'false'"
-      "backend-tls-failures" = "SELECT SUM(\"idp.failures\") FROM SCHEMA(\"idp-test\", \"service.name\", source, tls) WHERE tls = 'true'"
-      "valkey-failures"      = "SELECT SUM(\"idp.throttle.failures\") FROM SCHEMA(\"idp-test\", \"service.name\")"
-      "failed-logins"        = "SELECT SUM(\"idp.login.failures\") FROM SCHEMA(\"idp-test\", \"service.name\")"
-      "outbox-lag"           = "SELECT MAX(\"idp.outbox.lag\") FROM SCHEMA(\"idp-test\", \"service.name\")"
-      "outbox-dead"          = "SELECT MAX(\"idp.outbox.dead\") FROM SCHEMA(\"idp-test\", \"service.name\")"
+      "unexpected-failures"    = "SELECT SUM(\"idp.failures\") FROM SCHEMA(\"idp-test\", \"service.name\", source, tls) WHERE tls = 'false'"
+      "backend-tls-failures"   = "SELECT SUM(\"idp.failures\") FROM SCHEMA(\"idp-test\", \"service.name\", source, tls) WHERE tls = 'true'"
+      "valkey-failures"        = "SELECT SUM(\"idp.throttle.failures\") FROM SCHEMA(\"idp-test\", \"service.name\")"
+      "failed-logins"          = "SELECT SUM(\"idp.login.failures\") FROM SCHEMA(\"idp-test\", \"service.name\")"
+      "login-budget-exhausted" = "SELECT SUM(\"idp.login.budget_exhausted\") FROM SCHEMA(\"idp-test\", \"service.name\")"
+      "outbox-lag"             = "SELECT MAX(\"idp.outbox.lag\") FROM SCHEMA(\"idp-test\", \"service.name\")"
+      "outbox-dead"            = "SELECT MAX(\"idp.outbox.dead\") FROM SCHEMA(\"idp-test\", \"service.name\")"
     }
     error_message = "An alert of dev-tools/lgtm/alerts.yaml is missing in AWS or reads another metric."
   }
@@ -214,12 +215,13 @@ run "the_local_alerts_hold_in_aws_with_their_thresholds" {
       for key, alarm in aws_cloudwatch_metric_alarm.metrics :
       key => "${alarm.comparison_operator} ${alarm.threshold} ${one(alarm.metric_query).period}x${alarm.evaluation_periods}/${alarm.datapoints_to_alarm} ${alarm.treat_missing_data}"
       } == {
-      "unexpected-failures"  = "GreaterThanThreshold 0 300x1/1 notBreaching"
-      "backend-tls-failures" = "GreaterThanThreshold 0 300x1/1 notBreaching"
-      "valkey-failures"      = "GreaterThanThreshold 0 300x1/1 notBreaching"
-      "failed-logins"        = "GreaterThanThreshold 100 60x5/5 notBreaching"
-      "outbox-lag"           = "GreaterThanThreshold 300 60x5/5 breaching"
-      "outbox-dead"          = "GreaterThanThreshold 0 300x1/1 notBreaching"
+      "unexpected-failures"    = "GreaterThanThreshold 0 300x1/1 notBreaching"
+      "backend-tls-failures"   = "GreaterThanThreshold 0 300x1/1 notBreaching"
+      "valkey-failures"        = "GreaterThanThreshold 0 300x1/1 notBreaching"
+      "failed-logins"          = "GreaterThanThreshold 100 60x5/5 notBreaching"
+      "login-budget-exhausted" = "GreaterThanThreshold 0 300x1/1 notBreaching"
+      "outbox-lag"             = "GreaterThanThreshold 300 60x5/5 breaching"
+      "outbox-dead"            = "GreaterThanThreshold 0 300x1/1 notBreaching"
     }
     error_message = "A threshold differs from docs/security/logging.md, or an outbox without a worker stays silent."
   }

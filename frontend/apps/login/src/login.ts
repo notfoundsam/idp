@@ -9,7 +9,7 @@ const KNOWN_STEPS: ReadonlySet<string> = new Set<Step>(['IDENTIFY', 'PASSWORD', 
 
 export type Phase = 'loading' | 'invitation' | 'step' | 'recovery-codes' | 'leaving' | 'expired' | 'failed'
 
-export type Problem = 'rejected' | 'throttled' | 'outdated' | 'unreachable' | 'broken-link' | 'unexpected'
+export type Problem = 'rejected' | 'throttled' | 'new-device-limited' | 'outdated' | 'unreachable' | 'broken-link' | 'unexpected'
 
 export interface Navigation {
   search: string

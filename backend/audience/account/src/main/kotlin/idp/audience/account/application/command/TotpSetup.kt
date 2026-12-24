@@ -2,6 +2,7 @@ package idp.audience.account.application.command
 
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.LoginFactor
+import idp.authentication.application.TrustedDeviceService
 import idp.identity.application.TotpEnrollment
 import idp.identity.application.TotpService
 import idp.sharedkernel.audit.AuditLog
@@ -54,11 +55,15 @@ class RemoveTotp :
 class RemoveTotpHandler(
     private val totp: TotpService,
     private val authentication: AuthenticationService,
+    private val devices: TrustedDeviceService,
 ) : MessageHandler<RemoveTotp, Unit> {
     override val messageType = RemoveTotp::class
 
+    /** A device trusted by this factor must not stay trusted without it. The current one proved a fresh login and keeps its trust. */
     override fun handle(message: RemoveTotp) {
         val user = currentUser()
-        totp.remove(user.id, user, clientIp(), authentication.factorRequirementFor(currentRole()))
+        val ip = clientIp()
+        totp.remove(user.id, user, ip, authentication.factorRequirementFor(currentRole()))
+        devices.revoke(user.id, user, ip, kept = currentSession())
     }
 }

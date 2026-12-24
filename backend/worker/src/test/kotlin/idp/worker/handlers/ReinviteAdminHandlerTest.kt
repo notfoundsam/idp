@@ -1,5 +1,6 @@
 package idp.worker.handlers
 
+import idp.audit.application.AuditService
 import idp.authentication.application.AuthenticationService
 import idp.identity.application.IdentityService
 import idp.operators.application.OpsHost
@@ -39,6 +40,7 @@ import kotlin.time.Duration.Companion.seconds
 private val ALL: (String, Instant) -> Boolean = { _, _ -> true }
 
 private const val ADMIN = "new.admin@acme.test"
+private const val JOURNAL_PAGE = 100
 private val OPS_HOST = OpsHost.of(BASE_DOMAIN)
 private val OPERATOR = Actor.Operator("alice")
 private val TOKEN = Regex("""#token=([\w-]+)""")
@@ -188,6 +190,7 @@ class ReinviteAdminHandlerTest :
                 MessageDigest.getInstance("SHA-256").digest(session.toByteArray()),
             )
             TenantContext.with(tenant) { authentication.resolveSession(session) }.shouldNotBeNull()
+            environment.trustDevice(tenant, admin)
 
             reinvite(tenant)
 
@@ -195,6 +198,9 @@ class ReinviteAdminHandlerTest :
             TenantContext.with(tenant) { identity.user(admin) }.shouldNotBeNull().status shouldBe UserStatus.INVITED
             TenantContext.with(tenant) { identity.acceptInvitation(invitation, Actor.Anonymous) }
             TenantContext.with(tenant) { authentication.resolveSession(session) }.shouldBeNull()
+            environment.devices(tenant) shouldBe 0
+            val journal = TenantContext.with(tenant) { context.getBean(AuditService::class.java).read(JOURNAL_PAGE) }
+            journal.single { it.action == "session.revoked_for_user" }.details.shouldNotBeNull()["devices"] shouldBe "1"
         }
 
         test("the journal of the tenant shows a system action and never the operator") {

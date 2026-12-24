@@ -44,5 +44,10 @@ export const en = {
   'link.signIn': 'Sign in',
   'problem.brokenLink': 'This link is incomplete. Open it again from the mail, or copy the whole address into the browser.',
   'problem.linkRefused': 'The link has expired or was already used.',
+  'problem.newDeviceLimited': {
+    one: 'Too many login attempts from new devices. Try again in {count} second, or use a device you have logged in from before.',
+    other: 'Too many login attempts from new devices. Try again in {count} seconds, or use a device you have logged in from before.',
+  },
+  'problem.newDeviceLimitedWithoutWait': 'Too many login attempts from new devices. Try again later, or use a device you have logged in from before.',
   'problem.passwordLinkRefused': 'The link has expired or was already used, or the password was refused. Check the password against the rules above, or ask for a new link.',
 } as const

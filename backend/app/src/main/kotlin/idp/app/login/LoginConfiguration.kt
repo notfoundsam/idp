@@ -24,6 +24,7 @@ import idp.audience.login.application.query.GetFlowHandler
 import idp.audience.login.web.FlowController
 import idp.audience.login.web.RecoveryController
 import idp.authentication.application.AuthenticationService
+import idp.authentication.application.TrustedDeviceService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.PasswordService
@@ -50,9 +51,10 @@ class LoginConfiguration {
     @Bean
     fun loginAttempts(
         authentication: AuthenticationService,
+        devices: TrustedDeviceService,
         audit: AuditLog,
         registry: MeterRegistry,
-    ) = LoginAttempts(authentication, audit, registry)
+    ) = LoginAttempts(authentication, devices, audit, registry)
 
     @Bean
     fun startFlowHandler(authentication: AuthenticationService) = StartFlowHandler(authentication)

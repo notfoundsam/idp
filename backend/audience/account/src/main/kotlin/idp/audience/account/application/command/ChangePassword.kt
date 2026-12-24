@@ -2,6 +2,7 @@ package idp.audience.account.application.command
 
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.LoginFactor
+import idp.authentication.application.TrustedDeviceService
 import idp.identity.application.PasswordService
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.bus.Command
@@ -29,12 +30,16 @@ class ChangePasswordHandler(
     private val transaction: TenantTransaction,
     private val passwords: PasswordService,
     private val authentication: AuthenticationService,
+    private val devices: TrustedDeviceService,
     private val tenants: TenantResolver,
     private val audit: AuditLog,
 ) : MessageHandler<ChangePassword, Unit> {
     override val messageType = ChangePassword::class
 
-    /** The hash comes first, with no connection held. The password and the other sessions then change together. */
+    /**
+     * The hash comes first, with no connection held. The password, the other sessions and the trust of the other devices then change
+     * together. Devices lose their trust even when the sessions stay.
+     */
     override fun handle(message: ChangePassword) {
         val user = currentUser()
         if (!passwords.verify(user.id, message.currentPassword)) {
@@ -46,7 +51,11 @@ class ChangePasswordHandler(
         val ip = clientIp()
         transaction.atomically {
             passwords.store(prepared, user, ip)
-            if (message.endOtherSessions) authentication.revokeUserSessions(user.id, user, ip, kept = currentSession())
+            if (message.endOtherSessions) {
+                authentication.revokeUserSessions(user.id, user, ip, kept = currentSession())
+            } else {
+                devices.revoke(user.id, user, ip, kept = currentSession())
+            }
         }
     }
 }

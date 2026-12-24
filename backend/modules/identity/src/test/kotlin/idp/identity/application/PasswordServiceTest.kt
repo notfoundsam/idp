@@ -39,7 +39,9 @@ import io.kotest.matchers.string.shouldStartWith
 import org.jooq.DSLContext
 import org.springframework.jdbc.core.JdbcTemplate
 import java.lang.management.ManagementFactory
+import java.sql.Timestamp
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
@@ -441,6 +443,128 @@ class PasswordServiceTest :
                     allocatedBytes { tenant.acting { verify(user, "k".repeat(129)) } shouldBe false } shouldBeLessThan ONE_HASH_BYTES
 
                     tenant.failedAttempts(user) shouldBe 0
+                }
+            }
+        }
+
+        context("verifying against a counter of the caller") {
+            test("the right password passes past a shared delay at its cap, and the shared counter stays as it was") {
+                Fixture().run {
+                    val tenant = tenant()
+                    val user = tenant.userWithPassword()
+                    val capped = clock.now.plus(Duration.ofMinutes(15))
+                    sql.update(
+                        "UPDATE ${tenant.table("password_credentials")} SET failed_attempts = 40, next_attempt_at = ? WHERE user_id = ?",
+                        Timestamp.from(capped),
+                        user,
+                    )
+                    val counter = MemoryCounter()
+
+                    tenant.acting { verify(user, PASSWORD, counter) } shouldBe true
+
+                    tenant.failedAttempts(user) shouldBe 40
+                    tenant.credential(user).shouldNotBeNull()["next_attempt_at"].shouldNotBeNull()
+                    counter.attempts.failed shouldBe 0
+                    counter.cleared shouldBe 1
+                }
+            }
+
+            test("a wrong password counts on the counter and not on the credential") {
+                Fixture().run {
+                    val tenant = tenant()
+                    val user = tenant.userWithPassword()
+                    val counter = MemoryCounter()
+
+                    repeat(4) { tenant.acting { verify(user, WRONG, counter) } shouldBe false }
+
+                    counter.attempts.failed shouldBe 4
+                    counter.attempts.nextAttemptAt shouldBe clock.now.plusSeconds(1)
+                    counter.cleared shouldBe 0
+                    tenant.failedAttempts(user) shouldBe 0
+                }
+            }
+
+            test("during the delay of the counter even the right password fails, and it passes after") {
+                Fixture().run {
+                    val tenant = tenant()
+                    val user = tenant.userWithPassword()
+                    val counter = MemoryCounter()
+                    repeat(4) { tenant.acting { verify(user, WRONG, counter) } }
+
+                    tenant.acting { verify(user, PASSWORD, counter) } shouldBe false
+                    counter.attempts.failed shouldBe 4
+
+                    clock.now = clock.now.plusSeconds(2)
+                    tenant.acting { verify(user, PASSWORD, counter) } shouldBe true
+                    counter.attempts.failed shouldBe 0
+                }
+            }
+
+            test("a delayed counter costs a full hash, as much as a wrong password does") {
+                Fixture(hasher = PasswordHasher()).run {
+                    val tenant = tenant()
+                    val user = tenant.userWithPassword()
+                    val counter = MemoryCounter().apply { attempts = Attempts(5, clock.now.plusSeconds(60)) }
+
+                    val delayed = allocatedBytes { tenant.acting { verify(user, PASSWORD, counter) } shouldBe false }
+                    val wrong = allocatedBytes { tenant.acting { verify(user, WRONG) } shouldBe false }
+
+                    delayed shouldBeGreaterThan ONE_HASH_BYTES
+                    wrong shouldBeGreaterThan ONE_HASH_BYTES
+                }
+            }
+
+            test("a counter that is gone fails at the cost of a real check") {
+                Fixture(hasher = PasswordHasher()).run {
+                    val tenant = tenant()
+                    val user = tenant.userWithPassword()
+                    val counter = MemoryCounter().apply { gone = true }
+
+                    allocatedBytes { tenant.acting { verify(user, PASSWORD, counter) } shouldBe false } shouldBeGreaterThan ONE_HASH_BYTES
+                    tenant.failedAttempts(user) shouldBe 0
+                }
+            }
+
+            test("a claim lost to a parallel attempt fails like a wrong password, at the cost of a full hash") {
+                Fixture(hasher = PasswordHasher()).run {
+                    val tenant = tenant()
+                    val user = tenant.userWithPassword()
+                    val counter =
+                        object : AttemptCounter by MemoryCounter() {
+                            override fun claim(
+                                seen: Attempts,
+                                nextAttemptAt: Instant?,
+                            ) = false
+                        }
+
+                    allocatedBytes { tenant.acting { verify(user, PASSWORD, counter) } shouldBe false } shouldBeGreaterThan ONE_HASH_BYTES
+                }
+            }
+
+            test("a recomputed hash leaves the shared counter alone") {
+                Fixture(hasher = PasswordHasher(HashCost(memoryKib = 8, iterations = 1, parallelism = 1))).run {
+                    val tenant = tenant()
+                    val user = tenant.userWithPassword()
+                    tenant.wrongAttempts(user, 2)
+                    val stronger =
+                        PasswordService(
+                            transaction,
+                            identity,
+                            audit,
+                            PasswordHasher(HashCost(memoryKib = 16, iterations = 2, parallelism = 1)),
+                            RELAXED_LIMIT,
+                            policy,
+                            clock,
+                        )
+                    val before = tenant.hash(user)
+                    val counter = MemoryCounter().apply { attempts = Attempts(1, null) }
+
+                    TenantContext.with(tenant) { stronger.verify(user, PASSWORD, counter) } shouldBe true
+
+                    tenant.hash(user) shouldNotBe before
+                    tenant.failedAttempts(user) shouldBe 2
+                    counter.cleared shouldBe 1
+                    counter.attempts.failed shouldBe 0
                 }
             }
         }

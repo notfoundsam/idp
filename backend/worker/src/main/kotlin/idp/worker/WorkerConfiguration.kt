@@ -3,6 +3,7 @@ package idp.worker
 import idp.audit.application.AuditService
 import idp.audit.application.OperatorAuditService
 import idp.authentication.application.AuthenticationService
+import idp.authentication.application.TrustedDeviceService
 import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
@@ -36,6 +37,7 @@ import idp.worker.handlers.EmailChangeMailHandler
 import idp.worker.handlers.EmailChangedMailHandler
 import idp.worker.handlers.ErasureJournalHandler
 import idp.worker.handlers.InvitationMailHandler
+import idp.worker.handlers.LoginPressureMailHandler
 import idp.worker.handlers.OperatorAlertMailHandler
 import idp.worker.handlers.OperatorChangeDueHandler
 import idp.worker.handlers.OperatorEnrolmentMailHandler
@@ -118,7 +120,7 @@ class WorkerConfiguration(
     fun auditLog(
         transaction: TenantTransaction,
         keys: KeyHierarchy,
-    ): AuditLog = AuditService(transaction, keys)
+    ) = AuditService(transaction, keys)
 
     @Bean
     fun tenancyService(
@@ -163,13 +165,31 @@ class WorkerConfiguration(
         keys: KeyHierarchy,
         audit: AuditLog,
         identity: IdentityService,
-    ) = AuthenticationService(transaction, keys, audit, identity, TotpService(transaction, keys, audit), PasskeyService(transaction, audit))
+        devices: TrustedDeviceService,
+    ) = AuthenticationService(
+        transaction,
+        keys,
+        audit,
+        identity,
+        TotpService(transaction, keys, audit),
+        PasskeyService(transaction, audit),
+        devices,
+    )
+
+    @Bean
+    fun trustedDeviceService(
+        transaction: TenantTransaction,
+        audit: AuditLog,
+    ) = TrustedDeviceService(transaction, audit)
 
     @Bean
     fun flowCleanup(authentication: AuthenticationService): TenantCleanup = authentication.flowCleanup
 
     @Bean
     fun sessionCleanup(authentication: AuthenticationService): TenantCleanup = authentication.sessionCleanup
+
+    @Bean
+    fun deviceCleanup(devices: TrustedDeviceService): TenantCleanup = devices.cleanup
 
     @Bean
     fun tenantSuspendedHandler(authentication: AuthenticationService) = TenantSuspendedHandler(authentication)
@@ -208,6 +228,14 @@ class WorkerConfiguration(
         tenancy: TenancyService,
         mail: MailDispatcher,
     ) = EmailChangedMailHandler(identity, tenancy, mail)
+
+    @Bean
+    fun loginPressureMailHandler(
+        identity: IdentityService,
+        audit: AuditService,
+        tenancy: TenancyService,
+        mail: MailDispatcher,
+    ) = LoginPressureMailHandler(identity, audit, tenancy, mail)
 
     /**
      * Only [OperatorsService.issueEnrolment], which records nothing, [OperatorsService.holdsApproval] and [OperatorsService.operators],

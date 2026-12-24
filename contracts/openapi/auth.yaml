@@ -36,7 +36,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -86,7 +86,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/password:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -117,7 +117,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/invitation:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -151,7 +151,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/totp:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -182,7 +182,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/recovery-code:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -213,7 +213,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/passkey/options:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -236,7 +236,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/passkey:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -267,7 +267,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/enrollment/totp:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -292,7 +292,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/enrollment/totp/confirmation:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -323,7 +323,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/enrollment/passkey/options:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -348,7 +348,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/enrollment/passkey:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -379,7 +379,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/flows/{id}/complete:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -388,6 +388,7 @@ paths:
       summary: Finish the flow, which consumes it
       description: >-
         Sets `__Host-session` and `__Host-csrf` when the flow proved something new. Otherwise the browser keeps the cookies it has.
+        Also sets `__Host-device`, or renews it, when the login proved MFA or a passkey.
       responses:
         "200":
           description: Where the browser goes next
@@ -429,7 +430,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/password-reset/confirmation:
     post:
       operationId: confirmPasswordReset
@@ -457,7 +458,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/email-change:
     post:
       operationId: requestEmailChange
@@ -492,7 +493,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/email-change/confirmation:
     post:
       operationId: confirmEmailChange
@@ -518,7 +519,7 @@ paths:
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/TooManyLoginRequests"
 components:
   parameters:
     Id:
@@ -566,6 +567,19 @@ components:
           description: Seconds to wait
           schema:
             type: integer
+    TooManyLoginRequests:
+      description: >-
+        Over a limit of a login step. A body comes only when the tenant's budget for devices it does not know ran out: a device
+        that logged in before still gets in. Any other limit answers without one
+      headers:
+        Retry-After:
+          description: Seconds to wait
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/NewDeviceLimited"
   schemas:
     StartFlowRequest:
       type: object
@@ -629,6 +643,14 @@ components:
       properties:
         token:
           type: string
+    NewDeviceLimited:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [new_device_limited]
     ReauthenticationRequired:
       type: object
       additionalProperties: false

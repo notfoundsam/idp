@@ -97,6 +97,28 @@ groups:
               expression: A
               conditions: [{ evaluator: { type: gt, params: [100] } }]
 
+      - uid: idp-login-budget-exhausted
+        title: A login budget of a tenant ran out
+        condition: C
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: A tenant refuses logins of new or known devices. The line event=login.pressure of app names the tenant, whose journal and admins hear of it.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: 'sum(increase(idp_login_budget_exhausted_total[5m]))' }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+
       - uid: idp-throttle-refusals
         title: Many throttle refusals
         condition: C

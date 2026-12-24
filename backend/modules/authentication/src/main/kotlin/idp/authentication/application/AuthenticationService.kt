@@ -8,6 +8,7 @@ import idp.authentication.adapters.persistence.TenantPolicies
 import idp.authentication.domain.Assurance
 import idp.authentication.domain.AuthFactor
 import idp.authentication.domain.AuthFlow
+import idp.authentication.domain.DeviceToken
 import idp.authentication.domain.FlowExpired
 import idp.authentication.domain.FlowStep
 import idp.authentication.domain.FlowUser
@@ -53,6 +54,7 @@ private const val SESSION = "session"
 private const val SESSIONS_REVOKED_FOR_USER = "session.revoked_for_user"
 private const val SESSIONS_REVOKED_FOR_TENANT = "session.revoked_for_tenant"
 private const val POLICY_CHANGED = "policy.changed"
+private const val SESSIONS = "sessions"
 
 internal const val LOGIN_FIELD = "flows.login_ciphertext"
 internal const val IP_FIELD = "sso_sessions.ip_ciphertext"
@@ -108,12 +110,16 @@ data class PolicyChange(
     val sessionAbsoluteTimeout: Duration,
 )
 
-/** [session] is null when the browser keeps the session it has: nothing new was proved, so there is nothing to rotate. */
+/**
+ * [session] is null when the browser keeps the session it has: nothing new was proved, so there is nothing to rotate. [device] is null
+ * when the login gave its browser no trust.
+ */
 class CompletedFlow(
     val userId: UUID,
     val factors: Set<LoginFactor>,
     val returnUrl: String?,
     val session: IssuedSession?,
+    val device: IssuedDevice? = null,
 )
 
 /** Rotation issues a new token after every authentication, and a session never outlives its first login by continuing in a flow. */
@@ -124,6 +130,7 @@ class AuthenticationService(
     private val identity: IdentityService,
     private val totp: TotpService,
     private val passkeys: PasskeyService,
+    private val devices: TrustedDeviceService,
     private val clock: Clock = Clock.systemUTC(),
     private val flowTtl: Duration = Duration.ofMinutes(15),
     private val lastSeenInterval: Duration = Duration.ofMinutes(1),
@@ -292,11 +299,15 @@ class AuthenticationService(
     /**
      * Consumes the flow. A flow that took over a session fails once that session is gone, otherwise a revoked session would hand its
      * factors on. It also keeps the first authentication of the session, or repeating flows would escape the absolute timeout.
+     *
+     * Only a login that proved MFA or a passkey enrolled before it trusts the browser holding [deviceToken]: a sprayed password alone
+     * must not make a device known. A [deviceToken] of another shape than the IdP issues counts as none.
      */
     fun completeFlow(
         access: FlowAccess,
         ip: String?,
         userAgent: String?,
+        deviceToken: String? = null,
     ): CompletedFlow =
         transaction.execute { dsl ->
             val now = clock.instant()
@@ -313,7 +324,11 @@ class AuthenticationService(
             }
             previous?.let { sessions.save(dsl, it.apply { revoke(now) }) }
             val authenticatedAt = previous?.authenticatedAt?.takeIf { flow.continuesSession } ?: now
-            CompletedFlow(userId, factors, flow.returnUrl, open(dsl, userId, flow.proved, authenticatedAt, ip, userAgent, now))
+            val presented = deviceToken?.let(DeviceToken::parse)
+            val trust = if (flow.trustsDevice()) devices.trust(dsl, userId, presented, now) else null
+            val deviceHash = trust?.tokenHash ?: presented?.hash()
+            val session = open(dsl, userId, flow.proved, authenticatedAt, ip, userAgent, now, deviceHash)
+            CompletedFlow(userId, factors, flow.returnUrl, session, trust)
         }
 
     /** The role and the status are read on every request, so a change reaches a live session on its next request. */
@@ -349,7 +364,10 @@ class AuthenticationService(
             }
         }
 
-    /** Ends one live session of [userId]. A session of someone else reads as missing, the same as one that is gone. */
+    /**
+     * Ends one live session of [userId], and the trust [userId] gave the browser of that session: a session the user does not
+     * recognise must not leave its browser known. A session of someone else reads as missing, the same as one that is gone.
+     */
     fun revokeSession(
         userId: UUID,
         sessionId: UUID,
@@ -357,8 +375,10 @@ class AuthenticationService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            if (!end(dsl, userId, sessionId)) throw SessionNotFound(sessionId)
-            audit.recordChange(AuditRecord(actor, SESSION_REVOKED, AuditTarget.user(userId), ip, mapOf(SESSION to "$sessionId")))
+            val session = end(dsl, userId, sessionId) ?: throw SessionNotFound(sessionId)
+            val untrusted = devices.untrust(dsl, userId, session.deviceHash)
+            val details = mapOf(SESSION to "$sessionId", DEVICES to "$untrusted")
+            audit.recordChange(AuditRecord(actor, SESSION_REVOKED, AuditTarget.user(userId), ip, details))
         }
     }
 
@@ -369,7 +389,7 @@ class AuthenticationService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            if (end(dsl, userId, sessionId)) {
+            if (end(dsl, userId, sessionId) != null) {
                 val user = Actor.User(userId)
                 audit.recordChange(AuditRecord(user, SESSION_LOGGED_OUT, AuditTarget.user(userId), ip, mapOf(SESSION to "$sessionId")))
             }
@@ -380,11 +400,11 @@ class AuthenticationService(
         dsl: DSLContext,
         userId: UUID,
         sessionId: UUID,
-    ): Boolean {
+    ): SsoSession? {
         val now = clock.instant()
-        val session = sessions.find(dsl, sessionId)?.takeIf { it.userId == userId && it.isLive(policies.load(dsl), now) } ?: return false
+        val session = sessions.find(dsl, sessionId)?.takeIf { it.userId == userId && it.isLive(policies.load(dsl), now) } ?: return null
         sessions.save(dsl, session.apply { revoke(now) })
-        return true
+        return session
     }
 
     /** Null for a session that is gone, timed out or revoked, or whose user may no longer log in. */
@@ -472,7 +492,7 @@ class AuthenticationService(
     /**
      * Joins the transaction of the caller, because a block or a reset that rolled back must leave the sessions alone. The logins in
      * progress end too: a password proved before a reset must not open a session after it. [kept] survives, so a user who ends their
-     * other sessions stays logged in.
+     * other sessions stays logged in, and so does the trust of its browser. Every other device of the user loses its trust.
      */
     fun revokeUserSessions(
         userId: UUID,
@@ -482,8 +502,10 @@ class AuthenticationService(
     ) {
         transaction.join { dsl ->
             flows.deleteOfUser(dsl, userId)
+            val untrusted = devices.untrustOfUser(dsl, userId, kept)
             val revoked = sessions.revokeOfUser(dsl, userId, clock.instant(), kept)
-            audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_USER, AuditTarget.user(userId), ip, mapOf("sessions" to "$revoked")))
+            val details = mapOf(SESSIONS to "$revoked", DEVICES to "$untrusted")
+            audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_USER, AuditTarget.user(userId), ip, details))
         }
     }
 
@@ -494,8 +516,10 @@ class AuthenticationService(
     ) {
         transaction.join { dsl ->
             val revoked = sessions.revokeAll(dsl, clock.instant())
+            val untrusted = devices.untrustAll(dsl)
             val target = AuditTarget.tenant(TenantContext.current().tenantId)
-            audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_TENANT, target, ip, mapOf("sessions" to "$revoked")))
+            val details = mapOf(SESSIONS to "$revoked", DEVICES to "$untrusted")
+            audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_TENANT, target, ip, details))
         }
     }
 
@@ -507,6 +531,7 @@ class AuthenticationService(
         ip: String?,
         userAgent: String?,
         now: Instant,
+        deviceHash: ByteArray?,
     ): IssuedSession {
         val id = UUID.randomUUID()
         val token = SessionToken.generate(random)
@@ -521,6 +546,7 @@ class AuthenticationService(
                 userAgent?.let { cipher.encrypt(it.toByteArray(), FieldContext(USER_AGENT_FIELD, id)) },
                 authenticatedAt,
                 now,
+                deviceHash = deviceHash,
             )
         sessions.add(dsl, session)
         val evicted = sessions.revokeBeyond(dsl, userId, maxSessions, now)

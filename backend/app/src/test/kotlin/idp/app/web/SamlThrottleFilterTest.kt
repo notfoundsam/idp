@@ -11,6 +11,7 @@ import idp.sharedkernel.throttle.ThrottleKeys
 import idp.sharedkernel.throttle.ThrottleLimit
 import idp.sharedkernel.throttle.ThrottleRule
 import idp.sharedkernel.web.ClientIp
+import idp.sharedkernel.web.DeviceContext
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -75,20 +76,30 @@ private class Throttled(
                 ThrottleRule(ThrottleLimit(TENANT_LIMIT, MINUTE), ThrottleDimension.TENANT),
             ),
             listOf(ThrottleRule(ThrottleLimit(METADATA_LIMIT, MINUTE), ThrottleDimension.IP)),
+            listOf(
+                ThrottleRule(ThrottleLimit(IP_LIMIT, MINUTE), ThrottleDimension.DEVICE_OR_IP),
+                ThrottleRule(ThrottleLimit(TENANT_LIMIT * 10, MINUTE), ThrottleDimension.TENANT),
+            ),
         )
 
     fun request(
         path: String = "/saml/sso",
         ip: String = "198.51.100.7",
         tenant: UUID = ACME,
+        device: DeviceContext = DeviceContext.UNKNOWN,
     ): Result {
         val request = MockHttpServletRequest("GET", path)
         val response = MockHttpServletResponse()
         val chain = MockFilterChain()
-        TenantContext.with(TenantContext(tenant, "kek")) { ClientIp.with(ClientIp(ip)) { filter.doFilter(request, response, chain) } }
+        TenantContext.with(TenantContext(tenant, "kek")) {
+            ClientIp.with(ClientIp(ip)) { DeviceContext.with(device) { filter.doFilter(request, response, chain) } }
+        }
         return Result(response, chain.request != null)
     }
 }
+
+/** A device the tenant knows, behind any address. */
+private fun known() = DeviceContext(UUID.randomUUID().toString(), UUID.randomUUID().toString().toByteArray()) { setOf(UUID.randomUUID()) }
 
 private val ACME: UUID = UUID.randomUUID()
 private val GLOBEX: UUID = UUID.randomUUID()
@@ -143,6 +154,48 @@ class SamlThrottleFilterTest :
             metadata.toInt() shouldBeGreaterThan sso.toInt()
             METADATA_RULES.map { it.dimension }.filter { it == ThrottleDimension.TENANT }.shouldBeEmpty()
             SSO_RULES.first().dimension shouldBe ThrottleDimension.IP
+        }
+
+        test("known devices behind one address are not limited by it on /saml/sso/{id} and /saml/resume/{id}") {
+            val throttled = Throttled()
+            val devices = List(3) { known() }
+
+            devices.forEach { device ->
+                repeat(IP_LIMIT.toInt()) {
+                    throttled.request("/saml/sso/${UUID.randomUUID()}", device = device).passed shouldBe true
+                }
+            }
+
+            throttled.request("/saml/resume/${UUID.randomUUID()}", device = devices.first()).response.status shouldBe 429
+            throttled.limiter.keys.keys
+                .filter { ":DEVICE:saml.sso:" in it }
+                .size shouldBe devices.size
+        }
+
+        test("an unknown device behind that address is limited by it on the same-site legs") {
+            val throttled = Throttled()
+            repeat(IP_LIMIT.toInt()) { throttled.request("/saml/sso/${UUID.randomUUID()}", device = known()).passed shouldBe true }
+
+            repeat(IP_LIMIT.toInt()) { throttled.request("/saml/sso/${UUID.randomUUID()}").passed shouldBe true }
+
+            throttled.request("/saml/resume/${UUID.randomUUID()}").response.status shouldBe 429
+        }
+
+        test("the cross-site entry stays per address, also for a known device") {
+            val throttled = Throttled()
+            val device = known()
+
+            repeat(IP_LIMIT.toInt()) { throttled.request(device = device).passed shouldBe true }
+
+            throttled.request(device = device).response.status shouldBe 429
+            throttled.request("/saml/sso/${UUID.randomUUID()}", device = device).passed shouldBe true
+        }
+
+        test("production keeps the entry and the tenant rule as they were and counts known devices by device on the legs") {
+            SSO_RULES.map { it.dimension } shouldBe listOf(ThrottleDimension.IP, ThrottleDimension.TENANT)
+            SAME_SITE_RULES.map { it.dimension } shouldBe listOf(ThrottleDimension.DEVICE_OR_IP, ThrottleDimension.TENANT)
+            SAME_SITE_RULES.map { it.limit } shouldBe SSO_RULES.map { it.limit }
+            (SSO_RULES + SAME_SITE_RULES).forEach { it.budget shouldBe null }
         }
 
         test("keys never hold the address") {

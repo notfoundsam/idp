@@ -1,0 +1,9 @@
+At {{time}}, a limit on sign-ins to {{tenant}} ran out. {{limits}}
+
+In the hour before it, {{attempts}} sign-in attempts failed, and they named {{accounts}} accounts. These counts cover only the attempts that got past the limits: those the limits refused are not in them.
+
+The journal of the console has the details: {{link}}
+
+To keep guessed passwords from signing in, we recommend requiring a passkey: in the policy of the console, choose "Everyone signs in with a passkey".
+
+Every active admin of {{tenant}} gets this mail.

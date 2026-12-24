@@ -1,8 +1,15 @@
 package idp.app.throttle
 
+import idp.authentication.application.AuthenticationService
+import idp.authentication.application.LoginPressureService
+import idp.identity.application.FactorRequirement
+import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.decorators.ThrottleDecorator
+import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.throttle.RateLimiter
 import idp.sharedkernel.throttle.ScaledRateLimiter
+import idp.sharedkernel.throttle.TenantSize
+import idp.sharedkernel.throttle.TenantSizes
 import idp.sharedkernel.throttle.ThrottleConfig
 import idp.sharedkernel.throttle.ThrottleKeys
 import idp.sharedkernel.throttle.ThrottleLimit
@@ -13,6 +20,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.Primary
 import org.springframework.core.env.Environment
 import org.springframework.core.env.Profiles
 import java.time.Duration
@@ -21,6 +29,7 @@ private const val PROD = "prod"
 private const val STAGING = "staging"
 private const val MIN_PROD_KEY_LENGTH = 32
 private val UNTRUSTED_CLIENT_IP_HEADERS = listOf("X-Forwarded-For", "Forwarded")
+private val TENANT_SIZES_TTL: Duration = Duration.ofMinutes(10)
 
 /** `staging` is `prod` except that a load test may switch the limits off. */
 @Configuration(proxyBeanMethods = false)
@@ -59,24 +68,48 @@ class ThrottleGuard(
 @ConditionalOnProperty("idp.throttle.enabled", havingValue = "true")
 class ThrottleConfiguration {
     @Bean
-    fun rateLimiter(
+    fun valkeyRateLimiter(
         @Value("\${idp.throttle.valkey.url}") url: String,
         @Value("\${idp.throttle.valkey.timeout}") timeout: Duration,
         @Value("\${idp.throttle.valkey.connect-timeout}") connectTimeout: Duration,
         @Value("\${idp.throttle.valkey.cooldown}") cooldown: Duration,
         @Value("\${idp.throttle.valkey.password}") password: String,
         @Value("\${idp.throttle.valkey.tls-ca}") tlsCa: String,
-        @Value("\${idp.throttle.multiplier}") multiplier: Long,
         registry: MeterRegistry,
-    ): RateLimiter {
-        val limiter = ValkeyRateLimiter(url, timeout, connectTimeout, cooldown, registry, password = password, tlsCa = tlsCa)
-        return if (multiplier == 1L) limiter else ScaledRateLimiter(limiter, multiplier)
-    }
+    ) = ValkeyRateLimiter(url, timeout, connectTimeout, cooldown, registry, password = password, tlsCa = tlsCa)
+
+    /** The multiplier raises limits and leaves the gates of [valkeyRateLimiter] alone, which closes it. */
+    @Bean(destroyMethod = "")
+    @Primary
+    fun rateLimiter(
+        valkey: ValkeyRateLimiter,
+        @Value("\${idp.throttle.multiplier}") multiplier: Long,
+    ): RateLimiter = if (multiplier == 1L) valkey else ScaledRateLimiter(valkey, multiplier)
 
     @Bean
     fun throttleKeys(
         @Value("\${idp.throttle.ip-hmac-key}") secret: String,
     ) = ThrottleKeys(secret.toByteArray())
+
+    @Bean
+    fun tenantSizes(
+        identity: IdentityService,
+        authentication: AuthenticationService,
+    ): TenantSizes =
+        CachedTenantSizes(
+            {
+                val singleFactor = authentication.factorRequirementFor(UserRole.USER) == FactorRequirement.NONE
+                TenantSize(identity.invitedOrActiveCount(), singleFactor)
+            },
+            TENANT_SIZES_TTL,
+        )
+
+    @Bean
+    fun loginPressure(
+        valkey: ValkeyRateLimiter,
+        registry: MeterRegistry,
+        reports: LoginPressureService,
+    ) = LoginPressure(valkey, registry, reports::report)
 
     @Bean
     fun throttleDecorator(
@@ -85,5 +118,7 @@ class ThrottleConfiguration {
         @Value("\${idp.throttle.default.period}") period: Duration,
         limiter: RateLimiter,
         keys: ThrottleKeys,
-    ) = ThrottleDecorator(configs.orderedStream().toList(), ThrottleLimit(capacity, period), limiter, keys)
+        sizes: TenantSizes,
+        pressure: LoginPressure,
+    ) = ThrottleDecorator(configs.orderedStream().toList(), ThrottleLimit(capacity, period), limiter, keys, sizes, pressure)
 }

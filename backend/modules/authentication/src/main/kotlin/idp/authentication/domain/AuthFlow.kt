@@ -44,13 +44,14 @@ internal class SpRequirements(
  * here. A login that matched nobody walks the same steps as any other, with [user] left null, and never gets past the password.
  *
  * [sessionId] is the session of the browser when the flow began. A flow that took over its factors depends on it, a fresh login only
- * replaces it.
+ * replaces it. [enrollments] are the factors of [proved] that were enrolled in this flow.
  */
 internal class AuthFlow(
     val id: UUID,
     user: FlowUser?,
     login: ByteArray?,
     proved: Set<AuthFactor>,
+    enrollments: Set<AuthFactor>,
     val policy: TenantPolicy,
     val requirements: SpRequirements,
     val returnUrl: String?,
@@ -63,6 +64,8 @@ internal class AuthFlow(
     var login = login
         private set
     var proved = proved
+        private set
+    var enrollments = enrollments
         private set
 
     val userId: UUID? get() = user?.id
@@ -148,6 +151,7 @@ internal class AuthFlow(
     ) {
         if (!enrolls(factor, now)) throw StepNotAllowed()
         proved += factor
+        enrollments += factor
         user = user?.run { FlowUser(id, role, enrolled + factor) }
     }
 
@@ -177,10 +181,18 @@ internal class AuthFlow(
         return maxOf(policy.assuranceFor(user.role), requirements.assurance, own)
     }
 
-    private fun reached(): Assurance =
+    private fun reached(): Assurance = assuranceOf(proved)
+
+    /**
+     * Only MFA or a passkey the user had before this flow trusts the browser. A factor enrolled here stands on what came before it,
+     * often a password alone, so a sprayed password must not make a device known by enrolling one of the attacker's own.
+     */
+    fun trustsDevice(): Boolean = assuranceOf(proved - enrollments) >= Assurance.MULTI_FACTOR
+
+    private fun assuranceOf(factors: Set<AuthFactor>): Assurance =
         when {
-            PASSKEY in proved -> Assurance.PASSKEY
-            PASSWORD in proved && (TOTP in proved || RECOVERY_CODE in proved) -> Assurance.MULTI_FACTOR
+            PASSKEY in factors -> Assurance.PASSKEY
+            PASSWORD in factors && (TOTP in factors || RECOVERY_CODE in factors) -> Assurance.MULTI_FACTOR
             else -> Assurance.SINGLE_FACTOR
         }
 
@@ -201,6 +213,7 @@ internal class AuthFlow(
                 session?.user,
                 null,
                 session?.factors.orEmpty(),
+                emptySet(),
                 policy,
                 requirements,
                 returnUrl,

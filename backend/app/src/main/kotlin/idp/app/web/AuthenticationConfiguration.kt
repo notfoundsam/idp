@@ -1,6 +1,8 @@
 package idp.app.web
 
 import idp.authentication.application.AuthenticationService
+import idp.authentication.application.LoginPressureService
+import idp.authentication.application.TrustedDeviceService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.PasswordService
@@ -51,13 +53,33 @@ class AuthenticationConfiguration {
         identity: IdentityService,
         totp: TotpService,
         passkeys: PasskeyService,
+        devices: TrustedDeviceService,
         @Value("\${idp.login.max-open-flows}") maxOpenFlows: Int,
-    ) = AuthenticationService(transaction, keys, audit, identity, totp, passkeys, maxOpenFlows = maxOpenFlows)
+    ) = AuthenticationService(transaction, keys, audit, identity, totp, passkeys, devices, maxOpenFlows = maxOpenFlows)
+
+    @Bean
+    fun trustedDeviceService(
+        transaction: TenantTransaction,
+        audit: AuditLog,
+    ) = TrustedDeviceService(transaction, audit)
+
+    @Bean
+    fun loginPressureService(
+        transaction: TenantTransaction,
+        audit: AuditLog,
+    ) = LoginPressureService(transaction, audit, OutboxPublisher())
 
     @Bean
     fun sessionFilter(authentication: AuthenticationService) =
         FilterRegistrationBean(SessionFilter(authentication)).apply {
             order = SessionFilter.ORDER
+            addUrlPatterns("/api/*", "/saml/*")
+        }
+
+    @Bean
+    fun deviceFilter(devices: TrustedDeviceService) =
+        FilterRegistrationBean(DeviceFilter(DeviceLookups(devices::trustedUsers))).apply {
+            order = DeviceFilter.ORDER
             addUrlPatterns("/api/*", "/saml/*")
         }
 }

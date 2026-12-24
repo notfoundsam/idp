@@ -16,6 +16,7 @@ import idp.audience.login.application.command.SubmitTotp
 import idp.audience.login.application.command.recovery.AcceptInvitation
 import idp.audience.login.application.query.GetFlow
 import idp.authentication.application.CsrfCookie
+import idp.authentication.application.DeviceCookie
 import idp.authentication.application.FlowAccess
 import idp.authentication.application.FlowCookie
 import idp.authentication.application.FlowView
@@ -300,7 +301,7 @@ class FlowController(
         return commands.dispatch(FinishPasskeyEnrollment(access(id, browser), attestation, http.serverName)).response()
     }
 
-    /** Without a new session the browser keeps the cookies it has: nothing new was proved. */
+    /** Without a new session the browser keeps the cookies it has: nothing new was proved. A renewed trust sends its cookie again. */
     @PostMapping("/{id}/complete")
     fun complete(
         @PathVariable id: UUID,
@@ -310,6 +311,7 @@ class FlowController(
         val completed = commands.dispatch(CompleteFlow(access(id, browser), userAgent))
         val response = ResponseEntity.ok()
         completed.session?.let { response.header(HttpHeaders.SET_COOKIE, SessionCookie.issue(it.token), CsrfCookie.issue(it.token)) }
+        completed.device?.let { response.header(HttpHeaders.SET_COOKIE, DeviceCookie.issue(it.token)) }
         return response.body(CompletedResponse(completed.returnUrl))
     }
 

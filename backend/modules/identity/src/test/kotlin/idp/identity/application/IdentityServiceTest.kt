@@ -769,6 +769,31 @@ class IdentityServiceTest :
             }
         }
 
+        context("the active admins") {
+            test("are the active admins by id, without invited or blocked admins or users") {
+                Identity().run {
+                    val tenant = tenant()
+                    val ada = tenant.active("ada@acme.test", TENANT_ADMIN)
+                    val grace = tenant.active("grace@acme.test", TENANT_ADMIN)
+                    val blocked = tenant.active("blocked@acme.test", TENANT_ADMIN)
+                    tenant.acting { block(blocked, ADMIN) }
+                    tenant.invite("invited@acme.test", TENANT_ADMIN)
+                    tenant.active("user@acme.test")
+
+                    tenant.acting { activeAdmins() }.shouldContainExactly(listOf(ada, grace).sortedBy { it.toString() })
+                }
+            }
+
+            test("are none in a tenant without an active admin") {
+                Identity().run {
+                    val tenant = tenant()
+                    tenant.invite(role = TENANT_ADMIN)
+
+                    tenant.acting { activeAdmins() }.shouldBeEmpty()
+                }
+            }
+        }
+
         context("blocking") {
             test("a blocked user can return") {
                 Identity().run {

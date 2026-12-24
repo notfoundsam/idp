@@ -250,7 +250,7 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 
 | Alarm | Reads | Fires on |
 |---|---|---|
-| `unexpected-failures`, `backend-tls-failures`, `valkey-failures`, `failed-logins`, `outbox-lag`, `outbox-dead`, `certificate-expiry` | The metrics `idp.*` of the namespace `<env>` | The alerts of `dev-tools/lgtm/alerts.yaml` with their thresholds, see `docs/security/logging.md` |
+| `unexpected-failures`, `backend-tls-failures`, `valkey-failures`, `failed-logins`, `login-budget-exhausted`, `outbox-lag`, `outbox-dead`, `certificate-expiry` | The metrics `idp.*` of the namespace `<env>` | The alerts of `dev-tools/lgtm/alerts.yaml` with their thresholds, see `docs/security/logging.md` |
 | `throttle-refusals` | A metric filter on `event=throttle.rejected` in `/<env>/otlp/security` | More than 300 in 5 minutes |
 | `kms-decrypt` | The trail | `Decrypt` by any principal but the task roles of `app`, `worker` and `recovery` |
 | `kms-key-deletion` | The trail | `ScheduleKeyDeletion` by any principal but the task roles of `worker` and `recovery` |

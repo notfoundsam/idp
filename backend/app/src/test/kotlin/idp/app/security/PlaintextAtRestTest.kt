@@ -83,6 +83,7 @@ private val NOTHING_TO_FIND =
         "operator_change_approvals" to "ids of the operators who approved a change",
         "operator_passkeys" to "public keys of operator passkeys and their counters",
         "operator_enrolments" to "hashes of enrolment tokens, which only the mailed link holds in clear",
+        "trusted_devices" to "hashes of device tokens, which only the cookie holds in clear, ids of users and counters of failures",
     )
 
 /** Every table and Valkey after a journey through every kind of data the IdP keeps, searched for what the journey gave in clear. */

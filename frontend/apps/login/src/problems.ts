@@ -1,4 +1,4 @@
-import { ApiError, UPGRADE_REQUIRED } from '@idp/api-client'
+import { ApiError, NEW_DEVICE_LIMITED, UPGRADE_REQUIRED } from '@idp/api-client'
 import { sharedMessage, throttled, type UiTranslate } from '@idp/ui'
 import type { LoginTranslate } from './i18n'
 import type { Problem } from './login'
@@ -15,7 +15,7 @@ export function troubleOf(error: unknown): Trouble {
     case 422:
       return { problem: 'rejected', retryAfter: null }
     case 429:
-      return { problem: 'throttled', retryAfter: error.retryAfter }
+      return { problem: error.error === NEW_DEVICE_LIMITED ? 'new-device-limited' : 'throttled', retryAfter: error.retryAfter }
     case UPGRADE_REQUIRED:
       return { problem: 'outdated', retryAfter: null }
     default:
@@ -27,6 +27,8 @@ export function messageOf(t: LoginTranslate, ui: UiTranslate, problem: Problem, 
   switch (problem) {
     case 'throttled':
       return throttled(ui, retryAfter)
+    case 'new-device-limited':
+      return retryAfter === null ? t('problem.newDeviceLimitedWithoutWait') : t('problem.newDeviceLimited', { count: retryAfter })
     case 'rejected':
     case 'outdated':
     case 'unreachable':

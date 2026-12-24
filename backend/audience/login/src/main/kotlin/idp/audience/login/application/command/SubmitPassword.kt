@@ -27,7 +27,8 @@ class SubmitPasswordHandler(
     /** The status comes after the hash, so a blocked user answers like a wrong password and just as slowly. */
     override fun handle(message: SubmitPassword): FlowView =
         attempts.step(message.flow, LoginFactor.PASSWORD) { attempt ->
-            val matches = passwords.verify(attempt.userId, message.password)
+            val counter = attempts.deviceCounter(attempt.userId, LoginFactor.PASSWORD)
+            val matches = passwords.verify(attempt.userId, message.password, counter)
             if (matches && attempt.active) authentication.passwordPassed(message.flow) else null
         }
 }

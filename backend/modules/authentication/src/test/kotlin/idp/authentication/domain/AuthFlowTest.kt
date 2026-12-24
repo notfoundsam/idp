@@ -339,6 +339,52 @@ class AuthFlowTest :
             }
         }
 
+        context("trusting the browser") {
+            test("follows MFA or a passkey the user had before the flow") {
+                flow().signIn(user(TOTP)).apply { totpPassed(MOMENT) }.trustsDevice() shouldBe true
+                flow().signIn(user(TOTP)).apply { recoveryCodeUsed(MOMENT) }.trustsDevice() shouldBe true
+                val owner = user(PASSKEY)
+                flow().apply { passkeyPassed(owner, MOMENT) }.trustsDevice() shouldBe true
+            }
+
+            test("never follows a password alone") {
+                flow(RELAXED).signIn(user()).trustsDevice() shouldBe false
+            }
+
+            test("never follows a TOTP enrolled in the flow, though it completes the login") {
+                val flow = flow().signIn(user())
+
+                flow.enrolled(TOTP, MOMENT)
+
+                flow.step() shouldBe FlowStep.Complete
+                flow.enrollments shouldBe setOf(TOTP)
+                flow.trustsDevice() shouldBe false
+            }
+
+            test("never follows a passkey enrolled in the flow, though it completes the login") {
+                val flow = flow(PASSKEY_ONLY).signIn(user())
+
+                flow.enrolled(PASSKEY, MOMENT)
+
+                flow.step() shouldBe FlowStep.Complete
+                flow.trustsDevice() shouldBe false
+            }
+
+            test("follows the second factor the user had when the flow enrolls a passkey on top of it") {
+                val flow = flow(PASSKEY_ONLY).signIn(user(TOTP)).apply { totpPassed(MOMENT) }
+
+                flow.enrolled(PASSKEY, MOMENT)
+
+                flow.trustsDevice() shouldBe true
+            }
+
+            test("follows the factors a session took over, which no enrollment of this flow added") {
+                val session = PriorAuthentication(SESSION, user(TOTP), setOf(PASSWORD, TOTP))
+
+                flow(prior = session).trustsDevice() shouldBe true
+            }
+        }
+
         context("the requirements of the SP") {
             test("add MFA to a relaxed policy") {
                 flow(RELAXED, SpRequirements(Assurance.MULTI_FACTOR)).signIn(user()).step() shouldBe

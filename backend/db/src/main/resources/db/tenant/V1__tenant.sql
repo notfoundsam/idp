@@ -143,6 +143,7 @@ CREATE TABLE tenant_policies (
 INSERT INTO tenant_policies DEFAULT VALUES;
 
 -- last_seen_at stays outside version: it changes on requests, not by a decision.
+-- device_hash is the device token of the browser at login, so a session that is kept keeps the trust of its browser.
 CREATE TABLE sso_sessions (
     id                    uuid PRIMARY KEY,
     user_id               uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -153,19 +154,40 @@ CREATE TABLE sso_sessions (
     authenticated_at      timestamptz NOT NULL,
     last_seen_at          timestamptz NOT NULL,
     revoked_at            timestamptz,
-    version               bigint      NOT NULL DEFAULT 0
+    version               bigint      NOT NULL DEFAULT 0,
+    device_hash           bytea
 );
 
 CREATE INDEX sso_sessions_user_id ON sso_sessions (user_id);
 
+-- One token per browser, so several users of one browser hold one row each under the same token_hash.
+CREATE TABLE trusted_devices (
+    id                       uuid PRIMARY KEY,
+    token_hash               bytea       NOT NULL,
+    user_id                  uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    created_at               timestamptz NOT NULL,
+    last_login_at            timestamptz NOT NULL,
+    expires_at               timestamptz NOT NULL,
+    password_failed_attempts integer     NOT NULL DEFAULT 0,
+    password_next_attempt_at timestamptz,
+    totp_failed_attempts     integer     NOT NULL DEFAULT 0,
+    totp_next_attempt_at     timestamptz,
+    UNIQUE (token_hash, user_id)
+);
+
+CREATE INDEX trusted_devices_user ON trusted_devices (user_id, last_login_at);
+CREATE INDEX trusted_devices_expires ON trusted_devices (expires_at);
+
 -- A login that matched nobody leaves user_id empty, login_ciphertext is what tells it from a flow still waiting for one.
 -- session_id has no foreign key: a session that is gone must refuse the flow built on it, not quietly detach from it.
+-- enrolled holds the factors enrolled in the flow itself: they count for the login, never for trusting its browser (ADR-015).
 -- step_lease_until is outside version: it only tells a parallel step to give up early, version keeps the flow correct on its own.
 CREATE TABLE flows (
     id                 uuid PRIMARY KEY,
     user_id            uuid REFERENCES users (id) ON DELETE CASCADE,
     login_ciphertext   bytea,
     proved             text[]      NOT NULL,
+    enrolled           text[]      NOT NULL DEFAULT '{}',
     required_assurance text        NOT NULL CHECK (required_assurance IN ('SINGLE_FACTOR', 'MULTI_FACTOR', 'PASSKEY')),
     fresh_login        boolean     NOT NULL,
     return_url         text,

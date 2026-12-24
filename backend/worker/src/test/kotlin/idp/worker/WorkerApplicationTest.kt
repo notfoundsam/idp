@@ -9,11 +9,13 @@ import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.erasure.ErasureJournal
 import idp.sharedkernel.erasure.adapter.FileErasureJournal
+import idp.sharedkernel.migration.TenantSchema
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.scheduling.TenantCleanup
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
+import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.testing.OTLP_EXPORT
 import idp.sharedkernel.testing.OTLP_SSL_BUNDLES
@@ -344,11 +346,31 @@ class WorkerApplicationTest :
 
         "the timer runs the outbox cleanup and a cleanup job per tenant cleanup" {
             val isolated = WorkerEnvironment()
+            val tenant = TenantContext(isolated.database.tenantSchema(), null)
+            isolated.jdbc.update("INSERT INTO platform.tenants (id, name, status) VALUES (?, 'tenant', 'ACTIVE')", tenant.tenantId)
+            val user = UUID.randomUUID()
+            isolated.jdbc.update(
+                "INSERT INTO \"${TenantSchema(tenant.tenantId).name}\".users (id, email_index, email_ciphertext, role, status) " +
+                    "VALUES (?, ?, ?, 'USER', 'ACTIVE')",
+                user,
+                user.toString().toByteArray(),
+                user.toString().toByteArray(),
+            )
+            isolated.trustDevice(tenant, user)
+            isolated.trustDevice(tenant, user, expiresAt = Instant.now().minusSeconds(1))
 
             runApplication<WorkerApplication>(*isolated.arguments, "--idp.jobs.tick-interval=PT0.05S").use {
                 eventually(30.seconds) {
                     isolated.jdbc.queryForList("SELECT name FROM platform.scheduled_locks", String::class.java) shouldContainAll
-                        listOf("cleanup:outbox", "cleanup:processed-events", "cleanup:invitations", "cleanup:flows", "cleanup:sso-sessions")
+                        listOf(
+                            "cleanup:outbox",
+                            "cleanup:processed-events",
+                            "cleanup:invitations",
+                            "cleanup:flows",
+                            "cleanup:sso-sessions",
+                            "cleanup:trusted-devices",
+                        )
+                    isolated.devices(tenant) shouldBe 1
                 }
             }
         }

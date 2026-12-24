@@ -31,6 +31,9 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -52,6 +55,11 @@ private const val BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 private const val BASE32_BITS = 5
 private const val BYTE_BITS = 8
 private val REQUEST_TIMEOUT: Duration = Duration.ofSeconds(30)
+private const val DEVICE_HASH_BYTES = 32
+private val DEVICE_LIFETIME: Duration = Duration.ofDays(90)
+private val random = SecureRandom()
+
+fun sha256(value: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
 
 class TestTenant(
     val context: TenantContext,
@@ -76,15 +84,30 @@ class LoginEnvironment {
     val acme = tenant(ACME)
     val globex = tenant(GLOBEX)
 
+    private val keys =
+        database.pooled("app_runtime").let { runtime ->
+            KeyHierarchy(kms, TenantTransaction(runtime), PlatformTransaction(runtime), Duration.ofMinutes(1))
+        }
+
     init {
-        val runtime = database.pooled("app_runtime")
-        val keys = KeyHierarchy(kms, TenantTransaction(runtime), PlatformTransaction(runtime), Duration.ofMinutes(1))
         listOf(acme, globex).forEach { tenant -> tenant.acting { keys.createTenantKey() } }
         sql.update("UPDATE ${acme.table("tenant_policies")} SET mfa_for_users = false")
     }
 
-    private fun tenant(host: String): TestTenant {
-        val id = database.tenantSchema()
+    /**
+     * A tenant with an id of its own on [host], which relaxes MFA like `acme`. For a test that counts limits per tenant in Valkey,
+     * where the pooled tenants of every clone share their ids.
+     */
+    fun ownTenant(host: String): TestTenant =
+        tenant(host, database.ownTenantSchema()).also { tenant ->
+            tenant.acting { keys.createTenantKey() }
+            sql.update("UPDATE ${tenant.table("tenant_policies")} SET mfa_for_users = false")
+        }
+
+    private fun tenant(
+        host: String,
+        id: UUID = database.tenantSchema(),
+    ): TestTenant {
         val kekUri = kms.createKey("tenant-${UUID.randomUUID()}")
         sql.update("INSERT INTO platform.tenants (id, name, status, kek_uri, plan) VALUES (?, 'tenant', 'ACTIVE', ?, 'HUB')", id, kekUri)
         sql.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES (?, ?)", host, id)
@@ -157,6 +180,56 @@ class LoginEnvironment {
             Int::class.java,
             user,
         )!!
+
+    /** A device of [user] written directly under [hash], with times from the clock of the test. */
+    fun trustDevice(
+        user: UUID,
+        tenant: TestTenant = acme,
+        hash: ByteArray = ByteArray(DEVICE_HASH_BYTES).also(random::nextBytes),
+    ): ByteArray {
+        val now = Instant.now()
+        sql.update(
+            """
+            INSERT INTO ${tenant.table("trusted_devices")} (id, token_hash, user_id, created_at, last_login_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            UUID.randomUUID(),
+            hash,
+            user,
+            Timestamp.from(now),
+            Timestamp.from(now),
+            Timestamp.from(now.plus(DEVICE_LIFETIME)),
+        )
+        return hash
+    }
+
+    /**
+     * Forgets the TOTP step that the enrollment of [user] spent, so a test logs in with that TOTP within the same 30 seconds: a login
+     * that enrolls trusts no device, and only a later one with the factor does.
+     */
+    fun forgetTotpStep(
+        user: UUID,
+        tenant: TestTenant = acme,
+    ) {
+        sql.update("UPDATE ${tenant.table("totp_credentials")} SET last_used_step = NULL WHERE user_id = ?", user)
+    }
+
+    /** Links the session of [sessionToken] to the device of [hash], as a login that gave trust would. */
+    fun linkDevice(
+        sessionToken: String,
+        hash: ByteArray,
+        tenant: TestTenant = acme,
+    ) {
+        sql.update("UPDATE ${tenant.table("sso_sessions")} SET device_hash = ? WHERE token_hash = ?", hash, sha256(sessionToken))
+    }
+
+    fun devices(
+        user: UUID,
+        tenant: TestTenant = acme,
+    ): List<List<Byte>> =
+        sql
+            .queryForList("SELECT token_hash FROM ${tenant.table("trusted_devices")} WHERE user_id = ?", ByteArray::class.java, user)
+            .map { it!!.toList() }
 
     fun openFlows(tenant: TestTenant = acme): Int = sql.queryForObject("SELECT count(*) FROM ${tenant.table("flows")}", Int::class.java)!!
 }

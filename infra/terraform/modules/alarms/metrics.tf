@@ -46,6 +46,16 @@ locals {
       comparison  = "GreaterThanThreshold"
       missing     = "notBreaching"
     }
+    "login-budget-exhausted" = {
+      description = "A tenant refuses logins of new or known devices. The line event=login.pressure of app names the tenant, whose journal and admins hear of it."
+      severity    = "warning"
+      query       = "SELECT SUM(\"idp.login.budget_exhausted\") FROM ${local.by_service}"
+      period      = 300
+      periods     = 1
+      threshold   = 0
+      comparison  = "GreaterThanThreshold"
+      missing     = "notBreaching"
+    }
     # No value means that no worker reports, which is as bad as a late event.
     "outbox-lag" = {
       description = "A pending event waits more than 5 minutes past its available_at, or no worker reports. No worker runs, or one died holding claims."

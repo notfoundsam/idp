@@ -4,6 +4,7 @@ import idp.authentication.application.SessionCookie
 import idp.identity.application.IdentityEvents
 import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
+import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.security.UserRole
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -205,6 +206,20 @@ class RecoveryApiTest :
                 old.post("/api/flows").json().text("step") shouldBe "IDENTIFY"
                 val next = browser()
                 next.password(next.identified(email("replaced"))).status shouldBe 422
+            }
+
+            test("ends the trust of every device of the user, and the record counts them") {
+                val owner = user("untrusted-by-reset")
+                val other = user("trusted-elsewhere")
+                repeat(2) { environment.trustDevice(owner) }
+                val kept = environment.trustDevice(other)
+
+                browser().post(CONFIRM_RESET, invitationBody(resetToken(owner), NEW_PASSWORD)).status shouldBe 204
+
+                environment.devices(owner).shouldBeEmpty()
+                environment.devices(other) shouldBe listOf(kept.toList())
+                val record = audit().single { it.action == "session.revoked_for_user" && it.target == AuditTarget.user(owner) }
+                record.details.shouldNotBeNull()["devices"] shouldBe "2"
             }
 
             test("a login that proved the old password cannot finish after the reset") {

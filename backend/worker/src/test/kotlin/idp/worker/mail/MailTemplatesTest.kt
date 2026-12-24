@@ -20,6 +20,10 @@ private val VARIABLES =
         "author" to "Acme",
         "actor" to "Run by: Acme",
         "timing" to "Acme took effect.",
+        "time" to "2026-12-24 10:00 UTC",
+        "limits" to "For now, checking passwords and codes is limited for new devices.",
+        "attempts" to "12",
+        "accounts" to "3",
     )
 
 class MailTemplatesTest :
@@ -43,6 +47,7 @@ class MailTemplatesTest :
             MailTemplate.EMAIL_CHANGE_CONFIRMATION,
             MailTemplate.OPERATOR_ENROLMENT,
             MailTemplate.OPERATOR_ALERT,
+            MailTemplate.LOGIN_PRESSURE,
         ).forEach { template ->
             test("$template carries the link in both bodies") {
                 val mail = templates.render(template, VARIABLES)
@@ -81,6 +86,17 @@ class MailTemplatesTest :
 
             mail.subject shouldBe "Enrol your passkey for ops.idp.test"
             mail.text shouldContain "You are an operator of ops.idp.test."
+        }
+
+        test("the login pressure tells the counts and what is limited") {
+            val mail = templates.render(MailTemplate.LOGIN_PRESSURE, VARIABLES)
+
+            mail.subject shouldBe "Sign-ins to Acme are limited"
+            listOf(mail.text, mail.html).forEach {
+                it shouldContain "At 2026-12-24 10:00 UTC, a limit on sign-ins to Acme ran out."
+                it shouldContain "For now, checking passwords and codes is limited for new devices."
+                it shouldContain "12 sign-in attempts failed, and they named 3 accounts"
+            }
         }
 
         test("a missing variable names itself and shows no values") {

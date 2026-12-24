@@ -8,21 +8,49 @@ import idp.sharedkernel.security.FeatureRequiredException
 import idp.sharedkernel.security.ReauthenticationRequiredException
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.UserLimitReached
+import idp.sharedkernel.throttle.ThrottleBudget
+import idp.sharedkernel.throttle.TooManyRequestsException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import org.jooq.exception.DataAccessException
 import org.slf4j.LoggerFactory
 import org.springframework.dao.CannotAcquireLockException
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import java.sql.SQLException
+import java.time.Duration
 
 private const val DETAIL = "alice@example.test"
 
 class BusExceptionAdviceTest :
     FunSpec({
         val advice = BusExceptionAdvice()
+
+        test("a refusal by a limit is 429 with the wait rounded up, and without a body") {
+            val response = advice.tooManyRequests(TooManyRequestsException(Duration.ofMillis(1_200)))
+
+            response.statusCode shouldBe HttpStatus.TOO_MANY_REQUESTS
+            response.headers.getFirst(HttpHeaders.RETRY_AFTER) shouldBe "2"
+            response.body.shouldBeNull()
+        }
+
+        test("a refusal by the budget of unknown devices says so in the body, and an instant wait still asks for a second") {
+            val response = advice.tooManyRequests(TooManyRequestsException(Duration.ZERO, ThrottleBudget.UNKNOWN))
+
+            response.statusCode shouldBe HttpStatus.TOO_MANY_REQUESTS
+            response.headers.getFirst(HttpHeaders.RETRY_AFTER) shouldBe "1"
+            response.body shouldBe mapOf("error" to "new_device_limited")
+        }
+
+        test("a refusal by the budget of known devices has no body, since a known device has no other to use") {
+            val response = advice.tooManyRequests(TooManyRequestsException(Duration.ofSeconds(3), ThrottleBudget.KNOWN))
+
+            response.statusCode shouldBe HttpStatus.TOO_MANY_REQUESTS
+            response.body.shouldBeNull()
+        }
 
         test("a missing feature is 403 and names the feature") {
             val response = advice.featureRequired(FeatureRequiredException(Feature.CUSTOM_APPS))

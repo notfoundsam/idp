@@ -1,7 +1,9 @@
 package idp.sharedkernel.throttle.adapter
 
+import idp.sharedkernel.throttle.GateClaim
 import idp.sharedkernel.throttle.RateDecision
 import idp.sharedkernel.throttle.RateLimiter
+import idp.sharedkernel.throttle.ThrottleGate
 import idp.sharedkernel.throttle.ThrottleLimit
 import io.github.bucket4j.Bandwidth
 import io.github.bucket4j.BucketConfiguration
@@ -11,6 +13,7 @@ import io.github.bucket4j.redis.lettuce.Bucket4jLettuce
 import io.lettuce.core.ClientOptions
 import io.lettuce.core.RedisClient
 import io.lettuce.core.RedisURI
+import io.lettuce.core.SetArgs
 import io.lettuce.core.SocketOptions
 import io.lettuce.core.SslOptions
 import io.lettuce.core.SslVerifyMode
@@ -35,6 +38,7 @@ private const val CLOSED = 0L
 private const val MAX_CAS_RETRIES = 3
 private val TLS_PROTOCOLS = arrayOf("TLSv1.3", "TLSv1.2")
 private val KEEP_AFTER_REFILL: Duration = Duration.ofMinutes(1)
+private val GATE_VALUE = byteArrayOf(1)
 
 private val log = LoggerFactory.getLogger(ValkeyRateLimiter::class.java)
 
@@ -82,7 +86,8 @@ private fun tlsOptions(tlsCa: String): SslOptions {
 }
 
 /**
- * Fails open: Postgres keeps the counters that must not be lost, and this limiter only sheds load.
+ * Fails open: Postgres keeps the counters that must not be lost, and this limiter only sheds load. Its gates sit behind the same
+ * breaker and claim nothing while Valkey is away.
  * Connecting has its own timeout: TLS and AUTH on a cold JVM outlast a command, and only one probe waits for them.
  */
 class ValkeyRateLimiter(
@@ -95,6 +100,7 @@ class ValkeyRateLimiter(
     password: String = "",
     tlsCa: String = "",
 ) : RateLimiter,
+    ThrottleGate,
     AutoCloseable {
     private val uri: RedisURI =
         RedisURI.create(url).also {
@@ -141,26 +147,44 @@ class ValkeyRateLimiter(
             breaker.close()
             if (probe.isConsumed) RateDecision.Allowed else RateDecision.Rejected(Duration.ofNanos(probe.nanosToWaitForRefill))
         } catch (failure: RuntimeException) {
-            log.warn("Rate limits are off: Valkey failed with {}", failure.javaClass.simpleName)
-            failures.increment()
-            breaker.open()
+            failed(failure)
             RateDecision.Allowed
         }
     }
 
+    override fun claim(
+        key: String,
+        period: Duration,
+    ): GateClaim {
+        if (!breaker.admits()) return GateClaim.UNAVAILABLE
+        return try {
+            val set = connection().sync().set(key, GATE_VALUE, SetArgs.Builder.nx().px(period.toMillis()))
+            breaker.close()
+            if (set == null) GateClaim.TAKEN else GateClaim.CLAIMED
+        } catch (failure: RuntimeException) {
+            failed(failure)
+            GateClaim.UNAVAILABLE
+        }
+    }
+
+    private fun failed(failure: RuntimeException) {
+        log.warn("Rate limits are off: Valkey failed with {}", failure.javaClass.simpleName)
+        failures.increment()
+        breaker.open()
+    }
+
     /** Connects on first use, so `app` starts without Valkey. Only a breaker probe can get here unconnected. */
+    private fun connection(): StatefulRedisConnection<String, ByteArray> =
+        connection ?: client.connect(RedisCodec.of(StringCodec.UTF8, ByteArrayCodec.INSTANCE), uri).also { connection = it }
+
     private fun buckets(): ProxyManager<String> =
-        buckets ?: client
-            .connect(RedisCodec.of(StringCodec.UTF8, ByteArrayCodec.INSTANCE), uri)
-            .also { connection = it }
-            .let { connected ->
-                Bucket4jLettuce
-                    .casBasedBuilder(connected)
-                    .requestTimeout(timeout)
-                    .maxRetries(MAX_CAS_RETRIES)
-                    .expirationAfterWrite(ExpirationAfterWriteStrategy.basedOnTimeForRefillingBucketUpToMax(KEEP_AFTER_REFILL))
-                    .build()
-            }.also { buckets = it }
+        buckets ?: Bucket4jLettuce
+            .casBasedBuilder(connection())
+            .requestTimeout(timeout)
+            .maxRetries(MAX_CAS_RETRIES)
+            .expirationAfterWrite(ExpirationAfterWriteStrategy.basedOnTimeForRefillingBucketUpToMax(KEEP_AFTER_REFILL))
+            .build()
+            .also { buckets = it }
 
     private fun configuration(limit: ThrottleLimit): BucketConfiguration =
         BucketConfiguration

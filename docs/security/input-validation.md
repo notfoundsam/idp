@@ -18,6 +18,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Login, searched email | Login flow, user search | Any string, looked up by its blind index, so it matches a whole address or nobody | An unknown login walks the same steps as a real one, see [authentication.md](authentication.md). A search finds nobody |
 | Password | Invitation, reset, change | 8 to 128 code points, not on the banned list, no word of the user's context or the product (`PasswordPolicy`) | `422`. A login with a longer one is a wrong password and is never hashed |
 | TOTP code, recovery code, mail token | Login, account, recovery | Any string, compared with what is stored | A wrong credential, `422`, or `410` for an expired token |
+| Device cookie | `__Host-device` on `/api/*` and `/saml/*` | 43 base64url characters (`DeviceToken.parse`) | An unknown device, the request goes on |
 | Passkey | Login, enrollment | base64url decoded once, then checked by the WebAuthn verifier against the challenge | `400` for a value that is no base64url, a refused credential otherwise |
 | Role, SP settings, target type of the journal | Admin API | One of the values the contract lists, in upper case | `400` |
 | Time and ID of a journal cursor | `GET /api/admin/audit` | An ISO 8601 instant and a UUID | `400` |

@@ -9,6 +9,7 @@ import idp.sharedkernel.security.AccessDeniedException
 import idp.sharedkernel.security.FeatureRequiredException
 import idp.sharedkernel.security.ReauthenticationRequiredException
 import idp.sharedkernel.tenant.UserLimitReached
+import idp.sharedkernel.throttle.ThrottleBudget
 import idp.sharedkernel.throttle.TooManyRequestsException
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
@@ -30,12 +31,12 @@ private val log = LoggerFactory.getLogger(BusExceptionAdvice::class.java)
 
 @RestControllerAdvice
 class BusExceptionAdvice {
+    /** A body only from the budget of unknown devices, so the login page can tell a new device to use one it logged in from before. */
     @ExceptionHandler
-    fun tooManyRequests(failure: TooManyRequestsException): ResponseEntity<Void> =
-        ResponseEntity
-            .status(HttpStatus.TOO_MANY_REQUESTS)
-            .header(HttpHeaders.RETRY_AFTER, secondsUp(failure).toString())
-            .build()
+    fun tooManyRequests(failure: TooManyRequestsException): ResponseEntity<Map<String, String>> {
+        val refusal = ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, secondsUp(failure).toString())
+        return if (failure.budget == ThrottleBudget.UNKNOWN) refusal.body(mapOf("error" to "new_device_limited")) else refusal.build()
+    }
 
     @ExceptionHandler
     fun accessDenied(failure: AccessDeniedException): ResponseEntity<Void> =

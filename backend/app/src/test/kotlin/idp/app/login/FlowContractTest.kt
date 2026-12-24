@@ -4,6 +4,7 @@ import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.testing.OpenApiContract
+import idp.sharedkernel.testing.TestValkey
 import idp.sharedkernel.testing.asMap
 import idp.sharedkernel.testing.mappedOperations
 import io.kotest.core.spec.style.FunSpec
@@ -32,6 +33,10 @@ private const val CONFIRM_RESET = "/api/password-reset/confirmation"
 private const val EMAIL_CHANGE = "/api/email-change"
 private const val CONFIRM_EMAIL = "/api/email-change/confirmation"
 private const val GET = "GET"
+private const val VIEWER_HEADER = "CloudFront-Viewer-Address"
+
+/** Of a tenant at the floor, 2 % of the 1,000 credentials a minute of known devices. */
+private const val UNKNOWN_CREDENTIALS = 20
 private const val POST = "POST"
 
 /** The scan of `idp.app` finds the endpoints that tests of this module declare for themselves. */
@@ -49,12 +54,14 @@ class FlowContractTest :
 
         afterSpec { application.close() }
 
+        /** [withBody] is false for a response whose body the contract makes optional, such as a `429` without a reason. */
         fun Reply.conforms(
             method: String,
             template: String,
+            withBody: Boolean = true,
         ): Reply {
             contract.statuses(method, template) shouldContain status
-            contract.responseSchema(method, template, status)?.let { contract.shouldMatch(json(), it) }
+            if (withBody) contract.responseSchema(method, template, status)?.let { contract.shouldMatch(json(), it) }
             return this
         }
 
@@ -211,6 +218,49 @@ class FlowContractTest :
             next.password(second)
             next.post(path(RECOVERY_CODE, second), codeBody("wrong")).conforms(POST, RECOVERY_CODE).status shouldBe 422
             next.post(path(RECOVERY_CODE, second), codeBody(code)).conforms(POST, RECOVERY_CODE).status shouldBe 200
+        }
+
+        test("a refusal by a limit conforms, with a body only when the budget of new devices ran out") {
+            val tenant = environment.ownTenant("contract-${UUID.randomUUID().toString().take(8)}.idp.test")
+            StubbedTenantSizes.counts[tenant.context.tenantId] = 0
+            val throttled =
+                environment.start(
+                    "--VALKEY_URL=${TestValkey.shared.url}",
+                    "--THROTTLE_IP_HMAC_KEY=${UUID.randomUUID()}",
+                    "--idp.throttle.valkey.timeout=5s",
+                    "--idp.throttle.valkey.connect-timeout=10s",
+                    "--CLIENT_IP_HEADER=$VIEWER_HEADER",
+                    throttled = true,
+                    sources = arrayOf(StubbedTenantSizes::class.java),
+                )
+            try {
+                fun browser(address: String) = Browser(throttled, tenant.host, listOf(VIEWER_HEADER, "$address:443"))
+
+                /** The buckets refill while the guesses hash, so the edge is wherever the first refusal comes. */
+                fun firstRefusal(guess: (Int) -> Reply): Reply =
+                    (1..UNKNOWN_CREDENTIALS * 2).firstNotNullOfOrNull { guess(it).takeIf { reply -> reply.status == 429 } }
+                        ?: error("No guess was refused")
+
+                val single = browser("198.51.100.1")
+                val flow = single.identified("one@acme.test")
+                val address = firstRefusal { single.password(flow, WRONG_PASSWORD) }.conforms(POST, PASSWORD_STEP, withBody = false)
+                address.status shouldBe 429
+                address.body shouldBe ""
+
+                val budget =
+                    firstRefusal {
+                        val browser = browser("192.0.2.$it")
+                        browser.password(browser.identified("sprayed-$it@acme.test"), WRONG_PASSWORD)
+                    }.conforms(POST, PASSWORD_STEP)
+                budget.status shouldBe 429
+                budget.json().text("error") shouldBe "new_device_limited"
+                listOf(budget, address).forEach {
+                    contract.responseHeaders(POST, PASSWORD_STEP, 429) shouldContain "Retry-After"
+                    it.header("Retry-After").shouldNotBeNull()
+                }
+            } finally {
+                throttled.close()
+            }
         }
 
         test("every failure a client can cause is in the contract") {

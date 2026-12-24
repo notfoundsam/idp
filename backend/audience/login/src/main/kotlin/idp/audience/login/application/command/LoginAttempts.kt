@@ -4,12 +4,15 @@ import idp.authentication.application.AuthenticationService
 import idp.authentication.application.FlowAccess
 import idp.authentication.application.FlowAttempt
 import idp.authentication.application.LoginFactor
+import idp.authentication.application.TrustedDeviceService
+import idp.identity.application.AttemptCounter
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.web.ClientIp
+import idp.sharedkernel.web.DeviceContext
 import io.micrometer.core.instrument.MeterRegistry
 import java.util.UUID
 
@@ -27,6 +30,7 @@ internal fun clientIp(): String? = ClientIp.currentOrNull()?.address
 /** Commands here run without a transaction: a refusal must keep the attempt it counted, and a hash must hold no connection. */
 class LoginAttempts(
     private val authentication: AuthenticationService,
+    private val devices: TrustedDeviceService,
     private val audit: AuditLog,
     private val registry: MeterRegistry,
 ) {
@@ -38,6 +42,19 @@ class LoginAttempts(
     ): T {
         val attempt = authentication.claimStep(flow, factor)
         return checked(flow, factor, attempt.userId) { check(attempt) }
+    }
+
+    /**
+     * The counter of [factor] on the browser's device when that device is trusted for [userId], so that the guesses of others at the
+     * user do not delay it. Null for any other device, which counts on the credential as before.
+     */
+    fun deviceCounter(
+        userId: UUID?,
+        factor: LoginFactor,
+    ): AttemptCounter? {
+        val device = DeviceContext.current()
+        val hash = device.tokenHash ?: return null
+        return userId?.takeIf(device::trustedFor)?.let { devices.attempts(hash, it, factor) }
     }
 
     /** [check] answers null to refuse. */

@@ -16,6 +16,8 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
+private const val LOGIN_FAILED = "login.failed"
+
 /** `ip` is null without an address and once the actor's key is gone, `details` only in the second case. */
 data class AuditEntryView(
     val id: UUID,
@@ -25,6 +27,12 @@ data class AuditEntryView(
     val target: AuditTarget?,
     val ip: String?,
     val details: Map<String, String>?,
+)
+
+/** [attempts] counts the failed logins, [accounts] the distinct users they named. A login that matched nobody counts only in [attempts]. */
+data class FailedLogins(
+    val attempts: Long,
+    val accounts: Long,
 )
 
 data class AuditCursor(
@@ -70,6 +78,16 @@ class AuditService(
                     entry.details(cipher),
                 )
             }
+        }
+
+    /** Counts only, read from columns kept in the clear: addresses are sealed per row, so they are not counted. */
+    fun failedLogins(
+        from: Instant,
+        until: Instant,
+    ): FailedLogins =
+        transaction.execute { dsl ->
+            val (attempts, accounts) = entries.countWithTargetUsers(dsl, LOGIN_FAILED, from, until)
+            FailedLogins(attempts, accounts)
         }
 
     private fun add(
