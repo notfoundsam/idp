@@ -65,8 +65,11 @@ class RemovePasskeyHandler(
 ) : MessageHandler<RemovePasskey, Unit> {
     override val messageType = RemovePasskey::class
 
+    /** A device trusted by this passkey must not stay trusted without it. The current one proved a fresh login and keeps its trust. */
     override fun handle(message: RemovePasskey) {
         val user = currentUser()
-        passkeys.remove(user.id, message.id, user, clientIp(), authentication.factorRequirementFor(currentRole()))
+        val ip = clientIp()
+        passkeys.remove(user.id, message.id, user, ip, authentication.factorRequirementFor(currentRole()))
+        authentication.revokeDevices(user.id, user, ip, kept = currentSession())
     }
 }

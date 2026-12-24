@@ -59,6 +59,8 @@ private const val SESSION = "session"
 private const val SESSIONS_REVOKED_FOR_USER = "session.revoked_for_user"
 private const val SESSIONS_REVOKED_FOR_TENANT = "session.revoked_for_tenant"
 private const val POLICY_CHANGED = "policy.changed"
+private const val DEVICE_REVOKED = "device.revoked"
+private const val DEVICES = "devices"
 
 internal const val LOGIN_FIELD = "flows.login_ciphertext"
 internal const val IP_FIELD = "sso_sessions.ip_ciphertext"
@@ -122,12 +124,28 @@ data class PolicyChange(
     val sessionAbsoluteTimeout: Duration,
 )
 
-/** [session] is null when the browser keeps the session it has: nothing new was proved, so there is nothing to rotate. */
+/**
+ * The trust one full login gave its browser. [evicted] devices of the user went to make room. Not a data class: `toString` must not
+ * print the token.
+ */
+class IssuedDevice(
+    val token: String,
+    val renewed: Boolean,
+    val evicted: Int,
+) {
+    override fun toString(): String = "IssuedDevice(renewed=$renewed, evicted=$evicted)"
+}
+
+/**
+ * [session] is null when the browser keeps the session it has: nothing new was proved, so there is nothing to rotate. [device] is null
+ * when the login gave its browser no trust.
+ */
 class CompletedFlow(
     val userId: UUID,
     val factors: Set<LoginFactor>,
     val returnUrl: String?,
     val session: IssuedSession?,
+    val device: IssuedDevice? = null,
 )
 
 /** Rotation issues a new token after every authentication, and a session never outlives its first login by continuing in a flow. */
@@ -310,11 +328,15 @@ class AuthenticationService(
     /**
      * Consumes the flow. A flow that took over a session fails once that session is gone, otherwise a revoked session would hand its
      * factors on. It also keeps the first authentication of the session, or repeating flows would escape the absolute timeout.
+     *
+     * Only a login that proved MFA or a passkey trusts the browser holding [deviceToken]: a sprayed password alone must not make a
+     * device known.
      */
     fun completeFlow(
         access: FlowAccess,
         ip: String?,
         userAgent: String?,
+        deviceToken: String? = null,
     ): CompletedFlow =
         transaction.execute { dsl ->
             val now = clock.instant()
@@ -331,7 +353,11 @@ class AuthenticationService(
             }
             previous?.let { sessions.save(dsl, it.apply { revoke(now) }) }
             val authenticatedAt = previous?.authenticatedAt?.takeIf { flow.continuesSession } ?: now
-            CompletedFlow(userId, factors, flow.returnUrl, open(dsl, userId, flow.proved, authenticatedAt, ip, userAgent, now))
+            val trust = if (flow.reached() >= Assurance.MULTI_FACTOR) trustDevice(dsl, userId, deviceToken, now) else null
+            val deviceHash = (trust?.token ?: deviceToken?.let(::DeviceToken))?.hash()
+            val session = open(dsl, userId, flow.proved, authenticatedAt, ip, userAgent, now, deviceHash)
+            val device = trust?.let { IssuedDevice(it.token.value, it.grant == DeviceGrant.RENEWED, it.evicted) }
+            CompletedFlow(userId, factors, flow.returnUrl, session, device)
         }
 
     /** The role and the status are read on every request, so a change reaches a live session on its next request. */
@@ -490,7 +516,7 @@ class AuthenticationService(
     /**
      * Joins the transaction of the caller, because a block or a reset that rolled back must leave the sessions alone. The logins in
      * progress end too: a password proved before a reset must not open a session after it. [kept] survives, so a user who ends their
-     * other sessions stays logged in.
+     * other sessions stays logged in, and so does the trust of its browser. Every other device of the user loses its trust.
      */
     fun revokeUserSessions(
         userId: UUID,
@@ -500,8 +526,11 @@ class AuthenticationService(
     ) {
         transaction.join { dsl ->
             flows.deleteOfUser(dsl, userId)
+            val keptDevice = keptDevice(dsl, userId, kept)
             val revoked = sessions.revokeOfUser(dsl, userId, clock.instant(), kept)
-            audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_USER, AuditTarget.user(userId), ip, mapOf("sessions" to "$revoked")))
+            val untrusted = devices.deleteOfUser(dsl, userId, keptDevice)
+            val details = mapOf("sessions" to "$revoked", DEVICES to "$untrusted")
+            audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_USER, AuditTarget.user(userId), ip, details))
         }
     }
 
@@ -512,8 +541,10 @@ class AuthenticationService(
     ) {
         transaction.join { dsl ->
             val revoked = sessions.revokeAll(dsl, clock.instant())
+            val untrusted = devices.deleteAll(dsl)
             val target = AuditTarget.tenant(TenantContext.current().tenantId)
-            audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_TENANT, target, ip, mapOf("sessions" to "$revoked")))
+            val details = mapOf("sessions" to "$revoked", DEVICES to "$untrusted")
+            audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_TENANT, target, ip, details))
         }
     }
 
@@ -523,8 +554,29 @@ class AuthenticationService(
             devices.liveOfToken(dsl, tokenHash, clock.instant()).map { TrustedDeviceView(it.id, it.userId, it.lastLoginAt, it.expiresAt) }
         }
 
-    /** Joins the transaction of the caller, like [revokeUserSessions], and returns how many devices [userId] lost. */
-    fun revokeDevices(userId: UUID): Int = transaction.join { dsl -> devices.deleteOfUser(dsl, userId) }
+    /**
+     * Ends the trust of the devices of [userId] and leaves the sessions alone. Joins the transaction of the caller, like
+     * [revokeUserSessions], and so does the browser of [kept]. Returns how many devices [userId] lost, and records only a loss.
+     */
+    fun revokeDevices(
+        userId: UUID,
+        actor: Actor,
+        ip: String? = null,
+        kept: UUID? = null,
+    ): Int =
+        transaction.join { dsl ->
+            val untrusted = devices.deleteOfUser(dsl, userId, keptDevice(dsl, userId, kept))
+            if (untrusted > 0) {
+                audit.recordChange(AuditRecord(actor, DEVICE_REVOKED, AuditTarget.user(userId), ip, mapOf(DEVICES to "$untrusted")))
+            }
+            untrusted
+        }
+
+    private fun keptDevice(
+        dsl: DSLContext,
+        userId: UUID,
+        kept: UUID?,
+    ): ByteArray? = kept?.let { sessions.find(dsl, it) }?.takeIf { it.userId == userId }?.deviceHash
 
     /**
      * Trusts the browser for [userId] inside the transaction that completes the login. A [presented] token is reused only while it is
@@ -561,6 +613,7 @@ class AuthenticationService(
         ip: String?,
         userAgent: String?,
         now: Instant,
+        deviceHash: ByteArray?,
     ): IssuedSession {
         val id = UUID.randomUUID()
         val token = SessionToken.generate(random)
@@ -575,6 +628,7 @@ class AuthenticationService(
                 userAgent?.let { cipher.encrypt(it.toByteArray(), FieldContext(USER_AGENT_FIELD, id)) },
                 authenticatedAt,
                 now,
+                deviceHash = deviceHash,
             )
         sessions.add(dsl, session)
         val evicted = sessions.revokeBeyond(dsl, userId, maxSessions, now)

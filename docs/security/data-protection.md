@@ -9,7 +9,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 | Class | What it holds | Examples |
 |---|---|---|
 | Key material | Keys that open other data | KEKs in KMS, the tenant key, user keys (`user_keys`), SAML signing keys, the platform KEK |
-| Credentials | What proves a person or a browser | Password hashes, TOTP secrets, recovery codes, passkey public keys, session tokens, invitation, reset and email change tokens, operator passkeys and enrolment tokens |
+| Credentials | What proves a person or a browser | Password hashes, TOTP secrets, recovery codes, passkey public keys, session and device tokens, invitation, reset and email change tokens, operator passkeys and enrolment tokens |
 | Personal data | What names or reaches a person of a customer | Email, name, phone, SP attributes, IP and User-Agent of a session, the login typed into a flow, IP and details of an audit record |
 | Customer configuration | What a tenant admin sets | Policies, SP registrations and their metadata, assignments to SPs |
 | Platform records | What the operator works with | Tenant names and subdomains, statuses, plans, feature grants and limit overrides, tenant requests with their contacts, operators with their display names and emails, operator changes, the operator journal |
@@ -28,7 +28,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 ### Credentials
 
 - Stored only in a form that cannot log anyone in: Argon2id for passwords, SHA-256 for tokens and recovery codes, the TOTP secret encrypted with the user key. Passkeys keep only the public key.
-- Tokens are single use and short lived: invitations and operator enrolments 72 hours, reset and email change 1 hour, flows 15 minutes, sessions at most the absolute timeout of the policy. Cleanup jobs delete what has expired. An expired enrolment token of an operator stays, refused, until the operator enrols, is re-enrolled or is removed.
+- Tokens are single use and short lived: invitations and operator enrolments 72 hours, reset and email change 1 hour, flows 15 minutes, sessions at most the absolute timeout of the policy. A device token is the exception: its browser keeps presenting it, and it stays for 90 days after the last full login with MFA or a passkey, at most 20 per user. Cleanup jobs delete what has expired. An expired enrolment token of an operator stays, refused, until the operator enrols, is re-enrolled or is removed.
 - A token travels in a URL fragment or a request body, never in a query string.
 - Never logged, never in a trace and never in an audit record, not even as a hash.
 

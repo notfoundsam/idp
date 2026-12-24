@@ -188,6 +188,7 @@ class ReinviteAdminHandlerTest :
                 MessageDigest.getInstance("SHA-256").digest(session.toByteArray()),
             )
             TenantContext.with(tenant) { authentication.resolveSession(session) }.shouldNotBeNull()
+            environment.trustDevice(tenant, admin)
 
             reinvite(tenant)
 
@@ -195,6 +196,7 @@ class ReinviteAdminHandlerTest :
             TenantContext.with(tenant) { identity.user(admin) }.shouldNotBeNull().status shouldBe UserStatus.INVITED
             TenantContext.with(tenant) { identity.acceptInvitation(invitation, Actor.Anonymous) }
             TenantContext.with(tenant) { authentication.resolveSession(session) }.shouldBeNull()
+            environment.devices(tenant) shouldBe 0
         }
 
         test("the journal of the tenant shows a system action and never the operator") {

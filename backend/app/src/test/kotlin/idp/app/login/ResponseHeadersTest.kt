@@ -89,7 +89,9 @@ class ResponseHeadersTest :
 
         test("every cookie is __Host-, Secure and states SameSite") {
             with(environment) { application.user() }
+            with(environment) { application.user(EMAIL, environment.globex) }
             val browser = browser()
+            val trusted = browser(GLOBEX)
             val cookies =
                 buildList {
                     val started = browser.post("/api/flows")
@@ -98,10 +100,15 @@ class ResponseHeadersTest :
                     browser.post("/api/flows/$flow/login", loginBody(EMAIL))
                     browser.password(flow)
                     addAll(browser.complete(flow).cookies())
+                    val withMfa = trusted.identified(EMAIL)
+                    trusted.password(withMfa)
+                    val secret = trusted.post("/api/flows/$withMfa/enrollment/totp").json().text("secret")
+                    trusted.post("/api/flows/$withMfa/enrollment/totp/confirmation", codeBody(totpCode(secret)))
+                    addAll(trusted.complete(withMfa).cookies())
                 }
 
             cookies.shouldNotBeEmpty()
-            cookies.size shouldBe 3
+            cookies.size shouldBe 6
             cookies.forEach { cookie ->
                 cookie shouldStartWith "__Host-"
                 cookie shouldContain "Secure"

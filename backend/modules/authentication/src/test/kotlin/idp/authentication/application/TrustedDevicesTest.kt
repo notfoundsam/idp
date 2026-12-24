@@ -107,7 +107,7 @@ private class DevicesFixture {
 
     fun TenantContext.devices(token: DeviceToken): List<TrustedDeviceView> = TenantContext.with(this) { service.devices(token.hash()) }
 
-    fun TenantContext.revoke(user: UUID): Int = TenantContext.with(this) { transaction.execute { service.revokeDevices(user) } }
+    fun TenantContext.revoke(user: UUID): Int = TenantContext.with(this) { transaction.execute { service.revokeDevices(user, INVITER) } }
 
     fun TenantContext.cleanup() {
         TenantContext.with(this) { transaction.execute { service.deviceCleanup.delete(it, clock.instant().atOffset(ZoneOffset.UTC)) } }

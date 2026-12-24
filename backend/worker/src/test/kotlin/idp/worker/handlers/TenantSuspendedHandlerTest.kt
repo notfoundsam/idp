@@ -52,6 +52,7 @@ private fun WorkerEnvironment.session(tenant: TenantContext): String {
         user,
         MessageDigest.getInstance("SHA-256").digest(token.toByteArray()),
     )
+    trustDevice(tenant, user)
     return token
 }
 
@@ -73,6 +74,8 @@ class TenantSuspendedHandlerTest :
                 context.getBean(TenancyService::class.java).tenant(tenant.tenantId)?.status shouldBe TenantStatus.SUSPENDED
                 eventually(30.seconds) { TenantContext.with(tenant) { authentication.resolveSession(token) }.shouldBeNull() }
                 TenantContext.with(other) { authentication.resolveSession(outside) }.shouldNotBeNull()
+                environment.devices(tenant) shouldBe 0
+                environment.devices(other) shouldBe 1
             }
         }
 
@@ -90,6 +93,7 @@ class TenantSuspendedHandlerTest :
                             String::class.java,
                         ).shouldContainExactly("SYSTEM")
                 }
+                environment.devices(tenant) shouldBe 0
             }
         }
     })

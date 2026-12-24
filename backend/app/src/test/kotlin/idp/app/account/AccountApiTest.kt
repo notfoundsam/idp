@@ -18,6 +18,7 @@ import idp.app.login.strings
 import idp.app.login.text
 import idp.app.login.totpCode
 import idp.authentication.application.CsrfCookie
+import idp.authentication.application.DeviceCookie
 import idp.authentication.application.SessionCookie
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
@@ -473,7 +474,7 @@ class AccountApiTest :
 
                 other.isSignedIn() shouldBe false
                 browser.isSignedIn() shouldBe true
-                audit(user).first { it.action == "session.revoked_for_user" }.details shouldBe mapOf("sessions" to "1")
+                audit(user).first { it.action == "session.revoked_for_user" }.details shouldBe mapOf("sessions" to "1", "devices" to "0")
             }
 
             test("of the password ends the other sessions and their logins in progress when asked, with no fresh login (V7.4.3)") {
@@ -492,7 +493,7 @@ class AccountApiTest :
                 browser.isSignedIn() shouldBe true
                 val record = audit(user).first { it.action == "session.revoked_for_user" }
                 record.target shouldBe AuditTarget.user(user)
-                record.details shouldBe mapOf("sessions" to "1")
+                record.details shouldBe mapOf("sessions" to "1", "devices" to "0")
             }
 
             test("of the password keeps the other sessions unless asked") {
@@ -606,6 +607,102 @@ class AccountApiTest :
                 browser.delete("$SESSIONS/$ended").status shouldBe 204
 
                 other.isSignedIn() shouldBe false
+            }
+        }
+
+        context("trusted devices") {
+            /** The browser stands for a trusted device of its own, and the user has one more elsewhere. */
+            fun trustedWithOther(name: String): Triple<Browser, UUID, Pair<List<Byte>, List<Byte>>> {
+                val (browser, user) = signedIn(name)
+                val own = environment.trustDevice(user)
+                environment.linkDevice(checkNotNull(browser.cookies[SessionCookie.NAME]), own)
+                val other = environment.trustDevice(user)
+                return Triple(browser, user, own.toList() to other.toList())
+            }
+
+            fun revoked(user: UUID) = audit(user).filter { it.action == "device.revoked" }
+
+            test("removing a TOTP ends the trust of the other devices, keeps the sessions and is audited") {
+                val (browser, user, devices) = trustedWithOther("untrusts-totp")
+                val elsewhere = Browser(application).loggedIn(email("untrusts-totp"))
+                browser.addTotp()
+
+                browser.delete(TOTP).status shouldBe 204
+
+                environment.devices(user) shouldContainExactly listOf(devices.first)
+                elsewhere.isSignedIn() shouldBe true
+                val record = revoked(user).single()
+                record.target shouldBe AuditTarget.user(user)
+                record.details shouldBe mapOf("devices" to "1")
+            }
+
+            test("removing a passkey ends the trust of the other devices") {
+                val (browser, user, devices) = trustedWithOther("untrusts-passkey")
+                browser.addPasskey(PasskeyDevice()).status shouldBe 200
+
+                browser.delete("$PASSKEYS/${browser.passkeyIds().single()}").status shouldBe 204
+
+                environment.devices(user) shouldContainExactly listOf(devices.first)
+                revoked(user).single().details shouldBe mapOf("devices" to "1")
+            }
+
+            test("a removal that is refused ends no trust") {
+                val (browser, user, _) = trustedWithOther("keeps-trust")
+
+                browser.delete(TOTP).status shouldBe 404
+
+                environment.devices(user) shouldHaveSize 2
+                revoked(user).shouldBeEmpty()
+            }
+
+            test("changing the password ends the trust of the other devices even when the sessions stay") {
+                val (browser, user, devices) = trustedWithOther("untrusts-password")
+                val elsewhere = Browser(application).loggedIn(email("untrusts-password"))
+
+                browser.post(PASSWORD_CHANGE, passwordChangeBody(PASSWORD, NEW_PASSWORD)).status shouldBe 204
+
+                environment.devices(user) shouldContainExactly listOf(devices.first)
+                elsewhere.isSignedIn() shouldBe true
+                revoked(user).single().details shouldBe mapOf("devices" to "1")
+            }
+
+            test("changing the password and ending the other sessions counts the devices with the sessions") {
+                val (browser, user, devices) = trustedWithOther("untrusts-all")
+                Browser(application).loggedIn(email("untrusts-all"))
+
+                val reply = browser.post(PASSWORD_CHANGE, passwordChangeBody(PASSWORD, NEW_PASSWORD, endOtherSessions = true))
+
+                reply.status shouldBe 204
+                environment.devices(user) shouldContainExactly listOf(devices.first)
+                audit(user).single { it.action == "session.revoked_for_user" }.details shouldBe mapOf("sessions" to "1", "devices" to "1")
+                revoked(user).shouldBeEmpty()
+            }
+
+            test("a wrong current password ends no trust") {
+                val (browser, user, _) = trustedWithOther("guesses-trust")
+
+                refused(browser.post(PASSWORD_CHANGE, passwordChangeBody(WRONG_PASSWORD, NEW_PASSWORD)))
+
+                environment.devices(user) shouldHaveSize 2
+            }
+
+            test("ending the other sessions ends the trust of the other devices and keeps the current one") {
+                val (browser, user, devices) = trustedWithOther("untrusts-sessions")
+
+                browser.delete(SESSIONS).status shouldBe 204
+
+                environment.devices(user) shouldContainExactly listOf(devices.first)
+                audit(user).single { it.action == "session.revoked_for_user" }.details shouldBe mapOf("sessions" to "0", "devices" to "1")
+            }
+
+            test("logging out keeps the trust and the device cookie") {
+                val (browser, user, _) = trustedWithOther("logs-out-trusted")
+                browser.cookies[DeviceCookie.NAME] = "a-device-token"
+
+                cleared(browser.post(LOGOUT))
+
+                environment.devices(user) shouldHaveSize 2
+                browser.cookies[DeviceCookie.NAME] shouldBe "a-device-token"
             }
         }
 

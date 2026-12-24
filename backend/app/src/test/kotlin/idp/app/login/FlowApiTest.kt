@@ -1,6 +1,7 @@
 package idp.app.login
 
 import idp.authentication.application.CsrfCookie
+import idp.authentication.application.DeviceCookie
 import idp.authentication.application.FlowCookie
 import idp.authentication.application.SessionCookie
 import idp.sharedkernel.audit.Actor
@@ -424,6 +425,106 @@ class FlowApiTest :
                 completed.cookies().shouldBeEmpty()
                 browser.cookies.getValue(SessionCookie.NAME) shouldBe session
                 audit().filter { it.action == "login.succeeded" && it.target == AuditTarget.user(user) } shouldHaveSize 1
+            }
+        }
+
+        context("the device cookie") {
+            fun Reply.deviceCookie(): String? = cookies().firstOrNull { it.startsWith("${DeviceCookie.NAME}=") }
+
+            fun succeeded(user: UUID) =
+                audit(environment.globex).filter { it.action == "login.succeeded" && it.target == AuditTarget.user(user) }
+
+            /** A user of `globex` who enrolls TOTP in this browser, which proves MFA. */
+            fun Browser.enrolled(name: String): Triple<UUID, String, Reply> {
+                val user = user(name, tenant = environment.globex)
+                val flow = identified(email(name))
+                password(flow).json().text("step") shouldBe "ENROLL_MFA"
+                val secret = enrollTotp(flow)
+                return Triple(user, secret, complete(flow))
+            }
+
+            /** A full login again, as once the session has ended: a live one would be continued instead. */
+            fun Browser.withTotp(
+                name: String,
+                secret: String,
+            ): Reply {
+                cookies.remove(SessionCookie.NAME)
+                val flow = identified(email(name))
+                password(flow)
+                post("/api/flows/$flow/totp", codeBody(totpCode(secret, shift = 1))).status shouldBe 200
+                return complete(flow)
+            }
+
+            test("a login with MFA marks the browser for 90 days, and the record says the device is new") {
+                val browser = browser(GLOBEX)
+
+                val (user, _, completed) = browser.enrolled("trusted")
+
+                completed.status shouldBe 200
+                val cookie = completed.deviceCookie().shouldNotBeNull()
+                val attributes = cookie.split("; ")
+                attributes.first().substringAfter('=').length shouldBe 43
+                attributes.drop(1).shouldContainExactlyInAnyOrder("Max-Age=7776000", "Path=/", "Secure", "HttpOnly", "SameSite=Strict")
+                val details = succeeded(user).single().details.shouldNotBeNull()
+                details["device"] shouldBe "new"
+                details.keys shouldNotContain "evicted"
+            }
+
+            test("a second login from the same browser renews the trust under the same token") {
+                val browser = browser(GLOBEX)
+                val (user, secret, first) = browser.enrolled("renewing")
+                val token = first.deviceCookie().shouldNotBeNull().substringBefore(';')
+
+                val again = browser.withTotp("renewing", secret)
+
+                again.deviceCookie().shouldNotBeNull().substringBefore(';') shouldBe token
+                succeeded(user).map { it.details.shouldNotBeNull()["device"] }.shouldContainExactlyInAnyOrder("new", "renewed")
+            }
+
+            test("a fresh browser counts as unknown and gets a token of its own") {
+                val browser = browser(GLOBEX)
+                val (_, secret, first) = browser.enrolled("two-browsers")
+
+                val other = browser(GLOBEX).withTotp("two-browsers", secret)
+
+                other.deviceCookie().shouldNotBeNull().substringBefore(';') shouldNotBe first.deviceCookie()!!.substringBefore(';')
+            }
+
+            test("a login with a password alone sets no device cookie, and the record says none") {
+                val user = user("untrusted")
+                val browser = browser()
+                val flow = browser.identified(email("untrusted"))
+                browser.password(flow)
+
+                val completed = browser.complete(flow)
+
+                completed.status shouldBe 200
+                completed.deviceCookie().shouldBeNull()
+                val entry = audit().single { it.action == "login.succeeded" && it.target == AuditTarget.user(user) }
+                entry.details.shouldNotBeNull()["device"] shouldBe "none"
+            }
+
+            test("a refused completion sets no device cookie") {
+                user("refused-device", tenant = environment.globex)
+                val browser = browser(GLOBEX)
+                val flow = browser.identified(email("refused-device"))
+                browser.password(flow)
+
+                val completed = browser.complete(flow)
+
+                completed.status shouldBe 409
+                completed.deviceCookie().shouldBeNull()
+                browser.cookies.keys shouldNotContain DeviceCookie.NAME
+            }
+
+            test("a flow that continues the session sets no cookie at all") {
+                val browser = browser(GLOBEX)
+                browser.enrolled("continues")
+
+                val completed = browser.complete(browser.startFlow())
+
+                completed.status shouldBe 200
+                completed.cookies().shouldBeEmpty()
             }
         }
 

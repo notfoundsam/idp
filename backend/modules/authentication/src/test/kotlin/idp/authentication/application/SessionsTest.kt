@@ -1339,7 +1339,7 @@ class SessionsTest :
                     record.actor shouldBe ADMIN
                     record.target shouldBe AuditTarget.user(user)
                     record.ip shouldBe IP
-                    record.details shouldBe mapOf("sessions" to "2")
+                    record.details shouldBe mapOf("sessions" to "2", "devices" to "0")
                 }
 
                 test("the sessions of a user ends the logins in progress, so a password proved before cannot open a session after") {
@@ -1372,7 +1372,7 @@ class SessionsTest :
                     tenant.liveFor(kept) shouldBe true
                     ended.forEach { tenant.liveFor(it) shouldBe false }
                     shouldThrow<FlowExpired> { tenant.acting { completeFlow(flow, IP, USER_AGENT) } }
-                    audit.changes.single().details shouldBe mapOf("sessions" to "2")
+                    audit.changes.single().details shouldBe mapOf("sessions" to "2", "devices" to "0")
                 }
 
                 test("bumps the version, because it is a decision") {
@@ -1404,7 +1404,7 @@ class SessionsTest :
                     record.action shouldBe "session.revoked_for_tenant"
                     record.actor shouldBe Actor.System
                     record.target shouldBe AuditTarget.tenant(tenant.tenantId)
-                    record.details shouldBe mapOf("sessions" to "2")
+                    record.details shouldBe mapOf("sessions" to "2", "devices" to "0")
                 }
             }
 

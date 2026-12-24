@@ -39,6 +39,7 @@ internal class SsoSession(
     val lastSeenAt: Instant,
     revokedAt: Instant? = null,
     val version: Long = 0,
+    val deviceHash: ByteArray? = null,
 ) {
     var revokedAt = revokedAt
         private set

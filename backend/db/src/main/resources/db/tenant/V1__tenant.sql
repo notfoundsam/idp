@@ -143,6 +143,7 @@ CREATE TABLE tenant_policies (
 INSERT INTO tenant_policies DEFAULT VALUES;
 
 -- last_seen_at stays outside version: it changes on requests, not by a decision.
+-- device_hash is the device token of the browser at login, so a session that is kept keeps the trust of its browser.
 CREATE TABLE sso_sessions (
     id                    uuid PRIMARY KEY,
     user_id               uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -153,7 +154,8 @@ CREATE TABLE sso_sessions (
     authenticated_at      timestamptz NOT NULL,
     last_seen_at          timestamptz NOT NULL,
     revoked_at            timestamptz,
-    version               bigint      NOT NULL DEFAULT 0
+    version               bigint      NOT NULL DEFAULT 0,
+    device_hash           bytea
 );
 
 CREATE INDEX sso_sessions_user_id ON sso_sessions (user_id);

@@ -34,7 +34,10 @@ class ChangePasswordHandler(
 ) : MessageHandler<ChangePassword, Unit> {
     override val messageType = ChangePassword::class
 
-    /** The hash comes first, with no connection held. The password and the other sessions then change together. */
+    /**
+     * The hash comes first, with no connection held. The password, the other sessions and the trust of the other devices then change
+     * together. Devices lose their trust even when the sessions stay.
+     */
     override fun handle(message: ChangePassword) {
         val user = currentUser()
         if (!passwords.verify(user.id, message.currentPassword)) {
@@ -47,6 +50,7 @@ class ChangePasswordHandler(
         transaction.atomically {
             passwords.store(prepared, user, ip)
             if (message.endOtherSessions) authentication.revokeUserSessions(user.id, user, ip, kept = currentSession())
+            authentication.revokeDevices(user.id, user, ip, kept = currentSession())
         }
     }
 }

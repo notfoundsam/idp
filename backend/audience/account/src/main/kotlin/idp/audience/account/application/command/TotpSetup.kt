@@ -57,8 +57,11 @@ class RemoveTotpHandler(
 ) : MessageHandler<RemoveTotp, Unit> {
     override val messageType = RemoveTotp::class
 
+    /** A device trusted by this factor must not stay trusted without it. The current one proved a fresh login and keeps its trust. */
     override fun handle(message: RemoveTotp) {
         val user = currentUser()
-        totp.remove(user.id, user, clientIp(), authentication.factorRequirementFor(currentRole()))
+        val ip = clientIp()
+        totp.remove(user.id, user, ip, authentication.factorRequirementFor(currentRole()))
+        authentication.revokeDevices(user.id, user, ip, kept = currentSession())
     }
 }

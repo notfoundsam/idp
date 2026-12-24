@@ -369,7 +369,7 @@ class RecoveryCommandsTest :
                         it.actor shouldBe Actor.User(user)
                         it.target shouldBe AuditTarget.user(user)
                     }
-                    audit.changes.last().details shouldBe mapOf("sessions" to "1")
+                    audit.changes.last().details shouldBe mapOf("sessions" to "1", "devices" to "0")
                 }
             }
         }

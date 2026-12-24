@@ -4,8 +4,10 @@ import idp.audit.application.OperatorAuditService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.FieldCipher
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
+import idp.sharedkernel.migration.TenantSchema
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.tenant.PlatformTransaction
+import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
 import idp.tenancy.application.TenancyService
@@ -97,4 +99,29 @@ class WorkerEnvironment {
         )
         return Actor.Operator(id.toString())
     }
+
+    /** A device of [user] written directly, live for 90 days unless [expiresAt] says otherwise, by the clock of the test. */
+    fun trustDevice(
+        tenant: TenantContext,
+        user: UUID,
+        expiresAt: Instant = Instant.now().plus(Duration.ofDays(90)),
+    ) {
+        val now = Timestamp.from(Instant.now())
+        jdbc.update(
+            """
+            INSERT INTO "${TenantSchema(tenant.tenantId).name}".trusted_devices
+                (id, token_hash, user_id, created_at, last_login_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            UUID.randomUUID(),
+            UUID.randomUUID().toString().toByteArray(),
+            user,
+            now,
+            now,
+            Timestamp.from(expiresAt),
+        )
+    }
+
+    fun devices(tenant: TenantContext): Int =
+        jdbc.queryForObject("SELECT count(*) FROM \"${TenantSchema(tenant.tenantId).name}\".trusted_devices", Int::class.java)!!
 }

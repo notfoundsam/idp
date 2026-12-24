@@ -5,8 +5,10 @@ import idp.app.login.LoginEnvironment
 import idp.app.login.Reply
 import idp.app.login.TestTenant
 import idp.app.login.codeBody
+import idp.app.login.sha256
 import idp.app.login.text
 import idp.app.login.totpCode
+import idp.authentication.application.DeviceCookie
 import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
@@ -20,11 +22,14 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldBeEmpty
 import io.kotest.matchers.string.shouldContain
 import java.util.UUID
@@ -477,6 +482,17 @@ class AdminUsersApiTest :
                 actions shouldContainAll listOf("user.blocked", SESSIONS_REVOKED)
             }
 
+            test("ends the trust of every device of the user, and the record counts them") {
+                val (browser, admin) = admin("untrusting-blocker")
+                val (_, target) = member("untrusted-blocked")
+                repeat(2) { environment.trustDevice(target) }
+
+                browser.post(block(target)).status shouldBe 204
+
+                environment.devices(target).shouldBeEmpty()
+                audit(admin).single { it.action == SESSIONS_REVOKED }.details.shouldNotBeNull()["devices"] shouldBe "2"
+            }
+
             test("a block whose sessions could not end rolls back") {
                 val (browser, admin) = admin("failing-blocker")
                 val (blocked, target) = member("not-blocked")
@@ -524,6 +540,18 @@ class AdminUsersApiTest :
                 stored(user).shouldNotBeNull().status shouldBe UserStatus.ACTIVE
                 val actions = audit(admin).filter { it.target == AuditTarget.user(user) }.map { it.action }
                 actions shouldContainAll listOf("user.mfa_reset", SESSIONS_REVOKED)
+            }
+
+            test("ends the trust of every device of the user, and the record counts them") {
+                val (browser, admin) = admin("untrusting-resetter")
+                val (target, user) = member("untrusted-phone")
+                target.addTotp()
+                environment.trustDevice(user)
+
+                browser.post(mfaReset(user)).status shouldBe 204
+
+                environment.devices(user).shouldBeEmpty()
+                audit(admin).single { it.action == SESSIONS_REVOKED }.details.shouldNotBeNull()["devices"] shouldBe "1"
             }
 
             test("needs a fresh login, and the refusal is audited") {
@@ -601,7 +629,7 @@ class AdminUsersApiTest :
                 stored(target).shouldNotBeNull().status shouldBe UserStatus.ACTIVE
                 val record = audit(admin).single { it.action == SESSIONS_REVOKED }
                 record.target shouldBe AuditTarget.user(target)
-                record.details shouldBe mapOf("sessions" to "1")
+                record.details shouldBe mapOf("sessions" to "1", "devices" to "0")
             }
 
             test("an admin who ends their own keeps the session of the request") {
@@ -614,6 +642,23 @@ class AdminUsersApiTest :
                 browser.isSignedIn() shouldBe true
                 other.isSignedIn() shouldBe false
                 liveSessions(admin) shouldBe 1
+            }
+
+            test("ending the sessions of a user ends the trust of their devices, but the browser of the request keeps its own") {
+                val (browser, admin, secret) = admin("untrusting-ender")
+                val other = Browser(application).loggedInWithTotp(email("untrusting-ender"), checkNotNull(secret))
+                val (_, target) = member("untrusted-ended")
+                environment.trustDevice(target)
+                environment.devices(admin) shouldHaveSize 2
+
+                browser.delete(sessions(target)).status shouldBe 204
+                browser.delete(sessions(admin)).status shouldBe 204
+
+                environment.devices(target).shouldBeEmpty()
+                environment.devices(admin) shouldContainExactly listOf(sha256(checkNotNull(browser.cookies[DeviceCookie.NAME])).toList())
+                other.cookies[DeviceCookie.NAME] shouldNotBe browser.cookies[DeviceCookie.NAME]
+                audit(admin).filter { it.action == SESSIONS_REVOKED }.map { it.details.shouldNotBeNull()["devices"] } shouldContainExactly
+                    listOf("1", "1")
             }
 
             test("an unknown user answers 404 and nothing is recorded") {
@@ -657,6 +702,22 @@ class AdminUsersApiTest :
                 foreign.isSignedIn() shouldBe true
                 val record = audit(admin).single { it.action == "session.revoked_for_tenant" }
                 record.target shouldBe AuditTarget.tenant(acme.context.tenantId)
+            }
+
+            test("ends the trust of every device of the tenant and of no other") {
+                val (browser, admin) = admin("untrusting-panicker")
+                val (_, member) = member("untrusted-panicked")
+                val (_, foreign) = member("trusted-calm", globex)
+                environment.trustDevice(member)
+                environment.trustDevice(foreign, globex)
+                val outside = environment.devices(foreign, globex)
+
+                browser.delete(ALL_SESSIONS).status shouldBe 204
+
+                environment.sql.queryForObject("SELECT count(*) FROM ${acme.table("trusted_devices")}", Int::class.java) shouldBe 0
+                environment.devices(foreign, globex) shouldBe outside
+                val details = audit(admin).single { it.action == "session.revoked_for_tenant" }.details.shouldNotBeNull()
+                details.getValue("devices").toInt() shouldBeGreaterThanOrEqual 2
             }
         }
     })

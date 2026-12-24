@@ -31,6 +31,7 @@ internal class Sessions {
             .set(SSO_SESSIONS.USER_AGENT_CIPHERTEXT, session.userAgentCiphertext)
             .set(SSO_SESSIONS.AUTHENTICATED_AT, session.authenticatedAt.utc())
             .set(SSO_SESSIONS.LAST_SEEN_AT, session.lastSeenAt.utc())
+            .set(SSO_SESSIONS.DEVICE_HASH, session.deviceHash)
             .execute()
     }
 
@@ -129,6 +130,7 @@ internal class Sessions {
             row.lastSeenAt!!.toInstant(),
             row.revokedAt?.toInstant(),
             row.version!!,
+            row.deviceHash,
         )
 }
 

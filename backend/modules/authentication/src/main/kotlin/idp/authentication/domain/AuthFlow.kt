@@ -177,7 +177,7 @@ internal class AuthFlow(
         return maxOf(policy.assuranceFor(user.role), requirements.assurance, own)
     }
 
-    private fun reached(): Assurance =
+    fun reached(): Assurance =
         when {
             PASSKEY in proved -> Assurance.PASSKEY
             PASSWORD in proved && (TOTP in proved || RECOVERY_CODE in proved) -> Assurance.MULTI_FACTOR

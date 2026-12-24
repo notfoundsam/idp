@@ -3,6 +3,7 @@ package idp.app.observability
 import idp.app.login.ACME
 import idp.app.login.Browser
 import idp.app.login.EMAIL
+import idp.app.login.GLOBEX
 import idp.app.login.LoginEnvironment
 import idp.app.login.PASSWORD
 import idp.app.login.WRONG_PASSWORD
@@ -10,6 +11,9 @@ import idp.app.login.codeBody
 import idp.app.login.loginBody
 import idp.app.login.passwordBody
 import idp.app.login.text
+import idp.app.login.totpCode
+import idp.authentication.application.DeviceCookie
+import idp.authentication.application.SessionCookie
 import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.federation.authnRequest
@@ -80,6 +84,26 @@ class NoPiiInLogsTest :
             console.text() shouldContain "LoginRejected"
             console.text() shouldContain "event=failure"
             shouldHoldNothingPersonal()
+        }
+
+        test("a login that trusts its browser and one that renews the trust leave no device token in the lines") {
+            val login = "device.owner@globex.test"
+            with(environment) { application.user(login, environment.globex) }
+            val browser = Browser(application, GLOBEX)
+            val first = browser.identified(login)
+            browser.password(first).status shouldBe 200
+            val secret = browser.post("/api/flows/$first/enrollment/totp").json().text("secret")
+            browser.post("/api/flows/$first/enrollment/totp/confirmation", codeBody(totpCode(secret))).status shouldBe 200
+            browser.complete(first).status shouldBe 200
+            val token = browser.cookies[DeviceCookie.NAME].shouldNotBeNull()
+            browser.cookies.remove(SessionCookie.NAME)
+            val again = browser.identified(login)
+            browser.password(again).status shouldBe 200
+            browser.post("/api/flows/$again/totp", codeBody(totpCode(secret, shift = 1))).status shouldBe 200
+            browser.complete(again).status shouldBe 200
+
+            browser.cookies[DeviceCookie.NAME] shouldBe token
+            shouldHoldNothingPersonal(token, login)
         }
 
         test("a SAML login and a forged message leave no SAML message in the lines") {

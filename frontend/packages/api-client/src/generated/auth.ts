@@ -262,7 +262,7 @@ export interface paths {
         put?: never;
         /**
          * Finish the flow, which consumes it
-         * @description Sets `__Host-session` and `__Host-csrf` when the flow proved something new. Otherwise the browser keeps the cookies it has.
+         * @description Sets `__Host-session` and `__Host-csrf` when the flow proved something new. Otherwise the browser keeps the cookies it has. Also sets `__Host-device`, or renews it, when the login proved MFA or a passkey.
          */
         post: operations["completeFlow"];
         delete?: never;

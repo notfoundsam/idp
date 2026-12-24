@@ -5,6 +5,7 @@ import idp.db.jooq.tenant.tables.TrustedDevices.TRUSTED_DEVICES
 import idp.db.jooq.tenant.tables.records.TrustedDevicesRecord
 import idp.sharedkernel.scheduling.TenantCleanup
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -79,10 +80,18 @@ internal class TrustedDevices {
         return dsl.deleteFrom(TRUSTED_DEVICES).where(TRUSTED_DEVICES.ID.`in`(overflow)).execute()
     }
 
+    /** The device whose token hashes to [keptHash] keeps its row. */
     fun deleteOfUser(
         dsl: DSLContext,
         userId: UUID,
-    ): Int = dsl.deleteFrom(TRUSTED_DEVICES).where(TRUSTED_DEVICES.USER_ID.eq(userId)).execute()
+        keptHash: ByteArray? = null,
+    ): Int =
+        dsl
+            .deleteFrom(TRUSTED_DEVICES)
+            .where(TRUSTED_DEVICES.USER_ID.eq(userId), keptHash?.let { TRUSTED_DEVICES.TOKEN_HASH.ne(it) } ?: DSL.noCondition())
+            .execute()
+
+    fun deleteAll(dsl: DSLContext): Int = dsl.deleteFrom(TRUSTED_DEVICES).execute()
 
     private fun toDevice(row: TrustedDevicesRecord) =
         TrustedDevice(
