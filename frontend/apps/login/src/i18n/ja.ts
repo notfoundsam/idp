@@ -46,5 +46,9 @@ export const ja: Messages<typeof en> = {
   'link.signIn': 'サインイン',
   'problem.brokenLink': 'このリンクは不完全です。メールからもう一度開くか、アドレス全体をブラウザーにコピーしてください。',
   'problem.linkRefused': 'リンクの有効期限が切れているか、すでに使用されています。',
+  'problem.newDeviceLimited': {
+    other: '新しいデバイスからのサインイン試行が多すぎます。{count}秒後にもう一度お試しいただくか、以前サインインしたことのあるデバイスをお使いください。',
+  },
+  'problem.newDeviceLimitedWithoutWait': '新しいデバイスからのサインイン試行が多すぎます。しばらくしてからもう一度お試しいただくか、以前サインインしたことのあるデバイスをお使いください。',
   'problem.passwordLinkRefused': 'リンクの有効期限が切れているか、すでに使用されているか、パスワードが受け付けられませんでした。上記のルールに沿ってパスワードを確認するか、新しいリンクをリクエストしてください。',
 }

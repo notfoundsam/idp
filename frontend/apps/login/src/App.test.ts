@@ -418,6 +418,22 @@ describe('the state of the flow', () => {
     await submitted(wrapper)
     expect(wrapper.get('form [role="alert"]').text()).toBe('Too many attempts. Try again in 12 seconds.')
   })
+
+  test('a refusal by the budget of new devices says to use a known device, in the language of the page', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('PASSWORD'))
+    setup.answer('submitPassword', refused(429, 12, 'new_device_limited'))
+    setup.answer('submitPassword', refused(429, null, 'new_device_limited'))
+    const { wrapper } = await mounted(setup, null, 'login', null, testI18n(['ru']))
+    await wrapper.get('#password').setValue('wrong')
+    await submitted(wrapper)
+    expect(wrapper.get('form [role="alert"]').text()).toBe(
+      'Слишком много попыток входа с новых устройств. Попробуйте снова через 12 секунд или войдите с устройства, с которого уже входили.',
+    )
+    expect(wrapper.find('form').exists()).toBe(true)
+    await submitted(wrapper)
+    expect(wrapper.get('form [role="alert"]').text()).toBe(LOGIN_TEXTS.ru['problem.newDeviceLimitedWithoutWait'])
+  })
 })
 
 describe('the account on later steps', () => {

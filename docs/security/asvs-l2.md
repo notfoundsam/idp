@@ -87,7 +87,7 @@ A change that adds, removes or weakens a control updates its row in the same pul
 | V3.2.1 | 1 | Done | | The API answers JSON with `nosniff` and a closed CSP (`ResponseHeadersTest`, `OpsApiTest`), and an unknown API path of `ops` never falls back to its pages (`OperatorPagesTest`). SAML pages are `text/html` with a charset, `nosniff` and a CSP of their own (`SsoApiTest`, `ResumeApiTest`). Uploaded files are never served |
 | V3.2.2 | 1 | Done | T31 | Vue interpolation only: lint forbids `v-html`, `innerHTML`, `insertAdjacentHTML` and `document.write` (`lint.test.ts`) |
 | V3.3.1 | 1 | Done | T23 | Every cookie is `Secure` (`ResponseHeadersTest`) |
-| V3.3.2 | 2 | Done | T23 | The session cookie is `SameSite=Lax`, the flow, CSRF and device cookies `SameSite=Strict` (`SessionCookieTest`, `FlowCookieTest`, `CsrfCookieTest`, `DeviceCookieTest`, `ResponseHeadersTest`) |
+| V3.3.2 | 2 | Done | T23 | The session cookie is `SameSite=Lax`, the flow, CSRF and device cookies `SameSite=Strict` (`SessionCookieTest`, `FlowCookieTest`, `CsrfCookieTest`, `DeviceCookieTest`, `ResponseHeadersTest`), and a browser receives the device cookie with these attributes (`device-trust.spec.ts`) |
 | V3.3.3 | 2 | Done | T23 | Every cookie uses `__Host-` (`ResponseHeadersTest`) |
 | V3.3.4 | 2 | Done | T22 | The session cookie is `HttpOnly` and travels only in `Set-Cookie` (`SessionCookieTest`) |
 | V3.4.1 | 1 | Done | T40 | HSTS with one year and `includeSubDomains` on every response of `app` and `ops` (`ResponseHeadersTest`, `OpsApiTest`) and of the static files in `infra/web/security-headers.json` (`render-nginx.test.mjs`), which the response headers policy of `modules/edge` sets from the same file on every behavior of S3 (`edge.tftest.hcl`) |

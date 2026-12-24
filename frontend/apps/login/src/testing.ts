@@ -7,7 +7,7 @@ export const FLOW_ID = '3f0c2b4e-8a51-4c8e-b8a4-5d0f9e7b1a20'
 
 export const flowAt = (step: string, factors: Flow['factors'] = []): Flow => ({ id: FLOW_ID, step: step as Flow['step'], factors })
 
-export const refused = (status: number, retryAfter: number | null = null) => new ApiError(status, retryAfter)
+export const refused = (status: number, retryAfter: number | null = null, error: string | null = null) => new ApiError(status, retryAfter, error)
 
 type Answer<T> = T | ApiError | Error
 
