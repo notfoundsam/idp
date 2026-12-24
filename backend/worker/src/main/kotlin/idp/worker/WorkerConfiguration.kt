@@ -36,6 +36,7 @@ import idp.worker.handlers.EmailChangeMailHandler
 import idp.worker.handlers.EmailChangedMailHandler
 import idp.worker.handlers.ErasureJournalHandler
 import idp.worker.handlers.InvitationMailHandler
+import idp.worker.handlers.LoginPressureMailHandler
 import idp.worker.handlers.OperatorAlertMailHandler
 import idp.worker.handlers.OperatorChangeDueHandler
 import idp.worker.handlers.OperatorEnrolmentMailHandler
@@ -118,7 +119,7 @@ class WorkerConfiguration(
     fun auditLog(
         transaction: TenantTransaction,
         keys: KeyHierarchy,
-    ): AuditLog = AuditService(transaction, keys)
+    ) = AuditService(transaction, keys)
 
     @Bean
     fun tenancyService(
@@ -211,6 +212,14 @@ class WorkerConfiguration(
         tenancy: TenancyService,
         mail: MailDispatcher,
     ) = EmailChangedMailHandler(identity, tenancy, mail)
+
+    @Bean
+    fun loginPressureMailHandler(
+        identity: IdentityService,
+        audit: AuditService,
+        tenancy: TenancyService,
+        mail: MailDispatcher,
+    ) = LoginPressureMailHandler(identity, audit, tenancy, mail)
 
     /**
      * Only [OperatorsService.issueEnrolment], which records nothing, [OperatorsService.holdsApproval] and [OperatorsService.operators],

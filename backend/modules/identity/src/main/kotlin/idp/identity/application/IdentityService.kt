@@ -468,6 +468,9 @@ class IdentityService(
     /** The admin invited at provisioning, until someone erases them. Null before that step. */
     fun firstAdmin(): UUID? = transaction.execute { dsl -> users.firstAdmin(dsl) }
 
+    /** Sorted by id, so a retry of a mail to each of them goes in the same order. */
+    fun activeAdmins(): List<UUID> = transaction.execute { dsl -> users.activeAdmins(dsl) }
+
     fun findByEmail(email: String): UserView? = transaction.execute { dsl -> users.findByEmailIndex(dsl, emailIndex(email))?.view() }
 
     /** Null for a deleted user, so a mail for one is dropped. */

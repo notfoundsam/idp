@@ -8,6 +8,7 @@ import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
+import java.time.Instant
 import java.time.ZoneOffset
 
 private const val USER = "USER"
@@ -51,6 +52,24 @@ internal class AuditEntries {
             .orderBy(AUDIT_ENTRIES.OCCURRED_AT.desc(), AUDIT_ENTRIES.ID.desc())
             .limit(limit)
             .fetch(::toEntry)
+    }
+
+    /** The number of [action] records from [from] to [until], both included, and of the distinct users they are about. */
+    fun countWithTargetUsers(
+        dsl: DSLContext,
+        action: String,
+        from: Instant,
+        until: Instant,
+    ): Pair<Long, Long> {
+        val users = DSL.countDistinct(AUDIT_ENTRIES.TARGET_ID).filterWhere(AUDIT_ENTRIES.TARGET_TYPE.eq(AuditTarget.USER))
+        val row =
+            dsl
+                .select(DSL.count(), users)
+                .from(AUDIT_ENTRIES)
+                .where(AUDIT_ENTRIES.ACTION.eq(action))
+                .and(AUDIT_ENTRIES.OCCURRED_AT.between(from.atOffset(ZoneOffset.UTC), until.atOffset(ZoneOffset.UTC)))
+                .fetchSingle()
+        return row.value1().toLong() to row.value2().toLong()
     }
 
     private fun typeOf(actor: Actor): String =

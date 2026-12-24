@@ -77,6 +77,14 @@ internal class Users {
     fun countInvitedOrActive(dsl: DSLContext): Long =
         dsl.fetchCount(USERS, USERS.STATUS.`in`(UserStatus.INVITED.name, UserStatus.ACTIVE.name)).toLong()
 
+    fun activeAdmins(dsl: DSLContext): List<UUID> =
+        dsl
+            .select(USERS.ID)
+            .from(USERS)
+            .where(USERS.ROLE.eq(UserRole.TENANT_ADMIN.name), USERS.STATUS.eq(UserStatus.ACTIVE.name))
+            .orderBy(USERS.ID)
+            .fetch(USERS.ID)
+
     /** Sorted, so two callers cannot deadlock on each other's rows. */
     fun lockActiveAdmins(dsl: DSLContext): Set<UUID> =
         dsl

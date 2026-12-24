@@ -3,6 +3,7 @@ package idp.audit
 import idp.audit.application.AuditCursor
 import idp.audit.application.AuditEntryView
 import idp.audit.application.AuditService
+import idp.audit.application.FailedLogins
 import idp.audit.application.OperatorAuditService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditRecord
@@ -33,7 +34,9 @@ import org.postgresql.util.PSQLException
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 private const val ATTACKER_IP = "203.0.113.7"
@@ -518,6 +521,59 @@ class AuditTest :
                     shouldThrow<IllegalArgumentException> { context.change(record(Actor.Operator("alice"))) }
 
                     context.entries().shouldBeEmpty()
+                }
+            }
+        }
+
+        context("failed logins") {
+            val until = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+            val from = until.minus(Duration.ofHours(1))
+
+            fun Audit.at(
+                context: TenantContext,
+                instant: Instant,
+                record: AuditRecord,
+            ) {
+                val fixed = AuditService(transaction, keys, Clock.fixed(instant, ZoneOffset.UTC))
+                TenantContext.with(context) { fixed.recordDenial(record) }
+            }
+
+            fun Audit.counted(context: TenantContext) = TenantContext.with(context) { audit.failedLogins(from, until) }
+
+            test("count the attempts in the window, both ends included, and the distinct users they named") {
+                Audit().run {
+                    val context = tenant()
+                    val ada = context.user()
+                    val grace = context.user()
+                    at(context, from, record(Actor.Anonymous, ada))
+                    at(context, from.plus(Duration.ofMinutes(10)), record(Actor.Anonymous, ada))
+                    at(context, from.plus(Duration.ofMinutes(20)), record(Actor.Anonymous, grace))
+                    at(context, from.plus(Duration.ofMinutes(30)), record(Actor.Anonymous))
+                    at(context, until, record(Actor.Anonymous, grace))
+
+                    counted(context) shouldBe FailedLogins(attempts = 5, accounts = 2)
+                }
+            }
+
+            test("leave out attempts outside the window, other actions and other tenants") {
+                Audit().run {
+                    val context = tenant()
+                    val other = tenant()
+                    val ada = context.user()
+                    at(context, from.minusMillis(1), record(Actor.Anonymous, ada))
+                    at(context, until.plusMillis(1), record(Actor.Anonymous, ada))
+                    at(context, until.minus(Duration.ofMinutes(1)), record(Actor.Anonymous, ada, "login.succeeded"))
+                    at(context, until.minus(Duration.ofMinutes(1)), AuditRecord(Actor.System, "login.failed", AuditTarget.tenant(ada)))
+                    at(other, until.minus(Duration.ofMinutes(1)), record(Actor.Anonymous, ada))
+
+                    counted(context) shouldBe FailedLogins(attempts = 1, accounts = 0)
+                    counted(other) shouldBe FailedLogins(attempts = 1, accounts = 1)
+                }
+            }
+
+            test("are zero in a quiet tenant") {
+                Audit().run {
+                    counted(tenant()) shouldBe FailedLogins(attempts = 0, accounts = 0)
                 }
             }
         }
