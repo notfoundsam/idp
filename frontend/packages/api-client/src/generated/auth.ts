@@ -380,7 +380,7 @@ export interface components {
         TokenRequest: {
             token: string;
         };
-        TooManyRequests: {
+        NewDeviceLimited: {
             /** @enum {string} */
             error: "new_device_limited";
         };
@@ -516,15 +516,24 @@ export interface components {
             };
             content?: never;
         };
-        /** @description Over a limit. A body comes only when the tenant's budget for devices it does not know ran out: a device that logged in before still gets in */
+        /** @description Over a limit */
         TooManyRequests: {
             headers: {
                 /** @description Seconds to wait */
                 "Retry-After"?: number;
                 [name: string]: unknown;
             };
+            content?: never;
+        };
+        /** @description Over a limit of a login step. A body comes only when the tenant's budget for devices it does not know ran out: a device that logged in before still gets in. Any other limit answers without one */
+        TooManyLoginRequests: {
+            headers: {
+                /** @description Seconds to wait */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
             content: {
-                "application/json": components["schemas"]["TooManyRequests"];
+                "application/json": components["schemas"]["NewDeviceLimited"];
             };
         };
     };
@@ -563,7 +572,7 @@ export interface operations {
             403: components["responses"]["CsrfRejected"];
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     getFlow: {
@@ -614,7 +623,7 @@ export interface operations {
             410: components["responses"]["Expired"];
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     submitPassword: {
@@ -640,7 +649,7 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             422: components["responses"]["Rejected"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     acceptInvitation: {
@@ -666,7 +675,7 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             422: components["responses"]["TokenRefused"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     submitTotp: {
@@ -692,7 +701,7 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             422: components["responses"]["Rejected"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     submitRecoveryCode: {
@@ -718,7 +727,7 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             422: components["responses"]["Rejected"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     beginPasskeyLogin: {
@@ -745,7 +754,7 @@ export interface operations {
             403: components["responses"]["CsrfRejected"];
             410: components["responses"]["Expired"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     submitPasskey: {
@@ -771,7 +780,7 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             422: components["responses"]["Rejected"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     beginTotpEnrollment: {
@@ -799,7 +808,7 @@ export interface operations {
             409: components["responses"]["StepConflict"];
             410: components["responses"]["Expired"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     confirmTotpEnrollment: {
@@ -825,7 +834,7 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             422: components["responses"]["Rejected"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     beginPasskeyEnrollment: {
@@ -853,7 +862,7 @@ export interface operations {
             409: components["responses"]["StepConflict"];
             410: components["responses"]["Expired"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     finishPasskeyEnrollment: {
@@ -879,7 +888,7 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             422: components["responses"]["Rejected"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     completeFlow: {
@@ -934,7 +943,7 @@ export interface operations {
             403: components["responses"]["CsrfRejected"];
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     confirmPasswordReset: {
@@ -962,7 +971,7 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             422: components["responses"]["TokenRefused"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     requestEmailChange: {
@@ -1011,7 +1020,7 @@ export interface operations {
                 content?: never;
             };
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     confirmEmailChange: {
@@ -1039,7 +1048,7 @@ export interface operations {
             413: components["responses"]["TooLarge"];
             422: components["responses"]["TokenRefused"];
             426: components["responses"]["UpgradeRequired"];
-            429: components["responses"]["TooManyRequests"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
 }

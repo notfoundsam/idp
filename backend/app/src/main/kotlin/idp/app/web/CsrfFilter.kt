@@ -39,7 +39,7 @@ class CsrfFilter(
     }
 
     companion object {
-        /** Needs the principal of the request. */
+        /** Needs the principal of the request. It reads nothing of the device, and follows it only to keep one chain. */
         const val ORDER = DeviceFilter.ORDER + 1
     }
 }

@@ -17,6 +17,7 @@ import idp.audience.login.application.command.recovery.ConfirmPasswordReset
 import idp.audience.login.application.command.recovery.RequestEmailChange
 import idp.audience.login.application.command.recovery.RequestPasswordReset
 import idp.sharedkernel.bus.Message
+import idp.sharedkernel.throttle.TenantBudget
 import idp.sharedkernel.throttle.ThrottleBudget
 import idp.sharedkernel.throttle.ThrottleConfig
 import idp.sharedkernel.throttle.ThrottleDimension
@@ -40,8 +41,8 @@ private fun rules(
     steps: ThrottleSteps,
 ) = listOf(
     ThrottleRule(perAddress, ThrottleDimension.DEVICE_OR_IP),
-    ThrottleRule(perTenant, ThrottleDimension.TENANT, ThrottleBudget.KNOWN, steps),
-    ThrottleRule(perTenant, ThrottleDimension.TENANT, ThrottleBudget.UNKNOWN, steps),
+    ThrottleRule(perTenant, ThrottleDimension.TENANT, TenantBudget(ThrottleBudget.KNOWN, steps)),
+    ThrottleRule(perTenant, ThrottleDimension.TENANT, TenantBudget(ThrottleBudget.UNKNOWN, steps)),
 )
 
 /** A flow asks for several of these calls, and a person mistypes. */

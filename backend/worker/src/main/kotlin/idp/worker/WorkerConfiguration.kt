@@ -3,6 +3,7 @@ package idp.worker
 import idp.audit.application.AuditService
 import idp.audit.application.OperatorAuditService
 import idp.authentication.application.AuthenticationService
+import idp.authentication.application.TrustedDeviceService
 import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
@@ -164,7 +165,22 @@ class WorkerConfiguration(
         keys: KeyHierarchy,
         audit: AuditLog,
         identity: IdentityService,
-    ) = AuthenticationService(transaction, keys, audit, identity, TotpService(transaction, keys, audit), PasskeyService(transaction, audit))
+        devices: TrustedDeviceService,
+    ) = AuthenticationService(
+        transaction,
+        keys,
+        audit,
+        identity,
+        TotpService(transaction, keys, audit),
+        PasskeyService(transaction, audit),
+        devices,
+    )
+
+    @Bean
+    fun trustedDeviceService(
+        transaction: TenantTransaction,
+        audit: AuditLog,
+    ) = TrustedDeviceService(transaction, audit)
 
     @Bean
     fun flowCleanup(authentication: AuthenticationService): TenantCleanup = authentication.flowCleanup
@@ -173,7 +189,7 @@ class WorkerConfiguration(
     fun sessionCleanup(authentication: AuthenticationService): TenantCleanup = authentication.sessionCleanup
 
     @Bean
-    fun deviceCleanup(authentication: AuthenticationService): TenantCleanup = authentication.deviceCleanup
+    fun deviceCleanup(devices: TrustedDeviceService): TenantCleanup = devices.cleanup
 
     @Bean
     fun tenantSuspendedHandler(authentication: AuthenticationService) = TenantSuspendedHandler(authentication)

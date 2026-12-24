@@ -17,6 +17,7 @@ import idp.audience.account.application.query.GetFactorsHandler
 import idp.audience.account.application.query.GetSessionsHandler
 import idp.audience.account.web.AccountController
 import idp.authentication.application.AuthenticationService
+import idp.authentication.application.TrustedDeviceService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.PasswordService
@@ -56,9 +57,10 @@ class AccountConfiguration {
         transaction: TenantTransaction,
         passwords: PasswordService,
         authentication: AuthenticationService,
+        devices: TrustedDeviceService,
         tenants: TenantResolver,
         audit: AuditLog,
-    ) = ChangePasswordHandler(transaction, passwords, authentication, tenants, audit)
+    ) = ChangePasswordHandler(transaction, passwords, authentication, devices, tenants, audit)
 
     @Bean
     fun endSessionHandler(authentication: AuthenticationService) = EndSessionHandler(authentication)
@@ -82,7 +84,8 @@ class AccountConfiguration {
     fun removeTotpHandler(
         totp: TotpService,
         authentication: AuthenticationService,
-    ) = RemoveTotpHandler(totp, authentication)
+        devices: TrustedDeviceService,
+    ) = RemoveTotpHandler(totp, authentication, devices)
 
     @Bean
     fun beginPasskeySetupHandler(passkeys: PasskeyService) = BeginPasskeySetupHandler(passkeys)
@@ -98,7 +101,8 @@ class AccountConfiguration {
     fun removePasskeyHandler(
         passkeys: PasskeyService,
         authentication: AuthenticationService,
-    ) = RemovePasskeyHandler(passkeys, authentication)
+        devices: TrustedDeviceService,
+    ) = RemovePasskeyHandler(passkeys, authentication, devices)
 
     @Bean
     fun renewRecoveryCodesHandler(

@@ -1,12 +1,10 @@
 package idp.authentication.application
 
-import idp.authentication.adapters.persistence.DeviceCleanup
 import idp.authentication.adapters.persistence.FlowCleanup
 import idp.authentication.adapters.persistence.Flows
 import idp.authentication.adapters.persistence.SessionCleanup
 import idp.authentication.adapters.persistence.Sessions
 import idp.authentication.adapters.persistence.TenantPolicies
-import idp.authentication.adapters.persistence.TrustedDevices
 import idp.authentication.domain.Assurance
 import idp.authentication.domain.AuthFactor
 import idp.authentication.domain.AuthFlow
@@ -22,9 +20,6 @@ import idp.authentication.domain.SsoSession
 import idp.authentication.domain.StepInProgress
 import idp.authentication.domain.StepNotAllowed
 import idp.authentication.domain.TenantPolicy
-import idp.authentication.domain.TrustedDevice
-import idp.identity.application.AttemptCounter
-import idp.identity.application.Attempts
 import idp.identity.application.FactorRequirement
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
@@ -38,16 +33,12 @@ import idp.sharedkernel.crypto.DerivedKey
 import idp.sharedkernel.crypto.FieldContext
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.domain.NotFound
-import idp.sharedkernel.outbox.NewEvent
-import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.scheduling.TenantCleanup
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserStatus
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
-import idp.sharedkernel.throttle.ThrottleBudget
-import idp.sharedkernel.throttle.ThrottleSteps
 import idp.sharedkernel.throttle.TooManyRequestsException
 import org.jooq.DSLContext
 import java.security.SecureRandom
@@ -63,8 +54,7 @@ private const val SESSION = "session"
 private const val SESSIONS_REVOKED_FOR_USER = "session.revoked_for_user"
 private const val SESSIONS_REVOKED_FOR_TENANT = "session.revoked_for_tenant"
 private const val POLICY_CHANGED = "policy.changed"
-private const val DEVICE_REVOKED = "device.revoked"
-private const val DEVICES = "devices"
+private const val SESSIONS = "sessions"
 
 internal const val LOGIN_FIELD = "flows.login_ciphertext"
 internal const val IP_FIELD = "sso_sessions.ip_ciphertext"
@@ -121,18 +111,6 @@ data class PolicyChange(
 )
 
 /**
- * The trust one full login gave its browser. [evicted] devices of the user went to make room. Not a data class: `toString` must not
- * print the token.
- */
-class IssuedDevice(
-    val token: String,
-    val renewed: Boolean,
-    val evicted: Int,
-) {
-    override fun toString(): String = "IssuedDevice(renewed=$renewed, evicted=$evicted)"
-}
-
-/**
  * [session] is null when the browser keeps the session it has: nothing new was proved, so there is nothing to rotate. [device] is null
  * when the login gave its browser no trust.
  */
@@ -152,26 +130,22 @@ class AuthenticationService(
     private val identity: IdentityService,
     private val totp: TotpService,
     private val passkeys: PasskeyService,
+    private val devices: TrustedDeviceService,
     private val clock: Clock = Clock.systemUTC(),
     private val flowTtl: Duration = Duration.ofMinutes(15),
     private val lastSeenInterval: Duration = Duration.ofMinutes(1),
     private val maxSessions: Int = 10,
     private val maxOpenFlows: Int = 100_000,
     private val stepLease: Duration = Duration.ofSeconds(30),
-    private val maxDevices: Int = 20,
-    private val outbox: OutboxPublisher = OutboxPublisher(clock),
 ) {
     private val policies = TenantPolicies()
     private val flows = Flows()
     private val sessions = Sessions()
-    private val devices = TrustedDevices()
     private val random = SecureRandom()
 
     val flowCleanup: TenantCleanup = FlowCleanup()
 
     val sessionCleanup: TenantCleanup = SessionCleanup()
-
-    val deviceCleanup: TenantCleanup = DeviceCleanup()
 
     /**
      * A session in [sessionToken] that is no longer good counts as none. A browser that already holds [browserSecret] keeps it, so its
@@ -327,7 +301,7 @@ class AuthenticationService(
      * factors on. It also keeps the first authentication of the session, or repeating flows would escape the absolute timeout.
      *
      * Only a login that proved MFA or a passkey trusts the browser holding [deviceToken]: a sprayed password alone must not make a
-     * device known.
+     * device known. A [deviceToken] of another shape than the IdP issues counts as none.
      */
     fun completeFlow(
         access: FlowAccess,
@@ -350,8 +324,9 @@ class AuthenticationService(
             }
             previous?.let { sessions.save(dsl, it.apply { revoke(now) }) }
             val authenticatedAt = previous?.authenticatedAt?.takeIf { flow.continuesSession } ?: now
-            val trust = if (flow.reached() >= Assurance.MULTI_FACTOR) trustDevice(dsl, userId, deviceToken, now) else null
-            val deviceHash = (trust?.token ?: deviceToken)?.let(::DeviceToken)?.hash()
+            val presented = deviceToken?.let(DeviceToken::parse)
+            val trust = if (flow.reached() >= Assurance.MULTI_FACTOR) devices.trust(dsl, userId, presented, now) else null
+            val deviceHash = trust?.tokenHash ?: presented?.hash()
             val session = open(dsl, userId, flow.proved, authenticatedAt, ip, userAgent, now, deviceHash)
             CompletedFlow(userId, factors, flow.returnUrl, session, trust)
         }
@@ -401,7 +376,7 @@ class AuthenticationService(
     ) {
         transaction.execute { dsl ->
             val session = end(dsl, userId, sessionId) ?: throw SessionNotFound(sessionId)
-            val untrusted = session.deviceHash?.let { devices.deleteOfTokenAndUser(dsl, it, userId) } ?: 0
+            val untrusted = devices.untrust(dsl, userId, session.deviceHash)
             val details = mapOf(SESSION to "$sessionId", DEVICES to "$untrusted")
             audit.recordChange(AuditRecord(actor, SESSION_REVOKED, AuditTarget.user(userId), ip, details))
         }
@@ -527,10 +502,9 @@ class AuthenticationService(
     ) {
         transaction.join { dsl ->
             flows.deleteOfUser(dsl, userId)
-            val keptDevice = keptDevice(dsl, userId, kept)
+            val untrusted = devices.untrustOfUser(dsl, userId, kept)
             val revoked = sessions.revokeOfUser(dsl, userId, clock.instant(), kept)
-            val untrusted = devices.deleteOfUser(dsl, userId, keptDevice)
-            val details = mapOf("sessions" to "$revoked", DEVICES to "$untrusted")
+            val details = mapOf(SESSIONS to "$revoked", DEVICES to "$untrusted")
             audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_USER, AuditTarget.user(userId), ip, details))
         }
     }
@@ -542,126 +516,11 @@ class AuthenticationService(
     ) {
         transaction.join { dsl ->
             val revoked = sessions.revokeAll(dsl, clock.instant())
-            val untrusted = devices.deleteAll(dsl)
+            val untrusted = devices.untrustAll(dsl)
             val target = AuditTarget.tenant(TenantContext.current().tenantId)
-            val details = mapOf("sessions" to "$revoked", DEVICES to "$untrusted")
+            val details = mapOf(SESSIONS to "$revoked", DEVICES to "$untrusted")
             audit.recordChange(AuditRecord(actor, SESSIONS_REVOKED_FOR_TENANT, target, ip, details))
         }
-    }
-
-    /** The users for whom the device whose token hashes to [tokenHash] has a live row in this tenant. None means an unknown device. */
-    fun devices(tokenHash: ByteArray): Set<UUID> =
-        transaction.execute { dsl -> devices.liveOfToken(dsl, tokenHash, clock.instant()).map { it.userId }.toSet() }
-
-    /**
-     * The delay counter of [factor] that the device whose token hashes to [tokenHash] keeps for [userId], so the guesses of others at
-     * the user do not delay that device. Only [LoginFactor.PASSWORD] and [LoginFactor.TOTP] count attempts. Each call joins the
-     * transaction of the caller, so a claim commits with the check it guards.
-     */
-    fun deviceAttempts(
-        tokenHash: ByteArray,
-        userId: UUID,
-        factor: LoginFactor,
-    ): AttemptCounter {
-        require(factor == LoginFactor.PASSWORD || factor == LoginFactor.TOTP) { "$factor counts no attempts" }
-        return DeviceAttempts(tokenHash.copyOf(), userId, factor)
-    }
-
-    private inner class DeviceAttempts(
-        private val tokenHash: ByteArray,
-        private val userId: UUID,
-        private val factor: LoginFactor,
-    ) : AttemptCounter {
-        override fun current(): Attempts? = transaction.execute { dsl -> devices.attempts(dsl, tokenHash, userId, factor, clock.instant()) }
-
-        override fun claim(
-            seen: Attempts,
-            nextAttemptAt: Instant?,
-        ): Boolean =
-            transaction.execute { dsl -> devices.claimAttempt(dsl, tokenHash, userId, factor, seen, nextAttemptAt, clock.instant()) }
-
-        override fun clear() {
-            transaction.execute { dsl -> devices.clearAttempts(dsl, tokenHash, userId, factor) }
-        }
-
-        override fun toString(): String = "DeviceAttempts($factor, user=$userId)"
-    }
-
-    /**
-     * Ends the trust of the devices of [userId] and leaves the sessions alone. Joins the transaction of the caller, like
-     * [revokeUserSessions], and so does the browser of [kept]. Returns how many devices [userId] lost, and records only a loss.
-     */
-    fun revokeDevices(
-        userId: UUID,
-        actor: Actor,
-        ip: String? = null,
-        kept: UUID? = null,
-    ): Int =
-        transaction.join { dsl ->
-            val untrusted = devices.deleteOfUser(dsl, userId, keptDevice(dsl, userId, kept))
-            if (untrusted > 0) {
-                audit.recordChange(AuditRecord(actor, DEVICE_REVOKED, AuditTarget.user(userId), ip, mapOf(DEVICES to "$untrusted")))
-            }
-            untrusted
-        }
-
-    /**
-     * Records that a login budget of the tenant refused, and publishes it for the mail to its admins. Commits on its own, because the
-     * refused request has no transaction, and the caller has already made sure this runs once an hour for the tenant.
-     */
-    fun reportLoginPressure(
-        budget: ThrottleBudget,
-        steps: ThrottleSteps,
-    ) {
-        val tenantId = TenantContext.current().tenantId
-        val alert =
-            LoginPressureAlert(
-                when (budget) {
-                    ThrottleBudget.KNOWN -> LoginPressureAlert.Budget.KNOWN
-                    ThrottleBudget.UNKNOWN -> LoginPressureAlert.Budget.UNKNOWN
-                },
-                when (steps) {
-                    ThrottleSteps.NAVIGATION -> LoginPressureAlert.Steps.NAVIGATION
-                    ThrottleSteps.CREDENTIAL -> LoginPressureAlert.Steps.CREDENTIAL
-                    ThrottleSteps.MAIL -> LoginPressureAlert.Steps.MAIL
-                },
-                clock.instant(),
-            )
-        val details = mapOf("budget" to budget.name.lowercase(), "steps" to steps.name.lowercase())
-        val record = AuditRecord(Actor.System, AuthenticationEvents.LOGIN_PRESSURE, AuditTarget.tenant(tenantId), details = details)
-        transaction.executeSeparately { dsl ->
-            audit.recordChange(record)
-            outbox.publish(dsl, NewEvent(AuthenticationEvents.LOGIN_AGGREGATE, tenantId, 0, AuthenticationEvents.LOGIN_PRESSURE, alert))
-        }
-    }
-
-    private fun keptDevice(
-        dsl: DSLContext,
-        userId: UUID,
-        kept: UUID?,
-    ): ByteArray? = kept?.let { sessions.find(dsl, it) }?.takeIf { it.userId == userId }?.deviceHash
-
-    /**
-     * Trusts the browser for [userId] inside the transaction that completes the login. A [presented] token is reused only while it is
-     * known to the tenant, so a browser cannot choose its own token. Beyond [maxDevices] the device that logged in longest ago goes.
-     */
-    internal fun trustDevice(
-        dsl: DSLContext,
-        userId: UUID,
-        presented: String?,
-        now: Instant,
-    ): IssuedDevice {
-        val offered = presented?.let(::DeviceToken)
-        val live = offered?.let { devices.liveOfToken(dsl, it.hash(), now) }.orEmpty()
-        val token = offered?.takeIf { live.isNotEmpty() } ?: DeviceToken.generate(random)
-        val hash = token.hash()
-        val renewed = live.find { it.userId == userId }?.let { devices.renew(dsl, it.apply { renew(now) }) } ?: false
-        if (!renewed) {
-            // An expired row of the user under this token would otherwise come back to life with the counters it had.
-            devices.deleteOfTokenAndUser(dsl, hash, userId)
-            devices.add(dsl, TrustedDevice.trust(hash, userId, now))
-        }
-        return IssuedDevice(token.value, renewed, devices.deleteBeyond(dsl, userId, maxDevices))
     }
 
     private fun open(

@@ -2,6 +2,7 @@ package idp.audience.account.application.command
 
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.LoginFactor
+import idp.authentication.application.TrustedDeviceService
 import idp.identity.application.PasswordService
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.bus.Command
@@ -29,6 +30,7 @@ class ChangePasswordHandler(
     private val transaction: TenantTransaction,
     private val passwords: PasswordService,
     private val authentication: AuthenticationService,
+    private val devices: TrustedDeviceService,
     private val tenants: TenantResolver,
     private val audit: AuditLog,
 ) : MessageHandler<ChangePassword, Unit> {
@@ -52,7 +54,7 @@ class ChangePasswordHandler(
             if (message.endOtherSessions) {
                 authentication.revokeUserSessions(user.id, user, ip, kept = currentSession())
             } else {
-                authentication.revokeDevices(user.id, user, ip, kept = currentSession())
+                devices.revoke(user.id, user, ip, kept = currentSession())
             }
         }
     }

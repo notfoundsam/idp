@@ -95,6 +95,7 @@ private class SessionsFixture {
             identity,
             TotpService(transaction, keys, audit, clock),
             PasskeyService(transaction, audit, clock),
+            TrustedDeviceService(transaction, audit, clock),
             clock,
             FLOW_TTL,
             LAST_SEEN_INTERVAL,

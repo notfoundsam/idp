@@ -15,7 +15,22 @@ data class LoginPressureAlert(
     val steps: Steps,
     val at: Instant,
 ) {
-    enum class Budget { KNOWN, UNKNOWN }
+    enum class Budget {
+        KNOWN,
+        UNKNOWN,
+        ;
 
-    enum class Steps { NAVIGATION, CREDENTIAL, MAIL }
+        /** The form in log fields, the same as the throttle's. */
+        val wire: String get() = name.lowercase()
+    }
+
+    enum class Steps {
+        NAVIGATION,
+        CREDENTIAL,
+        MAIL,
+        ;
+
+        /** The form in log fields, the same as the throttle's. */
+        val wire: String get() = name.lowercase()
+    }
 }

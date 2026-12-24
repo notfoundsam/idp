@@ -8,6 +8,7 @@ import idp.sharedkernel.security.FeatureRequiredException
 import idp.sharedkernel.security.ReauthenticationRequiredException
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.UserLimitReached
+import idp.sharedkernel.throttle.ThrottleBudget
 import idp.sharedkernel.throttle.TooManyRequestsException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -36,12 +37,19 @@ class BusExceptionAdviceTest :
             response.body.shouldBeNull()
         }
 
-        test("a refusal with a reason names it in the body, and an instant wait still asks for a second") {
-            val response = advice.tooManyRequests(TooManyRequestsException(Duration.ZERO, TooManyRequestsException.NEW_DEVICE_LIMITED))
+        test("a refusal by the budget of unknown devices says so in the body, and an instant wait still asks for a second") {
+            val response = advice.tooManyRequests(TooManyRequestsException(Duration.ZERO, ThrottleBudget.UNKNOWN))
 
             response.statusCode shouldBe HttpStatus.TOO_MANY_REQUESTS
             response.headers.getFirst(HttpHeaders.RETRY_AFTER) shouldBe "1"
             response.body shouldBe mapOf("error" to "new_device_limited")
+        }
+
+        test("a refusal by the budget of known devices has no body, since a known device has no other to use") {
+            val response = advice.tooManyRequests(TooManyRequestsException(Duration.ofSeconds(3), ThrottleBudget.KNOWN))
+
+            response.statusCode shouldBe HttpStatus.TOO_MANY_REQUESTS
+            response.body.shouldBeNull()
         }
 
         test("a missing feature is 403 and names the feature") {

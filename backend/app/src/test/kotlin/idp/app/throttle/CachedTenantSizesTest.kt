@@ -21,7 +21,7 @@ private class MovableTicker : Ticker {
     }
 }
 
-class CachedTenantUsersTest :
+class CachedTenantSizesTest :
     FunSpec({
         val acme = TenantContext(UUID.randomUUID(), null)
         val globex = TenantContext(UUID.randomUUID(), null)
@@ -30,8 +30,8 @@ class CachedTenantUsersTest :
             val ticker = MovableTicker()
             val counts = mutableMapOf(acme.tenantId to 30L, globex.tenantId to 50_000L)
             var reads = 0
-            val users =
-                CachedTenantUsers(
+            val sizes =
+                CachedTenantSizes(
                     {
                         reads++
                         TenantSize(counts.getValue(TenantContext.current().tenantId))
@@ -40,16 +40,16 @@ class CachedTenantUsersTest :
                     ticker,
                 )
 
-            TenantContext.with(acme) { users.size() } shouldBe TenantSize(30)
-            TenantContext.with(globex) { users.size() } shouldBe TenantSize(50_000)
+            TenantContext.with(acme) { sizes.size() } shouldBe TenantSize(30)
+            TenantContext.with(globex) { sizes.size() } shouldBe TenantSize(50_000)
             counts[acme.tenantId] = 31
 
             ticker.advance(TTL.minusSeconds(1))
-            TenantContext.with(acme) { users.size() } shouldBe TenantSize(30)
+            TenantContext.with(acme) { sizes.size() } shouldBe TenantSize(30)
             reads shouldBe 2
 
             ticker.advance(Duration.ofSeconds(1))
-            TenantContext.with(acme) { users.size() } shouldBe TenantSize(31)
+            TenantContext.with(acme) { sizes.size() } shouldBe TenantSize(31)
             reads shouldBe 3
         }
     })

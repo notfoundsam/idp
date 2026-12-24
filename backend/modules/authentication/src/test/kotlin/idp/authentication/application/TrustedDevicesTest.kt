@@ -4,8 +4,6 @@ import idp.authentication.adapters.persistence.TrustedDevices
 import idp.authentication.domain.DeviceToken
 import idp.authentication.domain.TrustedDevice
 import idp.identity.application.IdentityService
-import idp.identity.application.PasskeyService
-import idp.identity.application.TotpService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
@@ -31,6 +29,7 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldMatch
 import org.springframework.jdbc.core.JdbcTemplate
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.sql.Timestamp
 import java.time.Clock
 import java.time.Duration
@@ -79,16 +78,7 @@ private class DevicesFixture {
     val transaction = TenantTransaction(runtime)
     val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), Duration.ofMinutes(1))
     val identity = IdentityService(transaction, keys, NoAudit, OutboxPublisher(), clock)
-    val service =
-        AuthenticationService(
-            transaction,
-            keys,
-            NoAudit,
-            identity,
-            TotpService(transaction, keys, NoAudit, clock),
-            PasskeyService(transaction, NoAudit, clock),
-            clock,
-        )
+    val service = TrustedDeviceService(transaction, NoAudit, clock)
 
     fun tenant(): TenantContext {
         val id = database.tenantSchema()
@@ -108,14 +98,15 @@ private class DevicesFixture {
     fun TenantContext.trust(
         user: UUID,
         presented: String? = null,
-    ): IssuedDevice = TenantContext.with(this) { transaction.execute { service.trustDevice(it, user, presented, clock.instant()) } }
+    ): IssuedDevice =
+        TenantContext.with(this) { transaction.execute { service.trust(it, user, presented?.let(DeviceToken::parse), clock.instant()) } }
 
-    fun TenantContext.devices(token: String): Set<UUID> = TenantContext.with(this) { service.devices(DeviceToken(token).hash()) }
+    fun TenantContext.devices(token: String): Set<UUID> = TenantContext.with(this) { service.trustedUsers(DeviceToken(token).hash()) }
 
-    fun TenantContext.revoke(user: UUID): Int = TenantContext.with(this) { transaction.execute { service.revokeDevices(user, INVITER) } }
+    fun TenantContext.revoke(user: UUID): Int = TenantContext.with(this) { transaction.execute { service.revoke(user, INVITER) } }
 
     fun TenantContext.cleanup() {
-        TenantContext.with(this) { transaction.execute { service.deviceCleanup.delete(it, clock.instant().atOffset(ZoneOffset.UTC)) } }
+        TenantContext.with(this) { transaction.execute { service.cleanup.delete(it, clock.instant().atOffset(ZoneOffset.UTC)) } }
     }
 
     fun TenantContext.table(name: String) = "\"${TenantSchema(tenantId).name}\".$name"
@@ -184,7 +175,7 @@ class TrustedDevicesTest :
                 test("never adopts a token the tenant does not know") {
                     val tenant = tenant()
                     val ada = tenant.user("ada@acme.test")
-                    val made = "chosen-by-the-browser"
+                    val made = DeviceToken.generate(SecureRandom()).value
 
                     val trust = tenant.trust(ada, made)
 
@@ -274,7 +265,7 @@ class TrustedDevicesTest :
                             executor.submit<IssuedDevice> {
                                 TenantContext.with(tenant) {
                                     transaction.execute { dsl ->
-                                        service.trustDevice(dsl, ada, shared, clock.instant()).also {
+                                        service.trust(dsl, ada, DeviceToken.parse(shared), clock.instant()).also {
                                             inserted.countDown()
                                             commit.await(WAIT_SECONDS, TimeUnit.SECONDS)
                                         }

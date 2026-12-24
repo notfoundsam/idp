@@ -222,7 +222,7 @@ class FlowContractTest :
 
         test("a refusal by a limit conforms, with a body only when the budget of new devices ran out") {
             val tenant = environment.ownTenant("contract-${UUID.randomUUID().toString().take(8)}.idp.test")
-            StubbedTenantUsers.counts[tenant.context.tenantId] = 0
+            StubbedTenantSizes.counts[tenant.context.tenantId] = 0
             val throttled =
                 environment.start(
                     "--VALKEY_URL=${TestValkey.shared.url}",
@@ -231,7 +231,7 @@ class FlowContractTest :
                     "--idp.throttle.valkey.connect-timeout=10s",
                     "--CLIENT_IP_HEADER=$VIEWER_HEADER",
                     throttled = true,
-                    sources = arrayOf(StubbedTenantUsers::class.java),
+                    sources = arrayOf(StubbedTenantSizes::class.java),
                 )
             try {
                 fun browser(address: String) = Browser(throttled, tenant.host, listOf(VIEWER_HEADER, "$address:443"))

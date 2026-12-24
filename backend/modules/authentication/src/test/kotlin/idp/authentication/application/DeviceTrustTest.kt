@@ -1,6 +1,7 @@
 package idp.authentication.application
 
 import idp.authentication.adapters.persistence.TenantPolicies
+import idp.authentication.domain.DeviceToken
 import idp.authentication.domain.FlowUser
 import idp.authentication.domain.StepNotAllowed
 import idp.authentication.domain.TenantPolicy
@@ -35,6 +36,7 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldNotContain
 import org.springframework.jdbc.core.JdbcTemplate
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
@@ -68,6 +70,7 @@ private class TrustFixture {
     val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), Duration.ofMinutes(1))
     val audit = TrustAudit()
     val identity = IdentityService(transaction, keys, audit, OutboxPublisher(), clock)
+    val trustedDevices = TrustedDeviceService(transaction, audit, clock, MAX_DEVICES)
     val service =
         AuthenticationService(
             transaction,
@@ -76,8 +79,8 @@ private class TrustFixture {
             identity,
             TotpService(transaction, keys, audit, clock),
             PasskeyService(transaction, audit, clock),
+            trustedDevices,
             clock,
-            maxDevices = MAX_DEVICES,
         )
 
     /** MFA is off for users, so a password alone completes a login, and only a user with a TOTP is asked for it. */
@@ -222,7 +225,7 @@ class DeviceTrustTest :
                 test("with a password alone gives no trust, and keeps the token the browser holds on the session") {
                     val tenant = tenant()
                     val ada = tenant.user(totp = false)
-                    val presented = "a-token-of-the-browser"
+                    val presented = DeviceToken.generate(SecureRandom()).value
 
                     val completed = tenant.passwordOnly(device = presented)
 
@@ -257,12 +260,24 @@ class DeviceTrustTest :
                 test("with a token the tenant does not know gives a new one") {
                     val tenant = tenant()
                     val ada = tenant.user()
+                    val unknown = DeviceToken.generate(SecureRandom()).value
 
-                    val device = tenant.withTotp(device = "chosen-by-the-browser").device.shouldNotBeNull()
+                    val device = tenant.withTotp(device = unknown).device.shouldNotBeNull()
 
                     device.renewed shouldBe false
-                    device.token shouldNotBe "chosen-by-the-browser"
+                    device.token shouldNotBe unknown
                     tenant.devices(ada) shouldHaveSize 1
+                }
+
+                test("with a token not of the shape the tenant issues treats the browser as holding none") {
+                    val tenant = tenant()
+                    tenant.user(totp = false)
+                    val malformed = "chosen-by-the-browser"
+
+                    tenant.sessionDevice(tenant.passwordOnly(device = malformed).sessionToken()).shouldBeNull()
+                    tenant.user(GRACE)
+                    val device = tenant.withTotp(GRACE, device = malformed).device.shouldNotBeNull()
+                    device.token shouldNotBe malformed
                 }
 
                 test("beyond the limit drops the device that logged in longest ago and says so") {
@@ -420,7 +435,7 @@ class DeviceTrustTest :
                     audit.changes.clear()
 
                     var revoked = 0
-                    tenant.joined { revoked = revokeDevices(ada, Actor.User(ada), IP) }
+                    tenant.joined { revoked = trustedDevices.revoke(ada, Actor.User(ada), IP) }
 
                     revoked shouldBe 2
                     tenant.devices(ada).shouldBeEmpty()
@@ -441,7 +456,7 @@ class DeviceTrustTest :
                     val other = tenant.withTotp().deviceToken()
                     audit.changes.clear()
 
-                    tenant.joined { revokeDevices(ada, Actor.User(ada), IP, kept = tenant.sessionId(kept.sessionToken())) }
+                    tenant.joined { trustedDevices.revoke(ada, Actor.User(ada), IP, kept = tenant.sessionId(kept.sessionToken())) }
 
                     tenant.trusted(ada, kept.deviceToken()) shouldBe true
                     tenant.trusted(ada, other) shouldBe false
@@ -452,7 +467,7 @@ class DeviceTrustTest :
                     val tenant = tenant()
                     val ada = tenant.user()
 
-                    tenant.joined { revokeDevices(ada, Actor.User(ada)) }
+                    tenant.joined { trustedDevices.revoke(ada, Actor.User(ada)) }
 
                     audit.changes.shouldBeEmpty()
                 }
@@ -464,7 +479,7 @@ class DeviceTrustTest :
 
                     shouldThrow<IllegalArgumentException> {
                         tenant.joined {
-                            revokeDevices(ada, Actor.User(ada))
+                            trustedDevices.revoke(ada, Actor.User(ada))
                             throw IllegalArgumentException("the caller failed")
                         }
                     }

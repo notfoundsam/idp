@@ -2,6 +2,7 @@ package idp.audience.account.application.command
 
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.LoginFactor
+import idp.authentication.application.TrustedDeviceService
 import idp.identity.application.PasskeyAttestation
 import idp.identity.application.PasskeyNotValid
 import idp.identity.application.PasskeyRegistrationOptions
@@ -62,6 +63,7 @@ class RemovePasskey(
 class RemovePasskeyHandler(
     private val passkeys: PasskeyService,
     private val authentication: AuthenticationService,
+    private val devices: TrustedDeviceService,
 ) : MessageHandler<RemovePasskey, Unit> {
     override val messageType = RemovePasskey::class
 
@@ -70,6 +72,6 @@ class RemovePasskeyHandler(
         val user = currentUser()
         val ip = clientIp()
         passkeys.remove(user.id, message.id, user, ip, authentication.factorRequirementFor(currentRole()))
-        authentication.revokeDevices(user.id, user, ip, kept = currentSession())
+        devices.revoke(user.id, user, ip, kept = currentSession())
     }
 }

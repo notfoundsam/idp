@@ -16,6 +16,9 @@ export type StartFlowRequest = Schemas['StartFlowRequest']
 
 export const UPGRADE_REQUIRED = 426
 
+/** The reason of a `429` when the budget a tenant gives the devices none of its users logged in from ran out. */
+export const NEW_DEVICE_LIMITED: Schemas['NewDeviceLimited']['error'] = 'new_device_limited'
+
 /** The cookie that holds the CSRF token of a session, and the header a call that changes something echoes it in. */
 const CSRF_COOKIE = '__Host-csrf'
 const CSRF_HEADER = 'X-CSRF-Token'

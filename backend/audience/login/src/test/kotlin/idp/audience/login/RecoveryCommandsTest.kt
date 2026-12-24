@@ -12,6 +12,7 @@ import idp.authentication.application.AuthenticationService
 import idp.authentication.application.FlowAccess
 import idp.authentication.application.LoginFactor
 import idp.authentication.application.LoginStep
+import idp.authentication.application.TrustedDeviceService
 import idp.authentication.domain.StepNotAllowed
 import idp.identity.application.EmailChangeNotValid
 import idp.identity.application.IdentityService
@@ -87,7 +88,16 @@ private class Commands {
     val identity = IdentityService(transaction, keys, audit, OutboxPublisher())
     val passwords = PasswordService(transaction, identity, audit)
     val totp = TotpService(transaction, keys, audit)
-    val authentication = AuthenticationService(transaction, keys, audit, identity, totp, PasskeyService(transaction, audit))
+    val authentication =
+        AuthenticationService(
+            transaction,
+            keys,
+            audit,
+            identity,
+            totp,
+            PasskeyService(transaction, audit),
+            TrustedDeviceService(transaction, audit),
+        )
     val tenants = TenantResolver(PlatformTransaction(dataSource), Duration.ofMinutes(1))
     val accept = AcceptInvitationHandler(transaction, authentication, identity, passwords, tenants, audit)
     val confirmReset = ConfirmPasswordResetHandler(transaction, authentication, identity, passwords, tenants, audit)

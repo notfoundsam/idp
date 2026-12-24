@@ -3,6 +3,7 @@ package idp.app.web
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.throttle.RateDecision
 import idp.sharedkernel.throttle.RateLimiter
+import idp.sharedkernel.throttle.ThrottleBudget
 import idp.sharedkernel.throttle.ThrottleDimension
 import idp.sharedkernel.throttle.ThrottleKeys
 import idp.sharedkernel.throttle.ThrottleLimit
@@ -43,10 +44,7 @@ val SSO_RULES =
  * itself there, and an office behind one address is not limited by it. They share the buckets of the entry.
  */
 val SAME_SITE_RULES =
-    listOf(
-        ThrottleRule(ThrottleLimit(30, MINUTE), ThrottleDimension.DEVICE_OR_IP),
-        ThrottleRule(ThrottleLimit(6_000, MINUTE), ThrottleDimension.TENANT),
-    )
+    SSO_RULES.map { if (it.dimension == ThrottleDimension.IP) it.copy(dimension = ThrottleDimension.DEVICE_OR_IP) else it }
 
 /** SPs fetch metadata on a schedule, and it costs a read. No tenant bucket, so nobody can keep the SPs of a tenant from it. */
 val METADATA_RULES = listOf(ThrottleRule(ThrottleLimit(120, MINUTE), ThrottleDimension.IP))
@@ -83,9 +81,10 @@ class SamlThrottleFilter(
             val decision = limiter.acquire(keys.key(scope, rule.dimension), rule.limit)
             if (decision is RateDecision.Rejected) {
                 securityEvents.warn(
-                    "event=throttle.rejected message={} dimension={} budget=none tenant={}",
+                    "event=throttle.rejected message={} dimension={} budget={} tenant={}",
                     scope,
                     rule.dimension,
+                    ThrottleBudget.NONE,
                     TenantContext.current().tenantId,
                 )
                 response.status = HttpStatus.TOO_MANY_REQUESTS.value()

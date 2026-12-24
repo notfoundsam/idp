@@ -45,7 +45,7 @@ class DeviceLookups(
         val tenant = TenantContext.current().tenantId
         val token = "$tenant/${HexFormat.of().formatHex(tokenHash)}"
         if (unknownTokens.getIfPresent(token) != null) return emptySet()
-        val address = "$tenant/${ClientIp.currentOrNull()?.address}"
+        val address = "$tenant/${checkNotNull(ClientIp.currentOrNull()) { "No client address in the current scope" }.address}"
         if ((unknownByAddress.getIfPresent(address)?.get() ?: 0) >= maxUnknown) return emptySet()
         return lookup(tokenHash).also { users ->
             if (users.isEmpty()) {

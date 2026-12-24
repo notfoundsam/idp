@@ -39,7 +39,7 @@ class LoginThrottleConfigTest :
                     ThrottleDimension.TENANT,
                     ThrottleDimension.TENANT,
                 )
-                rules.map { it.budget }.shouldContainExactly(null, ThrottleBudget.KNOWN, ThrottleBudget.UNKNOWN)
+                rules.map { it.budget?.devices }.shouldContainExactly(null, ThrottleBudget.KNOWN, ThrottleBudget.UNKNOWN)
             }
         }
 
@@ -69,7 +69,7 @@ class LoginThrottleConfigTest :
                 val (address, known, unknown) = LoginThrottleConfig.rules.getValue(message)
                 address.limit.capacity shouldBe perAddress
                 known.limit.capacity shouldBe perTenant
-                listOf(known.steps, unknown.steps).shouldContainExactly(steps, steps)
+                listOf(known.budget?.steps, unknown.budget?.steps).shouldContainExactly(steps, steps)
             }
         }
 

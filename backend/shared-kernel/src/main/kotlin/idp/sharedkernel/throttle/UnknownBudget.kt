@@ -13,7 +13,7 @@ data class TenantSize(
 )
 
 /** The size of the current tenant. */
-fun interface TenantUsers {
+fun interface TenantSizes {
     fun size(): TenantSize
 }
 

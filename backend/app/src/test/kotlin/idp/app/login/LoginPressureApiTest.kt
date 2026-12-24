@@ -45,7 +45,7 @@ class LoginPressureApiTest :
                 "--idp.throttle.valkey.connect-timeout=10s",
                 "--CLIENT_IP_HEADER=$VIEWER_HEADER",
                 throttled = true,
-                sources = arrayOf(StubbedTenantUsers::class.java),
+                sources = arrayOf(StubbedTenantSizes::class.java),
             )
 
         val first = start()
@@ -61,7 +61,7 @@ class LoginPressureApiTest :
 
         fun tenant(): TestTenant =
             environment.ownTenant("p${UUID.randomUUID().toString().take(8)}.idp.test").also {
-                StubbedTenantUsers.counts[it.context.tenantId] = SMALL_TENANT
+                StubbedTenantSizes.counts[it.context.tenantId] = SMALL_TENANT
             }
 
         /** Guesses from new addresses on [application] until its budget of unknown devices has refused [refusals] times. */
@@ -145,7 +145,7 @@ class LoginPressureApiTest :
             val refused = bot.password(bot.identified("sprayed@acme.test"), WRONG_PASSWORD)
 
             refused.status shouldBe 429
-            refused.json().text("error") shouldBe TooManyRequestsException.NEW_DEVICE_LIMITED
+            refused.json().text("error") shouldBe "new_device_limited"
             pressure(second, tenant) shouldHaveSize 1
             events(tenant) shouldBe 1
         }

@@ -1,22 +1,15 @@
 package idp.authentication.application
 
-import idp.identity.application.IdentityService
-import idp.identity.application.PasskeyService
-import idp.identity.application.TotpService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
-import idp.sharedkernel.crypto.KeyHierarchy
-import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.outbox.OutboxEvent
 import idp.sharedkernel.outbox.OutboxPublisher
-import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
-import idp.sharedkernel.testing.TestOpenBao
 import idp.sharedkernel.throttle.ThrottleBudget
 import idp.sharedkernel.throttle.ThrottleSteps
 import io.kotest.assertions.throwables.shouldThrow
@@ -27,7 +20,6 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.shouldBe
 import org.springframework.jdbc.core.JdbcTemplate
-import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -50,22 +42,10 @@ class LoginPressureReportTest :
         val clock = MovableClock()
         val database = TestDatabase.migrated()
         val sql = JdbcTemplate(database.owner())
-        val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
         val runtime = database.pooled("app_runtime")
         val transaction = TenantTransaction(runtime)
-        val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), Duration.ofMinutes(1))
         val audit = PressureAudit()
-        val service =
-            AuthenticationService(
-                transaction,
-                keys,
-                audit,
-                IdentityService(transaction, keys, audit, OutboxPublisher(), clock),
-                TotpService(transaction, keys, audit, clock),
-                PasskeyService(transaction, audit, clock),
-                clock,
-                outbox = OutboxPublisher(clock),
-            )
+        val service = LoginPressureService(transaction, audit, OutboxPublisher(clock), clock)
 
         fun tenant(): TenantContext {
             val id = database.tenantSchema()
@@ -88,7 +68,7 @@ class LoginPressureReportTest :
             val tenant = tenant()
             val before = clock.instant()
 
-            TenantContext.with(tenant) { service.reportLoginPressure(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL) }
+            TenantContext.with(tenant) { service.report(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL) }
 
             val after = clock.instant()
             audit.changes.shouldContainExactly(
@@ -125,7 +105,7 @@ class LoginPressureReportTest :
         test("each budget and kind of steps is named in lower case") {
             val tenant = tenant()
 
-            TenantContext.with(tenant) { service.reportLoginPressure(ThrottleBudget.KNOWN, ThrottleSteps.MAIL) }
+            TenantContext.with(tenant) { service.report(ThrottleBudget.KNOWN, ThrottleSteps.MAIL) }
 
             audit.changes.single().details shouldBe mapOf("budget" to "known", "steps" to "mail")
         }
@@ -136,7 +116,7 @@ class LoginPressureReportTest :
             shouldThrow<Rollback> {
                 TenantContext.with(tenant) {
                     transaction.execute {
-                        service.reportLoginPressure(ThrottleBudget.UNKNOWN, ThrottleSteps.NAVIGATION)
+                        service.report(ThrottleBudget.UNKNOWN, ThrottleSteps.NAVIGATION)
                         throw Rollback()
                     }
                 }
@@ -150,7 +130,7 @@ class LoginPressureReportTest :
             audit.failing = true
 
             shouldThrow<IllegalStateException> {
-                TenantContext.with(tenant) { service.reportLoginPressure(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL) }
+                TenantContext.with(tenant) { service.report(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL) }
             }
 
             events(tenant).shouldBeEmpty()
@@ -160,7 +140,7 @@ class LoginPressureReportTest :
             val acme = tenant()
             val globex = tenant()
 
-            TenantContext.with(acme) { service.reportLoginPressure(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL) }
+            TenantContext.with(acme) { service.report(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL) }
 
             events(acme) shouldHaveSize 1
             events(globex).shouldBeEmpty()

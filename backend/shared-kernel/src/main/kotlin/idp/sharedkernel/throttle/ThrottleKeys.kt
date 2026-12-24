@@ -13,8 +13,15 @@ import javax.crypto.spec.SecretKeySpec
 
 private const val HMAC = "HmacSHA256"
 private const val WHOLE_TENANT = "*"
-private const val DEVICE = "DEVICE"
 private val PER_ADDRESS = setOf(ThrottleDimension.IP, ThrottleDimension.DEVICE_OR_IP)
+
+/** What a key counts. Its name is a segment of the key, so a rename starts every bucket anew. */
+private enum class KeyKind {
+    TENANT,
+    USER,
+    IP,
+    DEVICE,
+}
 
 /**
  * The secret is shared by all instances, because they count in one bucket per address. A known device is keyed by the HMAC of its
@@ -31,19 +38,19 @@ class ThrottleKeys(
         val principal = SecurityContext.currentOrNull()
         val device = if (dimension == ThrottleDimension.DEVICE_OR_IP) DeviceContext.current() else null
         return when {
-            dimension == ThrottleDimension.TENANT -> key(tenant, ThrottleDimension.TENANT.name, scope, WHOLE_TENANT)
-            device != null && device.knownToTenant -> key(tenant, DEVICE, scope, device(tenant, checkNotNull(device.tokenHash)))
-            dimension !in PER_ADDRESS && principal != null -> key(tenant, ThrottleDimension.USER.name, scope, subject(principal))
-            else -> key(tenant, ThrottleDimension.IP.name, scope, address(tenant))
+            dimension == ThrottleDimension.TENANT -> key(tenant, KeyKind.TENANT, scope, WHOLE_TENANT)
+            device != null && device.knownToTenant -> key(tenant, KeyKind.DEVICE, scope, device(tenant, checkNotNull(device.tokenHash)))
+            dimension !in PER_ADDRESS && principal != null -> key(tenant, KeyKind.USER, scope, subject(principal))
+            else -> key(tenant, KeyKind.IP, scope, address(tenant))
         }
     }
 
     private fun key(
         tenant: UUID,
-        dimension: String,
+        kind: KeyKind,
         scope: String,
         subject: String,
-    ) = "throttle:$tenant:$dimension:$scope:$subject"
+    ) = "throttle:$tenant:${kind.name}:$scope:$subject"
 
     private fun subject(principal: Principal): String =
         when (val actor = principal.actor) {

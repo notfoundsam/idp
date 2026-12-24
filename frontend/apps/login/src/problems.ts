@@ -1,10 +1,7 @@
-import { ApiError, UPGRADE_REQUIRED } from '@idp/api-client'
+import { ApiError, NEW_DEVICE_LIMITED, UPGRADE_REQUIRED } from '@idp/api-client'
 import { sharedMessage, throttled, type UiTranslate } from '@idp/ui'
 import type { LoginTranslate } from './i18n'
 import type { Problem } from './login'
-
-/** The reason of a `429` when the budget a tenant gives the devices none of its users logged in from ran out. */
-const NEW_DEVICE_LIMITED = 'new_device_limited'
 
 export interface Trouble {
   problem: Problem

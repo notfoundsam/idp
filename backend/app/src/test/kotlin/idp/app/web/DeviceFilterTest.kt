@@ -5,8 +5,8 @@ import idp.app.login.Browser
 import idp.app.login.GLOBEX
 import idp.app.login.LoginEnvironment
 import idp.app.login.sha256
-import idp.authentication.application.AuthenticationService
 import idp.authentication.application.DeviceCookie
+import idp.authentication.application.TrustedDeviceService
 import idp.sharedkernel.web.DeviceContext
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -181,7 +181,7 @@ class DeviceFilterTest :
         }
 
         test("the context is bound for the chain and gone after the request") {
-            val filter = DeviceFilter(DeviceLookups(application.getBean(AuthenticationService::class.java)::devices))
+            val filter = DeviceFilter(DeviceLookups(application.getBean(TrustedDeviceService::class.java)::trustedUsers))
             val request = MockHttpServletRequest().apply { setCookies(Cookie(DeviceCookie.NAME, deviceToken())) }
             var inside: DeviceContext? = null
 

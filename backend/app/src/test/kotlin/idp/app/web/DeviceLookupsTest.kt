@@ -3,6 +3,7 @@ package idp.app.web
 import com.github.benmanes.caffeine.cache.Ticker
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.web.ClientIp
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
@@ -94,5 +95,12 @@ class DeviceLookupsTest :
             lookups.trusted(hash(1), tenant = globex).shouldBeEmpty()
 
             lookups.asked.size shouldBe 2
+        }
+
+        test("a lookup without a client address fails instead of sharing one bucket among all callers of the tenant") {
+            val lookups = Lookups()
+
+            shouldThrow<IllegalStateException> { TenantContext.with(acme) { lookups.lookups.trustedUsers(hash(1)) } }
+            lookups.asked.shouldBeEmpty()
         }
     })

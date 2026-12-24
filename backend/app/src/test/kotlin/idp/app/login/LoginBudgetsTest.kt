@@ -9,7 +9,8 @@ import idp.sharedkernel.bus.Message
 import idp.sharedkernel.bus.decorators.ThrottleDecorator
 import idp.sharedkernel.testing.TestValkey
 import idp.sharedkernel.throttle.TenantSize
-import idp.sharedkernel.throttle.TenantUsers
+import idp.sharedkernel.throttle.TenantSizes
+import idp.sharedkernel.throttle.ThrottleBudget
 import idp.sharedkernel.throttle.TooManyRequestsException
 import idp.sharedkernel.web.ClientIp
 import idp.sharedkernel.web.DeviceContext
@@ -62,7 +63,7 @@ class LoginBudgetsTest :
                 "--idp.throttle.valkey.connect-timeout=10s",
                 "--CLIENT_IP_HEADER=$VIEWER_HEADER",
                 throttled = true,
-                sources = arrayOf(StubbedTenantUsers::class.java),
+                sources = arrayOf(StubbedTenantSizes::class.java),
             )
         val addresses = AtomicInteger()
 
@@ -72,7 +73,7 @@ class LoginBudgetsTest :
 
         fun tenant(users: Long): TestTenant =
             environment.ownTenant("t${UUID.randomUUID().toString().take(8)}.idp.test").also {
-                StubbedTenantUsers.counts[it.context.tenantId] = users
+                StubbedTenantSizes.counts[it.context.tenantId] = users
             }
 
         fun browser(
@@ -155,11 +156,11 @@ class LoginBudgetsTest :
         }
 
         test("the tenant is sized by its invited and active users, and by whether users log in with a password alone") {
-            val users = application.getBean("tenantUsers", TenantUsers::class.java)
+            val sizes = application.getBean("tenantSizes", TenantSizes::class.java)
             val identity = application.getBean(IdentityService::class.java)
 
-            environment.acme.acting { users.size() }.singleFactor shouldBe true
-            environment.globex.acting { users.size() } shouldBe TenantSize(environment.globex.acting { identity.invitedOrActiveCount() })
+            environment.acme.acting { sizes.size() }.singleFactor shouldBe true
+            environment.globex.acting { sizes.size() } shouldBe TenantSize(environment.globex.acting { identity.invitedOrActiveCount() })
         }
 
         test("a tenant of 50,000 users gives unknown devices the whole budget") {
@@ -194,7 +195,7 @@ class LoginBudgetsTest :
                     }
                 val refilled = Math.ceil(Duration.ofNanos(System.nanoTime() - started).toMillis() * budget / MINUTE_MILLIS).toInt()
 
-                refusal.reason shouldBe TooManyRequestsException.NEW_DEVICE_LIMITED
+                refusal.budget shouldBe ThrottleBudget.UNKNOWN
                 admitted shouldBeGreaterThanOrEqual budget
                 admitted shouldBeLessThanOrEqual budget + refilled
             }

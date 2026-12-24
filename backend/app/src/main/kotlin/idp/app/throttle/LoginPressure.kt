@@ -43,7 +43,7 @@ class LoginPressure(
         budget: ThrottleBudget,
         steps: ThrottleSteps,
     ) {
-        registry.counter(EXHAUSTED, "budget", budget.name.lowercase(), "steps", steps.name.lowercase()).increment()
+        registry.counter(EXHAUSTED, "budget", budget.wire, "steps", steps.wire).increment()
         val tenant = TenantContext.current().tenantId
         if (memo.asMap().putIfAbsent(tenant, true) != null) return
         when (gate.claim("pressure:$tenant", HOUR)) {
@@ -66,8 +66,8 @@ class LoginPressure(
         securityEvents.warn(
             "event=login.pressure tenant={} budget={} steps={}",
             tenant,
-            budget.name.lowercase(),
-            steps.name.lowercase(),
+            budget.wire,
+            steps.wire,
         )
     }
 }

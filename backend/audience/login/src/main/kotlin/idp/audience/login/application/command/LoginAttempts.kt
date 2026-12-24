@@ -4,6 +4,7 @@ import idp.authentication.application.AuthenticationService
 import idp.authentication.application.FlowAccess
 import idp.authentication.application.FlowAttempt
 import idp.authentication.application.LoginFactor
+import idp.authentication.application.TrustedDeviceService
 import idp.identity.application.AttemptCounter
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
@@ -29,6 +30,7 @@ internal fun clientIp(): String? = ClientIp.currentOrNull()?.address
 /** Commands here run without a transaction: a refusal must keep the attempt it counted, and a hash must hold no connection. */
 class LoginAttempts(
     private val authentication: AuthenticationService,
+    private val devices: TrustedDeviceService,
     private val audit: AuditLog,
     private val registry: MeterRegistry,
 ) {
@@ -52,7 +54,7 @@ class LoginAttempts(
     ): AttemptCounter? {
         val device = DeviceContext.current()
         val hash = device.tokenHash ?: return null
-        return userId?.takeIf(device::trustedFor)?.let { authentication.deviceAttempts(hash, it, factor) }
+        return userId?.takeIf(device::trustedFor)?.let { devices.attempts(hash, it, factor) }
     }
 
     /** [check] answers null to refuse. */

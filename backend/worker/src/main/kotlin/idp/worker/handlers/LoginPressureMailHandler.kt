@@ -56,8 +56,8 @@ class LoginPressureMailHandler(
         securityEvents.info(
             "event=login.pressure_mailed tenant={} budget={} steps={} admins={}",
             event.aggregateId,
-            alert.budget.name.lowercase(),
-            alert.steps.name.lowercase(),
+            alert.budget.wire,
+            alert.steps.wire,
             admins.size,
         )
     }

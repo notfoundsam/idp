@@ -5,7 +5,7 @@ import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.throttle.BudgetRefusals
 import idp.sharedkernel.throttle.RateDecision
 import idp.sharedkernel.throttle.RateLimiter
-import idp.sharedkernel.throttle.TenantUsers
+import idp.sharedkernel.throttle.TenantSizes
 import idp.sharedkernel.throttle.ThrottleBudget
 import idp.sharedkernel.throttle.ThrottleConfig
 import idp.sharedkernel.throttle.ThrottleKeys
@@ -24,7 +24,7 @@ class ThrottleDecorator(
     default: ThrottleLimit,
     private val limiter: RateLimiter,
     private val keys: ThrottleKeys,
-    private val users: TenantUsers,
+    private val sizes: TenantSizes,
     private val refusals: BudgetRefusals,
 ) : BusDecorator {
     private val defaultRules = listOf(ThrottleRule(default))
@@ -44,23 +44,23 @@ class ThrottleDecorator(
         message: Message<R>,
         next: () -> R,
     ): R {
-        val budget by lazy { if (DeviceContext.current().knownToTenant) ThrottleBudget.KNOWN else ThrottleBudget.UNKNOWN }
+        val devices by lazy { if (DeviceContext.current().knownToTenant) ThrottleBudget.KNOWN else ThrottleBudget.UNKNOWN }
         rules[message::class].orEmpty().ifEmpty { defaultRules }.forEach { rule ->
-            if (rule.budget != null && rule.budget != budget) return@forEach
-            val scope = if (rule.budget == null) message.javaClass.name else "${message.javaClass.name}.${rule.budget.name.lowercase()}"
-            val limit = if (rule.budget == ThrottleBudget.UNKNOWN) UnknownBudget.scale(rule.limit, users.size()) else rule.limit
+            val budget = rule.budget
+            if (budget != null && budget.devices != devices) return@forEach
+            val scope = if (budget == null) message.javaClass.name else "${message.javaClass.name}.${budget.devices.wire}"
+            val limit = if (budget?.devices == ThrottleBudget.UNKNOWN) UnknownBudget.scale(rule.limit, sizes.size()) else rule.limit
             val decision = limiter.acquire(keys.key(scope, rule.dimension), limit)
             if (decision is RateDecision.Rejected) {
                 securityEvents.warn(
                     "event=throttle.rejected message={} dimension={} budget={} tenant={}",
                     message.javaClass.name,
                     rule.dimension,
-                    rule.budget?.name?.lowercase() ?: "none",
+                    budget?.devices?.wire ?: ThrottleBudget.NONE,
                     TenantContext.current().tenantId,
                 )
-                if (rule.budget != null) refusals.refused(rule.budget, checkNotNull(rule.steps))
-                val reason = if (rule.budget == ThrottleBudget.UNKNOWN) TooManyRequestsException.NEW_DEVICE_LIMITED else null
-                throw TooManyRequestsException(decision.retryAfter, reason)
+                if (budget != null) refusals.refused(budget.devices, budget.steps)
+                throw TooManyRequestsException(decision.retryAfter, budget?.devices)
             }
         }
         return next()

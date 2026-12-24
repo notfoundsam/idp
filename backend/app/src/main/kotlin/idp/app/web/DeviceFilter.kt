@@ -28,7 +28,7 @@ class DeviceFilter(
     }
 
     companion object {
-        /** Needs the tenant of the request, and nothing of the session. */
+        /** Needs the tenant of the request. It reads nothing of the session, and follows it only to keep one chain. */
         const val ORDER = SessionFilter.ORDER + 1
     }
 }

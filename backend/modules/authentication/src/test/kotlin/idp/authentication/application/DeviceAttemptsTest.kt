@@ -4,8 +4,6 @@ import idp.authentication.domain.DeviceToken
 import idp.identity.application.AttemptCounter
 import idp.identity.application.Attempts
 import idp.identity.application.IdentityService
-import idp.identity.application.PasskeyService
-import idp.identity.application.TotpService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
@@ -71,16 +69,7 @@ private class AttemptsFixture {
     val transaction = TenantTransaction(runtime)
     val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), Duration.ofMinutes(1))
     val identity = IdentityService(transaction, keys, SilentAudit, OutboxPublisher(), clock)
-    val service =
-        AuthenticationService(
-            transaction,
-            keys,
-            SilentAudit,
-            identity,
-            TotpService(transaction, keys, SilentAudit, clock),
-            PasskeyService(transaction, SilentAudit, clock),
-            clock,
-        )
+    val service = TrustedDeviceService(transaction, SilentAudit, clock)
 
     fun tenant(): TenantContext {
         val id = database.tenantSchema()
@@ -95,14 +84,16 @@ private class AttemptsFixture {
     fun TenantContext.trusted(
         user: UUID,
         presented: String? = null,
-    ): DeviceToken =
-        DeviceToken(TenantContext.with(this) { transaction.execute { service.trustDevice(it, user, presented, clock.instant()) } }.token)
+    ): DeviceToken {
+        val issued = TenantContext.with(this) { transaction.execute { service.trust(it, user, presented?.let(::DeviceToken), clock.now) } }
+        return DeviceToken(issued.token)
+    }
 
     fun TenantContext.counter(
         token: DeviceToken,
         user: UUID,
         factor: LoginFactor = LoginFactor.PASSWORD,
-    ): AttemptCounter = service.deviceAttempts(token.hash(), user, factor)
+    ): AttemptCounter = service.attempts(token.hash(), user, factor)
 
     fun <T> TenantContext.acting(block: () -> T): T = TenantContext.with(this, block)
 
@@ -275,7 +266,7 @@ class DeviceAttemptsTest :
                 val token = tenant.trusted(user)
                 val counter = tenant.counter(token, user)
 
-                tenant.acting { transaction.execute { service.revokeDevices(user, INVITER) } }
+                tenant.acting { transaction.execute { service.revoke(user, INVITER) } }
 
                 tenant.acting { counter.current() }.shouldBeNull()
             }
@@ -297,7 +288,7 @@ class DeviceAttemptsTest :
                 val token = DeviceToken.generate(SecureRandom())
 
                 listOf(LoginFactor.PASSKEY, LoginFactor.RECOVERY_CODE).forEach { factor ->
-                    shouldThrow<IllegalArgumentException> { service.deviceAttempts(token.hash(), UUID.randomUUID(), factor) }
+                    shouldThrow<IllegalArgumentException> { service.attempts(token.hash(), UUID.randomUUID(), factor) }
                 }
             }
         }
@@ -307,7 +298,7 @@ class DeviceAttemptsTest :
                 val token = DeviceToken.generate(SecureRandom())
                 val hash = token.hash()
 
-                val text = service.deviceAttempts(hash, UUID.randomUUID(), LoginFactor.TOTP).toString()
+                val text = service.attempts(hash, UUID.randomUUID(), LoginFactor.TOTP).toString()
 
                 listOf(
                     HexFormat.of().formatHex(hash),

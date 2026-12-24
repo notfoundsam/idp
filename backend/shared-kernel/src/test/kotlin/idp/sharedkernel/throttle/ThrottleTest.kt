@@ -112,9 +112,9 @@ private fun decorator(
     configs: List<ThrottleConfig> = emptyList(),
     default: ThrottleLimit = ThrottleLimit(10, MINUTE),
     secret: ByteArray = SECRET,
-    users: TenantUsers = TenantUsers { TenantSize(SMALL_TENANT) },
+    sizes: TenantSizes = TenantSizes { TenantSize(SMALL_TENANT) },
     refusals: BudgetRefusals = BudgetRefusals { _, _ -> },
-) = ThrottleDecorator(configs, default, limiter, ThrottleKeys(secret), users, refusals)
+) = ThrottleDecorator(configs, default, limiter, ThrottleKeys(secret), sizes, refusals)
 
 /** A device known to the tenant when [known], one with a cookie the tenant does not know otherwise. Counts its lookups. */
 private class Device(
@@ -147,9 +147,9 @@ private fun <T> request(
 
 private val PER_DEVICE = ThrottleRule(ThrottleLimit(10, MINUTE), ThrottleDimension.DEVICE_OR_IP)
 private val KNOWN_BUDGET =
-    ThrottleRule(ThrottleLimit(1_000, MINUTE), ThrottleDimension.TENANT, ThrottleBudget.KNOWN, ThrottleSteps.CREDENTIAL)
+    ThrottleRule(ThrottleLimit(1_000, MINUTE), ThrottleDimension.TENANT, TenantBudget(ThrottleBudget.KNOWN, ThrottleSteps.CREDENTIAL))
 private val UNKNOWN_BUDGET =
-    ThrottleRule(ThrottleLimit(1_000, MINUTE), ThrottleDimension.TENANT, ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL)
+    ThrottleRule(ThrottleLimit(1_000, MINUTE), ThrottleDimension.TENANT, TenantBudget(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL))
 private val BUDGETED = config(Action::class to listOf(PER_DEVICE, KNOWN_BUDGET, UNKNOWN_BUDGET))
 
 private fun ThrottleDecorator.pass(message: Message<Unit> = Action()) = around(message) {}
@@ -468,7 +468,7 @@ class ThrottleTest :
                 val device = Device(known = true)
 
                 request(device = device.context) {
-                    decorator(limiter, listOf(BUDGETED), users = { TenantSize((++counted).toLong()) }).pass()
+                    decorator(limiter, listOf(BUDGETED), sizes = { TenantSize((++counted).toLong()) }).pass()
                 }
 
                 limiter.calls.map { it.second }.shouldContainExactly(PER_DEVICE.limit, KNOWN_BUDGET.limit)
@@ -481,7 +481,7 @@ class ThrottleTest :
                 val limiter = SpyLimiter()
 
                 request(device = Device(known = false).context) { decorator(limiter, listOf(BUDGETED)).pass() }
-                request { decorator(limiter, listOf(BUDGETED), users = { TenantSize(LARGE_TENANT) }).pass() }
+                request { decorator(limiter, listOf(BUDGETED), sizes = { TenantSize(LARGE_TENANT) }).pass() }
 
                 limiter.calls.map { it.second }.shouldContainExactly(
                     PER_DEVICE.limit,
@@ -500,7 +500,7 @@ class ThrottleTest :
             test("a small tenant that lets users log in with a password alone gives unknown devices today's numbers") {
                 val limiter = SpyLimiter()
 
-                request { decorator(limiter, listOf(BUDGETED), users = { TenantSize(SMALL_TENANT, singleFactor = true) }).pass() }
+                request { decorator(limiter, listOf(BUDGETED), sizes = { TenantSize(SMALL_TENANT, singleFactor = true) }).pass() }
 
                 limiter.calls.map { it.second }.shouldContainExactly(PER_DEVICE.limit, ThrottleLimit(1_000, MINUTE))
                 limiter.calls.last().first shouldContain ":TENANT:${Action::class.java.name}.unknown:"
@@ -517,7 +517,7 @@ class ThrottleTest :
                 known shouldNotBe unknown
             }
 
-            test("only a refusal by the unknown budget gives a reason") {
+            test("a refusal by a budget names the budget, and any other refusal names none") {
                 val refusing = SpyLimiter(RateDecision.Rejected(Duration.ofSeconds(5)))
 
                 fun refusal(
@@ -525,21 +525,23 @@ class ThrottleTest :
                     device: Device,
                 ) = shouldThrow<TooManyRequestsException> { request(device = device.context) { decorator(refusing, listOf(rules)).pass() } }
 
-                refusal(config(Action::class to listOf(UNKNOWN_BUDGET)), Device(known = false)).reason shouldBe
-                    TooManyRequestsException.NEW_DEVICE_LIMITED
-                refusal(config(Action::class to listOf(KNOWN_BUDGET)), Device(known = true)).reason.shouldBeNull()
-                refusal(config(Action::class to listOf(PER_DEVICE)), Device(known = false)).reason.shouldBeNull()
-                refusal(config(Action::class to listOf(PER_DEVICE)), Device(known = true)).reason.shouldBeNull()
+                refusal(config(Action::class to listOf(UNKNOWN_BUDGET)), Device(known = false)).budget shouldBe ThrottleBudget.UNKNOWN
+                refusal(config(Action::class to listOf(KNOWN_BUDGET)), Device(known = true)).budget shouldBe ThrottleBudget.KNOWN
+                refusal(config(Action::class to listOf(PER_DEVICE)), Device(known = false)).budget.shouldBeNull()
+                refusal(config(Action::class to listOf(PER_DEVICE)), Device(known = true)).budget.shouldBeNull()
             }
 
-            test("a budget belongs to the tenant and comes with its steps") {
-                val limit = ThrottleLimit(1, MINUTE)
+            test("a budget belongs to the tenant") {
+                val budget = TenantBudget(ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL)
 
-                shouldThrow<IllegalArgumentException> { ThrottleRule(limit, ThrottleDimension.TENANT, ThrottleBudget.KNOWN) }
-                shouldThrow<IllegalArgumentException> { ThrottleRule(limit, ThrottleDimension.TENANT, steps = ThrottleSteps.MAIL) }
-                shouldThrow<IllegalArgumentException> {
-                    ThrottleRule(limit, ThrottleDimension.DEVICE_OR_IP, ThrottleBudget.UNKNOWN, ThrottleSteps.CREDENTIAL)
-                }
+                shouldThrow<IllegalArgumentException> { ThrottleRule(ThrottleLimit(1, MINUTE), ThrottleDimension.DEVICE_OR_IP, budget) }
+                shouldThrow<IllegalArgumentException> { ThrottleRule(ThrottleLimit(1, MINUTE), budget = budget) }
+            }
+
+            test("the wire form of a budget and its steps is the lowercase name, and none without a budget") {
+                ThrottleBudget.entries.map { it.wire }.shouldContainExactly("known", "unknown")
+                ThrottleSteps.entries.map { it.wire }.shouldContainExactly("navigation", "credential", "mail")
+                ThrottleBudget.NONE shouldBe "none"
             }
 
             test("the unknown budget is the limit times users / 10,000, between 2 % and all of it, rounded up") {
