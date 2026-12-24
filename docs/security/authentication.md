@@ -100,7 +100,7 @@ A device trusted for the user, see [ADR-015](../adr/015-trusted-devices-and-logi
 
 The current-password check of `ChangePassword` and the TOTP checks in the account still count on the credential, so an attacker at the cap can delay those for a signed-in user. Against guesses from untrusted browsers only the limits by address and by tenant stand, see [ADR-003](../adr/003-password-hashing.md).
 
-An attacker who wants to shut a whole tenant out needs its bucket of 1,000 attempts a minute. That is a hundred addresses at the full rate, so the bucket is far above what a single address can spend, and each refused address spends nothing of it. [limits.md](limits.md) lists every limit.
+An attacker who wants to shut a whole tenant out can spend only the budget of unknown devices. For a small tenant two addresses do that, but it refuses only browsers no user logged in from before, with `new_device_limited`. The budget of known devices, 1,000 attempts a minute, is out of an attacker's reach without a trusted device, and each refused address spends nothing of either. A tenant that lets users log in with a password alone gives unknown devices the whole 1,000, because its users never become known, so there a hundred addresses are needed as before. [limits.md](limits.md) lists every limit.
 
 ## Context words
 
