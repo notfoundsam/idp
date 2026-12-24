@@ -505,6 +505,30 @@ class FlowApiTest :
                 other.deviceCookie().shouldNotBeNull().substringBefore(';') shouldNotBe first.deviceCookie()!!.substringBefore(';')
             }
 
+            test("a login with a password and a recovery code proves MFA and marks the browser") {
+                val user = user("recovers-trust", tenant = environment.globex)
+                val first = browser(GLOBEX)
+                val enrolling = first.identified(email("recovers-trust"))
+                first.password(enrolling)
+                val secret = first.post("/api/flows/$enrolling/enrollment/totp").json().text("secret")
+                val codes =
+                    first
+                        .post("/api/flows/$enrolling/enrollment/totp/confirmation", codeBody(totpCode(secret)))
+                        .json()
+                        .strings("recoveryCodes")
+                first.complete(enrolling).status shouldBe 200
+
+                val browser = browser(GLOBEX)
+                val flow = browser.identified(email("recovers-trust"))
+                browser.password(flow)
+                browser.post("/api/flows/$flow/recovery-code", codeBody(codes.first())).json().text("step") shouldBe "COMPLETE"
+                val completed = browser.complete(flow)
+
+                completed.status shouldBe 200
+                completed.deviceCookie().shouldNotBeNull()
+                succeeded(user).map { it.details.shouldNotBeNull()["device"] }.shouldContainExactlyInAnyOrder("new", "new")
+            }
+
             test("a login with a password alone sets no device cookie, and the record says none") {
                 val user = user("untrusted")
                 val browser = browser()
