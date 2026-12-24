@@ -17,21 +17,28 @@ They stop floods before `app` and leave the fine limits to the tables below, so 
 
 ## Limits by caller
 
-Valkey counts these in `app`, one bucket per message, and every key holds the tenant, so tenants share nothing. An address is stored as a keyed HMAC. A message checks the address first, so a blocked address spends nothing of its tenant.
+Valkey counts these in `app`, one bucket per message, and every key holds the tenant, so tenants share nothing. An address is stored as a keyed HMAC, and so is the token hash of a device. A message checks the address first, so a blocked address spends nothing of its tenant.
 
-| Messages | Per address | Per tenant |
-|---|---|---|
-| Starting a flow, entering a login, asking for a challenge or an enrollment | 30 a minute | 6,000 a minute |
-| Password, TOTP, recovery code, passkey, confirming an enrollment, using a token from a mail | 10 a minute | 1,000 a minute |
-| Asking for a password reset or an email change | 5 an hour | 500 an hour |
+| Messages | Per address, per device for a known one | Per tenant, known devices | Per tenant, unknown devices |
+|---|---|---|---|
+| Starting a flow, entering a login, asking for a challenge or an enrollment | 30 a minute | 6,000 a minute | ⌈6,000 × f⌉ a minute, at least 120 |
+| Password, TOTP, recovery code, passkey, confirming an enrollment, using a token from a mail | 10 a minute | 1,000 a minute | ⌈1,000 × f⌉ a minute, at least 20 |
+| Asking for a password reset or an email change | 5 an hour | 500 an hour | ⌈500 × f⌉ an hour, at least 10 |
 | In the account: the current password, confirming a TOTP or a passkey | 10 a minute, per user | None, only a session gets here |
 | In the admin area: inviting a user | 100 an hour, per admin | None, only an admin session gets here |
 | In the admin area: resending an invitation | 10 an hour, per admin | None, only an admin session gets here |
 | Any other message | 300 a minute, per user with a session, per address without | None |
-| SAML SSO, two requests for each login through an SP | 30 a minute | 6,000 a minute |
-| SAML metadata | 120 a minute | None, so nobody can keep the SPs of a tenant from it |
+| SAML SSO, `/saml/sso` | 30 a minute | 6,000 a minute | The same bucket |
+| SAML SSO, `/saml/sso/{id}` and `/saml/resume/{id}` | 30 a minute, per device for a known one, in the bucket of `/saml/sso` | 6,000 a minute | The same bucket |
+| SAML metadata | 120 a minute | None, so nobody can keep the SPs of a tenant from it | None |
 
-SAML does not pass the bus, so `SamlThrottleFilter` counts its requests on the same port, after the tenant and the session are known.
+The other rows above have no budgets: one bucket per tenant, or none, serves every device.
+
+A device is known when its `__Host-device` cookie has a live row in the tenant (`docs/security/sessions.md`), which only a login with MFA or a passkey gives. Known devices keep the numbers these limits had before there were budgets, and an attacker cannot spend their bucket. Unknown devices share a smaller one, f = clamp(users / 10,000, 0.02, 1), where users are the invited and active users of the tenant. A tenant of 30 people then takes 20 guesses a minute from browsers none of them used before, while its people log in from their own, and a tenant of 10,000 users or more gives unknown devices as much as known ones. `app` keeps each tenant's count for 10 minutes, so a flood of new devices costs no query per request. A refusal by the budget of unknown devices answers `429` with `Retry-After` and `{"error":"new_device_limited"}`, so the login page can tell the person to use a device they logged in from before. Every other refusal has no body.
+
+For a known device the per-address limit counts per device, so an office behind one address is limited only by its devices. An unknown device behind the same address still counts by the address.
+
+SAML does not pass the bus, so `SamlThrottleFilter` counts its requests on the same port, after the tenant, the session and the device are known. The entry `/saml/sso` stays per address, and its tenant rule has no budget: an SP sends the browser there cross-site, and such a request carries no `Strict` cookie, so no device is known. The two requests after it are navigations of the same site and carry the cookie.
 
 `THROTTLE_ENABLED=false` removes these for load tests, and `THROTTLE_MULTIPLIER` multiplies every capacity in this table and keeps its period. The local environment sets the multiplier to 100, because every local request comes from one address. `app` refuses to start in the `prod` profile with either setting changed, and a multiplier below 1 is refused everywhere. Staging runs the `staging` profile, which checks everything that `prod` does and lets a load test set `THROTTLE_ENABLED=false`, never the multiplier. `ops` and the operator CLI have no such limits: VPN and IAM stand in front of them. That covers the writes of `ops` without a session too, the options and the answer of a login and of an enrolment: the internal ALB admits only the VPN, a passkey has no secret to guess and every assertion answers a challenge spent before its check, an enrolment needs a token of 256 bits, and a refused login or enrolment is a record of the operator journal. Each request for options keeps one challenge in an HTTP session in memory, which replaces the one before and ends after 30 idle minutes, so a client on the VPN that asks again and again holds at most one small session for each cookie it drops. The rule `throttleOnlyInApp` of `ArchitectureRules` keeps Throttle out of `ops`, `worker`, `migrator` and the audience `operator`.
 

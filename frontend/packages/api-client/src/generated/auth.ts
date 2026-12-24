@@ -380,6 +380,10 @@ export interface components {
         TokenRequest: {
             token: string;
         };
+        TooManyRequests: {
+            /** @enum {string} */
+            error: "new_device_limited";
+        };
         ReauthenticationRequired: {
             /** @enum {string} */
             error: "reauthentication_required";
@@ -512,14 +516,16 @@ export interface components {
             };
             content?: never;
         };
-        /** @description Over a limit */
+        /** @description Over a limit. A body comes only when the tenant's budget for devices it does not know ran out: a device that logged in before still gets in */
         TooManyRequests: {
             headers: {
                 /** @description Seconds to wait */
                 "Retry-After"?: number;
                 [name: string]: unknown;
             };
-            content?: never;
+            content: {
+                "application/json": components["schemas"]["TooManyRequests"];
+            };
         };
     };
     parameters: {

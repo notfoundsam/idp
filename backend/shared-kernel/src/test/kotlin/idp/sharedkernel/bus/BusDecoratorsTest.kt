@@ -251,6 +251,7 @@ class BusDecoratorsTest :
                                 ThrottleLimit(1, Duration.ofMinutes(1)),
                                 limiter,
                                 ThrottleKeys(ByteArray(32)),
+                                { 0 },
                             ),
                     )
 

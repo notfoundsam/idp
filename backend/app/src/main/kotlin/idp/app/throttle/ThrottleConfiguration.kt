@@ -1,8 +1,10 @@
 package idp.app.throttle
 
+import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.decorators.ThrottleDecorator
 import idp.sharedkernel.throttle.RateLimiter
 import idp.sharedkernel.throttle.ScaledRateLimiter
+import idp.sharedkernel.throttle.TenantUsers
 import idp.sharedkernel.throttle.ThrottleConfig
 import idp.sharedkernel.throttle.ThrottleKeys
 import idp.sharedkernel.throttle.ThrottleLimit
@@ -21,6 +23,7 @@ private const val PROD = "prod"
 private const val STAGING = "staging"
 private const val MIN_PROD_KEY_LENGTH = 32
 private val UNTRUSTED_CLIENT_IP_HEADERS = listOf("X-Forwarded-For", "Forwarded")
+private val TENANT_USERS_TTL: Duration = Duration.ofMinutes(10)
 
 /** `staging` is `prod` except that a load test may switch the limits off. */
 @Configuration(proxyBeanMethods = false)
@@ -79,11 +82,15 @@ class ThrottleConfiguration {
     ) = ThrottleKeys(secret.toByteArray())
 
     @Bean
+    fun tenantUsers(identity: IdentityService): TenantUsers = CachedTenantUsers(identity::invitedOrActiveCount, TENANT_USERS_TTL)
+
+    @Bean
     fun throttleDecorator(
         configs: ObjectProvider<ThrottleConfig>,
         @Value("\${idp.throttle.default.capacity}") capacity: Long,
         @Value("\${idp.throttle.default.period}") period: Duration,
         limiter: RateLimiter,
         keys: ThrottleKeys,
-    ) = ThrottleDecorator(configs.orderedStream().toList(), ThrottleLimit(capacity, period), limiter, keys)
+        users: TenantUsers,
+    ) = ThrottleDecorator(configs.orderedStream().toList(), ThrottleLimit(capacity, period), limiter, keys, users)
 }

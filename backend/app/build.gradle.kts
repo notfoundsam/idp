@@ -10,6 +10,7 @@ dependencies {
     implementation(libs.spring.boot.starter.opentelemetry)
     implementation(libs.spring.boot.starter.jdbc)
     implementation(libs.jackson.module.kotlin)
+    implementation(libs.caffeine)
     implementation(project(":shared-kernel"))
     implementation(project(":modules:tenancy"))
     implementation(project(":modules:identity"))

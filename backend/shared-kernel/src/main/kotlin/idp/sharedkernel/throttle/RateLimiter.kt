@@ -10,9 +10,16 @@ sealed interface RateDecision {
     ) : RateDecision
 }
 
+/** [reason] goes into the body of the `429`. Without one the answer has none. */
 class TooManyRequestsException(
     val retryAfter: Duration,
-) : RuntimeException("Too many requests")
+    val reason: String? = null,
+) : RuntimeException("Too many requests") {
+    companion object {
+        /** The budget of unknown devices ran out, so a device used before still gets in. */
+        const val NEW_DEVICE_LIMITED = "new_device_limited"
+    }
+}
 
 interface RateLimiter {
     fun acquire(

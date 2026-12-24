@@ -1,6 +1,9 @@
 package idp.audience.login
 
+import idp.audience.login.application.command.BeginPasskeyLogin
 import idp.audience.login.application.command.StartFlow
+import idp.audience.login.application.command.SubmitLogin
+import idp.audience.login.application.command.SubmitPasskey
 import idp.audience.login.application.command.SubmitPassword
 import idp.audience.login.application.command.SubmitTotp
 import idp.audience.login.application.command.recovery.AcceptInvitation
@@ -10,7 +13,10 @@ import idp.audience.login.application.command.recovery.RequestEmailChange
 import idp.audience.login.application.command.recovery.RequestPasswordReset
 import idp.sharedkernel.security.Role
 import idp.sharedkernel.security.UserRole
+import idp.sharedkernel.throttle.ThrottleBudget
 import idp.sharedkernel.throttle.ThrottleDimension
+import idp.sharedkernel.throttle.ThrottleSteps
+import idp.sharedkernel.throttle.UnknownBudget
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.longs.shouldBeGreaterThanOrEqual
@@ -20,21 +26,61 @@ import java.time.Duration
 
 private const val ADDRESSES_A_TENANT_OUTLASTS = 100L
 private const val MAILS_AN_HOUR = 5L
+private const val SMALL_TENANT = 30L
+private const val LARGE_TENANT = 50_000L
 
 class LoginThrottleConfigTest :
     FunSpec({
-        test("every message with a limit checks the address first, so a blocked one spends nothing of its tenant") {
+        test("every message with a limit checks the device or the address first, so a blocked one spends nothing of its tenant") {
             LoginThrottleConfig.rules.values.forEach { rules ->
-                rules.map { it.dimension }.shouldContainExactly(ThrottleDimension.IP, ThrottleDimension.TENANT)
+                rules.map { it.dimension }.shouldContainExactly(
+                    ThrottleDimension.DEVICE_OR_IP,
+                    ThrottleDimension.TENANT,
+                    ThrottleDimension.TENANT,
+                )
+                rules.map { it.budget }.shouldContainExactly(null, ThrottleBudget.KNOWN, ThrottleBudget.UNKNOWN)
             }
         }
 
-        test("a tenant outlasts a botnet: its bucket is far above the limit of an address") {
+        test("a tenant outlasts a botnet: the buckets of its devices start far above the limit of an address") {
             LoginThrottleConfig.rules.values.forEach { rules ->
-                val (address, tenant) = rules
-                tenant.limit.period shouldBe address.limit.period
-                tenant.limit.capacity shouldBeGreaterThanOrEqual address.limit.capacity * ADDRESSES_A_TENANT_OUTLASTS
+                val (address, known, unknown) = rules
+                known.limit shouldBe unknown.limit
+                known.limit.period shouldBe address.limit.period
+                known.limit.capacity shouldBeGreaterThanOrEqual address.limit.capacity * ADDRESSES_A_TENANT_OUTLASTS
             }
+        }
+
+        test("known devices keep the numbers from before the budgets, and each kind of step has its own") {
+            val expected =
+                mapOf(
+                    StartFlow::class to Triple(ThrottleSteps.NAVIGATION, 30L, 6_000L),
+                    SubmitLogin::class to Triple(ThrottleSteps.NAVIGATION, 30L, 6_000L),
+                    BeginPasskeyLogin::class to Triple(ThrottleSteps.NAVIGATION, 30L, 6_000L),
+                    SubmitPassword::class to Triple(ThrottleSteps.CREDENTIAL, 10L, 1_000L),
+                    SubmitPasskey::class to Triple(ThrottleSteps.CREDENTIAL, 10L, 1_000L),
+                    ConfirmPasswordReset::class to Triple(ThrottleSteps.CREDENTIAL, 10L, 1_000L),
+                    RequestPasswordReset::class to Triple(ThrottleSteps.MAIL, 5L, 500L),
+                )
+
+            expected.forEach { (message, numbers) ->
+                val (steps, perAddress, perTenant) = numbers
+                val (address, known, unknown) = LoginThrottleConfig.rules.getValue(message)
+                address.limit.capacity shouldBe perAddress
+                known.limit.capacity shouldBe perTenant
+                listOf(known.steps, unknown.steps).shouldContainExactly(steps, steps)
+            }
+        }
+
+        test("unknown devices of a small tenant get the floor, of a tenant of 10,000 users or more all of it") {
+            val (_, _, credential) = LoginThrottleConfig.rules.getValue(SubmitPassword::class)
+            val (_, _, navigation) = LoginThrottleConfig.rules.getValue(StartFlow::class)
+            val (_, _, mail) = LoginThrottleConfig.rules.getValue(RequestPasswordReset::class)
+
+            UnknownBudget.scale(navigation.limit, SMALL_TENANT).capacity shouldBe 120
+            UnknownBudget.scale(credential.limit, SMALL_TENANT).capacity shouldBe 20
+            UnknownBudget.scale(mail.limit, SMALL_TENANT).capacity shouldBe 10
+            UnknownBudget.scale(credential.limit, LARGE_TENANT).capacity shouldBe 1_000
         }
 
         test("guessing is slower than walking through the steps") {

@@ -84,15 +84,30 @@ class LoginEnvironment {
     val acme = tenant(ACME)
     val globex = tenant(GLOBEX)
 
+    private val keys =
+        database.pooled("app_runtime").let { runtime ->
+            KeyHierarchy(kms, TenantTransaction(runtime), PlatformTransaction(runtime), Duration.ofMinutes(1))
+        }
+
     init {
-        val runtime = database.pooled("app_runtime")
-        val keys = KeyHierarchy(kms, TenantTransaction(runtime), PlatformTransaction(runtime), Duration.ofMinutes(1))
         listOf(acme, globex).forEach { tenant -> tenant.acting { keys.createTenantKey() } }
         sql.update("UPDATE ${acme.table("tenant_policies")} SET mfa_for_users = false")
     }
 
-    private fun tenant(host: String): TestTenant {
-        val id = database.tenantSchema()
+    /**
+     * A tenant with an id of its own on [host], which relaxes MFA like `acme`. For a test that counts limits per tenant in Valkey,
+     * where the pooled tenants of every clone share their ids.
+     */
+    fun ownTenant(host: String): TestTenant =
+        tenant(host, database.ownTenantSchema()).also { tenant ->
+            tenant.acting { keys.createTenantKey() }
+            sql.update("UPDATE ${tenant.table("tenant_policies")} SET mfa_for_users = false")
+        }
+
+    private fun tenant(
+        host: String,
+        id: UUID = database.tenantSchema(),
+    ): TestTenant {
         val kekUri = kms.createKey("tenant-${UUID.randomUUID()}")
         sql.update("INSERT INTO platform.tenants (id, name, status, kek_uri, plan) VALUES (?, 'tenant', 'ACTIVE', ?, 'HUB')", id, kekUri)
         sql.update("INSERT INTO platform.tenant_domains (domain, tenant_id) VALUES (?, ?)", host, id)

@@ -30,12 +30,12 @@ private val log = LoggerFactory.getLogger(BusExceptionAdvice::class.java)
 
 @RestControllerAdvice
 class BusExceptionAdvice {
+    /** A body only with a reason, so the login page can tell a new device to use one it logged in from before. */
     @ExceptionHandler
-    fun tooManyRequests(failure: TooManyRequestsException): ResponseEntity<Void> =
-        ResponseEntity
-            .status(HttpStatus.TOO_MANY_REQUESTS)
-            .header(HttpHeaders.RETRY_AFTER, secondsUp(failure).toString())
-            .build()
+    fun tooManyRequests(failure: TooManyRequestsException): ResponseEntity<Map<String, String>> {
+        val refusal = ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, secondsUp(failure).toString())
+        return failure.reason?.let { refusal.body(mapOf("error" to it)) } ?: refusal.build()
+    }
 
     @ExceptionHandler
     fun accessDenied(failure: AccessDeniedException): ResponseEntity<Void> =

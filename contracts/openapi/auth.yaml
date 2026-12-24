@@ -561,12 +561,18 @@ components:
     UpgradeRequired:
       description: The client is older than the minimum version, so it has to reload
     TooManyRequests:
-      description: Over a limit
+      description: >-
+        Over a limit. A body comes only when the tenant's budget for devices it does not know ran out: a device that logged in
+        before still gets in
       headers:
         Retry-After:
           description: Seconds to wait
           schema:
             type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/TooManyRequests"
   schemas:
     StartFlowRequest:
       type: object
@@ -630,6 +636,14 @@ components:
       properties:
         token:
           type: string
+    TooManyRequests:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [new_device_limited]
     ReauthenticationRequired:
       type: object
       additionalProperties: false
