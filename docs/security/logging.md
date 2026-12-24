@@ -66,7 +66,7 @@ The JSON encoder escapes line breaks and control characters, so a value cannot s
 | Metric | Meaning | Alert |
 |---|---|---|
 | `idp.login.failures` by `factor` | A refused login step, the same refusals the journal records as `login.failed` | More than 100 a minute for 5 minutes |
-| `idp.login.budget_exhausted` by `budget` and `steps` | A refusal by a login budget of a tenant, each one, and no tenant tag. The first of a tenant in an hour is the record `login.pressure` of its journal | None yet |
+| `idp.login.budget_exhausted` by `budget` and `steps` | A refusal by a login budget of a tenant, each one, and no tenant tag. The first of a tenant in an hour is the record `login.pressure` of its journal | Any, as `login-budget-exhausted` |
 | `idp.security` lines with `event=throttle.rejected` | Refusals of Throttle, counted from the logs | More than 300 in 5 minutes |
 | `idp.throttle.failures` | A failed call to Valkey, while limits are off | Any |
 | `idp.failures` by `source` and `tls` | A failure no code handles | Any. With `tls=true` as a critical one of its own |
