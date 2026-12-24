@@ -9,6 +9,7 @@ import idp.app.login.sha256
 import idp.app.login.text
 import idp.app.login.totpCode
 import idp.authentication.application.DeviceCookie
+import idp.authentication.application.SessionCookie
 import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
@@ -28,7 +29,6 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldBeEmpty
 import io.kotest.matchers.string.shouldContain
 import java.util.UUID
@@ -645,7 +645,9 @@ class AdminUsersApiTest :
 
             test("ending the sessions of a user ends the trust of their devices, but the browser of the request keeps its own") {
                 val (browser, admin, secret) = admin("untrusting-ender")
-                val other = Browser(application).loggedInWithTotp(email("untrusting-ender"), checkNotNull(secret))
+                browser.cookies.remove(SessionCookie.NAME)
+                browser.loggedInWithTotp(email("untrusting-ender"), checkNotNull(secret))
+                environment.trustDevice(admin)
                 val (_, target) = member("untrusted-ended")
                 environment.trustDevice(target)
                 environment.devices(admin) shouldHaveSize 2
@@ -655,7 +657,6 @@ class AdminUsersApiTest :
 
                 environment.devices(target).shouldBeEmpty()
                 environment.devices(admin) shouldContainExactly listOf(sha256(checkNotNull(browser.cookies[DeviceCookie.NAME])).toList())
-                other.cookies[DeviceCookie.NAME] shouldNotBe browser.cookies[DeviceCookie.NAME]
                 audit(admin).filter { it.action == SESSIONS_REVOKED }.map { it.details.shouldNotBeNull()["devices"] } shouldContainExactly
                     listOf("1", "1")
             }
@@ -708,6 +709,7 @@ class AdminUsersApiTest :
                 val (browser, admin) = admin("untrusting-panicker", own)
                 val (_, member) = member("untrusted-panicked", own)
                 val (_, foreign) = member("trusted-calm", globex)
+                environment.trustDevice(admin, own)
                 environment.trustDevice(member, own)
                 environment.trustDevice(foreign, globex)
                 val outside = environment.devices(foreign, globex)

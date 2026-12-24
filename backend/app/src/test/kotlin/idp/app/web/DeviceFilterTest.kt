@@ -1,11 +1,13 @@
 package idp.app.web
 
+import idp.app.admin.loggedInWithTotp
 import idp.app.admin.signedIn
 import idp.app.login.Browser
 import idp.app.login.GLOBEX
 import idp.app.login.LoginEnvironment
 import idp.app.login.sha256
 import idp.authentication.application.DeviceCookie
+import idp.authentication.application.SessionCookie
 import idp.authentication.application.TrustedDeviceService
 import idp.sharedkernel.web.DeviceContext
 import io.kotest.core.spec.style.FunSpec
@@ -167,7 +169,8 @@ class DeviceFilterTest :
 
         test("console and account requests with a trusted device cookie make no query of trusted_devices") {
             val admin = environment.signedIn(application, "device-admin@acme.test")
-            val browser = admin.browser
+            val browser = admin.browser.apply { cookies.remove(SessionCookie.NAME) }
+            browser.loggedInWithTotp("device-admin@acme.test", checkNotNull(admin.secret))
             browser.cookies[DeviceCookie.NAME].shouldNotBeNull()
             environment.devices(admin.user) shouldHaveSize 1
             Statements.prepared.clear()

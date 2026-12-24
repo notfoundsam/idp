@@ -203,6 +203,17 @@ class LoginEnvironment {
         return hash
     }
 
+    /**
+     * Forgets the TOTP step that the enrollment of [user] spent, so a test logs in with that TOTP within the same 30 seconds: a login
+     * that enrolls trusts no device, and only a later one with the factor does.
+     */
+    fun forgetTotpStep(
+        user: UUID,
+        tenant: TestTenant = acme,
+    ) {
+        sql.update("UPDATE ${tenant.table("totp_credentials")} SET last_used_step = NULL WHERE user_id = ?", user)
+    }
+
     /** Links the session of [sessionToken] to the device of [hash], as a login that gave trust would. */
     fun linkDevice(
         sessionToken: String,

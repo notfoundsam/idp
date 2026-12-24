@@ -83,8 +83,8 @@ private class TrustFixture {
             clock,
         )
 
-    /** MFA is off for users, so a password alone completes a login, and only a user with a TOTP is asked for it. */
-    fun tenant(): TenantContext {
+    /** MFA is off for users by default, so a password alone completes a login, and only a user with a TOTP is asked for it. */
+    fun tenant(policy: TenantPolicy = TenantPolicy(mfaForUsers = false)): TenantContext {
         val id = database.tenantSchema()
         sql.update("INSERT INTO platform.tenants (id, name, status) VALUES (?, 'tenant', 'ACTIVE')", id)
         val context = TenantContext(id, kms.createKey("tenant-${UUID.randomUUID()}"))
@@ -92,7 +92,8 @@ private class TrustFixture {
             keys.createTenantKey()
             transaction.execute { dsl ->
                 val policies = TenantPolicies()
-                policies.save(dsl, TenantPolicy(mfaForUsers = false, version = policies.load(dsl).version))
+                val version = policies.load(dsl).version
+                policies.save(dsl, TenantPolicy(policy.mfaForUsers, policy.passkeyRequired, version = version))
             }
         }
         return context
@@ -145,6 +146,32 @@ private class TrustFixture {
         acting {
             val flow = startFlow()
             onFlow(flow) { current, now -> current.passkeyPassed(FlowUser(user, UserRole.USER, emptySet()), now) }
+            completeFlow(flow, IP, USER_AGENT, device)
+        }
+
+    /** A user without a factor enrolls [factor] after the password, as the policy of the tenant asks, and completes the login. */
+    fun TenantContext.enrolling(
+        factor: LoginFactor,
+        device: String? = null,
+    ): CompletedFlow =
+        acting {
+            val flow = startFlow().also { identify(it, ADA) }
+            passwordPassed(flow)
+            val userId = claimEnrollment(flow, factor)
+            when (factor) {
+                LoginFactor.TOTP -> {
+                    val totp = "INSERT INTO ${table("totp_credentials")} (user_id, secret_ciphertext, confirmed_at) VALUES (?, ?, now())"
+                    sql.update(totp, userId, ByteArray(1))
+                }
+                else -> {
+                    val passkey =
+                        "INSERT INTO ${table("passkey_credentials")} (id, user_id, credential_id, attested_credential_data, sign_count, " +
+                            "backup_eligible, backed_up, created_at) VALUES (?, ?, ?, ?, 0, false, false, now())"
+                    sql.update(passkey, UUID.randomUUID(), userId, ByteArray(16).also(SecureRandom()::nextBytes), ByteArray(1))
+                }
+            }
+            enrolled(flow, factor)
+            releaseStep(flow)
             completeFlow(flow, IP, USER_AGENT, device)
         }
 
@@ -240,6 +267,42 @@ class DeviceTrustTest :
                     tenant.user(totp = false)
 
                     tenant.sessionDevice(tenant.passwordOnly().sessionToken()).shouldBeNull()
+                }
+
+                test("with a password and a TOTP enrolled in it gives no trust, though the login proved both") {
+                    val tenant = tenant(TenantPolicy())
+                    val ada = tenant.user(totp = false)
+                    val presented = DeviceToken.generate(SecureRandom()).value
+
+                    val completed = tenant.enrolling(LoginFactor.TOTP, presented)
+
+                    completed.factors shouldBe setOf(LoginFactor.PASSWORD, LoginFactor.TOTP)
+                    completed.device.shouldBeNull()
+                    tenant.devices(ada).shouldBeEmpty()
+                    tenant.sessionDevice(completed.sessionToken()).shouldNotBeNull().toList() shouldBe sha256(presented).toList()
+                }
+
+                test("with a password and a passkey enrolled in it gives no trust, though the login proved both") {
+                    val tenant = tenant(TenantPolicy(passkeyRequired = true))
+                    val ada = tenant.user(totp = false)
+
+                    val completed = tenant.enrolling(LoginFactor.PASSKEY)
+
+                    completed.factors shouldBe setOf(LoginFactor.PASSWORD, LoginFactor.PASSKEY)
+                    completed.session.shouldNotBeNull()
+                    completed.device.shouldBeNull()
+                    tenant.devices(ada).shouldBeEmpty()
+                }
+
+                test("after one that enrolled the factor trusts its browser with that factor") {
+                    val tenant = tenant(TenantPolicy())
+                    val ada = tenant.user(totp = false)
+                    val presented = DeviceToken.generate(SecureRandom()).value
+                    tenant.enrolling(LoginFactor.TOTP, presented)
+
+                    val device = tenant.withTotp(device = presented).device.shouldNotBeNull()
+
+                    tenant.trusted(ada, device.token) shouldBe true
                 }
 
                 test("again from the same browser renews the trust under the same token") {

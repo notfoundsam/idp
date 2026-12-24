@@ -180,12 +180,14 @@ CREATE INDEX trusted_devices_expires ON trusted_devices (expires_at);
 
 -- A login that matched nobody leaves user_id empty, login_ciphertext is what tells it from a flow still waiting for one.
 -- session_id has no foreign key: a session that is gone must refuse the flow built on it, not quietly detach from it.
+-- enrolled holds the factors enrolled in the flow itself: they count for the login, never for trusting its browser (ADR-015).
 -- step_lease_until is outside version: it only tells a parallel step to give up early, version keeps the flow correct on its own.
 CREATE TABLE flows (
     id                 uuid PRIMARY KEY,
     user_id            uuid REFERENCES users (id) ON DELETE CASCADE,
     login_ciphertext   bytea,
     proved             text[]      NOT NULL,
+    enrolled           text[]      NOT NULL DEFAULT '{}',
     required_assurance text        NOT NULL CHECK (required_assurance IN ('SINGLE_FACTOR', 'MULTI_FACTOR', 'PASSKEY')),
     fresh_login        boolean     NOT NULL,
     return_url         text,

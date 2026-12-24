@@ -88,19 +88,25 @@ class NoPiiInLogsTest :
 
         test("a login that trusts its browser and one that renews the trust leave no device token in the lines") {
             val login = "device.owner@globex.test"
-            with(environment) { application.user(login, environment.globex) }
+            val owner = with(environment) { application.user(login, environment.globex) }
             val browser = Browser(application, GLOBEX)
-            val first = browser.identified(login)
-            browser.password(first).status shouldBe 200
-            val secret = browser.post("/api/flows/$first/enrollment/totp").json().text("secret")
-            browser.post("/api/flows/$first/enrollment/totp/confirmation", codeBody(totpCode(secret))).status shouldBe 200
-            browser.complete(first).status shouldBe 200
+            val enrolling = browser.identified(login)
+            browser.password(enrolling).status shouldBe 200
+            val secret = browser.post("/api/flows/$enrolling/enrollment/totp").json().text("secret")
+            browser.post("/api/flows/$enrolling/enrollment/totp/confirmation", codeBody(totpCode(secret))).status shouldBe 200
+            browser.complete(enrolling).status shouldBe 200
+            environment.forgetTotpStep(owner, environment.globex)
+
+            fun withTotp(shift: Long) {
+                browser.cookies.remove(SessionCookie.NAME)
+                val flow = browser.identified(login)
+                browser.password(flow).status shouldBe 200
+                browser.post("/api/flows/$flow/totp", codeBody(totpCode(secret, shift))).status shouldBe 200
+                browser.complete(flow).status shouldBe 200
+            }
+            withTotp(shift = 0)
             val token = browser.cookies[DeviceCookie.NAME].shouldNotBeNull()
-            browser.cookies.remove(SessionCookie.NAME)
-            val again = browser.identified(login)
-            browser.password(again).status shouldBe 200
-            browser.post("/api/flows/$again/totp", codeBody(totpCode(secret, shift = 1))).status shouldBe 200
-            browser.complete(again).status shouldBe 200
+            withTotp(shift = 1)
 
             browser.cookies[DeviceCookie.NAME] shouldBe token
             shouldHoldNothingPersonal(token, login)

@@ -300,8 +300,8 @@ class AuthenticationService(
      * Consumes the flow. A flow that took over a session fails once that session is gone, otherwise a revoked session would hand its
      * factors on. It also keeps the first authentication of the session, or repeating flows would escape the absolute timeout.
      *
-     * Only a login that proved MFA or a passkey trusts the browser holding [deviceToken]: a sprayed password alone must not make a
-     * device known. A [deviceToken] of another shape than the IdP issues counts as none.
+     * Only a login that proved MFA or a passkey enrolled before it trusts the browser holding [deviceToken]: a sprayed password alone
+     * must not make a device known. A [deviceToken] of another shape than the IdP issues counts as none.
      */
     fun completeFlow(
         access: FlowAccess,
@@ -325,7 +325,7 @@ class AuthenticationService(
             previous?.let { sessions.save(dsl, it.apply { revoke(now) }) }
             val authenticatedAt = previous?.authenticatedAt?.takeIf { flow.continuesSession } ?: now
             val presented = deviceToken?.let(DeviceToken::parse)
-            val trust = if (flow.reached() >= Assurance.MULTI_FACTOR) devices.trust(dsl, userId, presented, now) else null
+            val trust = if (flow.trustsDevice()) devices.trust(dsl, userId, presented, now) else null
             val deviceHash = trust?.tokenHash ?: presented?.hash()
             val session = open(dsl, userId, flow.proved, authenticatedAt, ip, userAgent, now, deviceHash)
             CompletedFlow(userId, factors, flow.returnUrl, session, trust)

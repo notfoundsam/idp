@@ -8,7 +8,7 @@ The first step takes a login or a passkey. A login that matches nobody leads to 
 
 MFA is required by default, and a tenant can relax it only for the `USER` role. The policy has no switch for `TENANT_ADMIN`, and the admin API refuses a body that names one. Relaxing needs a login at most 10 minutes old and the feature `CUSTOM_POLICY` of the plan, and is audited. A relaxed policy saved under a former plan keeps applying after a downgrade until an admin resets it to the defaults, which every plan may do and which requires MFA again. A passkey with user verification is enough on its own. A second factor the user enrolled is asked for even under a relaxed policy.
 
-A user with no second factor enrolls one right after the password when MFA is required, so until then the password alone stands behind that enrollment. A user who already has a factor must pass it first, so a stolen password cannot add a new one. When a passkey is required, neither TOTP nor a recovery code replaces it.
+A user with no second factor enrolls one right after the password when MFA is required, so until then the password alone stands behind that enrollment. That login therefore never trusts its browser, see [sessions.md](sessions.md#trusted-devices). A user who already has a factor must pass it first, so a stolen password cannot add a new one. When a passkey is required, neither TOTP nor a recovery code replaces it.
 
 A flow can start from a session and then asks only for what is missing. A demand for a fresh login makes the session count for nothing. The role, the factors and the policy are read again at every step, so a tighter policy or a new factor reaches a login in progress. See [sessions.md](sessions.md) for what a completed flow opens.
 
@@ -22,7 +22,7 @@ Every session starts from a completed `AuthFlow`, and no other code opens one. T
 | Password and recovery code | Something known, a code saved once | Multi-factor, weaker in practice because a saved code can be copied |
 | Passkey with user verification | A device and a local check | Multi-factor, phishing-resistant |
 | Password alone | Something known | Single factor, only where a tenant relaxed MFA for the `USER` role |
-| Password, then enrolling a factor | Something known, then a new factor | Multi-factor from then on. Until then the password alone stands behind the enrollment |
+| Password, then enrolling a factor | Something known, then a new factor | Multi-factor from then on. Until then the password alone stands behind the enrollment, so that login trusts no device |
 | Invitation and a new password | Access to the mailbox, then a password of one's choice | Single factor. The flow goes on as after a password, so MFA follows unless a tenant relaxed it for the `USER` role |
 | Password reset | Access to the mailbox | Replaces the password and opens no session. Other factors still apply |
 | Operator passkey | A device and a local check, a discoverable passkey of `ops.<domain>` with user verification | Multi-factor, phishing-resistant. The only login of `ops`, see [sessions.md](sessions.md#the-session-of-ops) |

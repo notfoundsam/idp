@@ -5,6 +5,7 @@ import idp.authentication.application.SessionCookie
 import idp.sharedkernel.audit.AuditTarget
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -160,7 +161,10 @@ class DeviceDelayApiTest :
         }
 
         context("TOTP") {
-            /** A user of `globex` who enrolls TOTP in [browser], which proves MFA and trusts the browser. */
+            /**
+             * A user of `globex` who enrolls TOTP in [browser]. A login that enrolls trusts no device, so the browser is then marked as
+             * a later login with that TOTP would mark it.
+             */
             fun enrolled(
                 name: String,
                 browser: Browser,
@@ -172,6 +176,10 @@ class DeviceDelayApiTest :
                 browser.post("/api/flows/$flow/enrollment/totp/confirmation", codeBody(totpCode(secret))).status shouldBe 200
                 browser.complete(flow).status shouldBe 200
                 browser.cookies.remove(SessionCookie.NAME)
+                browser.cookies.keys shouldNotContain DeviceCookie.NAME
+                val token = deviceToken()
+                environment.trustDevice(user, environment.globex, sha256(token))
+                browser.cookies[DeviceCookie.NAME] = token
                 return user to secret
             }
 

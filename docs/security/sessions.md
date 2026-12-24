@@ -33,7 +33,7 @@ A completed login issues a new token and a new session ID, and the previous toke
 
 ## Trusted devices
 
-A login that proves MFA or a passkey marks its browser as a device of that user in this tenant ([ADR-015](../adr/015-trusted-devices-and-login-budgets.md)). The browser gets the `__Host-device` cookie, marked `Secure`, `HttpOnly` and `SameSite=Strict`, with a `Max-Age` of 90 days. Its value is 256 bits from `SecureRandom`, and only its SHA-256 is stored in `trusted_devices`, one row per user of that browser. A password alone never gives trust, nor does a flow that continues a session without proving anything new.
+A login that proves MFA or a passkey marks its browser as a device of that user in this tenant ([ADR-015](../adr/015-trusted-devices-and-login-budgets.md)). The browser gets the `__Host-device` cookie, marked `Secure`, `HttpOnly` and `SameSite=Strict`, with a `Max-Age` of 90 days. Its value is 256 bits from `SecureRandom`, and only its SHA-256 is stored in `trusted_devices`, one row per user of that browser. A password alone never gives trust, nor does a TOTP or passkey enrolled in the same login, which only a password stood behind, nor a flow that continues a session without proving anything new. Such an enrollment still completes the login with its assurance, and the next login with that factor gives trust.
 
 Every such login renews the trust for another 90 days and sends the same token again. A token the tenant does not know is never adopted, so a browser cannot pick its own. A user keeps at most 20 devices, and a login beyond that drops the one that logged in longest ago. `login.succeeded` records `device` as `new`, `renewed` or `none`, and `evicted` when a device went.
 
