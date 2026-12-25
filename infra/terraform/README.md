@@ -5,7 +5,7 @@ Terraform for staging and production. Each environment lives in an AWS account o
 | Path | Holds |
 |---|---|
 | `bootstrap/` | The state bucket with its KMS key, the GitHub OIDC provider and the roles GitHub Actions assume. Applied once per account by hand |
-| `environments/<env>/` | The root of an environment: network, ECR, static bucket, ECS cluster, internal CA, telemetry, alarms, database and PgBouncer, Valkey, keys, erasure journal, mail and the services. The output `services` holds what each service gets beside the database |
+| `environments/<env>/` | The root of an environment: network, ECR, static bucket, ECS cluster, internal CA, telemetry, alarms, canary, database and PgBouncer, Valkey, keys, erasure journal, mail and the services. The output `services` holds what each service gets beside the database |
 | `modules/network` | VPC without a route to the internet, AWS services through VPC endpoints, a security group per workload, the public ALB and the internal one of `ops` |
 | `modules/app` | The services `app`, `worker` and `ops`, the one-off tasks `migrator`, `recovery` and `cli`, their execution roles, the rules of `app` on the public listener and the listener of `ops` on the internal ALB |
 | `modules/iam` | The task role of each task and the key policies of the platform KEK and of tenant KEKs |
@@ -244,7 +244,7 @@ Terraform generates every credential of the services into Secrets Manager, and n
 | HMAC key of Throttle, `THROTTLE_IP_HMAC_KEY` | `<env>/app/throttle-ip-hmac-key` | `credential_versions.throttle_ip_hmac_key` |
 | SMTP credentials of SES, `MAIL_USERNAME` and `MAIL_PASSWORD` | `<env>/mail/smtp`, keys `username` and `password` | `credential_versions.smtp` |
 | Origin header of CloudFront, `X-Origin-Verify` | `<env>/edge/origin-header` | `credential_versions.origin_header` |
-| TLS keys of PgBouncer, `app`, `ops` and the collector | `<env>/tls/<name>` | An apply in the last 60 days of its certificate, then a redeploy of the service |
+| TLS keys of PgBouncer, `app`, `ops` and the collector | `<env>/tls/<name>` | Nothing, a renewal of the certificate keeps the key, see below |
 
 The passwords, the token and the HMAC key are write-only values, so they reach neither the plan, the state nor the repository. The origin header is written the same way, but CloudFront and the ALB keep it in their configuration, so Terraform reads it back and it lives in the encrypted state, marked sensitive in the plan. SES derives SMTP credentials only from the access key of an IAM user, which AWS cannot create write-only, so that key lives in the encrypted state like the keys of `modules/pki`. `ProductionDatabaseTest` runs the database images and connection settings against a Postgres that behaves like RDS, `ValkeyTlsTest` the client of `app` against a Valkey that serves TLS alone.
 
@@ -259,7 +259,7 @@ To replace another credential, raise its version, apply and redeploy the service
 - **SMTP credentials:** the old access key is deleted in the same apply, so redeploy `worker` right after it. Until then sends fail and the outbox retries them.
 - **Origin header:** the listener takes the new value at once, while CloudFront needs some minutes to deploy it to every edge, and the ALB refuses the API and SAML with `403` meanwhile. Nothing redeploys, but replace it only after a leak and outside working hours.
 
-The TLS certificates have no version to raise. The alarm `internal-certificate-expiry` fires 30 days before the server certificate of `app` or `ops` ends. One apply issues all four, so the certificates of PgBouncer and the collector end with them, and every connection to those two fails then. Apply the environment, which issues new certificates in their last 60 days and redeploys PgBouncer and the collector, then run `Deploy` with `full`, since `app` and `ops` take theirs only with a release. The alarm returns to OK once the new tasks report.
+The TLS keys and certificates have no version to raise. An apply in the last 60 days of a certificate issues it again for the same key. The alarm `internal-certificate-expiry` fires 30 days before the server certificate of `app` or `ops` ends. One apply issues all four, so the certificates of PgBouncer and the collector end with them, and every connection to those two fails then. Apply the environment, which issues new certificates in their last 60 days and redeploys PgBouncer and the collector, then run `Deploy` with `full`, since `app` and `ops` take theirs only with a release. The alarm returns to OK once the new tasks report.
 
 ## Platform KEK and erasure journal
 
@@ -325,6 +325,7 @@ The collector of `infra/otel-collector` runs as the ECS service `otel-collector`
 | Metrics `idp.*` | CloudWatch metrics in the namespace `<env>`, from the EMF events in `/<env>/otlp/metrics` | 15 months, fixed by CloudWatch. The events 14 days |
 | Spans | `aws/spans` through Transaction Search of X-Ray | 14 days |
 | Console of the collector | `/<env>/otel-collector` | 90 days |
+| Console of the canary | `/<env>/canary`, written by Lambda | 90 days |
 
 The services may only write. Their task roles deny CloudWatch Logs, X-Ray and CloudWatch, and their execution roles deny reading, shortening and deleting lines, with the list of the output `log_tampering_actions`. The task role of the collector appends to its three groups, sends spans with `AWSXrayWriteOnlyPolicy` and denies the same list. Every log group has deletion protection, so only its retention removes a line, unless somebody with rights on the account turns the protection off, which CloudTrail records.
 

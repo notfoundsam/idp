@@ -10,6 +10,8 @@ Run the workflow `Deploy` for the environment from `main`: the workflow refuses 
 - `skip-smoke` only for the first release of an environment, which has no synthetic tenant yet. The plan refuses it later.
 - `min-client-version` before a contract step, see ADR-007. Empty keeps the minimum that runs.
 
+No release and no rollback runs while Postgres is being upgraded, see [Upgrading Postgres](../infra/terraform/README.md#upgrading-postgres).
+
 The release stops before anything moves when a dependency comes from another registry, when a vulnerability or an update is past its time frame, or when the plan refuses the inputs. After the services moved, a failed step rolls the release back by itself: the smoke test, a critical alarm on the metrics of the services, on the 5xx answers of the public ALB or on the healthy targets of `app` (`modules/alarms` output `release_alarms`) that goes to ALARM between the start of the rollout and five minutes after the smoke test, a service that does not get healthy, or `migrator`. Once the smoke test passed and the release is verified, it ships the code of [the canary](#the-canary) as its last step, which rolls nothing back when it fails. `migrator` also refuses a contract step, a migration whose first line is `-- contract of V<n>: ...`, while V<n> is not yet applied to a schema that has data: release the expand step first, then the contract step. The summary of the run shows the plan, and the artifact `sbom-<env>-<version>` holds the SBOMs and what Trivy found in them for 90 days.
 
 | The run stopped at | Then |
