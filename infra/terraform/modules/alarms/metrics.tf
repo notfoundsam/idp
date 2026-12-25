@@ -175,6 +175,46 @@ resource "aws_cloudwatch_metric_alarm" "certificate_expiry" {
   }
 }
 
+# app and ops report the end of their own server certificate, which stands in for those of PgBouncer and the collector: one apply
+# issues all four.
+resource "aws_cloudwatch_metric_alarm" "internal_certificate_expiry" {
+  alarm_name          = "${var.name}-internal-certificate-expiry"
+  alarm_description   = "Internal TLS certificates end within 30 days, and every connection to PgBouncer and the collector fails when they do. Apply the environment, then release: run Deploy with full, which app and ops need to take theirs."
+  evaluation_periods  = 1
+  comparison_operator = "LessThanThreshold"
+  threshold           = 30
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+  ok_actions          = [aws_sns_topic.alarms.arn]
+
+  dynamic "metric_query" {
+    for_each = toset(["app", "ops"])
+
+    content {
+      id = metric_query.value
+
+      metric {
+        namespace   = var.metrics_namespace
+        metric_name = "idp.tls.certificate.expiry"
+        dimensions  = { "service.name" = metric_query.value }
+        stat        = "Minimum"
+        period      = 3600
+      }
+    }
+  }
+
+  metric_query {
+    id          = "days"
+    expression  = "(MIN([app, ops]) - EPOCH(app)) / 86400"
+    label       = "Days left"
+    return_data = true
+  }
+
+  tags = {
+    Severity = "warning"
+  }
+}
+
 # The rate-based rules block a client over its limit, see docs/security/limits.md. Many blocks mean an attack or a limit too tight.
 resource "aws_cloudwatch_metric_alarm" "waf" {
   provider = aws.us_east_1

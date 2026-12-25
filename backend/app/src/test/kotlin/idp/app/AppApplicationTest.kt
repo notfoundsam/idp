@@ -28,12 +28,14 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.registry.otlp.OtlpMeterRegistry
 import io.opentelemetry.proto.metrics.v1.Metric
 import io.opentelemetry.sdk.logs.export.LogRecordExporter
 import io.opentelemetry.sdk.trace.export.SpanExporter
 import org.springframework.boot.runApplication
 import org.springframework.boot.ssl.SslBundles
+import org.springframework.context.ConfigurableApplicationContext
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -115,6 +117,27 @@ class AppApplicationTest :
                 context.environment.getProperty("server.ssl.enabled-protocols") shouldBe "TLSv1.3,TLSv1.2"
                 context.environment.getProperty("management.server.ssl.enabled-protocols") shouldBe "TLSv1.3,TLSv1.2"
             }
+        }
+
+        "the certificate gauge reports the end of the certificate both ports serve, and NaN without TLS" {
+            fun ConfigurableApplicationContext.certificateEnd() =
+                getBean(MeterRegistry::class.java).get("idp.tls.certificate.expiry").gauge().value()
+
+            runApplication<AppApplication>(*tls).use { context ->
+                val port = context.environment.getProperty("local.server.port")!!.toInt()
+                val served =
+                    (serverCa.trust().socketFactory.createSocket("localhost", port) as SSLSocket).use { socket ->
+                        socket.startHandshake()
+                        socket.session.peerCertificates.first() as X509Certificate
+                    }
+
+                context.certificateEnd() shouldBe
+                    served.notAfter
+                        .toInstant()
+                        .epochSecond
+                        .toDouble()
+            }
+            runApplication<AppApplication>(*arguments).use { it.certificateEnd().isNaN() shouldBe true }
         }
 
         "TLS without a certificate does not start" {

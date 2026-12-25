@@ -116,7 +116,11 @@ run "every_alarm_notifies_the_encrypted_topic_of_its_region" {
       for alarm in concat(
         values(aws_cloudwatch_metric_alarm.metrics),
         values(aws_cloudwatch_metric_alarm.audit),
-        [aws_cloudwatch_metric_alarm.throttle_refusals, aws_cloudwatch_metric_alarm.certificate_expiry],
+        [
+          aws_cloudwatch_metric_alarm.throttle_refusals,
+          aws_cloudwatch_metric_alarm.certificate_expiry,
+          aws_cloudwatch_metric_alarm.internal_certificate_expiry,
+        ],
       ) : alarm.alarm_actions == toset([aws_sns_topic.alarms.arn]) && alarm.ok_actions == toset([aws_sns_topic.alarms.arn])
     ])
     error_message = "An alarm of the region of the environment notifies nobody or another topic than its own."
@@ -246,6 +250,41 @@ run "the_local_alerts_hold_in_aws_with_their_thresholds" {
       one(flatten([for query in aws_cloudwatch_metric_alarm.certificate_expiry.metric_query : query.metric])).dimensions == tomap({ "service.name" = "worker" })
     )
     error_message = "The alarm of the signing certificates does not count the days left until the earliest end, or not at 30."
+  }
+}
+
+run "the_internal_certificates_alarm_30_days_before_they_end" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.internal_certificate_expiry.alarm_name == "idp-test-internal-certificate-expiry" &&
+      aws_cloudwatch_metric_alarm.internal_certificate_expiry.comparison_operator == "LessThanThreshold" &&
+      aws_cloudwatch_metric_alarm.internal_certificate_expiry.threshold == 30 &&
+      aws_cloudwatch_metric_alarm.internal_certificate_expiry.treat_missing_data == "notBreaching" &&
+      toset([for query in aws_cloudwatch_metric_alarm.internal_certificate_expiry.metric_query : query.expression if query.return_data == true]) == toset(["(MIN([app, ops]) - EPOCH(app)) / 86400"])
+    )
+    error_message = "The alarm of the internal certificates does not count the days left until the earlier end of app and ops, or not at 30."
+  }
+
+  assert {
+    condition = {
+      for query in aws_cloudwatch_metric_alarm.internal_certificate_expiry.metric_query :
+      query.id => "${one(query.metric).namespace} ${one(query.metric).metric_name} ${one(query.metric).dimensions["service.name"]} ${one(query.metric).stat}"
+      if length(query.metric) > 0
+      } == {
+      "app" = "idp-test idp.tls.certificate.expiry app Minimum"
+      "ops" = "idp-test idp.tls.certificate.expiry ops Minimum"
+    }
+    error_message = "The alarm of the internal certificates does not read the gauges of app and ops."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.internal_certificate_expiry.tags["Severity"] == "warning" &&
+      !contains(output.release_alarms, aws_cloudwatch_metric_alarm.internal_certificate_expiry.alarm_name)
+    )
+    error_message = "A release would roll back on the certificate alarm, although a release is what rolls the new certificate out."
   }
 }
 
