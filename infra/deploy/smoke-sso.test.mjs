@@ -45,6 +45,19 @@ test('the synthetic user signs in to the test SP and the IdP hands back a Respon
   assert.ok(lines.every((it) => !it.includes(USER.login)))
 })
 
+test('every request of the release smoke test names it in the User-Agent', async () => {
+  const time = clock()
+  const idp = fakeIdp({ host: HOST, sp: SP, user: USER, now: time.now })
+  const agents = []
+  const fetch = (url, init) => {
+    agents.push(init.headers['User-Agent'])
+    return idp.fetch(url, init)
+  }
+  await smoke({ host: HOST, login: USER, spMetadata: SP_METADATA, fetch, now: time.now, wait: time.wait, log: () => {} })
+  assert.equal(agents.length, idp.state.calls.length)
+  assert.deepEqual([...new Set(agents)], ['idp-release-smoke'])
+})
+
 test('a code that an earlier run spent in the same window is followed by the code of the next window', async () => {
   const time = clock()
   const { result, idp } = run({ spentCode: totp(USER.totpSecret, time.now()) })
@@ -78,7 +91,7 @@ test('an IdP that refuses the request or runs another version than the release f
 test('the login of Secrets Manager and the options are checked before anything is sent', () => {
   assert.deepEqual(parseLogin(JSON.stringify(USER)), USER)
   assert.throws(() => parseLogin('{"login":"a"}'), /misses password, totpSecret/)
-  assert.throws(() => parseLogin(undefined), /no JSON/)
+  assert.throws(() => parseLogin(undefined), /SMOKE_LOGIN holds no JSON/)
   assert.deepEqual({ ...parseOptions(['--host', HOST, '--app-version', '1.2']) }, { host: HOST, 'app-version': '1.2' })
   assert.throws(() => parseOptions(['--host', 'https://x']), /Usage/)
 })

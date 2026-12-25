@@ -34,15 +34,15 @@ export function totp(secret, at) {
 }
 
 // The secret of Secrets Manager, see docs/release.md.
-export function parseLogin(body) {
+export function parseLogin(body, source = 'SMOKE_LOGIN') {
   let login
   try {
     login = JSON.parse(body ?? '')
   } catch {
-    refuse('SMOKE_LOGIN holds no JSON')
+    refuse(`${source} holds no JSON`)
   }
   const missing = ['login', 'password', 'totpSecret'].filter((key) => typeof login?.[key] !== 'string' || login[key] === '')
-  if (missing.length > 0) refuse(`SMOKE_LOGIN misses ${missing.join(', ')}`)
+  if (missing.length > 0) refuse(`${source} misses ${missing.join(', ')}`)
   return login
 }
 
@@ -60,10 +60,10 @@ function formOf(html) {
 }
 
 // One browser on the host of the tenant: it keeps the cookies the IdP sets and follows no redirect by itself.
-function browser(origin, fetch, appVersion) {
+function browser(origin, fetch, appVersion, userAgent) {
   const cookies = new Map()
   return async (method, path, body) => {
-    const headers = { 'User-Agent': 'idp-release-smoke', Accept: body === undefined ? 'text/html,application/json' : 'application/json' }
+    const headers = { 'User-Agent': userAgent, Accept: body === undefined ? 'text/html,application/json' : 'application/json' }
     if (cookies.size > 0) headers.Cookie = [...cookies].map(([name, value]) => `${name}=${value}`).join('; ')
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const response = await fetch(new URL(path, origin), {
@@ -109,9 +109,9 @@ async function step(request, flow, name, body, what) {
 
 // A login of the synthetic user through the test SP, as a browser makes it: the AuthnRequest by HTTP-Redirect, the flow API of the
 // login page with the password and a TOTP code, and the form the IdP hands back for the ACS, checked as the SP would check it.
-export async function smoke({ host, login, spMetadata, fetch = globalThis.fetch, now = Date.now, wait = sleep, appVersion, log = console.log }) {
+export async function smoke({ host, login, spMetadata, fetch = globalThis.fetch, now = Date.now, wait = sleep, appVersion, userAgent = 'idp-release-smoke', log = console.log }) {
   const origin = `https://${host}`
-  const request = browser(origin, fetch, appVersion)
+  const request = browser(origin, fetch, appVersion, userAgent)
   const sp = serviceProviderOf(spMetadata)
 
   const metadata = await request('GET', '/saml/metadata')
