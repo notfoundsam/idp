@@ -16,7 +16,7 @@ Terraform for staging and production. Each environment lives in an AWS account o
 | `modules/cluster` | The ECS cluster and the private DNS namespace `idp.internal` |
 | `modules/pki` | The internal CA and the server certificates it issues to PgBouncer, `app`, `ops` and the collector, their keys in Secrets Manager |
 | `modules/telemetry` | The OpenTelemetry Collector of `infra/otel-collector`, the log groups of OTLP and of spans with their retention, Transaction Search of X-Ray and the read policy of the on-call engineers |
-| `modules/alarms` | The CloudTrail trail of the account with its bucket and log group, the alarms on the metrics of the services, on the trail and on the WAF, and the encrypted topics they notify |
+| `modules/alarms` | The CloudTrail trail of the account with its bucket and log group, the alarms on the metrics of the services and of AWS, on the trail and on the WAF, the events of RDS, ElastiCache and AWS Health, and the topics they notify |
 | `modules/data` | RDS, the bootstrap tasks and PgBouncer, see `infra/pgbouncer` and `infra/db-bootstrap` |
 | `modules/valkey` | ElastiCache Valkey with TLS and the AUTH token of `modules/keys`, reachable from `app` alone |
 | `modules/keys` | The platform KEK and the generated secrets: the role passwords, the AUTH token of Valkey, the HMAC key of Throttle and the origin header of CloudFront. Its ephemeral resources keep it out of `make test-infra`, so the modules that use the secrets plan there |
@@ -272,7 +272,7 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 
 ## Alarms
 
-`modules/alarms` notifies the topic `<env>-alarms`, encrypted with a key of its own, which only CloudWatch alarms of the account and region use beside the account. The endpoints of `alarm_endpoints` subscribe to it, and each confirms its subscription once. Every alarm also notifies when it is back to OK.
+`modules/alarms` notifies the topic `<env>-alarms`, encrypted with a key of its own. Beside the account, its key and its policy name who publishes: CloudWatch alarms, the event subscription of RDS and a rule of EventBridge for AWS Health. ElastiCache publishes to no encrypted topic, so its events go to `<env>-valkey-events`, which has no key. The endpoints of `alarm_endpoints` subscribe to both, and to the topic in `us-east-1`, and each confirms every subscription once. Every alarm also notifies when it is back to OK.
 
 | Alarm | Reads | Fires on |
 |---|---|---|
@@ -284,6 +284,12 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 | `worker-no-task`, `pgbouncer-no-task`, `otel-collector-no-task` | `RunningTaskCount` of Container Insights | No task, or no value, for 3 minutes, critical |
 | `worker-below-desired`, `pgbouncer-below-desired`, `otel-collector-below-desired` | `RunningTaskCount` of Container Insights | Fewer tasks than the desired count for 5 minutes |
 | `app-cpu`, `worker-cpu`, `ops-cpu`, `pgbouncer-cpu`, `otel-collector-cpu` | `CPUUtilization` of the ECS service | Above 80% for 15 minutes |
+| `database-cpu` | `CPUUtilization` of RDS | Above 80% for 15 minutes |
+| `database-free-storage` | `FreeStorageSpace` of RDS | Below 10 GiB, critical |
+| `database-free-memory` | `FreeableMemory` of RDS | Below 512 MiB for 15 minutes |
+| `database-connections` | `DatabaseConnections` of RDS | More than 720, see below |
+| `valkey-001-engine-cpu`, `valkey-002-engine-cpu` | `EngineCPUUtilization` of each node of ElastiCache | Above 80% for 15 minutes |
+| `valkey-001-memory`, `valkey-002-memory` | `DatabaseMemoryUsagePercentage` of each node | Above 80% for 15 minutes |
 | `kms-decrypt` | The trail | `Decrypt` by any principal but the task roles of `app`, `worker` and `recovery` |
 | `kms-key-deletion` | The trail | `ScheduleKeyDeletion` by any principal but the task roles of `worker` and `recovery` |
 | `kms-key-policy` | The trail | `PutKeyPolicy` or `DisableKey` |
@@ -293,7 +299,17 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 | `monitoring-changes` | The trail | A change of the trail, of a log group, its retention or deletion protection, or a deleted metric filter or alarm |
 | `<env>-requests-per-address-blocked`, `<env>-app-requests-per-address-blocked` | `BlockedRequests` of the WAF in `us-east-1` | More than 300 blocked requests of a rule in 5 minutes |
 
-The thresholds of the metrics are those of the local environment, and those of the ALB and ECS are estimates, until a load test on staging measures normal traffic. A release watches the output `release_alarms`: the critical alarms on the metrics `idp.*`, `elb-5xx`, `target-5xx` and `app-no-healthy-target`. The last fires from the first apply until `app` first runs, and the first release only names it, since it fired before the release started. A service scaled to zero fires its alarms on healthy targets or on missing tasks. CloudWatch keeps the metrics of a web ACL of CloudFront in `us-east-1` alone, so their alarms live there and notify a second topic of the same name in that region.
+The thresholds of the metrics are those of the local environment, and those of the ALB, ECS, RDS and ElastiCache are estimates, until a load test on staging measures normal traffic. The threshold of `database-connections` is the variable `database_connections_threshold` of `modules/alarms`: its default is 80% of `max_connections` of `db.m7g.large`, so the smaller class of staging refuses connections before the alarm fires. A release watches the output `release_alarms`: the critical alarms on the metrics `idp.*`, `elb-5xx`, `target-5xx` and `app-no-healthy-target`. The last fires from the first apply until `app` first runs, and the first release only names it, since it fired before the release started. A service scaled to zero fires its alarms on healthy targets or on missing tasks. CloudWatch keeps the metrics of a web ACL of CloudFront in `us-east-1` alone, so their alarms live there and notify a second topic of the same name in that region.
+
+Events reach the same endpoints as the alarms, as the JSON or the message of the service that sent them:
+
+| Source | Topic | Events | What they mean |
+|---|---|---|---|
+| Event subscription `<env>-database` of RDS | `<env>-alarms` | `failover`, `failure`, `maintenance`, `low storage` of the instance | A failover drops every connection, and the services open new ones. A failure needs a person, who may have to restore, see `docs/security/restore-runbook.md`. Maintenance announces or reports work of RDS, which may restart the instance. Low storage comes before the disk is full |
+| ElastiCache, `notification_topic_arn` | `<env>-valkey-events` | Every event of the replication group | A failover or a replaced node interrupts the throttle counters, and `valkey-failures` fires if calls fail. Scheduled node replacements and service updates are announced here |
+| Rules `<env>-health` and, in `us-east-1`, `<env>-health-global` of EventBridge | `<env>-alarms` of the region of the rule | Every event of AWS Health for the account, `source` `aws.health` | An issue, a scheduled change or a notice of AWS. The rule in `us-east-1` hears of global services, CloudFront and the WAF among them |
+
+No test against a mocked provider proves that an event arrives: a publisher that a policy refuses stays silent. After the first apply of staging, check each source. A reboot of RDS with failover sends an RDS event, and a test failover of ElastiCache an ElastiCache event. Nobody can send an event as `aws.health`, so for a moment change the pattern of each health rule to a source of your own, send one event with it, and apply again: the message arrives, and `FailedInvocations` of the rule stays empty. ElastiCache turns off a topic that it may not publish to, `describe-cache-clusters` shows the `TopicStatus`.
 
 The trail `<env>-management` records the management events of every region, the global ones of IAM and the reads of KMS included, into the bucket `<env>-trail-<account>` and the log group `/<env>/cloudtrail`, both for a year. CloudTrail delivers the first copy of management events for free, and the log group costs the ingestion of every event, most of them `Decrypt` of `app`. A call that an AWS service makes for a principal, such as Secrets Manager or S3 decrypting with their keys, carries `invokedBy` and stays out of `kms-decrypt`. The group has deletion protection, the role of the trail only appends to it and denies the list of `log_tampering_actions`, and the bucket refuses deletes to everybody, so only the retention removes an event. The trail checks its files with digests, `aws cloudtrail validate-logs` proves that none changed.
 

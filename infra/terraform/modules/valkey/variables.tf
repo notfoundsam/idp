@@ -54,6 +54,11 @@ variable "auth_token_version" {
   default     = 1
 }
 
+variable "notification_topic_arn" {
+  description = "Unencrypted topic of modules/alarms for the events of ElastiCache, such as a failover or a replaced node."
+  type        = string
+}
+
 variable "maintenance_window" {
   description = "Weekly window of ElastiCache maintenance, in UTC."
   type        = string

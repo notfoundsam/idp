@@ -58,6 +58,7 @@ resource "aws_elasticache_replication_group" "this" {
   snapshot_retention_limit   = 0
   maintenance_window         = var.maintenance_window
   auto_minor_version_upgrade = true
+  notification_topic_arn     = var.notification_topic_arn
   # ElastiCache changes a token only with this set, and the old one stays valid beside it until a person removes it, see
   # infra/terraform/README.md.
   apply_immediately = true

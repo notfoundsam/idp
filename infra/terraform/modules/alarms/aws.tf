@@ -123,6 +123,78 @@ locals {
     }
   }
 
+  database_alarms = {
+    for key, alarm in {
+      "database-cpu" = {
+        description = "RDS uses more than 80% of its CPU for 15 minutes. Performance Insights names the queries."
+        severity    = "warning"
+        metric      = "CPUUtilization"
+        statistic   = "Average"
+        periods     = 3
+        threshold   = 80
+        comparison  = "GreaterThanThreshold"
+      }
+      "database-free-storage" = {
+        description = "RDS has less than 10 GiB of storage left. It grows by itself only up to max_allocated_storage, and a full disk stops Postgres."
+        severity    = "critical"
+        metric      = "FreeStorageSpace"
+        statistic   = "Minimum"
+        periods     = 1
+        threshold   = 10 * pow(1024, 3)
+        comparison  = "LessThanThreshold"
+      }
+      "database-free-memory" = {
+        description = "RDS has less than 512 MiB of memory left for 15 minutes."
+        severity    = "warning"
+        metric      = "FreeableMemory"
+        statistic   = "Minimum"
+        periods     = 3
+        threshold   = 512 * pow(1024, 2)
+        comparison  = "LessThanThreshold"
+      }
+      "database-connections" = {
+        description = "More than ${var.database_connections_threshold} connections to RDS. At max_connections it refuses the next one."
+        severity    = "warning"
+        metric      = "DatabaseConnections"
+        statistic   = "Maximum"
+        periods     = 1
+        threshold   = var.database_connections_threshold
+        comparison  = "GreaterThanThreshold"
+      }
+      } : key => merge(alarm, {
+        namespace  = "AWS/RDS"
+        dimensions = { DBInstanceIdentifier = var.database_identifier }
+        period     = 300
+        missing    = "notBreaching"
+    })
+  }
+
+  # ElastiCache publishes per node, and the primary moves between them.
+  valkey_alarms = merge([
+    for index, node in var.valkey_node_ids : {
+      for key, alarm in {
+        "engine-cpu" = {
+          description = "The engine of Valkey node ${node} uses more than 80% of its CPU core for 15 minutes."
+          metric      = "EngineCPUUtilization"
+        }
+        "memory" = {
+          description = "Valkey node ${node} uses more than 80% of its memory for 15 minutes."
+          metric      = "DatabaseMemoryUsagePercentage"
+        }
+        } : format("valkey-%03d-%s", index + 1, key) => merge(alarm, {
+          severity   = "warning"
+          namespace  = "AWS/ElastiCache"
+          dimensions = { CacheClusterId = node }
+          statistic  = "Average"
+          period     = 300
+          periods    = 3
+          threshold  = 80
+          comparison = "GreaterThanThreshold"
+          missing    = "notBreaching"
+      })
+    }
+  ]...)
+
   availability_alarms = merge(
     local.alb_5xx_alarms,
     local.healthy_target_alarms,
@@ -130,6 +202,8 @@ locals {
     local.no_task_alarms,
     local.below_desired_alarms,
     local.cpu_alarms,
+    local.database_alarms,
+    local.valkey_alarms,
   )
 }
 

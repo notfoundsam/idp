@@ -6,6 +6,13 @@ output "topic_arns" {
   }
 }
 
+output "valkey_events_topic_arn" {
+  description = "Unencrypted topic of the events of ElastiCache, which publishes to no encrypted one."
+  value       = aws_sns_topic.valkey_events.arn
+  # ElastiCache turns a topic off that it may not publish to.
+  depends_on = [aws_sns_topic_policy.valkey_events]
+}
+
 output "trail_arn" {
   description = "The trail of the management events of the account."
   value       = aws_cloudtrail.this.arn

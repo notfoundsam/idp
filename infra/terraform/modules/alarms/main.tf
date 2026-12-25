@@ -18,7 +18,7 @@ locals {
   subscriptions = { for subscriber in var.notification_endpoints : "${subscriber.protocol}:${subscriber.endpoint}" => subscriber }
 }
 
-# CloudWatch publishes to an encrypted topic only with a key that lets it encrypt, which no key managed by AWS does.
+# A service publishes to an encrypted topic only with a key that lets it encrypt, which no key managed by AWS does.
 data "aws_iam_policy_document" "topic_key" {
   for_each = local.regions
 
@@ -34,27 +34,29 @@ data "aws_iam_policy_document" "topic_key" {
     }
   }
 
-  statement {
-    sid       = "AlarmsPublish"
-    effect    = "Allow"
-    actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
-    resources = ["*"]
+  dynamic "statement" {
+    for_each = local.publishers[each.key]
 
-    principals {
-      type        = "Service"
-      identifiers = ["cloudwatch.amazonaws.com"]
-    }
+    content {
+      sid       = statement.key
+      effect    = "Allow"
+      actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
+      resources = ["*"]
 
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [local.account]
-    }
+      principals {
+        type        = "Service"
+        identifiers = [statement.value.service]
+      }
 
-    condition {
-      test     = "ArnLike"
-      variable = "aws:SourceArn"
-      values   = ["arn:${local.partition}:cloudwatch:${each.value}:${local.account}:alarm:*"]
+      dynamic "condition" {
+        for_each = statement.value.key_conditions
+
+        content {
+          test     = condition.value.test
+          variable = condition.value.variable
+          values   = condition.value.values
+        }
+      }
     }
   }
 }

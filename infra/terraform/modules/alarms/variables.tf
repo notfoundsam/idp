@@ -96,6 +96,34 @@ variable "target_group_arn_suffixes" {
   })
 }
 
+variable "database_identifier" {
+  description = "Identifier of the RDS instance from modules/data, the dimension DBInstanceIdentifier."
+  type        = string
+}
+
+variable "database_connections_threshold" {
+  description = "Connections of RDS above which the alarm fires, 80% of max_connections of the instance class."
+  type        = number
+  # RDS for PostgreSQL sets max_connections to LEAST(DBInstanceClassMemory / 9531392, 5000), at most 901 for the 8 GiB of
+  # db.m7g.large. A smaller class needs a smaller threshold.
+  default = 720
+
+  validation {
+    condition     = var.database_connections_threshold > 0
+    error_message = "A threshold of connections is above zero."
+  }
+}
+
+variable "valkey_node_ids" {
+  description = "Node ids of ElastiCache from modules/valkey, each the dimension CacheClusterId of its own metrics."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.valkey_node_ids) > 0
+    error_message = "ElastiCache publishes its metrics per node, so a node left out has no alarm."
+  }
+}
+
 variable "notification_endpoints" {
   description = "Who the alarms notify: e-mail addresses or HTTPS URLs of the on-call engineers. Each one confirms its subscription."
   type = list(object({

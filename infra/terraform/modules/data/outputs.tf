@@ -3,6 +3,11 @@ output "database_address" {
   value       = aws_db_instance.this.address
 }
 
+output "database_identifier" {
+  description = "Identifier of the RDS instance, which its metrics and events name."
+  value       = aws_db_instance.this.identifier
+}
+
 output "database_kms_key_arn" {
   description = "Key of the database storage and its snapshots."
   value       = aws_kms_key.database.arn

@@ -27,6 +27,13 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_cloudwatch_event_rule" {
+    defaults = {
+      arn    = "arn:aws:events:eu-central-1:111111111111:rule/idp-test-health"
+      region = "eu-central-1"
+    }
+  }
+
   mock_resource "aws_cloudwatch_log_group" {
     defaults = {
       arn = "arn:aws:logs:eu-central-1:111111111111:log-group:/idp-test/cloudtrail"
@@ -66,6 +73,13 @@ mock_provider "aws" {
 
   mock_resource "aws_cloudwatch_metric_alarm" {
     defaults = {
+      region = "us-east-1"
+    }
+  }
+
+  mock_resource "aws_cloudwatch_event_rule" {
+    defaults = {
+      arn    = "arn:aws:events:us-east-1:111111111111:rule/idp-test-health-global"
       region = "us-east-1"
     }
   }
@@ -121,6 +135,8 @@ variables {
     app = "targetgroup/idp-test-app/3333333333333333"
     ops = "targetgroup/idp-test-ops/4444444444444444"
   }
+  database_identifier    = "idp-test"
+  valkey_node_ids        = ["idp-test-001", "idp-test-002"]
   notification_endpoints = [{ protocol = "email", endpoint = "oncall@example.com" }]
 }
 
@@ -245,9 +261,193 @@ run "the_services_alarm_on_missing_tasks_and_on_their_cpu" {
     condition = alltrue([
       for key, alarm in aws_cloudwatch_metric_alarm.availability :
       jsonencode(alarm.dimensions) == jsonencode({ ClusterName = "idp-test", ServiceName = regex("^(.*)-(?:no-task|below-desired|cpu)$", key)[0] })
-      if alarm.namespace != "AWS/ApplicationELB"
-    ]) && length(aws_cloudwatch_metric_alarm.availability) == 16
-    error_message = "An alarm names another cluster or service, or the alarms are not those of the ALBs and the services."
+      if contains(["AWS/ECS", "ECS/ContainerInsights"], alarm.namespace)
+    ]) && length(aws_cloudwatch_metric_alarm.availability) == 24
+    error_message = "An alarm names another cluster or service, or the alarms are not those of the ALBs, the services, RDS and Valkey."
+  }
+}
+
+run "rds_alarms_on_its_cpu_storage_memory_and_connections" {
+  command = plan
+
+  assert {
+    condition = {
+      for key, alarm in aws_cloudwatch_metric_alarm.availability :
+      key => "${alarm.tags["Severity"]} ${alarm.metric_name} ${alarm.statistic} ${alarm.comparison_operator} ${alarm.threshold} ${alarm.period}x${alarm.evaluation_periods}/${alarm.datapoints_to_alarm} ${alarm.treat_missing_data}"
+      if alarm.namespace == "AWS/RDS"
+      } == {
+      "database-cpu"          = "warning CPUUtilization Average GreaterThanThreshold 80 300x3/3 notBreaching"
+      "database-free-storage" = "critical FreeStorageSpace Minimum LessThanThreshold 10737418240 300x1/1 notBreaching"
+      "database-free-memory"  = "warning FreeableMemory Minimum LessThanThreshold 536870912 300x3/3 notBreaching"
+      "database-connections"  = "warning DatabaseConnections Maximum GreaterThanThreshold 720 300x1/1 notBreaching"
+    }
+    error_message = "An alarm of RDS is missing, or reads another metric, threshold or missing data."
+  }
+
+  assert {
+    condition = alltrue([
+      for alarm in aws_cloudwatch_metric_alarm.availability :
+      jsonencode(alarm.dimensions) == jsonencode({ DBInstanceIdentifier = "idp-test" }) if alarm.namespace == "AWS/RDS"
+    ])
+    error_message = "An alarm of RDS watches another instance."
+  }
+}
+
+run "a_smaller_class_takes_a_smaller_threshold_of_connections" {
+  command = plan
+
+  variables {
+    database_connections_threshold = 360
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.availability["database-connections"].threshold == 360
+    error_message = "The alarm on connections ignores the threshold of the instance class."
+  }
+}
+
+run "every_node_of_valkey_alarms_on_its_engine_and_memory" {
+  command = plan
+
+  assert {
+    condition = {
+      for key, alarm in aws_cloudwatch_metric_alarm.availability :
+      key => "${alarm.tags["Severity"]} ${alarm.metric_name} ${alarm.dimensions["CacheClusterId"]} ${alarm.statistic} ${alarm.comparison_operator} ${alarm.threshold} ${alarm.period}x${alarm.evaluation_periods}/${alarm.datapoints_to_alarm} ${alarm.treat_missing_data}"
+      if alarm.namespace == "AWS/ElastiCache"
+      } == {
+      "valkey-001-engine-cpu" = "warning EngineCPUUtilization idp-test-001 Average GreaterThanThreshold 80 300x3/3 notBreaching"
+      "valkey-002-engine-cpu" = "warning EngineCPUUtilization idp-test-002 Average GreaterThanThreshold 80 300x3/3 notBreaching"
+      "valkey-001-memory"     = "warning DatabaseMemoryUsagePercentage idp-test-001 Average GreaterThanThreshold 80 300x3/3 notBreaching"
+      "valkey-002-memory"     = "warning DatabaseMemoryUsagePercentage idp-test-002 Average GreaterThanThreshold 80 300x3/3 notBreaching"
+    }
+    error_message = "A node of Valkey has no alarm on its engine or memory, or another threshold."
+  }
+}
+
+run "rds_reports_failovers_failures_maintenance_and_low_storage" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_db_event_subscription.database.sns_topic == aws_sns_topic.alarms.arn &&
+      aws_db_event_subscription.database.source_type == "db-instance" &&
+      aws_db_event_subscription.database.source_ids == toset(["idp-test"]) &&
+      aws_db_event_subscription.database.event_categories == toset(["failover", "failure", "low storage", "maintenance"])
+    )
+    error_message = "An event of RDS reaches nobody, or of another instance."
+  }
+}
+
+run "aws_health_reaches_the_topic_of_each_region" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for rule in [aws_cloudwatch_event_rule.health, aws_cloudwatch_event_rule.health_us_east_1] :
+      jsonencode(jsondecode(rule.event_pattern)) == jsonencode({ source = ["aws.health"] })
+    ])
+    error_message = "A rule misses events of AWS Health, or matches others."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_rule.health.region == "eu-central-1" &&
+      aws_cloudwatch_event_target.health.rule == aws_cloudwatch_event_rule.health.name &&
+      aws_cloudwatch_event_target.health.arn == aws_sns_topic.alarms.arn &&
+      aws_cloudwatch_event_rule.health_us_east_1.region == "us-east-1" &&
+      aws_cloudwatch_event_target.health_us_east_1.rule == aws_cloudwatch_event_rule.health_us_east_1.name &&
+      aws_cloudwatch_event_target.health_us_east_1.arn == aws_sns_topic.alarms_us_east_1.arn
+    )
+    error_message = "A rule of AWS Health lives in another region, or notifies another topic than the one of its region."
+  }
+}
+
+run "each_topic_keeps_its_owner_and_takes_its_publishers_alone" {
+  command = plan
+
+  assert {
+    condition = {
+      for region, document in data.aws_iam_policy_document.topic : region => {
+        for statement in document.statement : statement.sid => join(" ", concat(
+          [one(statement.principals).type, one(one(statement.principals).identifiers)],
+          sort([for condition in statement.condition : "${condition.test}:${condition.variable}=${join(",", condition.values)}"]),
+        ))
+      }
+      } == {
+      home = {
+        "Account"               = "AWS arn:aws:iam::111111111111:root"
+        "AlarmsPublish"         = "Service cloudwatch.amazonaws.com ArnLike:aws:SourceArn=arn:aws:cloudwatch:eu-central-1:111111111111:alarm:* StringEquals:aws:SourceAccount=111111111111"
+        "DatabaseEventsPublish" = "Service events.rds.amazonaws.com ArnLike:aws:SourceArn=arn:aws:rds:eu-central-1:111111111111:db:idp-test StringEquals:aws:SourceAccount=111111111111"
+        "HealthPublish"         = "Service events.amazonaws.com ArnEquals:aws:SourceArn=arn:aws:events:eu-central-1:111111111111:rule/idp-test-health"
+      }
+      us_east_1 = {
+        "Account"       = "AWS arn:aws:iam::111111111111:root"
+        "AlarmsPublish" = "Service cloudwatch.amazonaws.com ArnLike:aws:SourceArn=arn:aws:cloudwatch:us-east-1:111111111111:alarm:* StringEquals:aws:SourceAccount=111111111111"
+        "HealthPublish" = "Service events.amazonaws.com ArnEquals:aws:SourceArn=arn:aws:events:us-east-1:111111111111:rule/idp-test-health-global"
+      }
+    }
+    error_message = "A topic lost its owner or CloudWatch, so alarms stop notifying, or takes another publisher or source."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for region, document in data.aws_iam_policy_document.topic : [
+        for statement in document.statement : (
+          statement.effect == "Allow" &&
+          statement.resources == toset([region == "home" ? aws_sns_topic.alarms.arn : aws_sns_topic.alarms_us_east_1.arn]) &&
+          (statement.sid == "Account" || statement.actions == toset(["sns:Publish"]))
+        )
+      ]
+    ]))
+    error_message = "A service may do more than publish, or a statement names another topic."
+  }
+
+  assert {
+    condition = alltrue([
+      for document in data.aws_iam_policy_document.topic :
+      one([for statement in document.statement : statement.actions if statement.sid == "Account"]) == toset([
+        "sns:AddPermission", "sns:DeleteTopic", "sns:GetTopicAttributes", "sns:ListSubscriptionsByTopic", "sns:Publish",
+        "sns:RemovePermission", "sns:SetTopicAttributes", "sns:Subscribe",
+      ])
+    ])
+    error_message = "The account lost a right on its topic that the default policy gave."
+  }
+
+  assert {
+    condition     = aws_sns_topic_policy.alarms.arn == aws_sns_topic.alarms.arn && aws_sns_topic_policy.alarms_us_east_1.arn == aws_sns_topic.alarms_us_east_1.arn
+    error_message = "A policy is set on another topic."
+  }
+}
+
+run "elasticache_publishes_to_a_topic_of_its_own" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_sns_topic.valkey_events.name == "idp-test-valkey-events" &&
+      aws_sns_topic.valkey_events.kms_master_key_id == null &&
+      aws_sns_topic_policy.valkey_events.arn == aws_sns_topic.valkey_events.arn &&
+      output.valkey_events_topic_arn == aws_sns_topic.valkey_events.arn
+    )
+    error_message = "ElastiCache publishes to no encrypted topic, and turns the topic off without a word."
+  }
+
+  assert {
+    condition     = [for subscription in aws_sns_topic_subscription.valkey_events : "${subscription.protocol} ${subscription.endpoint}"] == ["email oncall@example.com"]
+    error_message = "An endpoint does not hear of the events of Valkey."
+  }
+
+  assert {
+    condition = {
+      for statement in data.aws_iam_policy_document.valkey_events.statement : statement.sid => join(" ", concat(
+        [one(statement.principals).type, one(one(statement.principals).identifiers)],
+        [for condition in statement.condition : "${condition.test}:${condition.variable}=${join(",", condition.values)}"],
+      ))
+      } == {
+      "Account"            = "AWS arn:aws:iam::111111111111:root"
+      "CacheEventsPublish" = "Service elasticache.amazonaws.com StringEquals:aws:SourceAccount=111111111111"
+    }
+    error_message = "Another principal than the account and ElastiCache publishes to the unencrypted topic."
   }
 }
 
@@ -522,20 +722,40 @@ run "nobody_deletes_what_the_trail_delivered" {
   }
 }
 
-run "only_alarms_of_the_account_and_region_use_the_key_of_a_topic" {
+run "the_key_of_a_topic_serves_the_publishers_of_its_topic_alone" {
   command = plan
 
   assert {
-    condition = alltrue([
-      for region, document in data.aws_iam_policy_document.topic_key : (
-        one([for statement in document.statement : statement.actions if statement.sid == "AlarmsPublish"]) == toset(["kms:Decrypt", "kms:GenerateDataKey*"]) &&
-        toset(flatten([for statement in document.statement : [for condition in statement.condition : "${condition.variable}=${join(",", condition.values)}"] if statement.sid == "AlarmsPublish"])) == toset([
-          "aws:SourceAccount=111111111111",
-          "aws:SourceArn=arn:aws:cloudwatch:${region == "home" ? "eu-central-1" : "us-east-1"}:111111111111:alarm:*",
-        ])
-      )
-    ])
-    error_message = "CloudWatch of another account or region may use the key of a topic, or for more than to publish."
+    condition = {
+      for region, document in data.aws_iam_policy_document.topic_key : region => {
+        for statement in document.statement : statement.sid => join(" ", concat(
+          [one(statement.principals).type, one(one(statement.principals).identifiers)],
+          sort([for condition in statement.condition : "${condition.test}:${condition.variable}=${join(",", condition.values)}"]),
+        ))
+      }
+      } == {
+      home = {
+        "Account"               = "AWS arn:aws:iam::111111111111:root"
+        "AlarmsPublish"         = "Service cloudwatch.amazonaws.com ArnLike:aws:SourceArn=arn:aws:cloudwatch:eu-central-1:111111111111:alarm:* StringEquals:aws:SourceAccount=111111111111"
+        "DatabaseEventsPublish" = "Service events.rds.amazonaws.com ArnLike:aws:SourceArn=arn:aws:rds:eu-central-1:111111111111:db:idp-test StringEquals:aws:SourceAccount=111111111111"
+        "HealthPublish"         = "Service events.amazonaws.com"
+      }
+      us_east_1 = {
+        "Account"       = "AWS arn:aws:iam::111111111111:root"
+        "AlarmsPublish" = "Service cloudwatch.amazonaws.com ArnLike:aws:SourceArn=arn:aws:cloudwatch:us-east-1:111111111111:alarm:* StringEquals:aws:SourceAccount=111111111111"
+        "HealthPublish" = "Service events.amazonaws.com"
+      }
+    }
+    error_message = "Another service, account or region may use the key of a topic, or a publisher lost it."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for document in data.aws_iam_policy_document.topic_key : [
+        for statement in document.statement : statement.actions == toset(["kms:Decrypt", "kms:GenerateDataKey*"]) if statement.sid != "Account"
+      ]
+    ]))
+    error_message = "A publisher may do more with the key of a topic than to publish."
   }
 }
 
@@ -576,6 +796,26 @@ run "a_service_without_alarms_refused" {
   }
 
   expect_failures = [var.services]
+}
+
+run "valkey_without_nodes_refused" {
+  command = plan
+
+  variables {
+    valkey_node_ids = []
+  }
+
+  expect_failures = [var.valkey_node_ids]
+}
+
+run "a_threshold_of_no_connections_refused" {
+  command = plan
+
+  variables {
+    database_connections_threshold = 0
+  }
+
+  expect_failures = [var.database_connections_threshold]
 }
 
 run "a_plain_http_endpoint_refused" {

@@ -99,6 +99,8 @@ module "alarms" {
   )
   alb_arn_suffixes          = { public = module.network.alb_arn_suffix, ops = module.network.ops_alb_arn_suffix }
   target_group_arn_suffixes = module.app.target_group_arn_suffixes
+  database_identifier       = module.data.database_identifier
+  valkey_node_ids           = module.valkey.node_ids
   notification_endpoints    = var.alarm_endpoints
 }
 
@@ -130,6 +132,8 @@ module "valkey" {
   node_type          = var.valkey_node_type
   auth_token         = module.keys.valkey_auth_token
   auth_token_version = lookup(var.credential_versions, "valkey_auth_token", 1)
+
+  notification_topic_arn = module.alarms.valkey_events_topic_arn
 }
 
 module "keys" {
