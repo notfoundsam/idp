@@ -22,6 +22,16 @@ output "services" {
   value       = { for name, service in aws_ecs_service.this : name => service.name }
 }
 
+output "desired_counts" {
+  description = "Tasks that each ECS service should run."
+  value       = { for name, service in aws_ecs_service.this : name => service.desired_count }
+}
+
+output "target_group_arn_suffixes" {
+  description = "Target group of app and ops in the dimension TargetGroup of CloudWatch."
+  value       = { for name, group in aws_lb_target_group.this : name => group.arn_suffix }
+}
+
 output "execution_role_arns" {
   description = "Execution role of each task, which pulls its image and reads its secrets."
   value       = { for name, role in aws_iam_role.execution : name => role.arn }

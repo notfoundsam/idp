@@ -62,6 +62,40 @@ variable "waf" {
   }
 }
 
+variable "cluster_name" {
+  description = "ECS cluster of the services, with Container Insights, from modules/cluster."
+  type        = string
+}
+
+variable "services" {
+  description = "Name and desired count of each ECS service, from the modules that create them."
+  type = map(object({
+    name          = string
+    desired_count = number
+  }))
+
+  validation {
+    condition     = toset(keys(var.services)) == toset(["app", "worker", "ops", "pgbouncer", "otel-collector"])
+    error_message = "The services are app, worker, ops, pgbouncer and otel-collector, and a service left out has no alarm."
+  }
+}
+
+variable "alb_arn_suffixes" {
+  description = "ARN suffixes of the public ALB and of the internal ALB of ops from modules/network, the dimension LoadBalancer."
+  type = object({
+    public = string
+    ops    = string
+  })
+}
+
+variable "target_group_arn_suffixes" {
+  description = "ARN suffixes of the target groups of app and ops from modules/app, the dimension TargetGroup."
+  type = object({
+    app = string
+    ops = string
+  })
+}
+
 variable "notification_endpoints" {
   description = "Who the alarms notify: e-mail addresses or HTTPS URLs of the on-call engineers. Each one confirms its subscription."
   type = list(object({

@@ -52,3 +52,8 @@ output "bootstrap_execution_role_arn" {
   description = "Execution role of the bootstrap tasks, which whoever runs one passes to ECS."
   value       = aws_iam_role.execution["db-bootstrap"].arn
 }
+
+output "pgbouncer_service" {
+  description = "Name and desired count of the ECS service of PgBouncer."
+  value       = { name = aws_ecs_service.pgbouncer.name, desired_count = aws_ecs_service.pgbouncer.desired_count }
+}

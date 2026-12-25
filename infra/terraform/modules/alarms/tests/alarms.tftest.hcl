@@ -105,6 +105,22 @@ variables {
     web_acl = "idp-test-edge"
     rules   = ["idp-test-app-requests-per-address", "idp-test-requests-per-address"]
   }
+  cluster_name = "idp-test"
+  services = {
+    app              = { name = "app", desired_count = 2 }
+    worker           = { name = "worker", desired_count = 2 }
+    ops              = { name = "ops", desired_count = 1 }
+    pgbouncer        = { name = "pgbouncer", desired_count = 3 }
+    "otel-collector" = { name = "otel-collector", desired_count = 2 }
+  }
+  alb_arn_suffixes = {
+    public = "app/idp-test-public/1111111111111111"
+    ops    = "app/idp-test-ops/2222222222222222"
+  }
+  target_group_arn_suffixes = {
+    app = "targetgroup/idp-test-app/3333333333333333"
+    ops = "targetgroup/idp-test-ops/4444444444444444"
+  }
   notification_endpoints = [{ protocol = "email", endpoint = "oncall@example.com" }]
 }
 
@@ -116,6 +132,7 @@ run "every_alarm_notifies_the_encrypted_topic_of_its_region" {
       for alarm in concat(
         values(aws_cloudwatch_metric_alarm.metrics),
         values(aws_cloudwatch_metric_alarm.audit),
+        values(aws_cloudwatch_metric_alarm.availability),
         [
           aws_cloudwatch_metric_alarm.throttle_refusals,
           aws_cloudwatch_metric_alarm.certificate_expiry,
@@ -152,12 +169,85 @@ run "every_alarm_notifies_the_encrypted_topic_of_its_region" {
   }
 }
 
-run "a_release_watches_the_critical_alarms_of_the_services_alone" {
+run "a_release_watches_the_critical_alarms_of_the_services_and_of_the_public_alb" {
   command = plan
 
   assert {
-    condition     = join(",", output.release_alarms) == "idp-test-backend-tls-failures,idp-test-outbox-lag,idp-test-valkey-failures"
-    error_message = "A release would roll back on a warning, an audit alarm or one of the WAF, which a release does not cause, or miss a critical one."
+    condition     = join(",", output.release_alarms) == "idp-test-app-no-healthy-target,idp-test-backend-tls-failures,idp-test-elb-5xx,idp-test-outbox-lag,idp-test-target-5xx,idp-test-valkey-failures"
+    error_message = "A release would roll back on a warning or an alarm that it does not cause, or miss a critical one on the services or on app."
+  }
+}
+
+run "the_alb_alarms_on_5xx_and_on_targets_that_are_gone" {
+  command = plan
+
+  assert {
+    condition = {
+      for key, alarm in aws_cloudwatch_metric_alarm.availability :
+      key => "${alarm.tags["Severity"]} ${alarm.namespace} ${alarm.metric_name} ${alarm.statistic} ${alarm.comparison_operator} ${alarm.threshold} ${alarm.period}x${alarm.evaluation_periods}/${alarm.datapoints_to_alarm} ${alarm.treat_missing_data}"
+      if alarm.namespace == "AWS/ApplicationELB"
+      } == {
+      "elb-5xx"               = "critical AWS/ApplicationELB HTTPCode_ELB_5XX_Count Sum GreaterThanThreshold 10 300x1/1 notBreaching"
+      "target-5xx"            = "critical AWS/ApplicationELB HTTPCode_Target_5XX_Count Sum GreaterThanThreshold 10 300x1/1 notBreaching"
+      "app-no-healthy-target" = "critical AWS/ApplicationELB HealthyHostCount Minimum LessThanThreshold 1 60x2/2 breaching"
+      "app-unhealthy-target"  = "warning AWS/ApplicationELB UnHealthyHostCount Maximum GreaterThanThreshold 0 60x5/5 notBreaching"
+      "ops-no-healthy-target" = "warning AWS/ApplicationELB HealthyHostCount Minimum LessThanThreshold 1 60x2/2 breaching"
+    }
+    error_message = "An alarm of an ALB is missing, or reads another metric, threshold or missing data."
+  }
+
+  assert {
+    condition = jsonencode({
+      for key, alarm in aws_cloudwatch_metric_alarm.availability : key => alarm.dimensions if alarm.namespace == "AWS/ApplicationELB"
+      }) == jsonencode({
+      "elb-5xx"               = { LoadBalancer = "app/idp-test-public/1111111111111111" }
+      "target-5xx"            = { LoadBalancer = "app/idp-test-public/1111111111111111" }
+      "app-no-healthy-target" = { LoadBalancer = "app/idp-test-public/1111111111111111", TargetGroup = "targetgroup/idp-test-app/3333333333333333" }
+      "app-unhealthy-target"  = { LoadBalancer = "app/idp-test-public/1111111111111111", TargetGroup = "targetgroup/idp-test-app/3333333333333333" }
+      "ops-no-healthy-target" = { LoadBalancer = "app/idp-test-ops/2222222222222222", TargetGroup = "targetgroup/idp-test-ops/4444444444444444" }
+    })
+    error_message = "An alarm names another load balancer or target group, and a metric of a target group without both never has a value."
+  }
+}
+
+run "the_services_alarm_on_missing_tasks_and_on_their_cpu" {
+  command = plan
+
+  assert {
+    condition = {
+      for key, alarm in aws_cloudwatch_metric_alarm.availability :
+      key => "${alarm.tags["Severity"]} ${alarm.metric_name} ${alarm.statistic} ${alarm.comparison_operator} ${alarm.threshold} ${alarm.period}x${alarm.evaluation_periods}/${alarm.datapoints_to_alarm} ${alarm.treat_missing_data}"
+      if alarm.namespace == "ECS/ContainerInsights"
+      } == {
+      "worker-no-task"               = "critical RunningTaskCount Minimum LessThanThreshold 1 60x3/3 breaching"
+      "pgbouncer-no-task"            = "critical RunningTaskCount Minimum LessThanThreshold 1 60x3/3 breaching"
+      "otel-collector-no-task"       = "critical RunningTaskCount Minimum LessThanThreshold 1 60x3/3 breaching"
+      "worker-below-desired"         = "warning RunningTaskCount Minimum LessThanThreshold 2 60x5/5 notBreaching"
+      "pgbouncer-below-desired"      = "warning RunningTaskCount Minimum LessThanThreshold 3 60x5/5 notBreaching"
+      "otel-collector-below-desired" = "warning RunningTaskCount Minimum LessThanThreshold 2 60x5/5 notBreaching"
+    }
+    error_message = "A service without a load balancer has no alarm on missing tasks, or one with another threshold, severity or missing data."
+  }
+
+  assert {
+    condition = {
+      for key, alarm in aws_cloudwatch_metric_alarm.availability :
+      key => "${alarm.tags["Severity"]} ${alarm.metric_name} ${alarm.statistic} ${alarm.comparison_operator} ${alarm.threshold} ${alarm.period}x${alarm.evaluation_periods}/${alarm.datapoints_to_alarm} ${alarm.treat_missing_data}"
+      if alarm.namespace == "AWS/ECS"
+      } == {
+      for service in ["app", "worker", "ops", "pgbouncer", "otel-collector"] :
+      "${service}-cpu" => "warning CPUUtilization Average GreaterThanThreshold 80 300x3/3 notBreaching"
+    }
+    error_message = "A service has no alarm on its CPU, or not on 80% for 15 minutes."
+  }
+
+  assert {
+    condition = alltrue([
+      for key, alarm in aws_cloudwatch_metric_alarm.availability :
+      jsonencode(alarm.dimensions) == jsonencode({ ClusterName = "idp-test", ServiceName = regex("^(.*)-(?:no-task|below-desired|cpu)$", key)[0] })
+      if alarm.namespace != "AWS/ApplicationELB"
+    ]) && length(aws_cloudwatch_metric_alarm.availability) == 16
+    error_message = "An alarm names another cluster or service, or the alarms are not those of the ALBs and the services."
   }
 }
 
@@ -472,6 +562,20 @@ run "a_role_with_a_path_refused" {
   }
 
   expect_failures = [var.task_role_arns]
+}
+
+run "a_service_without_alarms_refused" {
+  command = plan
+
+  variables {
+    services = {
+      app    = { name = "app", desired_count = 2 }
+      worker = { name = "worker", desired_count = 2 }
+      ops    = { name = "ops", desired_count = 1 }
+    }
+  }
+
+  expect_failures = [var.services]
 }
 
 run "a_plain_http_endpoint_refused" {

@@ -278,6 +278,12 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 |---|---|---|
 | `unexpected-failures`, `backend-tls-failures`, `valkey-failures`, `failed-logins`, `login-budget-exhausted`, `outbox-lag`, `outbox-dead`, `certificate-expiry`, `internal-certificate-expiry` | The metrics `idp.*` of the namespace `<env>` | The alerts of `dev-tools/lgtm/alerts.yaml` with their thresholds, see `docs/security/logging.md` |
 | `throttle-refusals` | A metric filter on `event=throttle.rejected` in `/<env>/otlp/security` | More than 300 in 5 minutes |
+| `elb-5xx`, `target-5xx` | `HTTPCode_ELB_5XX_Count` and `HTTPCode_Target_5XX_Count` of the public ALB | More than 10 in 5 minutes, critical |
+| `app-no-healthy-target`, `ops-no-healthy-target` | `HealthyHostCount` of the target group of `app` and of `ops` | No healthy target, or no value, for 2 minutes; critical for `app`, a warning for `ops` |
+| `app-unhealthy-target` | `UnHealthyHostCount` of the target group of `app` | An unhealthy target for 5 minutes |
+| `worker-no-task`, `pgbouncer-no-task`, `otel-collector-no-task` | `RunningTaskCount` of Container Insights | No task, or no value, for 3 minutes, critical |
+| `worker-below-desired`, `pgbouncer-below-desired`, `otel-collector-below-desired` | `RunningTaskCount` of Container Insights | Fewer tasks than the desired count for 5 minutes |
+| `app-cpu`, `worker-cpu`, `ops-cpu`, `pgbouncer-cpu`, `otel-collector-cpu` | `CPUUtilization` of the ECS service | Above 80% for 15 minutes |
 | `kms-decrypt` | The trail | `Decrypt` by any principal but the task roles of `app`, `worker` and `recovery` |
 | `kms-key-deletion` | The trail | `ScheduleKeyDeletion` by any principal but the task roles of `worker` and `recovery` |
 | `kms-key-policy` | The trail | `PutKeyPolicy` or `DisableKey` |
@@ -287,7 +293,7 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 | `monitoring-changes` | The trail | A change of the trail, of a log group, its retention or deletion protection, or a deleted metric filter or alarm |
 | `<env>-requests-per-address-blocked`, `<env>-app-requests-per-address-blocked` | `BlockedRequests` of the WAF in `us-east-1` | More than 300 blocked requests of a rule in 5 minutes |
 
-The thresholds of the metrics are those of the local environment until a load test on staging measures normal traffic. CloudWatch keeps the metrics of a web ACL of CloudFront in `us-east-1` alone, so their alarms live there and notify a second topic of the same name in that region.
+The thresholds of the metrics are those of the local environment, and those of the ALB and ECS are estimates, until a load test on staging measures normal traffic. A release watches the output `release_alarms`: the critical alarms on the metrics `idp.*`, `elb-5xx`, `target-5xx` and `app-no-healthy-target`. The last fires from the first apply until `app` first runs, and the first release only names it, since it fired before the release started. A service scaled to zero fires its alarms on healthy targets or on missing tasks. CloudWatch keeps the metrics of a web ACL of CloudFront in `us-east-1` alone, so their alarms live there and notify a second topic of the same name in that region.
 
 The trail `<env>-management` records the management events of every region, the global ones of IAM and the reads of KMS included, into the bucket `<env>-trail-<account>` and the log group `/<env>/cloudtrail`, both for a year. CloudTrail delivers the first copy of management events for free, and the log group costs the ingestion of every event, most of them `Decrypt` of `app`. A call that an AWS service makes for a principal, such as Secrets Manager or S3 decrypting with their keys, carries `invokedBy` and stays out of `kms-decrypt`. The group has deletion protection, the role of the trail only appends to it and denies the list of `log_tampering_actions`, and the bucket refuses deletes to everybody, so only the retention removes an event. The trail checks its files with digests, `aws cloudtrail validate-logs` proves that none changed.
 

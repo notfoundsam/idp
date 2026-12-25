@@ -85,14 +85,21 @@ module "alarms" {
     aws.us_east_1 = aws.us_east_1
   }
 
-  name                   = local.name
-  trail_bucket           = "${local.name}-trail-${var.account_id}"
-  metrics_namespace      = module.telemetry.metrics_namespace
-  security_log_group     = module.telemetry.log_groups["security"]
-  task_role_arns         = module.iam.task_role_arns
-  log_tampering_actions  = module.telemetry.log_tampering_actions
-  waf                    = module.edge.waf_metrics
-  notification_endpoints = var.alarm_endpoints
+  name                  = local.name
+  trail_bucket          = "${local.name}-trail-${var.account_id}"
+  metrics_namespace     = module.telemetry.metrics_namespace
+  security_log_group    = module.telemetry.log_groups["security"]
+  task_role_arns        = module.iam.task_role_arns
+  log_tampering_actions = module.telemetry.log_tampering_actions
+  waf                   = module.edge.waf_metrics
+  cluster_name          = module.cluster.cluster_name
+  services = merge(
+    { for key, name in module.app.services : key => { name = name, desired_count = module.app.desired_counts[key] } },
+    { pgbouncer = module.data.pgbouncer_service, "otel-collector" = module.telemetry.collector_service },
+  )
+  alb_arn_suffixes          = { public = module.network.alb_arn_suffix, ops = module.network.ops_alb_arn_suffix }
+  target_group_arn_suffixes = module.app.target_group_arn_suffixes
+  notification_endpoints    = var.alarm_endpoints
 }
 
 module "data" {

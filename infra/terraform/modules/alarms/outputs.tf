@@ -12,8 +12,12 @@ output "trail_arn" {
 }
 
 output "release_alarms" {
-  description = "The critical alarms on the metrics of the services, which a release watches and which roll it back when they go to ALARM."
-  value       = sort([for key, alarm in local.metric_alarms : aws_cloudwatch_metric_alarm.metrics[key].alarm_name if alarm.severity == "critical"])
+  description = "The critical alarms on the metrics of the services and those of the ALB on 5xx and on app, which a release watches and which roll it back when they go to ALARM."
+  value = sort(concat(
+    [for key, alarm in local.metric_alarms : aws_cloudwatch_metric_alarm.metrics[key].alarm_name if alarm.severity == "critical"],
+    # Named one by one, so that a new alarm on a tier never rolls a release back unnoticed.
+    [for key in ["elb-5xx", "target-5xx", "app-no-healthy-target"] : aws_cloudwatch_metric_alarm.availability[key].alarm_name],
+  ))
 }
 
 output "trail_log_group" {

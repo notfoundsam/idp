@@ -56,9 +56,9 @@ locals {
       comparison  = "GreaterThanThreshold"
       missing     = "notBreaching"
     }
-    # No value means that no worker reports, which is as bad as a late event.
+    # No value means that no worker or no collector reports, which is as bad as a late event.
     "outbox-lag" = {
-      description = "A pending event waits more than 5 minutes past its available_at, or no worker reports. No worker runs, or one died holding claims."
+      description = "A pending event waits more than 5 minutes past its available_at, or no worker reports. No worker runs, one died holding claims, or the collector passes no metrics on."
       severity    = "critical"
       query       = "SELECT MAX(\"idp.outbox.lag\") FROM ${local.by_service}"
       period      = 60
