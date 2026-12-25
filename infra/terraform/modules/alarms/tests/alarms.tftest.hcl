@@ -119,7 +119,8 @@ variables {
     web_acl = "idp-test-edge"
     rules   = ["idp-test-app-requests-per-address", "idp-test-requests-per-address"]
   }
-  cluster_name = "idp-test"
+  database_connections_threshold = 720
+  cluster_name                   = "idp-test"
   services = {
     app              = { name = "app", desired_count = 2 }
     worker           = { name = "worker", desired_count = 2 }

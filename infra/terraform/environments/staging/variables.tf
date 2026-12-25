@@ -46,6 +46,8 @@ variable "db_instance_class" {
   default     = "db.t4g.medium"
 }
 
+# RDS for PostgreSQL sets max_connections to LEAST(DBInstanceClassMemory / 9531392, 5000): at most 450 for the 4 GiB of
+# db.t4g.medium and 901 for the 8 GiB of db.m7g.large.
 variable "db_connections_threshold" {
   description = "Connections of RDS above which the alarm database-connections warns, 80% of max_connections of db_instance_class. Change both together."
   type        = number

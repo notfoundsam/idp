@@ -1,13 +1,24 @@
 locals {
   # The calls of a service for a resource of this account alone.
-  own_sources = {
-    for key, arn in merge(
-      { for key, region in local.regions : key => "arn:${local.partition}:cloudwatch:${region}:${local.account}:alarm:*" },
-      { database = "arn:${local.partition}:rds:${local.region}:${local.account}:db:${var.database_identifier}" },
-      ) : key => [
+  alarm_sources = {
+    for key, region in local.regions : key => [
       { test = "StringEquals", variable = "aws:SourceAccount", values = [local.account] },
-      { test = "ArnLike", variable = "aws:SourceArn", values = [arn] },
+      { test = "ArnLike", variable = "aws:SourceArn", values = ["arn:${local.partition}:cloudwatch:${region}:${local.account}:alarm:*"] },
     ]
+  }
+
+  database_sources = [
+    { test = "StringEquals", variable = "aws:SourceAccount", values = [local.account] },
+    { test = "ArnLike", variable = "aws:SourceArn", values = ["arn:${local.partition}:rds:${local.region}:${local.account}:db:${var.database_identifier}"] },
+  ]
+
+  # Publishers to the topic of the region of the environment alone.
+  home_publishers = {
+    DatabaseEventsPublish = {
+      service          = "events.rds.amazonaws.com"
+      topic_conditions = local.database_sources
+      key_conditions   = local.database_sources
+    }
   }
 
   health_rule_arns = {
@@ -22,8 +33,8 @@ locals {
       {
         AlarmsPublish = {
           service          = "cloudwatch.amazonaws.com"
-          topic_conditions = local.own_sources[key]
-          key_conditions   = local.own_sources[key]
+          topic_conditions = local.alarm_sources[key]
+          key_conditions   = local.alarm_sources[key]
         }
         HealthPublish = {
           service          = "events.amazonaws.com"
@@ -31,15 +42,7 @@ locals {
           key_conditions   = []
         }
       },
-      {
-        for sid, publisher in {
-          DatabaseEventsPublish = {
-            service          = "events.rds.amazonaws.com"
-            topic_conditions = local.own_sources.database
-            key_conditions   = local.own_sources.database
-          }
-        } : sid => publisher if key == "home"
-      },
+      { for sid, publisher in local.home_publishers : sid => publisher if key == "home" },
     )
   }
 
@@ -108,4 +111,41 @@ resource "aws_sns_topic_policy" "alarms_us_east_1" {
 
   arn    = aws_sns_topic.alarms_us_east_1.arn
   policy = data.aws_iam_policy_document.topic["us_east_1"].json
+}
+
+data "aws_iam_policy_document" "valkey_events" {
+  statement {
+    sid       = "Account"
+    effect    = "Allow"
+    actions   = local.topic_owner_actions
+    resources = [aws_sns_topic.valkey_events.arn]
+
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:${local.partition}:iam::${local.account}:root"]
+    }
+  }
+
+  statement {
+    sid       = "CacheEventsPublish"
+    effect    = "Allow"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.valkey_events.arn]
+
+    principals {
+      type        = "Service"
+      identifiers = ["elasticache.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "valkey_events" {
+  arn    = aws_sns_topic.valkey_events.arn
+  policy = data.aws_iam_policy_document.valkey_events.json
 }

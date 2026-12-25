@@ -18,12 +18,7 @@ output "task_families" {
 }
 
 output "services" {
-  description = "Name of each ECS service."
-  value       = { for name, service in aws_ecs_service.this : name => service.name }
-}
-
-output "scaled_services" {
-  description = "Name and desired count of each ECS service, which the alarms on its tasks take."
+  description = "Name and desired count of each ECS service."
   value       = { for name, service in aws_ecs_service.this : name => { name = service.name, desired_count = service.desired_count } }
 }
 

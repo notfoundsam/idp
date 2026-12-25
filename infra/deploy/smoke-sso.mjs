@@ -130,7 +130,7 @@ export async function smoke({ host, login, spMetadata, fetch = globalThis.fetch,
   if (proceeded.status !== 303 || flow === undefined) refuse(`The IdP started no login for the request, it answered ${proceeded.status}`)
   // The pages come from another tier than the API, and without this one nobody signs in.
   const page = await request('GET', proceeded.location)
-  if (page.status !== 200 || !page.text.includes('<div id="app"></div>')) refuse(`The login page answered ${page.status} without the login app`)
+  if (page.status !== 200 || !page.text.includes('id="app"')) refuse(`The login page answered ${page.status} without the login app`)
 
   const identified = await step(request, flow, 'login', { login: login.login }, 'The login')
   if (identified.step !== 'PASSWORD') refuse(`After the login the IdP gave ${identified.step}, not the password step`)

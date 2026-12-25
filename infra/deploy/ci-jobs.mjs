@@ -9,7 +9,8 @@ const CONTRACTS = /^contracts\//
 
 // The paths each job of ci.yml reads. backend/build.gradle.kts takes the images of its tests from docker-compose.yml and builds
 // the ones of AWS from infra, and the tests of ops compare the headers and caching of its pages with infra/web; check-registries in
-// the job infra reads the Gradle scripts and the pnpm lockfiles.
+// the job infra reads the Gradle scripts and the pnpm lockfiles,
+// and the test of the smoke login reads the page of the login app.
 const PATHS = {
   backend: [
     /^backend\//,
@@ -20,7 +21,7 @@ const PATHS = {
     /^infra\/web\/(security-headers|spa-routes)\.json$/,
   ],
   frontend: [/^frontend\//, CONTRACTS, COMPOSE, /^infra\/web\//],
-  infra: [/^infra\//, /^\.github\//, COMPOSE, /^backend\/(.+\/)?[^/]+\.gradle\.kts$/, /^frontend\/(pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc)$/],
+  infra: [/^infra\//, /^\.github\//, COMPOSE, /^backend\/(.+\/)?[^/]+\.gradle\.kts$/, /^frontend\/(pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc)$/, /^frontend\/apps\/login\/index\.html$/],
   contracts: [CONTRACTS],
 }
 

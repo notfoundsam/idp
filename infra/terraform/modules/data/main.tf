@@ -115,7 +115,7 @@ resource "aws_db_instance" "this" {
   performance_insights_retention_period = 7
 
   # RDS refuses a Blue/Green deployment while it manages the master password, so every change of the instance but
-  # deletion_protection follows "Upgrading Postgres" in infra/terraform/README.md.
+  # deletion_protection and tags follows "Upgrading Postgres" in infra/terraform/README.md.
   blue_green_update {
     enabled = true
   }

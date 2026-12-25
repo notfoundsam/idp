@@ -94,7 +94,7 @@ module "alarms" {
   waf                   = module.edge.waf_metrics
   cluster_name          = module.cluster.cluster_name
   services = merge(
-    module.app.scaled_services,
+    module.app.services,
     { pgbouncer = module.data.pgbouncer_service, "otel-collector" = module.telemetry.collector_service },
   )
   alb_arn_suffixes          = { public = module.network.alb_arn_suffix, ops = module.network.ops_alb_arn_suffix }
@@ -295,7 +295,7 @@ module "release" {
   repository_urls              = module.registry.repository_urls
   repository_arns              = module.registry.repository_arns
   infra_image_tag              = var.infra_image_tag
-  services                     = module.app.services
+  services                     = { for key, service in module.app.services : key => service.name }
   task_families                = module.app.task_families
   one_off_tasks                = module.app.one_off_tasks
   task_role_arns               = module.iam.task_role_arns

@@ -103,3 +103,17 @@ resource "aws_sns_topic_subscription" "alarms_us_east_1" {
   protocol  = each.value.protocol
   endpoint  = each.value.endpoint
 }
+
+# ElastiCache publishes to no encrypted topic, whatever the key policy grants, so its events have a topic of their own without a
+# key. They name the replication group and its nodes, and nothing that it stores.
+resource "aws_sns_topic" "valkey_events" {
+  name = "${var.name}-valkey-events"
+}
+
+resource "aws_sns_topic_subscription" "valkey_events" {
+  for_each = local.subscriptions
+
+  topic_arn = aws_sns_topic.valkey_events.arn
+  protocol  = each.value.protocol
+  endpoint  = each.value.endpoint
+}

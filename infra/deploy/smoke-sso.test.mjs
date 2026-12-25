@@ -86,6 +86,14 @@ test('a login page that is missing or is not the app fails before anything is ty
   }
 })
 
+// The smoke test knows the login app by a mark of its page, which a change of that page must not lose.
+test('the page of the login app passes, whatever its mount point carries beside the id', async () => {
+  const served = readFileSync(new URL('../../frontend/apps/login/index.html', import.meta.url), 'utf8')
+  for (const body of [served, '<!doctype html><div class="app" id="app" data-v-app></div>']) {
+    await run({ page: { body } }).result
+  }
+})
+
 test('a Response for another audience fails, though the IdP signed it', async () => {
   await assert.rejects(run({ response: { audience: 'https://other.example/sp' } }).result, /meant for https:\/\/other.example\/sp/)
 })

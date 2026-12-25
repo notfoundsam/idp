@@ -72,10 +72,10 @@ locals {
   }
 
   # app and ops have a load balancer that counts their healthy tasks, the other services are counted by Container Insights.
-  unbalanced_services = ["otel-collector", "pgbouncer", "worker"]
+  services_without_alb = ["otel-collector", "pgbouncer", "worker"]
 
   no_task_alarms = {
-    for service in local.unbalanced_services : "${service}-no-task" => {
+    for service in local.services_without_alb : "${service}-no-task" => {
       description = "No task of ${service} runs."
       severity    = "critical"
       namespace   = "ECS/ContainerInsights"
@@ -92,7 +92,7 @@ locals {
 
   # No value is left to the alarm on no task.
   below_desired_alarms = {
-    for service in local.unbalanced_services : "${service}-below-desired" => {
+    for service in local.services_without_alb : "${service}-below-desired" => {
       description = "Fewer tasks of ${service} run than the ${var.services[service].desired_count} it should have, for 5 minutes. The events of the ECS service name the cause."
       severity    = "warning"
       namespace   = "ECS/ContainerInsights"

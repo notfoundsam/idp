@@ -104,9 +104,6 @@ variable "database_identifier" {
 variable "database_connections_threshold" {
   description = "Connections of RDS above which the alarm fires, 80% of max_connections of the instance class."
   type        = number
-  # RDS for PostgreSQL sets max_connections to LEAST(DBInstanceClassMemory / 9531392, 5000), at most 901 for the 8 GiB of
-  # db.m7g.large. A smaller class needs a smaller threshold.
-  default = 720
 
   validation {
     condition     = var.database_connections_threshold > 0

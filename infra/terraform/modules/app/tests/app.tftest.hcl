@@ -1490,7 +1490,7 @@ run "the_alarms_get_each_target_group_and_the_size_of_each_service" {
   }
 
   assert {
-    condition = { for key, service in output.scaled_services : key => "${service.name} ${service.desired_count}" } == {
+    condition = { for key, service in output.services : key => "${service.name} ${service.desired_count}" } == {
       app    = "app 4"
       worker = "worker 3"
       ops    = "ops 1"
