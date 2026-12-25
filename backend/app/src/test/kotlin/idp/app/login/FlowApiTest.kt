@@ -8,6 +8,7 @@ import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.testing.ConsoleCapture
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
@@ -28,6 +29,7 @@ import java.util.UUID
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 private const val WAIT_SECONDS = 30L
 private const val UNKNOWN = "nobody@acme.test"
@@ -622,6 +624,8 @@ class FlowApiTest :
                 thief.complete(flow).status shouldBe 410
 
                 browser.get("/api/flows/$flow").json().text("step") shouldBe "PASSWORD"
+                // The refused attempts keep no lease on the flow.
+                browser.password(flow).status shouldBe 200
             }
 
             test("a flow cannot go on without the cookie at all") {
@@ -671,6 +675,45 @@ class FlowApiTest :
                     )
 
                 statuses.shouldContainExactlyInAnyOrder(200, 409)
+            }
+
+            test("of a second factor that another one passed meanwhile check no code") {
+                val (login, _) = mfaUser("latecode")
+                val browser = browser(GLOBEX)
+                val flow = browser.identified(login)
+                browser.password(flow)
+                val pool = Executors.newSingleThreadExecutor()
+
+                try {
+                    environment.owner.connection.use { other ->
+                        other.autoCommit = false
+                        // Holds the row as a passing check does, so the late one stops at the lease, whatever it has read by then.
+                        other.createStatement().use {
+                            it.execute(
+                                "UPDATE ${environment.globex.table("flows")} " +
+                                    "SET proved = array_append(proved, 'TOTP'), version = version + 1 WHERE id = '$flow'",
+                            )
+                        }
+                        val holder =
+                            other.createStatement().executeQuery("SELECT pg_backend_pid()").run {
+                                next()
+                                getInt(1)
+                            }
+                        val late = pool.submit<Int> { browser.post("/api/flows/$flow/totp", codeBody("000000")).status }
+                        eventually(WAIT_SECONDS.seconds) {
+                            sql.queryForObject(
+                                "SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))",
+                                Int::class.java,
+                                holder,
+                            ) shouldBe 1
+                        }
+                        other.commit()
+
+                        late.get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe 409
+                    }
+                } finally {
+                    pool.shutdownNow()
+                }
             }
 
             test("of completion open one session") {
