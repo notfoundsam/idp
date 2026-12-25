@@ -186,7 +186,7 @@ PgBouncer starts before that, and its connections fail until step 3 is done. Eve
 
 **When:** as `docs/security/dependencies.md` says, and always before the running minor version reaches its end of standard support in the [release calendar](https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-release-calendar.html). Staging goes first, then production with the same version. The switchover does not wait for the maintenance window, Saturday 18:00 to 19:00 UTC: the apply switches as soon as the green instance is ready, which takes a while. Time the run on staging and start the apply of production early enough for the switchover to fall into the window.
 
-**Until step 6 below is done** there is no release and no rollback, and no operator approves a tenant request that provisions or offboards a tenant, none of which may be running at the start either. A release migrates and sets role passwords, and the switchover would cut it off halfway, as it would a provisioning.
+**Until step 6 below is done** there is no release and no rollback, and nothing provisions or deletes a tenant: no operator approves a request for a new tenant, none may be provisioning at the start, and no offboarding may end its waiting period in that time, since `worker` then drops the schema of the tenant. The page of a tenant in `OFFBOARDING` in `ops` shows that date; cancel an offboarding that would end too early and start it again afterwards. A release migrates and sets role passwords, and the switchover would cut it off halfway, as it would a provisioning or a deletion.
 
 Before the upgrade:
 
