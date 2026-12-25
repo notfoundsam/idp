@@ -22,6 +22,7 @@ No service writes log files. `migrator` has no exporter, its lines reach the con
 | Metrics `idp.*` | CloudWatch metrics through the embedded metric format | Namespace `<env>`, dimension `service.name` and the tags of the metric. The EMF events stay in `/<env>/otlp/metrics` |
 | Spans | X-Ray with Transaction Search | The log group `aws/spans` |
 | Console of the collector | CloudWatch Logs | `/<env>/otel-collector` |
+| Console of the canary, a Lambda | CloudWatch Logs | `/<env>/canary`: the steps of a login of the synthetic user and the step that failed, neither its password nor its codes |
 
 The services send metrics as deltas (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`), as EMF takes them. Other metrics of Micrometer stop at the collector, each would cost a custom metric, and so does the histogram of request latency that `app` and `ops` export for the local dashboard.
 

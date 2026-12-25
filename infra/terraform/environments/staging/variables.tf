@@ -148,3 +148,9 @@ variable "alarm_endpoints" {
   }))
   default = []
 }
+
+variable "canary_enabled" {
+  description = "Runs the canary and its alarm. Set it after the canary user and its secret exist and a release shipped the code, see docs/release.md."
+  type        = bool
+  default     = false
+}

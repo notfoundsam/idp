@@ -104,6 +104,17 @@ module "alarms" {
   notification_endpoints    = var.alarm_endpoints
 }
 
+# Signs in to the synthetic tenant from outside every 5 minutes, see docs/release.md.
+module "canary" {
+  source = "../../modules/canary"
+
+  name                  = local.name
+  host                  = "release-smoke.${var.domain}"
+  enabled               = var.canary_enabled
+  alarm_topic_arn       = module.alarms.topic_arns.home
+  log_tampering_actions = module.telemetry.log_tampering_actions
+}
+
 module "data" {
   source = "../../modules/data"
 

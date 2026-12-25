@@ -97,6 +97,11 @@ output "smoke_login_secret" {
   value       = module.release.smoke_login_secret
 }
 
+output "canary_login_secret" {
+  description = "Secret for the login of the synthetic user of the canary, written once by hand, see docs/release.md."
+  value       = module.canary.login_secret
+}
+
 output "ops_alb_dns_name" {
   description = "Target of the record ops.<domain>: the internal ALB of ops, which only the VPN reaches."
   value       = module.network.ops_alb_dns_name

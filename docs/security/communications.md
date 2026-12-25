@@ -12,6 +12,7 @@ Every connection of the production environment, who opens it, how it is protecte
 
 | From | To | Protocol | Protection |
 |---|---|---|---|
+| The canary, a Lambda outside the VPC (`modules/canary`) | CloudFront at `release-smoke.<domain>` | HTTPS | As a browser: the ACM certificate verified against the public roots of its runtime, the WAF and its limits. It signs in as a synthetic user with a password and TOTP |
 | Browsers and SPs | CloudFront at `*.<domain>` | HTTPS | ACM certificate of `us-east-1`, `TLSv1.2_2021`, the WAF with limits per viewer address, see [limits.md](limits.md) |
 | CloudFront | The static bucket | HTTPS | Origin access control, the bucket policy admits only the distribution |
 | CloudFront | Public ALB, `/api/*` and `/saml/*` | HTTPS with the `Host` of the viewer | The prefix list of CloudFront in the security group, the generated `X-Origin-Verify` on every rule, `CloudFront-Viewer-Address` as the one client address |
@@ -50,9 +51,11 @@ Every call is HTTPS to the regional name of the service, which the private DNS o
 | X-Ray | The collector | Spans over OTLP, which X-Ray stores in `aws/spans` |
 | SES on 587, through the endpoint `email-smtp` | `worker` | SMTP with STARTTLS required and the name of the server checked |
 
+The canary alone runs outside the VPC and calls Secrets Manager at its public regional name, signed with its role, to read `<env>/canary/login`. Lambda writes its lines to CloudWatch Logs, and EventBridge Scheduler invokes it.
+
 ## External services
 
-The application relies on AWS alone at runtime: CloudFront, WAF, ACM, S3, the load balancers, ECS on Fargate with Cloud Map, RDS, ElastiCache, KMS, Secrets Manager, ECR, CloudWatch, X-Ray and SES. GitHub Actions reaches the accounts only through OIDC for releases and Terraform, and Terraform downloads the RDS and Amazon Trust Services roots at plan time. No service calls anything outside AWS.
+The application relies on AWS alone at runtime: CloudFront, WAF, ACM, S3, the load balancers, ECS on Fargate with Cloud Map, RDS, ElastiCache, KMS, Secrets Manager, ECR, CloudWatch, X-Ray and SES, and for the canary Lambda and EventBridge Scheduler. GitHub Actions reaches the accounts only through OIDC for releases and Terraform, and Terraform downloads the RDS and Amazon Trust Services roots at plan time. No service calls anything outside AWS.
 
 ## Addresses a user gives
 

@@ -49,6 +49,32 @@ The role `deploy` reads that secret alone and changes nothing in it. A changed p
 
 Locally `make release-smoke` sets up the same tenant on `release-smoke.idp.test` with the operator CLI, the local approver of `worker` and the API, and writes the login to `dev-tools/release-smoke/login.json`. `make smoke-sso` then runs the smoke test against it, see [dev-tools/README.md](../dev-tools/README.md#release-smoke-test).
 
+## The canary
+
+Every 5 minutes the Lambda of `modules/canary` signs in to the tenant `release-smoke` as the smoke test does, without the check of `X-App-Version`, see [Canary](../infra/terraform/README.md#canary). It signs in as a user of its own: a TOTP code counts once and a failed login delays the account, so a shared user would make the canary and a release fail each other.
+
+Set it up once per environment, after the synthetic tenant:
+
+1. As the admin of `release-smoke`, invite a second user with the role `User` at another address of the mailbox, accept the invitation, set a password and TOTP, and note the secret the page shows. Keep the recovery codes in the password manager of the team.
+2. Assign that user to the SP `Release smoke test`.
+3. Write its login into the secret of the output `canary_login_secret` of the environment:
+
+   ```bash
+   aws secretsmanager put-secret-value --secret-id <canary_login_secret> \
+     --secret-string '{"login":"<address>","password":"<password>","totpSecret":"<base32 secret>"}'
+   ```
+
+4. After a release has shipped the code of the canary, set `canary_enabled = true` in `terraform.tfvars` and apply. Until then the function only throws.
+
+A changed password or TOTP of the user goes into the secret right away, or the canary fails and its account is delayed, for at most 15 minutes after the secret is right again.
+
+The canary makes 288 logins a day, each from a browser that is new to the IdP and never logs out:
+
+- **Sessions:** a user keeps at most 10, a further login ends the one seen longest ago, and `worker` removes ended and timed out sessions every hour, so only a couple of dozen rows exist at a time.
+- **Trusted devices:** a user keeps at most 20, and each login beyond removes the oldest row.
+- **Flows and SAML requests** expire, and `worker` removes them every hour.
+- **Journal:** each run adds `login.succeeded`, `session.opened` and `sp.login` to the journal of `release-smoke`, about 860 records a day, and nothing removes them, since a journal only grows.
+
 ## Why the smoke test has packages
 
 XML signatures need XML canonicalization, which Node does not have. The smoke test verifies with `xml-crypto` and parses with `@xmldom/xmldom`, both pinned exactly in `infra/deploy/package.json` with a lockfile of their own, so the release scripts bring no package into the pages and the pages none into the release. `xml-crypto` is what node-saml verifies with, and it rejects a document that repeats an ID. The script refuses a document type, checks the profile of the signature before it verifies, and reads the assertion only from the canonical form that the signature covers. A test against a Response that the local IdP signed with OpenSAML proves that the two agree.

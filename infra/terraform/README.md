@@ -10,6 +10,7 @@ Terraform for staging and production. Each environment lives in an AWS account o
 | `modules/app` | The services `app`, `worker` and `ops`, the one-off tasks `migrator`, `recovery` and `cli`, their execution roles, the rules of `app` on the public listener and the listener of `ops` on the internal ALB |
 | `modules/iam` | The task role of each task and the key policies of the platform KEK and of tenant KEKs |
 | `modules/registry` | ECR repositories with immutable tags |
+| `modules/canary` | The Lambda of `infra/deploy/canary.mjs` that signs in to the synthetic tenant every 5 minutes, its schedule, role, log group, login secret and alarm |
 | `modules/release` | The rights of the role `deploy` and the SSM parameter `/<name>/release`, the settings that the release workflow reads first |
 | `modules/static` | The bucket of the frontend files, read only by CloudFront |
 | `modules/edge` | The distribution of the tenant domains `*.<domain>` with the function of `infra/web/spa-rewrite.js` for the routes of the apps, the headers of `infra/web/security-headers.json` and the cache policies of chunks and pages in front of the bucket, and `/api/*` and `/saml/*` uncached to the ALB. Its WAF, the certificates of both, the HTTPS listener of the ALB and the ingress of the ALB from CloudFront alone |
@@ -39,6 +40,7 @@ The region and the domain are variables, and only the `*.example` files hold pla
 8. Add the first operators with the CLI `break-glass-add` and make them approvers with `break-glass-grant-approver`, as [Operators](#operators) describes: `ops_required_approvals` + 1 of them, four with the default of 3, so a change can be approved by approvers other than its author.
 9. Add every later operator through an operator change in the UI of `ops`, which the approvers approve and `worker` applies `ops_change_delay` later unless an operator vetoes it. The CLI submits no operator change, and its break-glass refuses once enough operators can log in.
 10. Set up the synthetic tenant of the smoke test as [docs/release.md](../../docs/release.md#the-synthetic-tenant) describes. Every later release signs in there.
+11. Set up the user of the canary as [docs/release.md](../../docs/release.md#the-canary) describes, then set `canary_enabled` and apply.
 
 ## Edge
 
@@ -190,6 +192,8 @@ Terraform generates every credential of the services into Secrets Manager, and n
 
 The passwords, the token and the HMAC key are write-only values, so they reach neither the plan, the state nor the repository. The origin header is written the same way, but CloudFront and the ALB keep it in their configuration, so Terraform reads it back and it lives in the encrypted state, marked sensitive in the plan. SES derives SMTP credentials only from the access key of an IAM user, which AWS cannot create write-only, so that key lives in the encrypted state like the keys of `modules/pki`. `ProductionDatabaseTest` runs the database images and connection settings against a Postgres that behaves like RDS, `ValkeyTlsTest` the client of `app` against a Valkey that serves TLS alone.
 
+The logins of the two synthetic users are not generated: people write `<env>/release/smoke-login` of the release smoke test and `<env>/canary/login` of the canary, which Terraform creates empty, see [docs/release.md](../../docs/release.md#the-synthetic-tenant).
+
 To replace a database password, raise its version and apply. Then run `owner` for `idp_owner` and `provisioner` or `role-passwords` for a runtime role, and redeploy PgBouncer and the services that use the role. Connections that PgBouncer opened before keep working until they close.
 
 To replace another credential, raise its version, apply and redeploy the service that reads it:
@@ -278,6 +282,7 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 |---|---|---|
 | `unexpected-failures`, `backend-tls-failures`, `valkey-failures`, `failed-logins`, `login-budget-exhausted`, `outbox-lag`, `outbox-dead`, `certificate-expiry`, `internal-certificate-expiry` | The metrics `idp.*` of the namespace `<env>` | The alerts of `dev-tools/lgtm/alerts.yaml` with their thresholds, see `docs/security/logging.md` |
 | `throttle-refusals` | A metric filter on `event=throttle.rejected` in `/<env>/otlp/security` | More than 300 in 5 minutes |
+| `canary` | `Errors / Invocations` of the Lambda of the canary, only with `canary_enabled` | A failed run, or no run, in 2 of 3 periods of 5 minutes, critical |
 | `elb-5xx`, `target-5xx` | `HTTPCode_ELB_5XX_Count` and `HTTPCode_Target_5XX_Count` of the public ALB | More than 10 in 5 minutes, critical |
 | `app-no-healthy-target`, `ops-no-healthy-target` | `HealthyHostCount` of the target group of `app` and of `ops` | No healthy target, or no value, for 2 minutes; critical for `app`, a warning for `ops` |
 | `app-unhealthy-target` | `UnHealthyHostCount` of the target group of `app` | An unhealthy target for 5 minutes |
@@ -314,6 +319,16 @@ No test against a mocked provider proves that an event arrives: a publisher that
 The trail `<env>-management` records the management events of every region, the global ones of IAM and the reads of KMS included, into the bucket `<env>-trail-<account>` and the log group `/<env>/cloudtrail`, both for a year. CloudTrail delivers the first copy of management events for free, and the log group costs the ingestion of every event, most of them `Decrypt` of `app`. A call that an AWS service makes for a principal, such as Secrets Manager or S3 decrypting with their keys, carries `invokedBy` and stays out of `kms-decrypt`. The group has deletion protection, the role of the trail only appends to it and denies the list of `log_tampering_actions`, and the bucket refuses deletes to everybody, so only the retention removes an event. The trail checks its files with digests, `aws cloudtrail validate-logs` proves that none changed.
 
 CloudTrail names the role of a task as the issuer of its session, so the alarms tell the services apart by `task_role_arns`. A tenant KEK appears at runtime and CloudTrail names no alias, so `kms-decrypt` watches every key: only the services decrypt directly, and the key policies deny the others anyway, so an alarm means an attempt or a changed policy.
+
+## Canary
+
+A release proves a login only while it runs, and no metric shows a path that is broken between CloudFront and `app`. `modules/canary` runs the Lambda `<env>-canary` on `nodejs24.x`, outside the VPC, so it signs in as a browser does, through CloudFront, the WAF, the ALB and `app`. EventBridge Scheduler starts it every 5 minutes, and it signs in to the tenant of the release smoke test as a user of its own, with the User-Agent `idp-canary`, see [docs/release.md](../../docs/release.md#the-canary). A failed run throws and counts in `Errors`, and its log group `/<env>/canary` names the step that failed.
+
+A run has 150 seconds, under the interval, and neither Lambda nor the Scheduler retries it or keeps its event longer than a minute, so runs do not overlap and a failure adds to the delay of the account once. No concurrency is reserved, which a new account cannot do. The role of the function reads `<env>/canary/login` and appends to its log group, and denies `log_tampering_actions`; the role of the schedule may only invoke the function.
+
+`canary_enabled` is `false` until the user, the secret and the code exist: the schedule is disabled and there is no alarm. Terraform creates the function with `modules/canary/placeholder.zip`, whose handler only throws, and ignores its code afterwards, so a release ships it.
+
+Lambda decrypts the environment variables of the function with its AWS managed key for the function's role. AWS does not document whether CloudTrail records that `Decrypt` with `invokedBy`, without which `kms-decrypt` fires on it. After enabling the canary on staging, check that `kms-decrypt` stays quiet through the first runs and a day after, and do not exempt the role before the event shows that it is needed.
 
 ## TLS to Valkey
 

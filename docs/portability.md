@@ -19,6 +19,7 @@ How the platform leaves AWS: what replaces each AWS service, what already runs w
 | Telemetry | The collector of `infra/otel-collector` into CloudWatch and X-Ray | The same collector into Loki, Tempo and Prometheus | Needs another collector config |
 | Audit of the cloud | CloudTrail and the alarms of `modules/alarms` | The audit device of OpenBao and alerts on it | Needs work |
 | Internal certificates | The CA of `modules/pki` | A CA of the installation | Needs work |
+| Canary | A Lambda that EventBridge Scheduler starts (`modules/canary`) | A scheduled job that runs `smoke-sso.mjs`, as `make smoke-sso` does locally | Needs work |
 | Releases | `deploy.yml` and `rollback.yml` with `infra/deploy` | Scripts of their own in the same order | Needs work |
 
 ## Already without AWS

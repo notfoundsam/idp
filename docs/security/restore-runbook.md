@@ -4,7 +4,7 @@ Use this after a restore of a snapshot or of a point in time. The restored datab
 
 ## 1. Stop everything that reads the data
 
-Scale `app`, `worker` and `ops` to zero before the restore and keep them there until step 3 succeeds. In AWS their alarms fire while they are at zero: `<env>-app-no-healthy-target` and `<env>-worker-no-task` as critical, `<env>-ops-no-healthy-target` and `<env>-worker-below-desired` as warnings, and `<env>-outbox-lag`. They return to OK after step 4.
+Scale `app`, `worker` and `ops` to zero before the restore and keep them there until step 3 succeeds. In AWS their alarms fire while they are at zero: `<env>-app-no-healthy-target` and `<env>-worker-no-task` as critical, `<env>-ops-no-healthy-target` and `<env>-worker-below-desired` as warnings, `<env>-outbox-lag`, and, with `canary_enabled`, `<env>-canary`. They return to OK after step 4.
 
 `app` would let an erased user log in, `worker` would send them mail from events in the restored outbox, and both would serve a deleted tenant whose schema came back. `ops` holds no customer data, but an operator action on a tenant that is about to go would be lost.
 
