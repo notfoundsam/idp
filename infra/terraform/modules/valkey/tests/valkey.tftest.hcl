@@ -58,6 +58,11 @@ run "valkey_speaks_tls_alone_and_asks_for_the_token" {
   }
 
   assert {
+    condition     = aws_elasticache_replication_group.this.maintenance_window == "sat:19:00-sat:20:00"
+    error_message = "ElastiCache is maintained apart from the window of RDS, which is the night of Saturday to Sunday in Japan."
+  }
+
+  assert {
     condition = (
       aws_elasticache_replication_group.this.automatic_failover_enabled &&
       aws_elasticache_replication_group.this.multi_az_enabled &&

@@ -46,6 +46,11 @@ variable "db_instance_class" {
   default     = "db.t4g.medium"
 }
 
+variable "db_engine_version" {
+  description = "Postgres of RDS as major.minor, such as 18.7. Raising it upgrades the instance, see \"Upgrading Postgres\" in infra/terraform/README.md."
+  type        = string
+}
+
 variable "db_password_versions" {
   description = "Version of each generated database password, by role. Raising one replaces that password."
   type        = map(number)

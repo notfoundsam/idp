@@ -2,6 +2,8 @@
 
 Use this after a restore of a snapshot or of a point in time. The restored database still holds every user erased and every tenant deleted after that moment. The erasure journal lives outside the database and lists them, and `migrator` applies them again before anything serves the data.
 
+In AWS a Blue/Green upgrade of Postgres cuts the history: a point in time reaches back only to the creation of the instance that took over, and an earlier moment only to the snapshot taken before that upgrade, for as long as it is kept, see "Upgrading Postgres" in `infra/terraform/README.md`.
+
 ## 1. Stop everything that reads the data
 
 Scale `app`, `worker` and `ops` to zero before the restore and keep them there until step 3 succeeds. In AWS their alarms fire while they are at zero: `<env>-app-no-healthy-target` and `<env>-worker-no-task` as critical, `<env>-ops-no-healthy-target` and `<env>-worker-below-desired` as warnings, `<env>-outbox-lag`, and, with `canary_enabled`, `<env>-canary`. They return to OK after step 4.

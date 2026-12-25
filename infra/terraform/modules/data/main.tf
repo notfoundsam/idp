@@ -43,9 +43,14 @@ resource "aws_db_subnet_group" "this" {
   subnet_ids = var.database_subnet_ids
 }
 
+# A family belongs to a major version, and a minor upgrade keeps the group.
+locals {
+  major_version = split(".", var.engine_version)[0]
+}
+
 resource "aws_db_parameter_group" "this" {
-  name_prefix = "${var.name}-postgres${var.engine_version}-"
-  family      = "postgres${var.engine_version}"
+  name_prefix = "${var.name}-postgres${local.major_version}-"
+  family      = "postgres${local.major_version}"
 
   parameter {
     name  = "rds.force_ssl"
@@ -60,6 +65,13 @@ resource "aws_db_parameter_group" "this" {
   parameter {
     name  = "password_encryption"
     value = "scram-sha-256"
+  }
+
+  # A Blue/Green deployment of a new major version replicates logically. Static, so an instance takes it with a reboot.
+  parameter {
+    name         = "rds.logical_replication"
+    value        = "1"
+    apply_method = "pending-reboot"
   }
 
   lifecycle {
@@ -89,18 +101,24 @@ resource "aws_db_instance" "this" {
   publicly_accessible                   = false
   iam_database_authentication_enabled   = false
   backup_retention_period               = 30
-  backup_window                         = "02:00-03:00"
-  maintenance_window                    = "sun:03:30-sun:04:30"
+  backup_window                         = "16:30-17:30"
+  maintenance_window                    = "sat:18:00-sat:19:00"
   copy_tags_to_snapshot                 = true
   delete_automated_backups              = false
   deletion_protection                   = var.deletion_protection
   skip_final_snapshot                   = false
   final_snapshot_identifier             = "${var.name}-final"
-  auto_minor_version_upgrade            = true
+  auto_minor_version_upgrade            = false
   allow_major_version_upgrade           = false
   performance_insights_enabled          = true
   performance_insights_kms_key_id       = aws_kms_key.database.arn
   performance_insights_retention_period = 7
+
+  # RDS refuses a Blue/Green deployment while it manages the master password, so every change of the instance but
+  # deletion_protection follows "Upgrading Postgres" in infra/terraform/README.md.
+  blue_green_update {
+    enabled = true
+  }
 
   lifecycle {
     precondition {

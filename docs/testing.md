@@ -20,6 +20,7 @@ How the project tests its code and with which tools. A change that adds a tool o
 | SAML interoperability | SimpleSAMLphp in a container with the configuration of `dev-tools/simplesamlphp`, the login over the HTTP API | `app/src/test/.../saml/SamlInteropTest.kt` |
 | Servlet filter | One filter called directly with servlet mocks, where a limit is too large to reach over HTTP | `SamlThrottleFilterTest` |
 | Architecture | Module boundaries and the build graph | `architecture-tests` |
+| Primary keys | Every table of the platform schema and of a tenant schema in the catalog of Postgres, since a Blue/Green upgrade of a major version replicates no update or delete of a table without a primary key, and a table without one is found | `shared-kernel/src/test/.../migration/PrimaryKeysTest.kt` |
 | KMS, erasure journal and caller identity | The AWS adapters against AWS Emulator, built from `dev-tools/aws-emulator` | `*EmulatorTest` in `shared-kernel` |
 | Frontend | Unit tests, and the committed API types against a fresh generation from `contracts/openapi` | `frontend/packages/api-client/src/generated.test.ts` |
 | Frontend components | A page mounted in happy-dom with a scripted API client, which answers each operation from a queue | `frontend/apps/login/src/App.test.ts`, `frontend/apps/console/src/console.test.ts`, `frontend/apps/console/src/AppShell.test.ts`, `frontend/apps/console/src/admin/admin.test.ts`, `frontend/apps/ops/src/App.test.ts`, `frontend/apps/ops/src/pages/pages.test.ts` |

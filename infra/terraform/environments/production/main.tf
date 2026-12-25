@@ -130,6 +130,7 @@ module "data" {
   internal_ca_pem       = module.pki.ca_cert_pem
   pgbouncer_tls         = module.pki.certificates["pgbouncer"]
   instance_class        = var.db_instance_class
+  engine_version        = var.db_engine_version
   role_secret_arns      = module.keys.db_role_secret_arns
   log_tampering_actions = module.telemetry.log_tampering_actions
 }

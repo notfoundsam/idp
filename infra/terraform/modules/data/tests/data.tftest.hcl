@@ -56,6 +56,7 @@ override_resource {
 
 variables {
   name                = "idp-test"
+  engine_version      = "18.1"
   database_subnet_ids = ["subnet-0a1b2c3d4e5f60721", "subnet-0a1b2c3d4e5f60722"]
   private_subnet_ids  = ["subnet-0a1b2c3d4e5f60711", "subnet-0a1b2c3d4e5f60712"]
   security_group_ids = {
@@ -87,6 +88,7 @@ run "postgres_takes_tls_and_scram_alone" {
       "rds.force_ssl"            = "1"
       "ssl_min_protocol_version" = "TLSv1.2"
       "password_encryption"      = "scram-sha-256"
+      "rds.logical_replication"  = "1"
     }
     error_message = "RDS takes connections without TLS or below TLS 1.2, or stores passwords as MD5."
   }
@@ -106,6 +108,11 @@ run "postgres_takes_tls_and_scram_alone" {
       for url in [output.pooled_jdbc_url, output.direct_jdbc_url, output.provisioner_jdbc_url] : strcontains(url, "sslmode=verify-full")
     ])
     error_message = "A client connects without checking the certificate and the name of the server."
+  }
+
+  assert {
+    condition     = output.master_user_secret_arn == "arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!db-master-AbCdEf"
+    error_message = "The owner bootstrap has no master password to read."
   }
 
   assert {
@@ -155,6 +162,82 @@ run "the_database_and_its_backups_stay_encrypted_private_and_protected" {
     condition     = aws_db_instance.this.manage_master_user_password && !aws_db_instance.this.allow_major_version_upgrade
     error_message = "The master password lives in the state, or a major version arrives without a migration test."
   }
+}
+
+run "postgres_upgrades_by_hand_through_blue_green" {
+  command = plan
+
+  assert {
+    condition     = !aws_db_instance.this.auto_minor_version_upgrade && aws_db_instance.this.engine_version == "18.1"
+    error_message = "RDS upgrades a minor version on its own, which takes both nodes of a Multi-AZ instance down."
+  }
+
+  assert {
+    condition     = one(aws_db_instance.this.blue_green_update).enabled
+    error_message = "A new version is applied to the running instance, with minutes of downtime."
+  }
+
+  assert {
+    condition     = aws_db_parameter_group.this.name_prefix == "idp-test-postgres18-" && aws_db_parameter_group.this.family == "postgres18"
+    error_message = "A minor upgrade replaces the parameter group, or asks for a family that does not exist."
+  }
+
+  assert {
+    condition = {
+      for parameter in aws_db_parameter_group.this.parameter : parameter.name => parameter.apply_method
+    }["rds.logical_replication"] == "pending-reboot"
+    error_message = "RDS refuses to apply the static parameter rds.logical_replication at once."
+  }
+
+  assert {
+    condition     = aws_db_instance.this.maintenance_window == "sat:18:00-sat:19:00" && aws_db_instance.this.backup_window == "16:30-17:30"
+    error_message = "Maintenance leaves the night of Saturday to Sunday in Japan, or the backup no longer comes before it."
+  }
+}
+
+# The second step of an upgrade in infra/terraform/README.md, while RDS keeps no secret.
+run "an_upgrade_applies_the_instance_alone_without_the_secret_of_rds" {
+  command = plan
+
+  plan_options {
+    target = [aws_db_instance.this]
+  }
+
+  override_resource {
+    target          = aws_db_instance.this
+    override_during = plan
+    values = {
+      address            = "idp-test.abcdefghijkl.eu-central-1.rds.amazonaws.com"
+      endpoint           = "idp-test.abcdefghijkl.eu-central-1.rds.amazonaws.com:5432"
+      port               = 5432
+      master_user_secret = []
+    }
+  }
+
+  assert {
+    condition     = output.master_user_secret_arn == null
+    error_message = "The targeted apply of an upgrade fails on the secret that RDS no longer keeps."
+  }
+}
+
+run "a_major_version_alone_refused" {
+  command = plan
+
+  variables {
+    engine_version = "18"
+  }
+
+  expect_failures = [var.engine_version]
+}
+
+run "another_form_of_a_version_refused" {
+  command = plan
+
+  variables {
+    engine_version = "18.1.2"
+  }
+
+  expect_failures = [var.engine_version]
 }
 
 run "only_the_clients_of_adr_005_reach_postgres_directly" {

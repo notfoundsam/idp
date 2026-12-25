@@ -20,7 +20,8 @@ output "backup_retention_days" {
 
 output "master_user_secret_arn" {
   description = "Secret that RDS keeps the master password in. Only the owner bootstrap reads it."
-  value       = aws_db_instance.this.master_user_secret[0].secret_arn
+  # Null while an upgrade has the management by RDS off, so that its targeted apply still evaluates.
+  value = one(aws_db_instance.this.master_user_secret[*].secret_arn)
 }
 
 output "pooled_jdbc_url" {

@@ -62,5 +62,5 @@ variable "notification_topic_arn" {
 variable "maintenance_window" {
   description = "Weekly window of ElastiCache maintenance, in UTC."
   type        = string
-  default     = "sun:04:30-sun:05:30"
+  default     = "sat:19:00-sat:20:00"
 }

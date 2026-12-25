@@ -178,6 +178,61 @@ aws ecs run-task --cluster <cluster_name> --launch-type FARGATE \
 
 PgBouncer starts before that, and its connections fail until step 3 is done. Every step is safe to repeat.
 
+## Upgrading Postgres
+
+`db_engine_version` of each environment pins Postgres to a minor version, such as `18.7`, and RDS upgrades nothing on its own: a Multi-AZ instance upgrades both nodes at once, which takes the database down for minutes. A new version goes through an RDS Blue/Green deployment. RDS builds a second Multi-AZ instance from a snapshot, the green one, replicates the running one into it and switches the names over.
+
+**The cost:** writes stop, usually for under a minute. Requests that wait longer than about 10 s fail, and the services recover by themselves. Alarms on those failures may fire. The green instance is paid for while it exists, and it loads its blocks from the snapshot as they are first read, so queries can be slower for a while.
+
+**When:** as `docs/security/dependencies.md` says, and always before the running minor version reaches its end of standard support in the [release calendar](https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-release-calendar.html). Staging goes first, then production with the same version. The switchover does not wait for the maintenance window, Saturday 18:00 to 19:00 UTC: the apply switches as soon as the green instance is ready, which takes a while. Time the run on staging and start the apply of production early enough for the switchover to fall into the window.
+
+**Until step 6 below is done** there is no release and no rollback, and no operator approves a tenant request that provisions or offboards a tenant, none of which may be running at the start either. A release migrates and sets role passwords, and the switchover would cut it off halfway, as it would a provisioning.
+
+Before the upgrade:
+
+1. Only for an instance that was created before these settings: apply its parameter group alone, `terraform -chdir=environments/<env> apply -target=module.data.aws_db_parameter_group.this`, then reboot it once, `aws rds reboot-db-instance --db-instance-identifier idp-<env> --force-failover`, since `rds.logical_replication` is static. The other settings of the instance then arrive by steps 2 to 8, with `db_engine_version` at the version it runs.
+2. Take a snapshot. The apply deletes the old instance with its automated backups, and point-in-time recovery of the new one starts with the green instance:
+   ```bash
+   aws rds create-db-snapshot --db-instance-identifier idp-<env> --db-snapshot-identifier idp-<env>-before-<version>
+   aws rds wait db-snapshot-available --db-snapshot-identifier idp-<env>-before-<version>
+   ```
+3. Turn off the management of the master password by RDS, which Blue/Green does not support. RDS deletes its secret. The random password is stored nowhere, and nothing needs it:
+   ```bash
+   aws rds modify-db-instance --db-instance-identifier idp-<env> --no-manage-master-user-password \
+     --master-user-password "$(openssl rand -hex 32)" --apply-immediately
+   aws rds describe-db-instances --db-instance-identifier idp-<env> \
+     --query 'DBInstances[0].[DBInstanceStatus,MasterUserSecret]'
+   ```
+   Go on once the status is `available` and the secret `null`.
+
+The upgrade:
+
+4. Raise `db_engine_version` in `terraform.tfvars` and apply the instance alone. A full apply fails while there is no secret:
+   ```bash
+   terraform -chdir=environments/<env> apply -target=module.data.aws_db_instance.this
+   ```
+   The plan changes `engine_version` of the instance and replaces nothing. Terraform creates the deployment, switches over, deletes the old instance, whose deletion protection it turns off first, and then the deployment.
+
+After it:
+
+5. Turn the management back on, which creates a new secret, and wait until the instance is `available`:
+   ```bash
+   aws rds modify-db-instance --db-instance-identifier idp-<env> --manage-master-user-password --apply-immediately
+   ```
+6. `terraform -chdir=environments/<env> apply`, which hands the new secret to the database bootstrap. Releases and approvals may go on.
+7. Check the version with `describe-db-instances` and sign in to a tenant. PgBouncer keeps an address for 15 s, longer than the 5 s AWS asks for, so it may connect to the old instance, which refuses writes, until that is deleted. If writes still fail as read-only, redeploy PgBouncer.
+8. Delete the snapshot of step 2 within 30 days, `aws rds delete-db-snapshot`: the erasure journal outlives a backup by days, not for good, see `docs/security/restore-runbook.md`.
+
+If the apply fails before the switchover, the old instance keeps serving. Look for a deployment and a green instance left behind, delete them, and do steps 5 and 6. If it fails after the switchover, the new instance serves: delete the deployment and, its deletion protection turned off first, `idp-<env>-old1` by hand, then do steps 5 and 6.
+
+**Other changes of the instance:** with `blue_green_update` every change of the instance but `deletion_protection` and tags, such as its class, a window or its CA, is a Blue/Green deployment too and takes steps 2 to 8. A change of the parameters alone is none.
+
+**End of standard support:** RDS upgrades an instance whose minor version reached it, in place and in the maintenance window, whatever the settings say. If that happened, set `db_engine_version` to the version the instance runs before the next apply, which would otherwise try to downgrade, and RDS refuses that.
+
+**Major versions** are not covered, and `allow_major_version_upgrade` is off. Their Blue/Green deployment replicates logically: it needs `rds.logical_replication`, a primary key on every table (`PrimaryKeysTest`), no schema or role change from the creation of the green instance to the switchover, and a new parameter group. Plan one as a change of its own with the [limitations of RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/blue-green-deployments-considerations.html).
+
+None of this has run against AWS: the settings are tested against a mocked provider, and the steps follow the documentation of RDS and the source of the provider. Run a first upgrade on staging before production needs one.
+
 ## Credentials
 
 Terraform generates every credential of the services into Secrets Manager, and nothing of `dev-tools` reaches an environment. The prod profile of `app` refuses Valkey without TLS or a password and an HMAC key shorter than 32 characters, so the local values cannot start it.
