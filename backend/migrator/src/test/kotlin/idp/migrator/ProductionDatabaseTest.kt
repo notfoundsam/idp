@@ -4,6 +4,7 @@ import idp.sharedkernel.testing.TestCa
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -231,6 +232,24 @@ class ProductionDatabaseTest :
                     "SELECT current_user || ' ' || ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()",
                 ) shouldBe "$role true"
             }
+        }
+
+        "PgBouncer gives up on a database that does not answer and on a peer that is gone" {
+            val config =
+                pooler
+                    .execInContainer("cat", "/run/idp/pgbouncer.ini")
+                    .stdout
+                    .lines()
+
+            config shouldContainAll
+                listOf(
+                    "query_wait_timeout = 10",
+                    "server_connect_timeout = 5",
+                    "tcp_keepalive = 1",
+                    "tcp_keepidle = 30",
+                    "tcp_keepintvl = 10",
+                    "tcp_keepcnt = 3",
+                )
         }
 
         "the health check of the ECS task finds PgBouncer ready" {

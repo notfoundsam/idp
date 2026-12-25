@@ -35,7 +35,7 @@ output "direct_jdbc_url" {
 
 output "provisioner_jdbc_url" {
   description = "PROVISIONER_DB_URL of worker: RDS as idp_owner with verify-full against the certificate in PROVISIONER_DB_TLS_CA."
-  value       = "jdbc:postgresql://${aws_db_instance.this.endpoint}/${aws_db_instance.this.db_name}?options=-c%20role%3Didp_owner&${local.tls_factory}&sslfactoryarg=env:PROVISIONER_DB_TLS_CA"
+  value       = "jdbc:postgresql://${aws_db_instance.this.endpoint}/${aws_db_instance.this.db_name}?options=-c%20role%3Didp_owner&${local.tls_factory}&sslfactoryarg=env:PROVISIONER_DB_TLS_CA&connectTimeout=5&socketTimeout=300"
 }
 
 output "direct_tls_ca_pem" {

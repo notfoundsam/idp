@@ -107,6 +107,11 @@ run "postgres_takes_tls_and_scram_alone" {
     ])
     error_message = "A client connects without checking the certificate and the name of the server."
   }
+
+  assert {
+    condition     = endswith(output.provisioner_jdbc_url, "&connectTimeout=5&socketTimeout=300")
+    error_message = "The provisioner, which has no pool, waits for a dead connection until TCP gives up."
+  }
 }
 
 run "the_database_and_its_backups_stay_encrypted_private_and_protected" {

@@ -13,6 +13,15 @@ BEGIN
 END
 $$;
 
+-- On the roles, since a session setting of a client would not survive the transaction pooling of PgBouncer. `idp_owner` and
+-- `provisioner` stay unlimited for migrations and the DDL of provisioning.
+ALTER ROLE app_runtime SET statement_timeout = '5s';
+ALTER ROLE app_runtime SET idle_in_transaction_session_timeout = '10s';
+ALTER ROLE ops_runtime SET statement_timeout = '10s';
+ALTER ROLE ops_runtime SET idle_in_transaction_session_timeout = '30s';
+ALTER ROLE worker_runtime SET statement_timeout = '60s';
+ALTER ROLE worker_runtime SET idle_in_transaction_session_timeout = '60s';
+
 GRANT USAGE ON SCHEMA platform TO app_runtime, worker_runtime, ops_runtime;
 
 -- A KEK replaced by a move still opens the backups taken before it, so `worker` destroys it only after they expire.

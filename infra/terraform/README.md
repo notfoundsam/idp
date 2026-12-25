@@ -221,6 +221,30 @@ The JDBC URLs in the output `database` read the certificate from a variable: `DB
 
 The internal CA is a key in the Terraform state, which its own KMS key encrypts and only the `terraform` role reads. An apply in the last 60 days of a server certificate issues a new one, and the CA itself lives ten years.
 
+## Timeouts to the database
+
+A lost availability zone or a dead PgBouncer leaves connections that answer nothing, which TCP notices only after up to about 15 minutes. Every hop gives up sooner, so a query fails within seconds and the next one works once the database is back:
+
+| Where | Setting | `app` | `ops` | `worker` |
+|---|---|---|---|---|
+| Role in Postgres (`V1__platform.sql`) | `statement_timeout` | 5 s | 10 s | 60 s |
+| Role in Postgres | `idle_in_transaction_session_timeout` | 10 s | 30 s | 60 s |
+| JDBC (`application.yml`) | `connectTimeout` | 5 s | 5 s | 5 s |
+| JDBC | `socketTimeout`, above the statement timeout | 10 s | 15 s | 90 s |
+| Hikari (`application.yml`) | `connection-timeout`, `keepalive-time` | 5 s, 60 s | 5 s, 60 s | 5 s, 60 s |
+
+PgBouncer, shared by all three (`infra/pgbouncer`, and `dev-tools/pgbouncer` locally):
+
+| Setting | Value | Effect |
+|---|---|---|
+| `query_wait_timeout` | 10 s | A query waits this long for a server connection, so a short failover or switchover shows as latency rather than as an error |
+| `server_connect_timeout` | 5 s | A login to Postgres that hangs is dropped |
+| `tcp_keepalive`, `tcp_keepidle`, `tcp_keepintvl`, `tcp_keepcnt` | 1, 30 s, 10 s, 3 | A peer that is gone is noticed about a minute later |
+
+Long work, such as an import, runs in `worker` in short transactions, and the API only registers the job. A request never gets a longer timeout for it.
+
+`idp_owner` and `provisioner` have no timeout in Postgres, for migrations and the DDL of provisioning. The provisioner in `worker` has no pool, and its URL carries `connectTimeout=5&socketTimeout=300`, which covers the DDL of a new tenant and the wait for the schema lock during a release. `migrator` and the bootstrap tasks have no socket timeout.
+
 ## TLS to the services and the collector
 
 `app` and `ops` serve both ports over TLS 1.2 or 1.3 with a certificate of the internal CA, `SERVER_TLS_CERT` with its key from the secret in `SERVER_TLS_KEY`, and the target groups and health checks of the ALBs speak HTTPS. The ALB checks the certificate of no target, which AWS does not offer, so the security groups keep everybody else off the ports. `prod` and `staging` refuse `SERVER_TLS_ENABLED=false`, which only the local environment and tests set.

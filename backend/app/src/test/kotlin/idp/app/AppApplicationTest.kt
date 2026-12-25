@@ -1,5 +1,6 @@
 package idp.app
 
+import com.zaxxer.hikari.HikariDataSource
 import idp.audit.application.AuditService
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.bus.CommandBus
@@ -146,6 +147,19 @@ class AppApplicationTest :
                 health.body() shouldContain "\"status\":\"UP\""
 
                 get(main, "/actuator/health").statusCode() shouldBe 404
+            }
+        }
+
+        "a database that answers nothing fails a query instead of holding its thread" {
+            runApplication<AppApplication>(*arguments).use { context ->
+                val pool = context.getBean(HikariDataSource::class.java)
+
+                pool.connectionTimeout shouldBe 5_000
+                pool.keepaliveTime shouldBe 60_000
+                pool.dataSourceProperties["connectTimeout"].toString() shouldBe "5"
+                pool.dataSourceProperties["socketTimeout"].toString() shouldBe "10"
+                // What the driver made of it, in milliseconds.
+                pool.connection.use { it.networkTimeout shouldBe 10_000 }
             }
         }
 

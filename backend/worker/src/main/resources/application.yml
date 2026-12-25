@@ -8,6 +8,13 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+    # A query on a dead connection fails instead of waiting for TCP, see "Timeouts to the database" in infra/terraform/README.md.
+    hikari:
+      connection-timeout: 5000
+      keepalive-time: 60000
+      data-source-properties:
+        connectTimeout: 5
+        socketTimeout: 90
   task:
     scheduling:
       # The outbox and the jobs have a thread each, so a long provisioning does not hold back the cleanup.
