@@ -23,6 +23,7 @@ export function parseConfig(body) {
     ...TASKS.filter((name) => !text(config?.tasks?.[name]?.family) || !Array.isArray(config.tasks[name].network?.subnets)).map(
       (name) => `tasks.${name}`,
     ),
+    ...(text(config?.canary?.function) ? [] : ['canary.function']),
   ]
   if (missing.length > 0) throw new Error(`The settings of the release miss ${missing.join(', ')}`)
   return config

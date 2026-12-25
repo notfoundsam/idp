@@ -36,6 +36,7 @@ locals {
     )
     smoke  = { host = var.smoke_host, secret = aws_secretsmanager_secret.smoke_login.arn }
     alarms = { names = var.watched_alarms }
+    canary = { function = var.canary_function.name }
   }
 }
 
@@ -141,6 +142,13 @@ data "aws_iam_policy_document" "deploy" {
     sid       = "ReadSmokeLogin"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.smoke_login.arn]
+  }
+
+  # The code of the canary and the wait for it, which reads the function.
+  statement {
+    sid       = "ShipCanary"
+    actions   = ["lambda:GetFunction", "lambda:UpdateFunctionCode"]
+    resources = [var.canary_function.arn]
   }
 
   statement {

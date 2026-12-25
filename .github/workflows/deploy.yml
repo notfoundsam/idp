@@ -1,7 +1,7 @@
 name: Deploy
 
 # The order of technical-details is the order of the steps: migrator, the new files, the services, migrator again, the pages,
-# the smoke test, then the cleanup. The logic lives in infra/deploy, see docs/testing.md.
+# the smoke test, the cleanup, then the code of the canary. The logic lives in infra/deploy, see docs/testing.md.
 on:
   workflow_dispatch:
     inputs:
@@ -268,6 +268,11 @@ jobs:
       - name: Prune the frontend
         if: steps.plan.outputs.frontend == 'true'
         run: node infra/deploy/prune-assets.mjs --bucket "$(jq -r .bucket "$RUNNER_TEMP/release-config.json")"
+      # The code of the canary of modules/canary, which signs in as the smoke test that just passed does. It comes last, so a failed
+      # update fails the run but rolls nothing back and skips neither the tag nor the pruning. A rollback leaves the canary alone.
+      - name: Canary
+        if: steps.smoke.outcome == 'success'
+        run: node infra/deploy/release-canary.mjs --config "$RUNNER_TEMP/release-config.json"
       - name: Nothing to release
         if: steps.plan.outputs.rollout != 'true'
         run: echo "::notice title=Release::Nothing changed that ${ENVIRONMENT} runs, so nothing was released"

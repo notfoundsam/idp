@@ -89,6 +89,7 @@ variables {
 
   bootstrap_execution_role_arn = "arn:aws:iam::111111111111:role/idp-test-db-bootstrap-execution"
   watched_alarms               = ["idp-test-backend-tls-failures", "idp-test-outbox-lag"]
+  canary_function              = { name = "idp-test-canary", arn = "arn:aws:lambda:eu-central-1:111111111111:function:idp-test-canary" }
 }
 
 # Statements are compared as "effect actions -> resources", with actions and resources sorted.
@@ -119,6 +120,7 @@ run "the_release_reads_its_settings_from_one_parameter" {
         secret = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/release/smoke-login-AbCdEf"
       }
       alarms = { names = ["idp-test-backend-tls-failures", "idp-test-outbox-lag"] }
+      canary = { function = "idp-test-canary" }
     }))
     error_message = "The settings miss what infra/deploy reads, or name the recovery run."
   }
@@ -216,10 +218,33 @@ run "the_release_pushes_images_writes_the_static_files_and_reads_its_settings" {
       "s3:ListBucket -> arn:aws:s3:::idp-test-static-111111111111",
       "s3:DeleteObject,s3:GetObject,s3:PutObject -> arn:aws:s3:::idp-test-static-111111111111/*",
       "secretsmanager:GetSecretValue -> arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/release/smoke-login-AbCdEf",
+      "lambda:GetFunction,lambda:UpdateFunctionCode -> arn:aws:lambda:eu-central-1:111111111111:function:idp-test-canary",
       "cloudwatch:DescribeAlarms -> arn:aws:cloudwatch:eu-central-1:111111111111:alarm:idp-test-backend-tls-failures,arn:aws:cloudwatch:eu-central-1:111111111111:alarm:idp-test-outbox-lag",
     ])
     error_message = "A release reaches another parameter, repository, bucket, secret or alarm, or may change more than the files of the frontend."
   }
+}
+
+run "the_release_ships_the_code_of_the_canary_and_touches_no_other_function" {
+  command = plan
+
+  assert {
+    condition = [
+      for statement in data.aws_iam_policy_document.deploy.statement : "${join(",", sort(statement.actions))} -> ${join(",", sort(statement.resources))}"
+      if anytrue([for action in statement.actions : startswith(action, "lambda:") || action == "*"])
+    ] == ["lambda:GetFunction,lambda:UpdateFunctionCode -> arn:aws:lambda:eu-central-1:111111111111:function:idp-test-canary"]
+    error_message = "A release may change another function, or more of the canary than its code, such as its role or environment."
+  }
+}
+
+run "a_canary_arn_with_a_wildcard_refused" {
+  command = plan
+
+  variables {
+    canary_function = { name = "idp-test-canary", arn = "arn:aws:lambda:eu-central-1:111111111111:function:*" }
+  }
+
+  expect_failures = [var.canary_function]
 }
 
 run "the_smoke_test_reads_one_secret_that_a_person_writes" {

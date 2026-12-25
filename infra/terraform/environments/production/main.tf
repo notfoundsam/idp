@@ -300,6 +300,7 @@ module "release" {
   bootstrap_execution_role_arn = module.data.bootstrap_execution_role_arn
   smoke_host                   = "release-smoke.${var.domain}"
   watched_alarms               = module.alarms.release_alarms
+  canary_function              = { name = module.canary.function_name, arn = module.canary.function_arn }
   role_passwords_task = {
     task_definition = module.data.bootstrap_task_definitions["role-passwords"]
     network = {

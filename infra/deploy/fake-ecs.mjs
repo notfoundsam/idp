@@ -17,6 +17,7 @@ export const config = {
       { family: `idp-test-${name}`, network: { subnets: ['subnet-1'], securityGroups: [`sg-${name}`], assignPublicIp: 'DISABLED' } },
     ]),
   ),
+  canary: { function: 'idp-test-canary' },
 }
 
 const IMAGES = { app: 'app', worker: 'worker', ops: 'ops', migrator: 'migrator', cli: 'ops', 'role-passwords': 'db-bootstrap' }
