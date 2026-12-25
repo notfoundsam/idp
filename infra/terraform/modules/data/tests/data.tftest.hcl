@@ -303,3 +303,16 @@ run "another_rds_ca_than_the_known_ones_refused" {
 
   expect_failures = [var.ca_cert_identifier]
 }
+
+run "the_alarms_get_the_service_of_pgbouncer_and_its_size" {
+  command = plan
+
+  variables {
+    pgbouncer_count = 3
+  }
+
+  assert {
+    condition     = output.pgbouncer_service.name == "pgbouncer" && output.pgbouncer_service.desired_count == 3
+    error_message = "The alarms on the tasks of PgBouncer would watch another service, or expect another count."
+  }
+}

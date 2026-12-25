@@ -682,6 +682,9 @@ class FlowApiTest :
                 val browser = browser(GLOBEX)
                 val flow = browser.identified(login)
                 browser.password(flow)
+
+                fun refusals() = audit(environment.globex).count { it.action == "login.failed" }
+                val refused = refusals()
                 val pool = Executors.newSingleThreadExecutor()
 
                 try {
@@ -710,6 +713,7 @@ class FlowApiTest :
                         other.commit()
 
                         late.get(WAIT_SECONDS, TimeUnit.SECONDS) shouldBe 409
+                        refusals() shouldBe refused
                     }
                 } finally {
                     pool.shutdownNow()

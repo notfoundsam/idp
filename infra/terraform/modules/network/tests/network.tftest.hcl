@@ -56,6 +56,22 @@ override_resource {
   }
 }
 
+override_resource {
+  target          = aws_lb.public
+  override_during = plan
+  values = {
+    arn_suffix = "app/idp-test/50dc6c495c0c9188"
+  }
+}
+
+override_resource {
+  target          = aws_lb.ops
+  override_during = plan
+  values = {
+    arn_suffix = "app/idp-test-ops/60dc6c495c0c9188"
+  }
+}
+
 variables {
   name       = "idp-test"
   cidr_block = "10.20.0.0/16"
@@ -133,5 +149,14 @@ run "services_reach_aws_through_the_endpoints_alone" {
   assert {
     condition     = contains(var.interface_endpoints, "logs") && contains(var.interface_endpoints, "xray") && contains(keys(aws_vpc_security_group_egress_rule.endpoints), "otel-collector")
     error_message = "The collector cannot reach CloudWatch Logs and X-Ray without a route to the internet."
+  }
+}
+
+run "the_alarms_get_the_dimension_of_each_alb" {
+  command = plan
+
+  assert {
+    condition     = output.alb_arn_suffix == "app/idp-test/50dc6c495c0c9188" && output.ops_alb_arn_suffix == "app/idp-test-ops/60dc6c495c0c9188"
+    error_message = "An output names the other ALB, so the alarms on 5xx watch the wrong one and never fire."
   }
 }

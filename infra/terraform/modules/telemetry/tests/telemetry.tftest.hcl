@@ -270,3 +270,16 @@ run "a_tls_key_by_name_refused" {
 
   expect_failures = [var.collector_tls]
 }
+
+run "the_alarms_get_the_service_of_the_collector_and_its_size" {
+  command = plan
+
+  variables {
+    collector_count = 3
+  }
+
+  assert {
+    condition     = output.collector_service.name == "otel-collector" && output.collector_service.desired_count == 3
+    error_message = "The alarms on the tasks of the collector would watch another service, or expect another count."
+  }
+}

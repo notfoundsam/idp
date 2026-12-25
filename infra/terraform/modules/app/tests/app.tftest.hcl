@@ -26,7 +26,8 @@ override_resource {
   target          = aws_lb_target_group.this["app"]
   override_during = plan
   values = {
-    arn = "arn:aws:elasticloadbalancing:eu-central-1:111111111111:targetgroup/idp-test-app/73e2d6bc24d8a067"
+    arn        = "arn:aws:elasticloadbalancing:eu-central-1:111111111111:targetgroup/idp-test-app/73e2d6bc24d8a067"
+    arn_suffix = "targetgroup/idp-test-app/73e2d6bc24d8a067"
   }
 }
 
@@ -34,7 +35,8 @@ override_resource {
   target          = aws_lb_target_group.this["ops"]
   override_during = plan
   values = {
-    arn = "arn:aws:elasticloadbalancing:eu-central-1:111111111111:targetgroup/idp-test-ops/83e2d6bc24d8a067"
+    arn        = "arn:aws:elasticloadbalancing:eu-central-1:111111111111:targetgroup/idp-test-ops/83e2d6bc24d8a067"
+    arn_suffix = "targetgroup/idp-test-ops/83e2d6bc24d8a067"
   }
 }
 
@@ -1470,4 +1472,29 @@ run "a_change_delay_that_is_no_duration_refused" {
   }
 
   expect_failures = [var.ops_change_delay]
+}
+
+run "the_alarms_get_each_target_group_and_the_size_of_each_service" {
+  command = plan
+
+  variables {
+    desired_counts = { app = 4, worker = 3, ops = 1 }
+  }
+
+  assert {
+    condition = { for name, suffix in output.target_group_arn_suffixes : name => suffix } == {
+      app = "targetgroup/idp-test-app/73e2d6bc24d8a067"
+      ops = "targetgroup/idp-test-ops/83e2d6bc24d8a067"
+    }
+    error_message = "An output names another target group, so the alarms on healthy targets watch the wrong one."
+  }
+
+  assert {
+    condition = { for key, service in output.scaled_services : key => "${service.name} ${service.desired_count}" } == {
+      app    = "app 4"
+      worker = "worker 3"
+      ops    = "ops 1"
+    }
+    error_message = "An alarm on the tasks of a service would watch another one, or expect another count."
+  }
 }

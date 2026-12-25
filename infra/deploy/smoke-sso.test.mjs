@@ -40,6 +40,7 @@ test('the synthetic user signs in to the test SP and the IdP hands back a Respon
   assert.equal(verified.nameId, 'name-id-of-the-user')
   assert.equal(idp.state.requests[0].issuer, SP.entityId)
   assert.deepEqual(idp.state.calls.slice(0, 2), ['GET /saml/metadata', 'GET /saml/sso'])
+  assert.ok(idp.state.calls.includes('GET /login/'))
   assert.match(idp.state.calls.at(-1), /^GET \/saml\/resume\//)
   assert.match(lines.at(-1), /the synthetic user reached https:\/\/release-smoke.invalid\/saml\/metadata/)
   assert.ok(lines.every((it) => !it.includes(USER.login)))
@@ -72,6 +73,17 @@ test('a wrong TOTP secret fails after the code of the next window, a wrong passw
   assert.equal(wrongSecret.idp.state.totps.length, 2)
   await assert.rejects(run({}, { login: { ...USER, password: 'wrong' } }).result, /refused the password/)
   await assert.rejects(run({ locked: true }).result, /answer 410 \(the flow expired, or the synthetic user may not log in now/)
+})
+
+test('a login page that is missing or is not the app fails before anything is typed', async () => {
+  for (const [page, why] of [
+    [{ status: 403, body: '<Error><Code>AccessDenied</Code></Error>' }, /The login page answered 403 without the login app/],
+    [{ body: '<!doctype html><p>Under maintenance</p>' }, /The login page answered 200 without the login app/],
+  ]) {
+    const { result, idp } = run({ page })
+    await assert.rejects(result, why)
+    assert.equal(idp.state.calls.at(-1), 'GET /login/')
+  }
 })
 
 test('a Response for another audience fails, though the IdP signed it', async () => {

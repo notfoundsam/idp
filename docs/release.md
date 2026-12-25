@@ -21,7 +21,7 @@ The release stops before anything moves when a dependency comes from another reg
 | Updates | Merge the Renovate pull request, or close it with the reason in a comment |
 | KMS check | KMS refuses the platform KEK to the CLI: fix the key policy or the network before releasing again |
 | Smoke SSO | The run names the check that failed. A `410` after the password or the code can be the delay of the synthetic user after failed attempts, which ends within 15 minutes |
-| Alarms | Look at the alarm in CloudWatch: the release is rolled back, and so is what made it fire unless the cause lies elsewhere. A watched alarm that already fired before the rollout is named as a warning and does not stop the release, nor do warnings, the audit alarms and those of the WAF, which notify the on-call engineers |
+| Alarms | Look at the alarm in CloudWatch: the release is rolled back, and so is what made it fire unless the cause lies elsewhere. A watched alarm that already fired before the rollout is named as a warning and does not stop the release, nor does any alarm outside `release_alarms`, critical ones such as the canary and the no-task alarms included. Those notify the on-call engineers |
 | Canary | The release is live and stays. The function may run the code of an earlier release, or only throws if none shipped it: fix what the step names and run `Deploy` with `full` |
 
 ## Rollback
@@ -30,7 +30,7 @@ A failed release rolls back by itself. To leave a release that went out, run the
 
 ## The synthetic tenant
 
-The smoke test signs in as a user of the tenant `release-smoke` through the test SP of `infra/deploy/smoke-sp-metadata.xml`. That SP holds no key: the script sends its AuthnRequest unsigned by HTTP-Redirect, walks the flow API as the login page does with the password and a TOTP code, and checks the form the IdP hands back as an SP would: the signature with a certificate of the published metadata, the Audience, Destination, Recipient, InResponseTo, the times and the MFA context. Its ACS lies under `.invalid`, so the assertion never leaves the runner. It also checks that the API answers with `X-App-Version` of the release.
+The smoke test signs in as a user of the tenant `release-smoke` through the test SP of `infra/deploy/smoke-sp-metadata.xml`. That SP holds no key: the script sends its AuthnRequest unsigned by HTTP-Redirect, fetches the login page, walks the flow API as that page does with the password and a TOTP code, and checks the form the IdP hands back as an SP would: the signature with a certificate of the published metadata, the Audience, Destination, Recipient, InResponseTo, the times and the MFA context. Its ACS lies under `.invalid`, so the assertion never leaves the runner. It also checks that the API answers with `X-App-Version` of the release.
 
 Set the tenant up once per environment, after the first release with `skip-smoke`:
 

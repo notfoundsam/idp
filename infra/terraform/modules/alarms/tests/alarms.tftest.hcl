@@ -449,6 +449,19 @@ run "elasticache_publishes_to_a_topic_of_its_own" {
     }
     error_message = "Another principal than the account and ElastiCache publishes to the unencrypted topic."
   }
+
+  assert {
+    condition = {
+      for statement in data.aws_iam_policy_document.valkey_events.statement : statement.sid => "${statement.effect} ${join(",", sort(statement.actions))} ${join(",", statement.resources)}"
+      } == {
+      "Account" = "Allow ${join(",", [
+        "sns:AddPermission", "sns:DeleteTopic", "sns:GetTopicAttributes", "sns:ListSubscriptionsByTopic", "sns:Publish",
+        "sns:RemovePermission", "sns:SetTopicAttributes", "sns:Subscribe",
+      ])} ${aws_sns_topic.valkey_events.arn}"
+      "CacheEventsPublish" = "Allow sns:Publish ${aws_sns_topic.valkey_events.arn}"
+    }
+    error_message = "ElastiCache may not publish, or may do more than publish, or the account lost a right on the topic."
+  }
 }
 
 run "the_alarms_of_the_waf_live_in_us_east_1" {

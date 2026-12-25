@@ -8,11 +8,11 @@ The scope is `app`, `worker`, `ops`, `migrator`, the frontend and the production
 
 | Status | Meaning | Count |
 |---|---|---|
-| Done | In merged code, proven by the named test, or by inspection where there is no behaviour to test | 173 |
+| Done | In merged code, proven by the named test, or by inspection where there is no behaviour to test | 172 |
 | Staging | In merged code, with a part that rests on AWS Emulator or a mocked AWS provider alone, which cannot show how AWS itself behaves, such as how CloudWatch matches a pattern or whether an ALB reaches a target. The row names the check that remains on a staging environment | 8 |
 | Partial | Part of the control is merged, the listed tasks finish it | 0 |
 | Planned | The listed tasks build the control | 0 |
-| N/A | The feature does not exist, the note says why | 67 |
+| N/A | The feature does not exist, the note says why | 68 |
 | Exception | Deliberate deviation, see [Exceptions](#exceptions) | 5 |
 
 `T17` is the issue titled `Task 17: ...`. The code reaches Level 2 when no row is Partial or Planned. A production environment reaches it once the checks of every Staging row have passed there, and each such row then turns Done. A row never turns Done on a check that has not run.

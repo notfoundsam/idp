@@ -22,9 +22,9 @@ output "services" {
   value       = { for name, service in aws_ecs_service.this : name => service.name }
 }
 
-output "desired_counts" {
-  description = "Tasks that each ECS service should run."
-  value       = { for name, service in aws_ecs_service.this : name => service.desired_count }
+output "scaled_services" {
+  description = "Name and desired count of each ECS service, which the alarms on its tasks take."
+  value       = { for name, service in aws_ecs_service.this : name => { name = service.name, desired_count = service.desired_count } }
 }
 
 output "target_group_arn_suffixes" {

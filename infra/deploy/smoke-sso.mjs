@@ -107,8 +107,8 @@ async function step(request, flow, name, body, what) {
   return { status: 200, ...json(reply, what) }
 }
 
-// A login of the synthetic user through the test SP, as a browser makes it: the AuthnRequest by HTTP-Redirect, the flow API of the
-// login page with the password and a TOTP code, and the form the IdP hands back for the ACS, checked as the SP would check it.
+// A login of the synthetic user through the test SP, as a browser makes it: the AuthnRequest by HTTP-Redirect, the login page, its
+// flow API with the password and a TOTP code, and the form the IdP hands back for the ACS, checked as the SP would check it.
 export async function smoke({ host, login, spMetadata, fetch = globalThis.fetch, now = Date.now, wait = sleep, appVersion, userAgent = 'idp-release-smoke', log = console.log }) {
   const origin = `https://${host}`
   const request = browser(origin, fetch, appVersion, userAgent)
@@ -128,6 +128,9 @@ export async function smoke({ host, login, spMetadata, fetch = globalThis.fetch,
   const proceeded = await request('GET', bounce[1])
   const flow = new RegExp(`^/login/\\?flow=(${UUID})$`).exec(proceeded.location ?? '')?.[1]
   if (proceeded.status !== 303 || flow === undefined) refuse(`The IdP started no login for the request, it answered ${proceeded.status}`)
+  // The pages come from another tier than the API, and without this one nobody signs in.
+  const page = await request('GET', proceeded.location)
+  if (page.status !== 200 || !page.text.includes('<div id="app"></div>')) refuse(`The login page answered ${page.status} without the login app`)
 
   const identified = await step(request, flow, 'login', { login: login.login }, 'The login')
   if (identified.step !== 'PASSWORD') refuse(`After the login the IdP gave ${identified.step}, not the password step`)

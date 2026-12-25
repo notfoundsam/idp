@@ -46,6 +46,12 @@ variable "db_instance_class" {
   default     = "db.m7g.large"
 }
 
+variable "db_connections_threshold" {
+  description = "Connections of RDS above which the alarm database-connections warns, 80% of max_connections of db_instance_class. Change both together."
+  type        = number
+  default     = 720
+}
+
 variable "db_engine_version" {
   description = "Postgres of RDS as major.minor, such as 18.7. Raising it upgrades the instance, see \"Upgrading Postgres\" in infra/terraform/README.md."
   type        = string

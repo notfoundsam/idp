@@ -36,6 +36,7 @@ private fun ecKeys(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initi
 /** A CA of a test, valid for a day, that issues server certificates the way the internal CA and the AWS ones do. */
 class TestCa(
     name: String,
+    lifetime: Duration = Duration.ofDays(1),
 ) {
     private val keys = ecKeys()
     private val subject = X500Name("CN=$name")
@@ -43,7 +44,7 @@ class TestCa(
     val pem: String =
         pem(
             "CERTIFICATE",
-            sign(subject, keys, BasicConstraints(true)) {
+            sign(subject, keys, BasicConstraints(true), lifetime) {
                 it.addExtension(Extension.keyUsage, true, KeyUsage(KeyUsage.keyCertSign or KeyUsage.cRLSign))
             },
         )
@@ -78,6 +79,7 @@ class TestCa(
         name: X500Name,
         owner: KeyPair,
         constraints: BasicConstraints,
+        lifetime: Duration = Duration.ofDays(1),
         extend: (X509v3CertificateBuilder) -> Unit,
     ): ByteArray {
         val now = Instant.now()
@@ -86,7 +88,7 @@ class TestCa(
                 subject,
                 BigInteger.valueOf(serials.incrementAndGet()),
                 Date.from(now - Duration.ofHours(1)),
-                Date.from(now + Duration.ofDays(1)),
+                Date.from(now + lifetime),
                 name,
                 owner.public,
             ).addExtension(Extension.basicConstraints, true, constraints)

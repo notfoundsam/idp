@@ -94,7 +94,7 @@ module "alarms" {
   waf                   = module.edge.waf_metrics
   cluster_name          = module.cluster.cluster_name
   services = merge(
-    { for key, name in module.app.services : key => { name = name, desired_count = module.app.desired_counts[key] } },
+    module.app.scaled_services,
     { pgbouncer = module.data.pgbouncer_service, "otel-collector" = module.telemetry.collector_service },
   )
   alb_arn_suffixes          = { public = module.network.alb_arn_suffix, ops = module.network.ops_alb_arn_suffix }
@@ -102,6 +102,8 @@ module "alarms" {
   database_identifier       = module.data.database_identifier
   valkey_node_ids           = module.valkey.node_ids
   notification_endpoints    = var.alarm_endpoints
+
+  database_connections_threshold = var.db_connections_threshold
 }
 
 # Signs in to the synthetic tenant from outside every 5 minutes, see docs/release.md.

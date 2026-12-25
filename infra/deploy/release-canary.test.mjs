@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { chmod, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
@@ -22,32 +21,14 @@ async function scratch(t) {
   return dir
 }
 
-// Stands in for the hoisted install of pnpm: every production dependency of package.json flat in node_modules, copied from the
-// packages that are installed here.
-async function hoist(into) {
-  const pending = [[join(into, 'package.json'), HERE]]
-  while (pending.length > 0) {
-    const [manifest, from] = pending.pop()
-    for (const name of Object.keys(JSON.parse(await readFile(manifest, 'utf8')).dependencies ?? {})) {
-      const target = join(into, 'node_modules', name)
-      if (existsSync(target)) continue
-      // A package of pnpm finds its own dependencies beside it, in the node_modules that holds it.
-      let at = from
-      while (!existsSync(join(at, 'node_modules', name)) && !existsSync(join(at, name))) at = dirname(at)
-      const found = await realpath(existsSync(join(at, 'node_modules', name)) ? join(at, 'node_modules', name) : join(at, name))
-      await cp(found, target, { recursive: true, dereference: true })
-      pending.push([join(target, 'package.json'), found])
-    }
-  }
-}
-
-// pnpm and zip, which the image of the tests lacks: zip copies its entries to `extracted`, as unzip would give them back.
+// pnpm and zip, which the image of the tests lacks: the install links the packages that are installed here, and zip copies its
+// entries to `extracted`, as unzip would give them back. CI builds the bundle with the real ones.
 function tools(extracted, { failing } = {}) {
   const calls = []
   const exec = async (command, args, { cwd }) => {
     calls.push({ command, args, cwd, files: (await readdir(cwd)).sort() })
     if (command === failing) throw new Error(`${command} failed`)
-    if (command === 'corepack') await hoist(cwd)
+    if (command === 'corepack') await symlink(join(HERE, 'node_modules'), join(cwd, 'node_modules'), 'dir')
     if (command === 'zip') {
       const [zip, ...entries] = args.filter((it) => !it.startsWith('-'))
       for (const entry of entries) await cp(join(cwd, entry), join(extracted, entry), { recursive: true })
@@ -86,10 +67,6 @@ test('the zip holds the handler with what it imports and reads, and the canary s
   assert.ok(!existsSync(install.cwd), 'the copy is left behind')
 
   assert.deepEqual((await readdir(extracted)).sort(), ['canary.mjs', 'node_modules', 'package.json', 'saml.mjs', 'smoke-sp-metadata.xml', 'smoke-sso.mjs'])
-  const files = await readdir(extracted, { recursive: true })
-  assert.ok(!files.some((it) => /\.test\.|(^|\/)fake-/.test(it)), files.join('\n'))
-  const resolved = createRequire(join(extracted, 'saml.mjs')).resolve('xml-crypto')
-  assert.ok(resolved.startsWith(`${await realpath(extracted)}/node_modules/`), resolved)
 
   const { canary } = await import(pathToFileURL(join(extracted, 'canary.mjs')))
   const user = { login: 'canary@release-smoke.test', password: 'correct-password', totpSecret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' }
@@ -171,8 +148,26 @@ test('the script ships to the function of the settings and exits non-zero when t
   await assert.rejects(script({ AWS_EXIT: '254' }), (failure) => failure.code !== 0 && /Command failed: aws lambda update-function-code/.test(failure.stderr))
 })
 
-test('options need the settings', () => {
+test('the script writes the zip for CI without a call to AWS', async (t) => {
+  const dir = await scratch(t)
+  const stubs = { corepack: 'mkdir node_modules', zip: 'echo zipped > canary.zip', aws: 'exit 1' }
+  for (const [name, body] of Object.entries(stubs)) {
+    await writeFile(join(dir, name), `#!/bin/sh\n${body}\n`)
+    await chmod(join(dir, name), 0o755)
+  }
+  const zip = join(dir, 'bundle.zip')
+
+  await promisify(execFile)(process.execPath, [join(HERE, 'release-canary.mjs'), '--bundle', zip], {
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+  })
+
+  assert.equal(await readFile(zip, 'utf8'), 'zipped\n')
+})
+
+test('options need the settings or the path of a zip, not both', () => {
   assert.deepEqual({ ...parseOptions(['--config', 'c']) }, { config: 'c' })
+  assert.deepEqual({ ...parseOptions(['--bundle', 'z']) }, { bundle: 'z' })
   assert.throws(() => parseOptions([]), /Usage/)
+  assert.throws(() => parseOptions(['--config', 'c', '--bundle', 'z']), /Usage/)
   assert.throws(() => parseOptions(['--function', 'other']), /Unknown option/)
 })

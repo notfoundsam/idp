@@ -39,6 +39,7 @@ tcp_keepalive = 1
 tcp_keepidle = 30
 tcp_keepintvl = 10
 tcp_keepcnt = 3
+tcp_user_timeout = 60000
 ignore_startup_parameters = extra_float_digits
 client_tls_sslmode = require
 client_tls_cert_file = $dir/client.crt

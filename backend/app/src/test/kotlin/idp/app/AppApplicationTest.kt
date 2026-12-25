@@ -173,7 +173,7 @@ class AppApplicationTest :
             }
         }
 
-        "a database that answers nothing fails a query instead of holding its thread" {
+        "the pool and the driver bound the wait for a connection and for an answer of the database" {
             runApplication<AppApplication>(*arguments).use { context ->
                 val pool = context.getBean(HikariDataSource::class.java)
 

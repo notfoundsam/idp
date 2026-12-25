@@ -285,7 +285,7 @@ The internal CA is a key in the Terraform state, which its own KMS key encrypts 
 
 ## Timeouts to the database
 
-A lost availability zone or a dead PgBouncer leaves connections that answer nothing, which TCP notices only after up to about 15 minutes. Every hop gives up sooner, so a query fails within seconds and the next one works once the database is back:
+A lost availability zone or a dead PgBouncer leaves connections that answer nothing, which TCP notices only after up to about 15 minutes. Every hop gives up sooner, so a query fails within seconds in `app` and `ops`, within 90 s in `worker`, and the next one works once the database is back:
 
 | Where | Setting | `app` | `ops` | `worker` |
 |---|---|---|---|---|
@@ -301,7 +301,10 @@ PgBouncer, shared by all three (`infra/pgbouncer`, and `dev-tools/pgbouncer` loc
 |---|---|---|
 | `query_wait_timeout` | 10 s | A query waits this long for a server connection, so a short failover or switchover shows as latency rather than as an error |
 | `server_connect_timeout` | 5 s | A login to Postgres that hangs is dropped |
-| `tcp_keepalive`, `tcp_keepidle`, `tcp_keepintvl`, `tcp_keepcnt` | 1, 30 s, 10 s, 3 | A peer that is gone is noticed about a minute later |
+| `tcp_keepalive`, `tcp_keepidle`, `tcp_keepintvl`, `tcp_keepcnt` | 1, 30 s, 10 s, 3 | An idle connection to a peer that is gone is closed about a minute later |
+| `tcp_user_timeout` | 60 s | The same for a connection with a query or a check in flight, where no keepalive probe is sent and TCP would retransmit for about 15 minutes |
+
+The clock of `socketTimeout` runs from the moment a query is sent, so it covers the wait in PgBouncer too: a query that waited there for most of `query_wait_timeout` has less than its `statement_timeout` left before the driver gives up.
 
 Long work, such as an import, runs in `worker` in short transactions, and the API only registers the job. A request never gets a longer timeout for it.
 
@@ -361,7 +364,7 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 | `monitoring-changes` | The trail | A change of the trail, of a log group, its retention or deletion protection, or a deleted metric filter or alarm |
 | `<env>-requests-per-address-blocked`, `<env>-app-requests-per-address-blocked` | `BlockedRequests` of the WAF in `us-east-1` | More than 300 blocked requests of a rule in 5 minutes |
 
-The thresholds of the metrics are those of the local environment, and those of the ALB, ECS, RDS and ElastiCache are estimates, until a load test on staging measures normal traffic. The threshold of `database-connections` is the variable `database_connections_threshold` of `modules/alarms`: its default is 80% of `max_connections` of `db.m7g.large`, so the smaller class of staging refuses connections before the alarm fires. A release watches the output `release_alarms`: the critical alarms on the metrics `idp.*`, `elb-5xx`, `target-5xx` and `app-no-healthy-target`. The last fires from the first apply until `app` first runs, and the first release only names it, since it fired before the release started. A service scaled to zero fires its alarms on healthy targets or on missing tasks. CloudWatch keeps the metrics of a web ACL of CloudFront in `us-east-1` alone, so their alarms live there and notify a second topic of the same name in that region.
+The thresholds of the metrics are those of the local environment, and those of the ALB, ECS, RDS and ElastiCache are estimates, until a load test on staging measures normal traffic. The threshold of `database-connections` is the variable `db_connections_threshold` of each environment, 80% of `max_connections` of its instance class: 360 for the `db.t4g.medium` of staging, 720 for the `db.m7g.large` of production. A change of `db_instance_class` changes it too. A release watches the output `release_alarms`: the critical alarms on the metrics `idp.*`, `elb-5xx`, `target-5xx` and `app-no-healthy-target`. The last fires from the first apply until `app` first runs, and the first release only names it, since it fired before the release started. A service scaled to zero fires its alarms on healthy targets or on missing tasks. CloudWatch keeps the metrics of a web ACL of CloudFront in `us-east-1` alone, so their alarms live there and notify a second topic of the same name in that region.
 
 Events reach the same endpoints as the alarms, as the JSON or the message of the service that sent them:
 
@@ -371,7 +374,7 @@ Events reach the same endpoints as the alarms, as the JSON or the message of the
 | ElastiCache, `notification_topic_arn` | `<env>-valkey-events` | Every event of the replication group | A failover or a replaced node interrupts the throttle counters, and `valkey-failures` fires if calls fail. Scheduled node replacements and service updates are announced here |
 | Rules `<env>-health` and, in `us-east-1`, `<env>-health-global` of EventBridge | `<env>-alarms` of the region of the rule | Every event of AWS Health for the account, `source` `aws.health` | An issue, a scheduled change or a notice of AWS. The rule in `us-east-1` hears of global services, CloudFront and the WAF among them |
 
-No test against a mocked provider proves that an event arrives: a publisher that a policy refuses stays silent. After the first apply of staging, check each source. A reboot of RDS with failover sends an RDS event, and a test failover of ElastiCache an ElastiCache event. Nobody can send an event as `aws.health`, so for a moment change the pattern of each health rule to a source of your own, send one event with it, and apply again: the message arrives, and `FailedInvocations` of the rule stays empty. ElastiCache turns off a topic that it may not publish to, `describe-cache-clusters` shows the `TopicStatus`.
+No test against a mocked provider proves that an event arrives: a publisher that a policy refuses stays silent. After the first apply of staging, check each source. A reboot of RDS with failover sends an RDS event, and a test failover of ElastiCache an ElastiCache event. Nobody can send an event as `aws.health`, so for a moment change the pattern of each health rule to a source of your own, send one event with it, and apply again: the message arrives, and `FailedInvocations` of the rule stays empty. ElastiCache turns off a topic that it may not publish to, `describe-cache-clusters` shows the `TopicStatus`. The statement of `events.amazonaws.com` on the topics names the rule by `aws:SourceArn`. AWS has documented that a topic policy for EventBridge takes no `Condition`, so if the message of a rule does not arrive, remove that condition first. Until this check has passed, do not count on hearing of AWS Health.
 
 The trail `<env>-management` records the management events of every region, the global ones of IAM and the reads of KMS included, into the bucket `<env>-trail-<account>` and the log group `/<env>/cloudtrail`, both for a year. CloudTrail delivers the first copy of management events for free, and the log group costs the ingestion of every event, most of them `Decrypt` of `app`. A call that an AWS service makes for a principal, such as Secrets Manager or S3 decrypting with their keys, carries `invokedBy` and stays out of `kms-decrypt`. The group has deletion protection, the role of the trail only appends to it and denies the list of `log_tampering_actions`, and the bucket refuses deletes to everybody, so only the retention removes an event. The trail checks its files with digests, `aws cloudtrail validate-logs` proves that none changed.
 
@@ -379,7 +382,7 @@ CloudTrail names the role of a task as the issuer of its session, so the alarms 
 
 ## Canary
 
-A release proves a login only while it runs, and no metric shows a path that is broken between CloudFront and `app`. `modules/canary` runs the Lambda `<env>-canary` on `nodejs24.x`, outside the VPC, so it signs in as a browser does, through CloudFront, the WAF, the ALB and `app`. EventBridge Scheduler starts it every 5 minutes, and it signs in to the tenant of the release smoke test as a user of its own, with the User-Agent `idp-canary`, see [docs/release.md](../../docs/release.md#the-canary). A failed run throws and counts in `Errors`, and its log group `/<env>/canary` names the step that failed.
+A release proves a login only while it runs, and no metric shows a path that is broken between CloudFront and `app`. `modules/canary` runs the Lambda `<env>-canary` on `nodejs24.x`, outside the VPC, so it signs in as a browser does, through CloudFront, the WAF, the ALB and `app`, and it fetches the login page as the release smoke test does, so a missing page fails it too. EventBridge Scheduler starts it every 5 minutes, and it signs in to the tenant of the release smoke test as a user of its own, with the User-Agent `idp-canary`, see [docs/release.md](../../docs/release.md#the-canary). A failed run throws and counts in `Errors`, and its log group `/<env>/canary` names the step that failed.
 
 A run has 150 seconds, under the interval, and neither Lambda nor the Scheduler retries it or keeps its event longer than a minute, so runs do not overlap and a failure adds to the delay of the account once. No concurrency is reserved, which a new account cannot do. The role of the function reads `<env>/canary/login` and appends to its log group, and denies `log_tampering_actions`; the role of the schedule may only invoke the function.
 

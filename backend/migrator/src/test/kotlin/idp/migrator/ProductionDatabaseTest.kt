@@ -22,6 +22,7 @@ import java.sql.DriverManager
 import java.time.Duration
 import java.util.Properties
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.readLines
 
 private const val PORT = 5432
 private const val OWNER_PASSWORD = "owner-secret"
@@ -241,15 +242,19 @@ class ProductionDatabaseTest :
                     .stdout
                     .lines()
 
-            config shouldContainAll
-                listOf(
-                    "query_wait_timeout = 10",
-                    "server_connect_timeout = 5",
-                    "tcp_keepalive = 1",
-                    "tcp_keepidle = 30",
-                    "tcp_keepintvl = 10",
-                    "tcp_keepcnt = 3",
-                )
+            // The tests and the local environment run another image with a file of their own, which must not drift.
+            listOf(config, Path.of("../../dev-tools/pgbouncer/pgbouncer.ini").readLines()).forEach { lines ->
+                lines shouldContainAll
+                    listOf(
+                        "query_wait_timeout = 10",
+                        "server_connect_timeout = 5",
+                        "tcp_keepalive = 1",
+                        "tcp_keepidle = 30",
+                        "tcp_keepintvl = 10",
+                        "tcp_keepcnt = 3",
+                        "tcp_user_timeout = 60000",
+                    )
+            }
         }
 
         "the health check of the ECS task finds PgBouncer ready" {
