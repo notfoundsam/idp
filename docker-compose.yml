@@ -414,7 +414,7 @@ services:
 
   # Builds the apps into idp-web on every change. `make` runs its other commands in one-off containers of the same service.
   frontend:
-    image: node:24.22.2-alpine
+    image: node:24.24.0-alpine
     working_dir: /app/frontend
     command:
       - sh
@@ -467,7 +467,7 @@ services:
 
   # The smoke test of a release and the setup of its synthetic tenant against the local environment, see dev-tools/README.md.
   release-smoke:
-    image: node:24.22.2-alpine
+    image: node:24.24.0-alpine
     profiles: [release]
     working_dir: /repo
     environment:
@@ -495,7 +495,7 @@ services:
       - idp-trivy-cache:/cache
 
   nginx-config:
-    image: node:24.22.2-alpine
+    image: node:24.24.0-alpine
     command: ["node", "/infra/web/render-nginx.mjs", "/etc/nginx/conf.d/default.conf"]
     volumes:
       - ./infra/web:/infra/web:ro
@@ -504,7 +504,7 @@ services:
   # The files of the tools that name hosts of the environment, written for IDP_DOMAIN on every `up`: the metadata of the
   # SimpleSAMLphp SP that the worker seeds in acme, and the links of the dashboard.
   dev-config:
-    image: node:24.22.2-alpine
+    image: node:24.24.0-alpine
     environment:
       IDP_DOMAIN: ${IDP_DOMAIN:-idp.test}
     command:
