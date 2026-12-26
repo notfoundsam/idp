@@ -164,9 +164,9 @@ class LocalSeedTest :
 
                 fun count(sql: String) = jdbc.queryForObject(sql.replace("{schema}", "\"$schema\""), Int::class.java)
 
-                count("SELECT count(*) FROM {schema}.users WHERE status = 'ACTIVE'") shouldBe 2
-                count("SELECT count(*) FROM {schema}.totp_credentials WHERE confirmed_at IS NOT NULL") shouldBe 2
-                count("SELECT count(*) FROM {schema}.password_credentials") shouldBe 2
+                count("SELECT count(*) FROM {schema}.users WHERE status = 'ACTIVE'") shouldBe 3
+                count("SELECT count(*) FROM {schema}.totp_credentials WHERE confirmed_at IS NOT NULL") shouldBe 3
+                count("SELECT count(*) FROM {schema}.password_credentials") shouldBe 3
                 count("SELECT count(*) FROM {schema}.sp_assignments") shouldBe 1
                 jdbc.queryForMap("SELECT entity_id, released_attributes::text AS attributes FROM \"$schema\".service_providers") shouldBe
                     mapOf(
