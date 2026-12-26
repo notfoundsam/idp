@@ -10,7 +10,7 @@ tink = "1.24.0"
 bucket4j = "8.21.0"
 bouncycastle = "1.86"
 webauthn4j = "0.31.11.RELEASE"
-opensaml = "5.2.3"
+opensaml = "5.3.0"
 guava = "33.7.2-jre"
 jacoco = "0.8.14"
 # The one micrometer-registry-otlp brings, for the tests that read its export.
