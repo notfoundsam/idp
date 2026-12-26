@@ -16,7 +16,7 @@
     "@tanstack/vue-query": "5.105.0",
     "pinia": "4.1.0",
     "vue": "3.5.44",
-    "vue-router": "5.4.0"
+    "vue-router": "5.7.6"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
