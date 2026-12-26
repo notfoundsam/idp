@@ -1,7 +1,7 @@
 [versions]
 kotlin = "2.4.20"
 kotest = "6.3.0"
-ktlint-gradle = "14.2.0"
+ktlint-gradle = "15.0.1"
 cyclonedx-gradle = "3.6.1"
 spring-boot = "4.2.1"
 archunit = "1.5.1"
