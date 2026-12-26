@@ -24,6 +24,10 @@ updates:
     groups:
       # Playwright needs its image raised by hand in the same pull request, so it waits for nobody else.
       minor-and-patch: { update-types: [minor, patch], exclude-patterns: ["@playwright/test"] }
+    ignore:
+      # The types follow the Node of docker-compose.yml, whose major version people raise.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directories:
@@ -53,6 +57,9 @@ updates:
       # The version of ElastiCache in infra/terraform/modules/valkey, whose test compares both.
       - dependency-name: valkey/valkey
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # The workflows name the same version of Node, which Dependabot does not raise there.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
       # Every root requires this exact version of Terraform, so both are raised together by hand.
       - dependency-name: hashicorp/terraform
       # Raised in the pull request of @playwright/test, whose version it has to match.
