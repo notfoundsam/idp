@@ -11,6 +11,7 @@ import {
   enterPassword,
   enterTotp,
   expectLocalStorage,
+  expectSessionStorage,
   fitsWidth,
   GLOBEX,
   INVITEE,
@@ -98,7 +99,7 @@ test.describe('the browser of a user', () => {
 
     for (const stored of [midway, signedIn]) {
       expectLocalStorage(stored.local, null)
-      expect(stored.session).toEqual([])
+      expectSessionStorage(stored.session)
       expect(stored.databases).toEqual([])
       expect(stored.caches).toEqual([])
       expect(JSON.stringify(stored)).not.toContain(BOB.password)

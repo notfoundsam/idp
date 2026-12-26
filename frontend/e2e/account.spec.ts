@@ -10,6 +10,7 @@ import {
   enterRecoveryCode,
   enterTotp,
   expectLocalStorage,
+  expectSessionStorage,
   fitsWidth,
   NARROW,
   newPassword,
@@ -110,9 +111,9 @@ test.describe.serial('the account of a user', () => {
     expect(codes.length).toBeGreaterThanOrEqual(5)
     await expect(page.getByTestId('recovery-codes-left')).toHaveText(`${codes.length} recovery codes left.`)
 
-    const stored = await page.evaluate(() => ({ local: Object.entries(localStorage), session: Object.keys(sessionStorage) }))
+    const stored = await page.evaluate(() => ({ local: Object.entries(localStorage), session: Object.entries(sessionStorage) }))
     expectLocalStorage(stored.local, null)
-    expect(stored.session.filter((key) => key !== 'idp:reloaded-at')).toEqual([])
+    expectSessionStorage(stored.session.filter(([key]) => key !== 'idp:reloaded-at'))
 
     await signOut(page)
     expect(await sessionCookie(context)).toBeUndefined()
