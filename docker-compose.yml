@@ -49,7 +49,7 @@ services:
       - ./dev-tools/certs/${IDP_DOMAIN:-idp.test}-key.pem:/tls/key.pem:ro
 
   postgres:
-    image: postgres:18.6-alpine3.24
+    image: postgres:18.7-alpine3.24
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: idp
@@ -65,7 +65,7 @@ services:
       retries: 30
 
   pgbouncer:
-    image: edoburu/pgbouncer:v1.26.1-p0
+    image: edoburu/pgbouncer:v1.26.2-p0
     volumes:
       - ./dev-tools/pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
       - ./dev-tools/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
@@ -185,7 +185,7 @@ services:
       - idp-erasures:/var/lib/idp/erasures
 
   role-passwords:
-    image: postgres:18.6-alpine3.24
+    image: postgres:18.7-alpine3.24
     entrypoint: ["sh", "/set-role-passwords.sh", "app_runtime", "worker_runtime", "ops_runtime", "provisioner"]
     environment:
       PGHOST: postgres

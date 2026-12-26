@@ -1,6 +1,8 @@
-FROM edoburu/pgbouncer:v1.26.1-p0
+FROM edoburu/pgbouncer:v1.26.2-p0
 
 USER root
+# The base image is not rebuilt for every fix of Alpine.
+RUN apk upgrade --no-cache
 RUN install -d -o 70 -g 70 -m 0700 /run/idp
 COPY entrypoint.sh /usr/local/lib/idp/entrypoint.sh
 USER 70:70

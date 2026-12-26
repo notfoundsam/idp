@@ -33,7 +33,7 @@ The region and the domain are variables, and only the `*.example` files hold pla
 1. In the account of the environment, apply `bootstrap/` with a copy of `terraform.tfvars.example`. Its state stays local: it holds no secret, and every resource in it can be imported again.
 2. In GitHub, create the environments `<env>-infra` for the `terraform` role and `<env>` for the `deploy` role, both with required reviewers and with the deployment branch `main` alone. The OIDC trust checks only the environment, so this rule and the ref check of `Deploy` and `Rollback` keep a branch with a changed workflow away from the roles. A token of one environment cannot assume the role of the other. Give `<env>` the variables `AWS_REGION` and `AWS_DEPLOY_ROLE_ARN`, the ARN of the role named by the output `deploy_role_name`.
 3. Write `environments/<env>/backend.hcl` from `backend.hcl.example` with the outputs of the bootstrap, and `terraform.tfvars` from its example. Then `terraform -chdir=environments/<env> init -backend-config=backend.hcl`.
-4. Apply `module.registry` alone with `-target`, build `infra/pgbouncer`, `infra/db-bootstrap` and `infra/otel-collector` for ARM64, and push them to ECR under `infra_image_tag`. Create the certificates as the section Edge describes, then apply the environment. Later releases push a new `infra_image_tag` themselves.
+4. Apply `module.registry` alone with `-target`, build `infra/pgbouncer`, `infra/db-bootstrap` and `infra/otel-collector` for ARM64, and push them to ECR under `infra_image_tag`. Create the certificates as the section Edge describes, then apply the environment. For a later `infra_image_tag` see [Images of infra](#images-of-infra).
 5. Create the records of the output `dkim_records` at the DNS host, which verify the domain at SES, and request production access for SES in the region of the environment. Until both are done SES sends only to verified addresses, and no invitation reaches a customer.
 6. Run the `owner` step of the database bootstrap, below.
 7. Run the workflow `Deploy` with `skip-smoke`, which only the first release of an environment may set. It runs `migrator` and `role-passwords`, the other two steps of the bootstrap, and replaces the revisions that the apply gave the services.
@@ -133,6 +133,15 @@ The workflow `Deploy` of `.github/workflows/deploy.yml` releases to the GitHub e
 - **Canary:** once the smoke test ran and the release is verified, `infra/deploy/release-canary.mjs` ships the code of the canary to the function that the parameter names, see [Canary](#canary). It comes last, so a failed update fails the run, rolls nothing back and skips neither the tag nor the pruning. A release whose plan rolls nothing out or skips the smoke test leaves the function as it is, and `infra/deploy` alone triggers no rollout, so a change to the canary ships with the next release, or at once with the input `full`.
 - **Rollback:** first the pages of the previous release, then the revision each service ran before, then the one-off tasks with its images. Migrations stay, expand is compatible with the old code. The canary keeps its code.
 - **Shutdown:** ECS drains a task from its target group for 30 seconds, then stops it and kills it 60 seconds later. `app` and `ops` finish their requests within 20 seconds, `worker` its requests and running jobs within 40.
+
+### Images of infra
+
+`infra_image_tag` names the images of `infra/pgbouncer`, `infra/db-bootstrap` and `infra/otel-collector`. Tags in ECR are immutable, so a change to one of them needs a new tag:
+
+1. Build all three for ARM64 from `main` and push them to ECR under the new tag.
+2. Set the tag as `infra_image_tag` of the environment and apply. Terraform rolls out PgBouncer and the collector, and the next release registers `role-passwords` with the new image.
+
+Push first. A release pushes a missing tag itself, but it rolls out neither PgBouncer nor the collector: an apply before the push fails to pull the image, the circuit breaker returns both to the old one, and nothing deploys the new one later.
 
 ## Rights in AWS
 

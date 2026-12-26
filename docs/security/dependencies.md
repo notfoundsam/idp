@@ -43,6 +43,8 @@ When no fix exists or the vulnerable code cannot be reached, an entry in `infra/
 
 A version that a library asks for and that is past its time frame is overridden by a constraint in `backend/build.gradle.kts`, as for Bouncy Castle and Guava that OpenSAML 5.2.3 pulls in.
 
+Tags in ECR are immutable, so a fix in an image of `infra/` needs a new `infra_image_tag`, see "Images of infra" in `infra/terraform/README.md`. For a package of Alpine in `infra/pgbouncer` a new build is enough. `infra/db-bootstrap` installs from the release of Amazon Linux that its Dockerfile names, so a fix there raises that tag first.
+
 ## Updates
 
 Renovate opens a pull request for every new version at least 7 days old and labels it `dependencies`, a major one also `major`. An update is merged, or closed with the reason in a comment, within:
