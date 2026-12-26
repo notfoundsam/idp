@@ -75,7 +75,7 @@ jobs:
         run: ./gradlew testClasses --no-daemon --no-build-cache --no-configuration-cache --rerun-tasks
         working-directory: backend
       - id: analyze
-        uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       - name: No finding at or above CVSS medium
         env:
           SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
