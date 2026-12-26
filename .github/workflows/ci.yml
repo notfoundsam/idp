@@ -128,6 +128,11 @@ jobs:
       - run: make up
       - run: make smoke
       - run: make test-e2e
+      # Now and then Traefik finds its port taken on a fresh runner, and only this tells by what.
+      - if: failure()
+        run: |
+          sudo ss -tanp '( sport = :80 or sport = :443 )'
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_unprivileged_port_start
       - if: failure()
         run: docker compose logs --no-color --tail 300 app worker ops nginx traefik
       - if: failure()

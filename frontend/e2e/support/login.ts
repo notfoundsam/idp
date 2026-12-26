@@ -54,8 +54,11 @@ export async function fitsWidth(page: Page, dialog?: Locator) {
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(widths.viewport)
 }
 
-/** Hex has none of the words the password policy refuses, such as parts of the address or the product name. */
-export const newPassword = () => randomBytes(16).toString('hex')
+/**
+ * Has none of the words the password policy refuses, such as parts of the address or the product name. The addresses of invited users
+ * start with `e2e`, which plain hex holds by chance once in 140 passwords.
+ */
+export const newPassword = () => randomBytes(16).toString('hex').replaceAll('e', 'z')
 
 export async function sessionCookie(context: BrowserContext, origin = ACME) {
   return (await context.cookies(origin)).find((it) => it.name === '__Host-session')
