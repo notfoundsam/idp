@@ -27,7 +27,7 @@ x-otel-environment: &otel-environment
 
 services:
   traefik:
-    image: traefik:v3.7.17
+    image: traefik:v3.8.2
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
