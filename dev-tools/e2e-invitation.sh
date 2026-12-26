@@ -65,6 +65,19 @@ reinvite() {
   cli request-reinvite "$tenant" "$contact"
 }
 
+# Each request starts a JVM of its own, so those of one call run side by side. A few at a time fit the runner of CI.
+reinvite_all() {
+  local domain=$1 contact pids=() pid
+  shift
+  for contact in "$@"; do
+    reinvite "$domain" "$contact" &
+    pids+=($!)
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid"
+  done
+}
+
 # The operators of the e2e specs of `ops`.
 local_operators() {
   for email in "$@"; do
@@ -78,17 +91,9 @@ local_operators() {
 approve_local || true
 
 since="$(sql "select now()")"
-reinvite acme.$IDP_DOMAIN invitee@acme.test
-reinvite acme.$IDP_DOMAIN passkey@acme.test
-reinvite acme.$IDP_DOMAIN account@acme.test
-reinvite acme.$IDP_DOMAIN admin@acme.test
-reinvite acme.$IDP_DOMAIN services@acme.test
-reinvite acme.$IDP_DOMAIN mobile@acme.test
-reinvite acme.$IDP_DOMAIN language@acme.test
-reinvite acme.$IDP_DOMAIN axe@acme.test
-reinvite globex.$IDP_DOMAIN admin@globex.test
-reinvite globex.$IDP_DOMAIN deputy@globex.test
-reinvite globex.$IDP_DOMAIN mobile@globex.test
+reinvite_all acme.$IDP_DOMAIN invitee@acme.test passkey@acme.test account@acme.test admin@acme.test
+reinvite_all acme.$IDP_DOMAIN services@acme.test mobile@acme.test axe@acme.test
+reinvite_all globex.$IDP_DOMAIN admin@globex.test deputy@globex.test mobile@globex.test
 
 # The target of an entitlement request is the whole state, so it names the grants globex keeps besides its own address.
 globex="$(tenant_of globex.$IDP_DOMAIN)"

@@ -29,7 +29,7 @@ make up        # builds the jars, starts everything, opens https://dashboard.idp
 make smoke     # checks every service
 ```
 
-`make up` provisions the tenants `acme` on `HUB` and `globex` on `FREE`, and adds the users `alice@acme.test` and `bob@acme.test` to `acme` with SimpleSAMLphp as a test SP. `dev-tools/local-operators.sh` invites two operators of `ops`, whose enrolment links land in Mailpit. Their passwords, TOTP secret, the operators and the other services are in [dev-tools/README.md](dev-tools/README.md).
+`make up` provisions the tenants `acme` on `HUB` and `globex` on `FREE`, and adds the users `alice@acme.test`, `bob@acme.test` and `carol@acme.test` to `acme` with SimpleSAMLphp as a test SP. `dev-tools/local-operators.sh` invites two operators of `ops`, whose enrolment links land in Mailpit. Their passwords, TOTP secret, the operators and the other services are in [dev-tools/README.md](dev-tools/README.md).
 
 ## Commands
 

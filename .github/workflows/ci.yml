@@ -116,6 +116,8 @@ jobs:
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    env:
+      COMPOSE_FILE: docker-compose.yml:dev-tools/ci-ports.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
@@ -128,7 +130,7 @@ jobs:
       - run: make up
       - run: make smoke
       - run: make test-e2e
-      # Now and then Traefik finds its port taken on a fresh runner, and only this tells by what.
+      # Tells what holds the ports when Traefik finds one taken.
       - if: failure()
         run: |
           sudo ss -tanp '( sport = :80 or sport = :443 )'
