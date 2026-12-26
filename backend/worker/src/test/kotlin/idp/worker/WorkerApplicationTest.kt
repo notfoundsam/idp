@@ -173,10 +173,31 @@ class WorkerApplicationTest :
         }
 
         "the prod profile refuses to export over plain HTTP" {
-            val failure = shouldThrowAny { runApplication<WorkerApplication>(*arguments, *OTLP_EXPORT, "--spring.profiles.active=prod") }
+            val failure =
+                shouldThrowAny {
+                    runApplication<WorkerApplication>(
+                        *arguments,
+                        *OTLP_EXPORT,
+                        "--spring.profiles.active=prod",
+                        "--MAIL_SES_REGION=eu-central-1",
+                    )
+                }
 
             NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
                 "An OTLP endpoint without TLS is refused in the prod profile"
+        }
+
+        "a deployed worker starts only with the region of SES" {
+            listOf("prod", "staging").forEach { profile ->
+                shouldThrowAny {
+                    runApplication<WorkerApplication>(*arguments, "--spring.profiles.active=$profile")
+                }.stackTraceToString() shouldContain "MAIL_SES_REGION is missing"
+                runApplication<WorkerApplication>(
+                    *arguments,
+                    "--spring.profiles.active=$profile",
+                    "--MAIL_SES_REGION=eu-central-1",
+                ).close()
+            }
         }
 
         "the audit log of worker writes to the tenant journal" {

@@ -22,7 +22,7 @@ variable "availability_zones" {
 variable "interface_endpoints" {
   description = "AWS services the tasks reach through interface endpoints. The VPC has no route to the internet."
   type        = list(string)
-  default     = ["ecr.api", "ecr.dkr", "logs", "secretsmanager", "kms", "sts", "email-smtp", "xray"]
+  default     = ["ecr.api", "ecr.dkr", "logs", "secretsmanager", "kms", "sts", "email", "xray"]
 }
 
 variable "services" {

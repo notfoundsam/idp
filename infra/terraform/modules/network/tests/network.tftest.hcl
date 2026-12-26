@@ -142,8 +142,17 @@ run "services_reach_aws_through_the_endpoints_alone" {
   }
 
   assert {
-    condition     = contains(var.interface_endpoints, "email-smtp")
-    error_message = "SES is out of reach without a route to the internet."
+    condition     = contains(var.interface_endpoints, "email")
+    error_message = "The API of SES is out of reach without a route to the internet."
+  }
+
+  assert {
+    condition = (
+      aws_vpc_security_group_ingress_rule.endpoints.cidr_ipv4 == aws_vpc.this.cidr_block &&
+      aws_vpc_security_group_ingress_rule.endpoints.from_port == 443 &&
+      aws_vpc_security_group_ingress_rule.endpoints.to_port == 443
+    )
+    error_message = "The interface endpoints answer on another port than HTTPS, or outside the VPC."
   }
 
   assert {

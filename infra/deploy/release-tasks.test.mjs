@@ -74,13 +74,13 @@ test('an empty MIN_CLIENT_VERSION, which ECS drops from the revision, stays empt
 test('a revision that Terraform registered after the running one goes out with the release', async () => {
   const ecs = applied()
   const { definition } = await ecs.taskDefinition('idp-test-worker')
-  definition.containerDefinitions[0].environment.push({ name: 'MAIL_HOST', value: 'email-smtp.eu-central-1.amazonaws.com' })
+  definition.containerDefinitions[0].environment.push({ name: 'MAIL_SES_REGION', value: 'eu-central-1' })
   ecs.seed(definition)
 
   const state = await register(ecs, config, planned)
 
   const worker = await ecs.taskDefinition(state.next.worker)
-  assert.equal(environmentOf(worker.definition, 'worker', 'MAIL_HOST'), 'email-smtp.eu-central-1.amazonaws.com')
+  assert.equal(environmentOf(worker.definition, 'worker', 'MAIL_SES_REGION'), 'eu-central-1')
 })
 
 test('the release, the rollout and the live state follow each other', async () => {

@@ -29,6 +29,13 @@ locals {
       { sid = "TenantKekAliases", actions = ["kms:CreateAlias", "kms:DeleteAlias"], resources = [local.tenant_kek_aliases] },
       { sid = "PlatformKekDecrypt", actions = ["kms:Decrypt"], resources = [var.platform_kek_arn] },
       { sid = "ErasureJournalPut", actions = ["s3:PutObject"], resources = ["${var.erasure_journal_bucket_arn}/*"] },
+      # The documentation of SES names both actions for SendEmail, which carries a finished message here.
+      {
+        sid       = "Mail"
+        actions   = ["ses:SendEmail", "ses:SendRawEmail"]
+        resources = [var.mail.identity_arn]
+        condition = { test = "StringEquals", variable = "ses:FromAddress", values = [var.mail.from] }
+      },
     ]
     ops = [local.platform_kek_encrypt]
     # AWS answers GetCallerIdentity to any principal, so the statement names what the CLI does rather than grants it.
@@ -102,6 +109,16 @@ data "aws_iam_policy_document" "task" {
       effect    = "Allow"
       actions   = statement.value.actions
       resources = statement.value.resources
+
+      dynamic "condition" {
+        for_each = try([statement.value.condition], [])
+
+        content {
+          test     = condition.value.test
+          variable = condition.value.variable
+          values   = condition.value.values
+        }
+      }
     }
   }
 

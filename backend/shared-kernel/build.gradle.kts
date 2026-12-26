@@ -15,6 +15,7 @@ dependencies {
     implementation(libs.aws.sdk.kms)
     implementation(libs.aws.sdk.sts)
     implementation(libs.aws.sdk.s3)
+    implementation(libs.aws.sdk.sesv2)
     implementation(libs.tink)
     implementation(libs.lettuce.core)
     implementation(libs.bucket4j.lettuce)
@@ -56,7 +57,7 @@ tasks.test {
 }
 
 tasks.register<Test>("awsEmulatorTest") {
-    description = "Runs the KMS, erasure journal and caller identity adapters against AWS Emulator."
+    description = "Runs the KMS, erasure journal, caller identity and mail adapters against AWS Emulator."
     group = "verification"
     testClassesDirs =
         sourceSets.test

@@ -22,7 +22,7 @@ Terraform for staging and production. Each environment lives in an AWS account o
 | `modules/valkey` | ElastiCache Valkey with TLS and the AUTH token of `modules/keys`, reachable from `app` alone |
 | `modules/keys` | The platform KEK and the generated secrets: the role passwords, the AUTH token of Valkey, the HMAC key of Throttle and the origin header of CloudFront. Its ephemeral resources keep it out of `make test-infra`, so the modules that use the secrets plan there |
 | `modules/erasure-journal` | The bucket of the erasure journal under Object Lock, see `docs/security/restore-runbook.md` |
-| `modules/mail` | The domain identity of SES with its DKIM keys and the SMTP credentials for one sender |
+| `modules/mail` | The domain identity of SES with its DKIM keys and the one sender, whose right `modules/iam` gives to `worker` |
 
 The region and the domain are variables, and only the `*.example` files hold placeholders. Both must be chosen before the first customer: passkeys are bound to the domain, so changing it later locks every user out.
 
@@ -81,7 +81,7 @@ Every task runs the image `<repository>:<release>` with a read-only root. The JV
 | Task | Runs as | Reached by | Database |
 |---|---|---|---|
 | `app` | ECS service | The public ALB: `/api/*` and `/saml/*` with the origin header, on 8080 over HTTPS | `app_runtime` through PgBouncer |
-| `worker` | ECS service | Nobody. It sends mail to SES on 587 through the interface endpoint | `worker_runtime` through PgBouncer, `provisioner` directly |
+| `worker` | ECS service | Nobody. It sends mail through the API of SES, whose interface endpoint is `email` | `worker_runtime` through PgBouncer, `provisioner` directly |
 | `ops` | ECS service | The internal ALB at `ops.<domain>`, on 8080 over HTTPS | `ops_runtime` through PgBouncer |
 | `migrator` | One-off task, output `one_off_tasks` | Nobody | `idp_owner` directly |
 | `recovery` | One-off task of the `migrator` image with `REAPPLY_ERASURES=true`, only after a restore, see `docs/security/restore-runbook.md` | Nobody | `idp_owner` directly |
@@ -251,11 +251,10 @@ Terraform generates every credential of the services into Secrets Manager, and n
 | Database role passwords | `<env>/db/<role>` | `db_password_versions.<role>` |
 | AUTH token of Valkey, `VALKEY_PASSWORD` | `<env>/valkey/auth-token` | `credential_versions.valkey_auth_token` |
 | HMAC key of Throttle, `THROTTLE_IP_HMAC_KEY` | `<env>/app/throttle-ip-hmac-key` | `credential_versions.throttle_ip_hmac_key` |
-| SMTP credentials of SES, `MAIL_USERNAME` and `MAIL_PASSWORD` | `<env>/mail/smtp`, keys `username` and `password` | `credential_versions.smtp` |
 | Origin header of CloudFront, `X-Origin-Verify` | `<env>/edge/origin-header` | `credential_versions.origin_header` |
 | TLS keys of PgBouncer, `app`, `ops` and the collector | `<env>/tls/<name>` | Nothing, a renewal of the certificate keeps the key, see below |
 
-The passwords, the token and the HMAC key are write-only values, so they reach neither the plan, the state nor the repository. The origin header is written the same way, but CloudFront and the ALB keep it in their configuration, so Terraform reads it back and it lives in the encrypted state, marked sensitive in the plan. SES derives SMTP credentials only from the access key of an IAM user, which AWS cannot create write-only, so that key lives in the encrypted state like the keys of `modules/pki`. `ProductionDatabaseTest` runs the database images and connection settings against a Postgres that behaves like RDS, `ValkeyTlsTest` the client of `app` against a Valkey that serves TLS alone.
+The passwords, the token and the HMAC key are write-only values, so they reach neither the plan, the state nor the repository. The origin header is written the same way, but CloudFront and the ALB keep it in their configuration, so Terraform reads it back and it lives in the encrypted state, marked sensitive in the plan. Mail needs no credential: the task role of `worker` may send through SES from the one address of `modules/mail`. `ProductionDatabaseTest` runs the database images and connection settings against a Postgres that behaves like RDS, `ValkeyTlsTest` the client of `app` against a Valkey that serves TLS alone.
 
 The logins of the two synthetic users are not generated: people write `<env>/release/smoke-login` of the release smoke test and `<env>/canary/login` of the canary, which Terraform creates empty, see [docs/release.md](../../docs/release.md#the-synthetic-tenant).
 
@@ -265,7 +264,6 @@ To replace another credential, raise its version, apply and redeploy the service
 
 - **Valkey token:** ElastiCache accepts the new token beside the previous one (`ROTATE`), so `app` keeps working while it redeploys. The previous token stays valid until it is removed, so once `app` runs on the new one, set the token of the secret alone: `aws elasticache modify-replication-group --replication-group-id <env> --auth-token-update-strategy SET --apply-immediately --cli-input-json file://token.json`, with `{"AuthToken": "<the value of <env>/valkey/auth-token>"}` in a file that is deleted afterwards. Terraform keeps `ROTATE` for the next replacement and sees no change.
 - **HMAC key:** the counters start over, nothing else depends on the key.
-- **SMTP credentials:** the old access key is deleted in the same apply, so redeploy `worker` right after it. Until then sends fail and the outbox retries them.
 - **Origin header:** the listener takes the new value at once, while CloudFront needs some minutes to deploy it to every edge, and the ALB refuses the API and SAML with `403` meanwhile. Nothing redeploys, but replace it only after a leak and outside working hours.
 
 The TLS keys and certificates have no version to raise. An apply in the last 60 days of a certificate issues it again for the same key. The alarm `internal-certificate-expiry` fires 30 days before the server certificate of `app` or `ops` ends. One apply issues all four, so the certificates of PgBouncer and the collector end with them, and every connection to those two fails then. Apply the environment, which issues new certificates in their last 60 days and redeploys PgBouncer and the collector, then run `Deploy` with `full`, since `app` and `ops` take theirs only with a release. The alarm returns to OK once the new tasks report.

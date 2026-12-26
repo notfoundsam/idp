@@ -63,7 +63,6 @@ variables {
     ops       = "sg-0000000000000a1b4"
     migrator  = "sg-0000000000000a1b5"
   }
-  endpoint_security_group_id = "sg-0000000000000e0d0"
   services = {
     app = {
       environment = {
@@ -77,12 +76,9 @@ variables {
     }
     worker = {
       environment = {
-        MAIL_HOST = "email-smtp.eu-central-1.amazonaws.com"
+        MAIL_SES_REGION = "eu-central-1"
       }
-      secrets = {
-        MAIL_USERNAME = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/mail/smtp-Ij56Kl:username::"
-        MAIL_PASSWORD = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/mail/smtp-Ij56Kl:password::"
-      }
+      secrets = {}
     }
     ops = {
       environment = {
@@ -240,20 +236,10 @@ run "egress_is_a_list_of_destinations" {
 
   assert {
     condition = alltrue([
-      for rule in concat(values(aws_vpc_security_group_egress_rule.balancer), [aws_vpc_security_group_egress_rule.smtp]) :
+      for rule in values(aws_vpc_security_group_egress_rule.balancer) :
       rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null && rule.referenced_security_group_id != null
     ])
     error_message = "A rule lets traffic out to an address range."
-  }
-
-  assert {
-    condition = (
-      aws_vpc_security_group_egress_rule.smtp.security_group_id == var.security_group_ids["worker"] &&
-      aws_vpc_security_group_egress_rule.smtp.referenced_security_group_id == var.endpoint_security_group_id &&
-      aws_vpc_security_group_egress_rule.smtp.from_port == 587 &&
-      aws_vpc_security_group_egress_rule.smtp.to_port == 587
-    )
-    error_message = "worker does not reach SES on 587 through the interface endpoint alone."
   }
 
   assert {
@@ -938,11 +924,10 @@ run "each_execution_role_reads_its_own_secrets" {
 
   assert {
     condition = one([for statement in data.aws_iam_policy_document.execution_secrets["worker"].statement : statement.resources if statement.effect == "Allow"]) == toset([
-      "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/mail/smtp-Ij56Kl",
       "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/worker_runtime-Bb22Bb",
       "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/provisioner-Ee55Ee",
     ])
-    error_message = "worker reads other secrets than mail and its two roles."
+    error_message = "worker reads other secrets than those of its two roles."
   }
 
   assert {

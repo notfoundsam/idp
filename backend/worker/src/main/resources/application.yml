@@ -67,6 +67,8 @@ idp:
     sp-metadata: ${LOCAL_SP_METADATA:}
   mail:
     from: ${MAIL_FROM}
+    # The API of SES in this region. Without it mail goes to the SMTP server of spring.mail, as locally.
+    ses-region: ${MAIL_SES_REGION:}
   provisioner:
     # Directly to Postgres: schema locks live in a session, and PgBouncer in transaction mode would lose them.
     url: ${PROVISIONER_DB_URL}

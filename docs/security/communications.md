@@ -49,7 +49,7 @@ Every call is HTTPS to the regional name of the service, which the private DNS o
 | Secrets Manager, ECR | ECS with the execution role of each task | Its secrets and its image |
 | CloudWatch Logs | ECS, the collector | The console of each task, the OTLP lines and the EMF metrics, see [logging.md](logging.md) |
 | X-Ray | The collector | Spans over OTLP, which X-Ray stores in `aws/spans` |
-| SES on 587, through the endpoint `email-smtp` | `worker` | SMTP with STARTTLS required and the name of the server checked |
+| SES | `worker` | `SendEmail` with a finished message, from `no-reply@<domain>` alone |
 
 The canary alone runs outside the VPC and calls Secrets Manager at its public regional name, signed with its role, to read `<env>/canary/login`. Lambda writes its lines to CloudWatch Logs, and EventBridge Scheduler invokes it.
 

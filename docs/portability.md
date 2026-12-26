@@ -11,7 +11,7 @@ How the platform leaves AWS: what replaces each AWS service, what already runs w
 | Connection pool | PgBouncer of `infra/pgbouncer` | The same image | Runs as is |
 | Limits | ElastiCache Valkey | Valkey with TLS and a password | Runs as is |
 | Keys | AWS KMS | OpenBao transit | Adapter exists, its production setup does not, see below |
-| Mail | SES through SMTP | Any SMTP server | Runs as is |
+| Mail | The API of SES | Any SMTP server | The SMTP adapter runs locally. The `prod` profile takes only SES |
 | Secrets | Secrets Manager, handed over as variables | Docker secrets | Needs work |
 | Ingress and per-address limits | CloudFront with WAF, ALB | Traefik or HAProxy | Needs a per-address limit and a client header |
 | Static files | S3 behind CloudFront | nginx with a shared volume | Runs as is, locally already |

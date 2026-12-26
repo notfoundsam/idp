@@ -22,3 +22,16 @@ variable "erasure_journal_bucket_arn" {
     error_message = "The ARN of an S3 bucket."
   }
 }
+
+variable "mail" {
+  description = "Identity of SES and the one sender from modules/mail: worker sends from it alone."
+  type = object({
+    identity_arn = string
+    from         = string
+  })
+
+  validation {
+    condition     = can(regex("^arn:aws[a-z-]*:ses:[a-z0-9-]+:[0-9]{12}:identity/[^*]+$", var.mail.identity_arn))
+    error_message = "The ARN of one identity of SES."
+  }
+}

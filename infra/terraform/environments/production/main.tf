@@ -167,6 +167,7 @@ module "iam" {
   name                       = local.name
   platform_kek_arn           = module.keys.platform_kek_arn
   erasure_journal_bucket_arn = module.erasure_journal.bucket_arn
+  mail                       = { identity_arn = module.mail.identity_arn, from = module.mail.from }
 }
 
 module "erasure_journal" {
@@ -179,10 +180,8 @@ module "erasure_journal" {
 module "mail" {
   source = "../../modules/mail"
 
-  name                = local.name
-  domain              = var.domain
-  from                = "no-reply@${var.domain}"
-  credentials_version = lookup(var.credential_versions, "smtp", 1)
+  domain = var.domain
+  from   = "no-reply@${var.domain}"
 }
 
 # What the services get beside the database, by variable: values in environment, ARNs of secrets that ECS fills in secrets.
@@ -207,14 +206,10 @@ locals {
     worker = {
       environment = merge(local.erasure_journal, {
         PLATFORM_KEK_URI = module.keys.platform_kek_uri
-        MAIL_HOST        = module.mail.host
-        MAIL_PORT        = tostring(module.mail.port)
+        MAIL_SES_REGION  = var.region
         MAIL_FROM        = module.mail.from
       })
-      secrets = {
-        MAIL_USERNAME = "${module.mail.credentials_secret_arn}:username::"
-        MAIL_PASSWORD = "${module.mail.credentials_secret_arn}:password::"
-      }
+      secrets = {}
     }
     ops = {
       environment = {
@@ -243,22 +238,21 @@ locals {
 module "app" {
   source = "../../modules/app"
 
-  name                       = local.name
-  environment                = local.environment
-  profile                    = local.profile
-  domain                     = var.domain
-  release                    = var.release
-  min_client_version         = var.min_client_version
-  repository_urls            = module.registry.repository_urls
-  cluster_arn                = module.cluster.cluster_arn
-  vpc_id                     = module.network.vpc_id
-  private_subnet_ids         = module.network.private_subnet_ids
-  security_group_ids         = module.network.security_group_ids
-  endpoint_security_group_id = module.network.endpoint_security_group_id
-  services                   = local.services
-  database                   = local.database
-  task_role_arns             = module.iam.task_role_arns
-  tenant_kek_policy          = module.iam.tenant_kek_policy
+  name               = local.name
+  environment        = local.environment
+  profile            = local.profile
+  domain             = var.domain
+  release            = var.release
+  min_client_version = var.min_client_version
+  repository_urls    = module.registry.repository_urls
+  cluster_arn        = module.cluster.cluster_arn
+  vpc_id             = module.network.vpc_id
+  private_subnet_ids = module.network.private_subnet_ids
+  security_group_ids = module.network.security_group_ids
+  services           = local.services
+  database           = local.database
+  task_role_arns     = module.iam.task_role_arns
+  tenant_kek_policy  = module.iam.tenant_kek_policy
   # Both answer how long a restore may need what existed before it: the journal for erasures, the KEK for the backup itself.
   previous_kek_retention_days = module.erasure_journal.retention_days
   https_listener_arn          = module.edge.https_listener_arn
