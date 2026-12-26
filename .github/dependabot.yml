@@ -37,10 +37,6 @@ updates:
     commit-message: { prefix: chore, include: scope }
     groups:
       minor-and-patch: { update-types: [minor, patch] }
-    ignore:
-      # A new major version of Java moves with the toolchain of Gradle.
-      - dependency-name: amazoncorretto
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker-compose
     directory: /
@@ -51,8 +47,6 @@ updates:
     groups:
       minor-and-patch: { update-types: [minor, patch] }
     ignore:
-      - dependency-name: amazoncorretto
-        update-types: ["version-update:semver-major"]
       # A major version follows the Postgres of RDS, see "Upgrading Postgres" in infra/terraform/README.md.
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]

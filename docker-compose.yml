@@ -1,14 +1,27 @@
 name: idp
 
+# The image of the services in AWS without their jar, which comes from the host. `make up` builds it. Compose looks for a missing
+# image in its registry before it builds, so the name points at none that others could publish to.
+x-java-image: &java-image
+  image: localhost/idp/java
+  build:
+    context: ./backend
+    target: java
+
+x-java-healthcheck: &java-healthcheck
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 180s
+  start_interval: 3s
+
 x-java-service: &java-service
-  image: amazoncorretto:25.0.5-al2023-headless
-  command: ["java", "-jar", "/app/service.jar"]
-  user: "65532:65532"
+  <<: *java-image
+  # The debugger is an argument and no variable, since the health check is a JVM of its own and would want the same port.
+  command: ["java", "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005", "-jar", "/app/service.jar"]
   healthcheck:
-    test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health"]
-    interval: 3s
-    timeout: 2s
-    retries: 40
+    <<: *java-healthcheck
+    test: ["CMD", "java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xmx16m", "-cp", "/app/service.jar", "idp.healthcheck.HealthCheck", "http://localhost:8081/actuator/health"]
   depends_on: &java-depends-on
     role-passwords:
       condition: service_completed_successfully
@@ -149,9 +162,8 @@ services:
       - traefik.http.services.dashboard.loadbalancer.server.port=8080
 
   migrator:
-    image: amazoncorretto:25.0.5-al2023-headless
+    <<: *java-image
     command: ["java", "-jar", "/app/service.jar"]
-    user: "65532:65532"
     environment:
       # Directly to Postgres, because migrations use session locks that PgBouncer would lose.
       DB_URL: jdbc:postgresql://postgres:5432/idp
@@ -177,10 +189,9 @@ services:
 
   # The erasure journal has a volume of its own: restoring the database must not roll it back.
   erasures-init:
-    image: amazoncorretto:25.0.5-al2023-headless
-    # A new volume belongs to root, and the services that write to it run as 65532.
-    user: "0:0"
-    command: ["chown", "65532:65532", "/var/lib/idp/erasures"]
+    image: postgres:18.7-alpine3.24
+    # A new volume belongs to root, and the services that write to it run as 65532. Their image has no chown.
+    entrypoint: ["chown", "65532:65532", "/var/lib/idp/erasures"]
     volumes:
       - idp-erasures:/var/lib/idp/erasures
 
@@ -207,7 +218,6 @@ services:
     <<: *java-service
     environment:
       <<: *otel-environment
-      JAVA_TOOL_OPTIONS: -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005
       # Traefik terminates TLS locally. In AWS both ports serve the certificate of the internal CA.
       SERVER_TLS_ENABLED: "false"
       # Without server-side prepared statements, because PgBouncer shares connections between clients.
@@ -240,7 +250,6 @@ services:
     <<: *java-service
     environment:
       <<: *otel-environment
-      JAVA_TOOL_OPTIONS: -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005
       SPRING_PROFILES_ACTIVE: local
       # Without server-side prepared statements, because PgBouncer shares connections between clients.
       DB_URL: jdbc:postgresql://pgbouncer:5432/idp?prepareThreshold=0
@@ -276,10 +285,8 @@ services:
         condition: service_completed_successfully
     healthcheck:
       # Readiness waits for the seed, so `make up` returns only when the tenants exist.
-      test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health/readiness"]
-      interval: 3s
-      timeout: 2s
-      retries: 40
+      <<: *java-healthcheck
+      test: ["CMD", "java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xmx16m", "-cp", "/app/service.jar", "idp.healthcheck.HealthCheck", "http://localhost:8081/actuator/health/readiness"]
     volumes:
       - ./backend/worker/build/libs/worker.jar:/app/service.jar:ro
       - idp-erasures:/var/lib/idp/erasures
@@ -291,7 +298,6 @@ services:
     <<: *java-service
     environment:
       <<: *otel-environment
-      JAVA_TOOL_OPTIONS: -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005
       # The CLI names its caller local-operator instead of asking IAM. The API needs a passkey login either way.
       SPRING_PROFILES_ACTIVE: local
       # Traefik terminates TLS locally. In AWS both ports serve the certificate of the internal CA.

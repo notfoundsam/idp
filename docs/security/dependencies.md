@@ -45,7 +45,7 @@ A version that a library asks for and that is past its time frame is overridden 
 
 Tags in ECR are immutable, so a fix in an image of `infra/` needs a new `infra_image_tag`, see "Images of infra" in `infra/terraform/README.md`. For a package of Alpine in `infra/pgbouncer` a new build is enough. `infra/db-bootstrap` installs from the release of Amazon Linux that its Dockerfile names, so a fix there raises that tag first.
 
-The workflow `Vulnerabilities` runs the same check on `main` every Sunday, between releases. It scans the SBOMs, the images of `infra/` as `main` builds them and the base image of the backend, and fails on what passes its time frame within 14 days. It sees no environment, so an environment that runs older images is judged only by its next release. GitHub mails a failed run to whoever last changed the schedule, and it pauses the schedule of a public repository after 60 days without activity.
+The workflow `Vulnerabilities` runs the same check on `main` every Sunday, between releases. It scans the SBOMs, the images of `infra/` and that of the backend without a jar as `main` builds them, and fails on what passes its time frame within 14 days. It sees no environment, so an environment that runs older images is judged only by its next release. GitHub mails a failed run to whoever last changed the schedule, and it pauses the schedule of a public repository after 60 days without activity.
 
 ## Updates
 
@@ -58,7 +58,9 @@ Dependabot looks every week for new versions at least 7 days old and opens one p
 
 `infra/deploy/updates.mjs` reads the pull requests of Dependabot with `gh pr list` and stops the release on an open one older than its time frame. It tells a major update by the versions in the title. A pull request of several updates names none and gets the shorter time frame. It also stops the release when Dependabot opened none in 60 days, because then it does not run. A version that `.github/dependabot.yml` holds back, such as Kotlin for CodeQL, gets no pull request, and its reason stays in that rule. A vulnerability with a fix takes the shorter time frame above.
 
-The images that a release ships are pinned by digest next to their tag, so a rebuild of the same tag, such as Corretto with new packages of Amazon Linux, comes as a pull request too. Public ECR tells no publication dates, so a new image of Amazon Linux comes without the wait of 7 days.
+The images that a release ships are pinned by digest next to their tag, so a rebuild of the same tag comes as a pull request too. Public ECR tells no publication dates, so a new image of Amazon Linux comes without the wait of 7 days.
+
+The backend runs on an image of its own, `backend/Dockerfile`: Corretto from the RPM of Amazon Linux 2023 on `scratch`, with the few libraries the JVM needs and no shell, package manager or curl. The dated tag of Amazon Linux names the release dnf installs from, so the pull request that raises it brings the fixes of the system and of Java together. `java-25-amazon-corretto-headless` keeps the major version, which moves with the toolchain of Gradle. The RPM database stays in the image, so Trivy finds every package, the JVM included.
 
 People raise what Dependabot does not:
 

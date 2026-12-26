@@ -12,7 +12,7 @@ make clean     # removes containers and data
 make cleanup   # removes /etc/hosts entries and certificates
 ```
 
-After a backend change run `make jars`, then `docker compose restart app`.
+After a backend change run `make jars`, then `docker compose restart app`. The services run on the image of `backend/Dockerfile` without its jar, which `make up` builds. It has no shell, so `docker compose exec app` runs only `java`, and `docker compose cp` takes files out.
 
 ## Services
 

@@ -28,6 +28,7 @@ rootProject.name = "idp"
 
 include(
     ":db",
+    ":healthcheck",
     ":shared-kernel",
     ":modules:tenancy",
     ":modules:identity",

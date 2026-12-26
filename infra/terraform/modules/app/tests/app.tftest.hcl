@@ -316,6 +316,27 @@ run "without_vpn_ranges_nobody_reaches_ops" {
   }
 }
 
+run "the_health_check_of_worker_needs_no_tool_but_the_jvm" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name, definition in aws_ecs_task_definition.this : [
+        for container in jsondecode(definition.container_definitions) : contains(keys(container), "healthCheck") == (name == "worker")
+      ][0]
+    ])
+    error_message = "Only worker has a health check of its own, the others answer their load balancer."
+  }
+
+  assert {
+    condition = (
+      startswith(join(" ", jsondecode(aws_ecs_task_definition.this["worker"].container_definitions)[0].healthCheck.command), "CMD java ") &&
+      endswith(join(" ", jsondecode(aws_ecs_task_definition.this["worker"].container_definitions)[0].healthCheck.command), " http://localhost:8081/actuator/health/readiness")
+    )
+    error_message = "The image has no shell and no curl, so the health check runs java itself."
+  }
+}
+
 run "task_definitions_run_the_profile_without_a_debugger" {
   command = plan
 

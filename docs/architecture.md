@@ -8,6 +8,7 @@ A map of the code: where things live and how a request moves through them. Decis
 |---|---|
 | `backend/shared-kernel` | Tenant context and transactions, bus, outbox, scheduling, crypto and KMS adapters, erasure journal, `AuditLog` port, test fixtures |
 | `backend/db` | Migrations in `db/platform` and `db/tenant`, generated jOOQ code |
+| `backend/healthcheck` | One Java class in the root of each service jar, which the containers run as their health check |
 | `backend/modules/<context>` | `tenancy`, `identity`, `authentication`, `federation`, `audit`, `operators`. Each has `domain`, `application/*Service` and `adapters/persistence`. `federation` also has the SAML endpoints in `adapters/saml` |
 | `backend/audience/<audience>` | `login`, `account`, `admin`, `operator`: commands, queries, controllers, `*SecurityConfig`, `*ThrottleConfig`, responses |
 | `backend/{app,ops,worker,migrator}` | Deployables, see below |
