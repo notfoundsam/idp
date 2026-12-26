@@ -28,14 +28,13 @@ Operators log in to `ops` itself, on the internal ALB, whose pages come from `op
 
 | Client | Server | Protocol | Trusted |
 |---|---|---|---|
-| `app`, `worker`, `ops`, the CLI | PgBouncer at `pgbouncer.idp.internal:5432` | Postgres with TLS, `verify-full` | The internal CA in `DB_TLS_CA` |
-| PgBouncer | RDS | Postgres with TLS | The RDS roots of the region |
-| `migrator`, the recovery run, the provisioner in `worker`, the bootstrap tasks | RDS | Postgres with TLS, `verify-full` | The RDS root of `ca_cert_identifier` |
+| `app`, `worker`, `ops`, the CLI, `migrator`, the recovery run | RDS | Postgres with TLS, `verify-full`, and a login with a token of IAM | The RDS root of `ca_cert_identifier` in `DB_TLS_CA` |
+| The database bootstrap | RDS | Postgres with TLS, `verify-full`, as the master user | The same root |
 | `app` | ElastiCache Valkey on 6379 | `rediss://` with the AUTH token | The roots of Amazon Trust Services in `VALKEY_TLS_CA` |
 | `app`, `worker`, `ops`, the CLI | The collector at `otel-collector.idp.internal:4318` | OTLP over HTTPS | The internal CA in `OTLP_TLS_CA`, the bundle `otlp` of every exporter |
 | ECS in the task of `worker` | `worker` on `localhost:8081` | HTTP | Its own health check inside the task. The security group of `worker` admits nothing |
 
-The deployed profiles refuse a server of `app` or `ops` without TLS and an OTLP endpoint without TLS or without `OTLP_TLS_CA` (`TlsGuard`). See [the TLS of Postgres and Valkey](../../infra/terraform/README.md#tls-to-postgres) for the database and the cache.
+The deployed profiles refuse a server of `app` or `ops` without TLS, an OTLP endpoint without TLS or without `OTLP_TLS_CA` (`TlsGuard`), and a login to Postgres with a password or without `verify-full` (`DatabaseLogin`). See [the TLS of Postgres and Valkey](../../infra/terraform/README.md#tls-to-postgres) for the database and the cache.
 
 ## To AWS
 
@@ -70,4 +69,4 @@ Without a route out and with egress to named groups alone, a fault that took an 
 
 ## Local
 
-`docker-compose.yml` runs the same services with fixed test credentials. Traefik terminates TLS with the certificate of mkcert, and `app` and `ops` serve plain HTTP behind it with `SERVER_TLS_ENABLED=false`, which the deployed profiles refuse. Postgres, PgBouncer, Valkey, OpenBao, Mailpit and LGTM listen without TLS on the compose network.
+`docker-compose.yml` runs the same services with fixed test credentials. Traefik terminates TLS with the certificate of mkcert, and `app` and `ops` serve plain HTTP behind it with `SERVER_TLS_ENABLED=false`, which the deployed profiles refuse. Postgres, Valkey, OpenBao, Mailpit and LGTM listen without TLS on the compose network.

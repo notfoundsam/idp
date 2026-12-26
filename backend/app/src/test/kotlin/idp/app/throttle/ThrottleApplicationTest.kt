@@ -23,8 +23,10 @@ import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestDatabase
+import idp.sharedkernel.testing.TestDatabaseTokens
 import idp.sharedkernel.testing.TestOpenBao
 import idp.sharedkernel.testing.TestValkey
+import idp.sharedkernel.testing.deployed
 import idp.sharedkernel.throttle.RateLimiter
 import idp.sharedkernel.web.ClientIp
 import io.kotest.assertions.throwables.shouldThrow
@@ -135,19 +137,25 @@ class ThrottleApplicationTest :
             KeyHierarchy(kms, TenantTransaction(runtime), PlatformTransaction(runtime), Duration.ofMinutes(1)).createTenantKey()
         }
 
+        val local = arrayOf("--spring.datasource.url=${database.url}", "--spring.datasource.password=app_runtime")
+
         fun start(
             vararg overrides: String,
             valkey: String = TestValkey.shared.url,
             ipHmacKey: String = UUID.randomUUID().toString(),
         ): ConfigurableApplicationContext =
-            SpringApplication(AppApplication::class.java, ProbeMessages::class.java, ProbeEndpoints::class.java).run(
+            SpringApplication(
+                AppApplication::class.java,
+                ProbeMessages::class.java,
+                ProbeEndpoints::class.java,
+                TestDatabaseTokens::class.java,
+            ).run(
                 "--server.port=0",
                 "--management.server.port=0",
                 "--SERVER_TLS_CERT=$serverCertificate",
                 "--SERVER_TLS_KEY=$serverKey",
-                "--spring.datasource.url=${database.url}",
                 "--spring.datasource.username=app_runtime",
-                "--spring.datasource.password=app_runtime",
+                *if (PROD in overrides || STAGING in overrides) database.deployed() else local,
                 "--VALKEY_URL=$valkey",
                 "--THROTTLE_IP_HMAC_KEY=$ipHmacKey",
                 "--KMS_NEW_KEYS=hcvault",

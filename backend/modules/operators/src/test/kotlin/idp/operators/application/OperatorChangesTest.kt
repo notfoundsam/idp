@@ -97,9 +97,9 @@ private class Board {
     val sql = JdbcTemplate(database.owner())
     val audit = HookedAudit()
     val clock = MovableClock()
-    val transaction = PlatformTransaction(database.pooled("ops_runtime"))
+    val transaction = PlatformTransaction(database.role("ops_runtime"))
     val ops = OperatorsService(transaction, audit, clock)
-    val workerTransaction = PlatformTransaction(database.pooled("worker_runtime"))
+    val workerTransaction = PlatformTransaction(database.role("worker_runtime"))
     val worker = OperatorsService(workerTransaction, audit, clock)
 
     /** How each service here was built, so a test asks for the same task under other settings of the rules, see [under]. */

@@ -60,18 +60,6 @@ variable "one_off_tasks" {
   }))
 }
 
-variable "role_passwords_task" {
-  description = "Task definition ARN and awsvpcConfiguration of the bootstrap step that sets the passwords of the runtime roles."
-  type = object({
-    task_definition = string
-    network = object({
-      subnets        = list(string)
-      securityGroups = list(string)
-      assignPublicIp = string
-    })
-  })
-}
-
 variable "task_role_arns" {
   description = "Task role of each task of modules/iam."
   type        = map(string)
@@ -113,9 +101,4 @@ variable "watched_alarms" {
     condition     = length(var.watched_alarms) > 0 && alltrue([for alarm in var.watched_alarms : startswith(alarm, "${var.name}-")])
     error_message = "A release watches at least one alarm, and only alarms of its environment."
   }
-}
-
-variable "bootstrap_execution_role_arn" {
-  description = "Execution role of the bootstrap tasks of modules/data."
-  type        = string
 }

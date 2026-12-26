@@ -1207,7 +1207,7 @@ class OpsApiTest :
                 test("the $profile profile refuses to start beside the local one") {
                     val failure =
                         shouldThrow<Exception> {
-                            runApplication<OpsApplication>(*environment.tlsArguments, "--spring.profiles.active=local,$profile")
+                            environment.runDeployed("local,$profile", *environment.tlsArguments)
                         }
 
                     generateSequence(failure as Throwable) { it.cause }.last().message.orEmpty() shouldContain

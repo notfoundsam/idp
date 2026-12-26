@@ -72,12 +72,12 @@ class TestDatabaseTest :
             runner.drift().shouldBeEmpty()
         }
 
-        test("the runtime role reaches a pooled schema through PgBouncer") {
+        test("the runtime role reaches a pooled schema") {
             val database = TestDatabase.migrated()
             val tenant = database.tenantSchema()
             val schema = TenantSchema(tenant).name
 
-            database.pooled("app_runtime").connection.use { connection ->
+            database.role("app_runtime").connection.use { connection ->
                 connection.autoCommit = false
                 connection.createStatement().use { statement ->
                     statement.execute("SET LOCAL ROLE \"$schema\"")
@@ -100,19 +100,20 @@ class TestDatabaseTest :
             runner.drift().shouldBeEmpty()
         }
 
-        test("a backup keeps the data of its moment, even while PgBouncer holds connections") {
+        test("a backup keeps the data of its moment, even while a client holds a connection") {
             val database = TestDatabase.migrated()
             val sql = JdbcTemplate(database.owner())
             val before = UUID.randomUUID()
             sql.update("INSERT INTO platform.tenants (id, name, status) VALUES (?, 'before', 'ACTIVE')", before)
-            JdbcTemplate(database.pooled("worker_runtime")).queryForList("SELECT id FROM platform.tenants")
+            val open = database.role("worker_runtime").connection
 
             val backup = database.backup()
+            open.isValid(1) shouldBe false
             sql.update("INSERT INTO platform.tenants (id, name, status) VALUES (?, 'after', 'ACTIVE')", UUID.randomUUID())
 
             JdbcTemplate(backup.owner()).strings("SELECT id::text FROM platform.tenants") shouldContainExactlyInAnyOrderOf
                 listOf(before.toString())
-            JdbcTemplate(database.pooled("worker_runtime")).queryForList("SELECT id FROM platform.tenants").size shouldBe 2
+            JdbcTemplate(database.role("worker_runtime")).queryForList("SELECT id FROM platform.tenants").size shouldBe 2
         }
 
         test("a restored backup drops a tenant of its own once the lost database is gone") {

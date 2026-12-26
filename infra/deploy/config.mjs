@@ -2,9 +2,8 @@ import { readFile } from 'node:fs/promises'
 
 export const SERVICES = ['app', 'worker', 'ops']
 export const ONE_OFFS = ['migrator', 'cli']
-const TASKS = [...ONE_OFFS, 'role-passwords']
 const BACKEND_IMAGES = ['app', 'worker', 'ops', 'migrator']
-const INFRA_IMAGES = ['pgbouncer', 'db-bootstrap', 'otel-collector']
+const INFRA_IMAGES = ['db-bootstrap', 'otel-collector']
 
 const text = (value) => typeof value === 'string' && value !== ''
 
@@ -20,7 +19,7 @@ export function parseConfig(body) {
     ...['region', 'cluster', 'bucket', 'platform', 'infra_image_tag'].filter((key) => !text(config?.[key])),
     ...[...BACKEND_IMAGES, ...INFRA_IMAGES].filter((name) => !text(config?.repositories?.[name])).map((name) => `repositories.${name}`),
     ...SERVICES.filter((name) => !text(config?.services?.[name]?.service) || !text(config.services[name].family)).map((name) => `services.${name}`),
-    ...TASKS.filter((name) => !text(config?.tasks?.[name]?.family) || !Array.isArray(config.tasks[name].network?.subnets)).map(
+    ...ONE_OFFS.filter((name) => !text(config?.tasks?.[name]?.family) || !Array.isArray(config.tasks[name].network?.subnets)).map(
       (name) => `tasks.${name}`,
     ),
     ...(text(config?.canary?.function) ? [] : ['canary.function']),

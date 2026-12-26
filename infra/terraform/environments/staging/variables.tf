@@ -36,7 +36,7 @@ variable "availability_zones" {
 }
 
 variable "infra_image_tag" {
-  description = "Tag of the pgbouncer, db-bootstrap and otel-collector images, which a release builds from infra/ and pushes to ECR."
+  description = "Tag of the db-bootstrap and otel-collector images, which a release builds from infra/ and pushes to ECR."
   type        = string
 }
 
@@ -57,12 +57,6 @@ variable "db_connections_threshold" {
 variable "db_engine_version" {
   description = "Postgres of RDS as major.minor, such as 18.7. Raising it upgrades the instance, see \"Upgrading Postgres\" in infra/terraform/README.md."
   type        = string
-}
-
-variable "db_password_versions" {
-  description = "Version of each generated database password, by role. Raising one replaces that password."
-  type        = map(number)
-  default     = {}
 }
 
 variable "release" {
@@ -143,7 +137,7 @@ variable "valkey_node_type" {
 }
 
 variable "credential_versions" {
-  description = "Version of each other generated credential: valkey_auth_token, throttle_ip_hmac_key and origin_header. Raising one replaces it."
+  description = "Version of each generated credential: valkey_auth_token, throttle_ip_hmac_key and origin_header. Raising one replaces it."
   type        = map(number)
   default     = {}
 

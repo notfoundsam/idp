@@ -6,7 +6,8 @@ spring:
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
+    # Empty in AWS, where DB_IAM_REGION makes every login use a token of the task role instead.
+    password: ${DB_PASSWORD:}
     hikari:
       # Every parallel Flyway run takes two connections, and the schema lock takes one.
       maximum-pool-size: 12
@@ -19,6 +20,8 @@ logging:
 
 # Read only after a restore, with REAPPLY_ERASURES=true. A release needs none of it.
 idp:
+  database:
+    iam-region: ${DB_IAM_REGION:}
   erasures:
     reapply: ${REAPPLY_ERASURES:false}
     s3:

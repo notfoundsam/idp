@@ -1,14 +1,17 @@
 package idp.worker
 
+import idp.sharedkernel.persistence.DatabaseLogin
 import idp.worker.seed.APPROVE_LOCAL
 import idp.worker.seed.LOCAL_OPERATORS
 import idp.worker.seed.runLocalApproval
 import idp.worker.seed.runLocalOperators
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.runApplication
+import org.springframework.context.annotation.Import
 import kotlin.system.exitProcess
 
 @SpringBootApplication
+@Import(DatabaseLogin::class)
 class WorkerApplication
 
 fun main(args: Array<String>) {

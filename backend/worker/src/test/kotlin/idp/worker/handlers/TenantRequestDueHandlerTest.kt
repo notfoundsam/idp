@@ -43,8 +43,8 @@ private class RequestBoard(
     val clock = MovableClock()
     private val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
     private val contacts = FieldCipher.platform(kms, kms.createKey("platform-${UUID.randomUUID()}"))
-    private val opsPlatform = PlatformTransaction(database.pooled("ops_runtime"))
-    private val worker = database.pooled("worker_runtime")
+    private val opsPlatform = PlatformTransaction(database.role("ops_runtime"))
+    private val worker = database.role("worker_runtime")
     private val workerPlatform = PlatformTransaction(worker)
     val ops = tenancy(opsPlatform)
     private val handler =

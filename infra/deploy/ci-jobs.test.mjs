@@ -62,7 +62,7 @@ test('docker-compose.yml runs every side that takes an image from it', () => {
 })
 
 test('the images of AWS that the backend tests build run the backend', () => {
-  for (const path of ['infra/otel-collector/config.yaml', 'infra/db-bootstrap/bootstrap-owner.sh', 'infra/pgbouncer/Dockerfile']) {
+  for (const path of ['infra/otel-collector/config.yaml', 'infra/db-bootstrap/bootstrap-owner.sh']) {
     assert.equal(jobsFor([path]).backend, true, path)
   }
 })

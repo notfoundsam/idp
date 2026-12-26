@@ -132,8 +132,8 @@ private class Accounts {
     val sql = JdbcTemplate(database.owner())
     val audit = RecordingAudit()
     val clock = MovableClock()
-    val opsTransaction = PlatformTransaction(database.pooled("ops_runtime"))
-    val workerTransaction = PlatformTransaction(database.pooled("worker_runtime"))
+    val opsTransaction = PlatformTransaction(database.role("ops_runtime"))
+    val workerTransaction = PlatformTransaction(database.role("worker_runtime"))
     val ops = OperatorsService(opsTransaction, audit, clock)
     val worker = OperatorsService(workerTransaction, audit, clock)
 

@@ -32,7 +32,7 @@ import java.util.UUID
 private class Certificates {
     val database = TestDatabase.migrated()
     val sql = JdbcTemplate(database.owner())
-    private val worker = database.pooled("worker_runtime")
+    private val worker = database.role("worker_runtime")
     val clock = MovableClock()
     private val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
     private val platform = PlatformTransaction(worker)

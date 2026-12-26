@@ -81,7 +81,7 @@ private class Commands {
     val database = TestDatabase.migrated()
     val sql = JdbcTemplate(database.owner())
     val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
-    val dataSource = database.pooled("app_runtime")
+    val dataSource = database.role("app_runtime")
     val transaction = TenantTransaction(dataSource)
     val keys = KeyHierarchy(kms, transaction, PlatformTransaction(dataSource), KEY_CACHE_TTL)
     val audit = AuditOnPurpose()

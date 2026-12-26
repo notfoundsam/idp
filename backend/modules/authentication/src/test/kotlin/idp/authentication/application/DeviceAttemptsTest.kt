@@ -65,7 +65,7 @@ private class AttemptsFixture {
     val database = TestDatabase.migrated()
     val sql = JdbcTemplate(database.owner())
     val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
-    val runtime = database.pooled("app_runtime")
+    val runtime = database.role("app_runtime")
     val transaction = TenantTransaction(runtime)
     val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), Duration.ofMinutes(1))
     val identity = IdentityService(transaction, keys, SilentAudit, OutboxPublisher(), clock)

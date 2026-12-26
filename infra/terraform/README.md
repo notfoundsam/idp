@@ -5,7 +5,7 @@ Terraform for staging and production. Each environment lives in an AWS account o
 | Path | Holds |
 |---|---|
 | `bootstrap/` | The state bucket with its KMS key, the GitHub OIDC provider and the roles GitHub Actions assume. Applied once per account by hand |
-| `environments/<env>/` | The root of an environment: network, ECR, static bucket, ECS cluster, internal CA, telemetry, alarms, canary, database and PgBouncer, Valkey, keys, erasure journal, mail and the services. The output `services` holds what each service gets beside the database |
+| `environments/<env>/` | The root of an environment: network, ECR, static bucket, ECS cluster, internal CA, telemetry, alarms, canary, database, Valkey, keys, erasure journal, mail and the services. The output `services` holds what each service gets beside the database |
 | `modules/network` | VPC without a route to the internet, AWS services through VPC endpoints, a security group per workload, the public ALB and the internal one of `ops` |
 | `modules/app` | The services `app`, `worker` and `ops`, the one-off tasks `migrator`, `recovery` and `cli`, their execution roles, the rules of `app` on the public listener and the listener of `ops` on the internal ALB |
 | `modules/iam` | The task role of each task and the key policies of the platform KEK and of tenant KEKs |
@@ -15,12 +15,12 @@ Terraform for staging and production. Each environment lives in an AWS account o
 | `modules/static` | The bucket of the frontend files, read only by CloudFront |
 | `modules/edge` | The distribution of the tenant domains `*.<domain>` with the function of `infra/web/spa-rewrite.js` for the routes of the apps, the headers of `infra/web/security-headers.json` and the cache policies of chunks and pages in front of the bucket, and `/api/*` and `/saml/*` uncached to the ALB. Its WAF, the certificates of both, the HTTPS listener of the ALB and the ingress of the ALB from CloudFront alone |
 | `modules/cluster` | The ECS cluster and the private DNS namespace `idp.internal` |
-| `modules/pki` | The internal CA and the server certificates it issues to PgBouncer, `app`, `ops` and the collector, their keys in Secrets Manager |
+| `modules/pki` | The internal CA and the server certificates it issues to `app`, `ops` and the collector, their keys in Secrets Manager |
 | `modules/telemetry` | The OpenTelemetry Collector of `infra/otel-collector`, the log groups of OTLP and of spans with their retention, Transaction Search of X-Ray and the read policy of the on-call engineers |
 | `modules/alarms` | The CloudTrail trail of the account with its bucket and log group, the alarms on the metrics of the services and of AWS, on the trail and on the WAF, the events of RDS, ElastiCache and AWS Health, and the topics they notify |
-| `modules/data` | RDS, the bootstrap tasks and PgBouncer, see `infra/pgbouncer` and `infra/db-bootstrap` |
+| `modules/data` | RDS and its bootstrap task, see `infra/db-bootstrap` |
 | `modules/valkey` | ElastiCache Valkey with TLS and the AUTH token of `modules/keys`, reachable from `app` alone |
-| `modules/keys` | The platform KEK and the generated secrets: the role passwords, the AUTH token of Valkey, the HMAC key of Throttle and the origin header of CloudFront. Its ephemeral resources keep it out of `make test-infra`, so the modules that use the secrets plan there |
+| `modules/keys` | The platform KEK and the generated secrets: the AUTH token of Valkey, the HMAC key of Throttle and the origin header of CloudFront. Its ephemeral resources keep it out of `make test-infra`, so the modules that use the secrets plan there |
 | `modules/erasure-journal` | The bucket of the erasure journal under Object Lock, see `docs/security/restore-runbook.md` |
 | `modules/mail` | The domain identity of SES with its DKIM keys and the one sender, whose right `modules/iam` gives to `worker` |
 
@@ -33,10 +33,10 @@ The region and the domain are variables, and only the `*.example` files hold pla
 1. In the account of the environment, apply `bootstrap/` with a copy of `terraform.tfvars.example`. Its state stays local: it holds no secret, and every resource in it can be imported again.
 2. In GitHub, create the environments `<env>-infra` for the `terraform` role and `<env>` for the `deploy` role, both with required reviewers and with the deployment branch `main` alone. The OIDC trust checks only the environment, so this rule and the ref check of `Deploy` and `Rollback` keep a branch with a changed workflow away from the roles. A token of one environment cannot assume the role of the other. Give `<env>` the variables `AWS_REGION` and `AWS_DEPLOY_ROLE_ARN`, the ARN of the role named by the output `deploy_role_name`.
 3. Write `environments/<env>/backend.hcl` from `backend.hcl.example` with the outputs of the bootstrap, and `terraform.tfvars` from its example. Then `terraform -chdir=environments/<env> init -backend-config=backend.hcl`.
-4. Apply `module.registry` alone with `-target`, build `infra/pgbouncer`, `infra/db-bootstrap` and `infra/otel-collector` for ARM64, and push them to ECR under `infra_image_tag`. Create the certificates as the section Edge describes, then apply the environment. For a later `infra_image_tag` see [Images of infra](#images-of-infra).
+4. Apply `module.registry` alone with `-target`, build `infra/db-bootstrap` and `infra/otel-collector` for ARM64, and push them to ECR under `infra_image_tag`. Create the certificates as the section Edge describes, then apply the environment. For a later `infra_image_tag` see [Images of infra](#images-of-infra).
 5. Create the records of the output `dkim_records` at the DNS host, which verify the domain at SES, and request production access for SES in the region of the environment. Until both are done SES sends only to verified addresses, and no invitation reaches a customer.
 6. Run the `owner` step of the database bootstrap, below.
-7. Run the workflow `Deploy` with `skip-smoke`, which only the first release of an environment may set. It runs `migrator` and `role-passwords`, the other two steps of the bootstrap, and replaces the revisions that the apply gave the services.
+7. Run the workflow `Deploy` with `skip-smoke`, which only the first release of an environment may set. It runs `migrator`, the other step of the bootstrap, and replaces the revisions that the apply gave the services.
 8. Add the first operators with the CLI `break-glass-add` and make them approvers with `break-glass-grant-approver`, as [Operators](#operators) describes: `ops_required_approvals` + 1 of them, four with the default of 3, so a change can be approved by approvers other than its author.
 9. Add every later operator through an operator change in the UI of `ops`, which the approvers approve and `worker` applies `ops_change_delay` later unless an operator vetoes it. The CLI submits no operator change, and its break-glass refuses once enough operators can log in.
 10. Set up the synthetic tenant of the smoke test as [docs/release.md](../../docs/release.md#the-synthetic-tenant) describes. Every later release signs in there.
@@ -80,12 +80,12 @@ Every task runs the image `<repository>:<release>` with a read-only root. The JV
 
 | Task | Runs as | Reached by | Database |
 |---|---|---|---|
-| `app` | ECS service | The public ALB: `/api/*` and `/saml/*` with the origin header, on 8080 over HTTPS | `app_runtime` through PgBouncer |
-| `worker` | ECS service | Nobody. It sends mail through the API of SES, whose interface endpoint is `email` | `worker_runtime` through PgBouncer, `provisioner` directly |
-| `ops` | ECS service | The internal ALB at `ops.<domain>`, on 8080 over HTTPS | `ops_runtime` through PgBouncer |
+| `app` | ECS service | The public ALB: `/api/*` and `/saml/*` with the origin header, on 8080 over HTTPS | `app_runtime` |
+| `worker` | ECS service | Nobody. It sends mail through the API of SES, whose interface endpoint is `email` | `worker_runtime` and `provisioner` |
+| `ops` | ECS service | The internal ALB at `ops.<domain>`, on 8080 over HTTPS | `ops_runtime` |
 | `migrator` | One-off task, output `one_off_tasks` | Nobody | `idp_owner` directly |
 | `recovery` | One-off task of the `migrator` image with `REAPPLY_ERASURES=true`, only after a restore, see `docs/security/restore-runbook.md` | Nobody | `idp_owner` directly |
-| `cli` | One-off task of the `ops` image, output `one_off_tasks` | Nobody | `ops_runtime` through PgBouncer |
+| `cli` | One-off task of the `ops` image, output `one_off_tasks` | Nobody | `ops_runtime` |
 
 The ALBs check the health of `app` and `ops` over HTTPS on the management port 8081, which only they reach. `worker` checks its own readiness. Staging runs the Spring profile `staging`, production `prod`: both refuse what the local environment allows, and only `staging` lets a load test set `THROTTLE_ENABLED=false` on `app`. `modules/app` refuses the profile `local`, a profile set through the output `services` and any JDWP option.
 
@@ -129,19 +129,19 @@ The workflow `Deploy` of `.github/workflows/deploy.yml` releases to the GitHub e
 - **Revisions:** a release registers a revision of `app`, `worker`, `ops`, `migrator` and `cli` from the latest one of each family, with the images of the release, so a change that an apply registered goes out with the next release, or at once with the input `full`. Only the image tags, and in `app` `APP_VERSION` and `MIN_CLIENT_VERSION`, change. Terraform never deregisters a revision.
 - **What is live:** the revision of `app` tells it. Its images are the backend, `APP_VERSION` the frontend in place, and its tags the release, the commits of both sides and, as on every revision of a service, the revision the service ran before.
 - **Paths:** a side goes out when one of its paths changed since its live commit. The frontend alone keeps the images that run and still rolls the services out for `APP_VERSION`, the backend alone keeps the pages, whose version `app` goes on naming. The pages of `ops`, `frontend/apps/ops`, are packed into `ops.jar`, so they belong to the backend side with the shared packages and the lockfile they build from, and roll out and back with the revision of `ops`.
-- **Order:** the checks of `docs/security/dependencies.md` on the registries, the SBOMs and the time frames, the images of `infra/` under `infra_image_tag` when ECR lacks them, the same time frames for the OS packages of every image that will run, `cli kms-check` with the new image, which encrypts with the platform KEK and stops the release while KMS is unusable, `migrator`, `role-passwords`, the new files, `app`, `worker` and `ops` one after the other, `migrator` again, the pages, the smoke test of [docs/release.md](../../docs/release.md#the-synthetic-tenant), five minutes in which no alarm of the output `release_alarms` of `modules/alarms` goes to ALARM after the rollout started, the git tag `release/<env>/<version>`, the pruning of old files and the code of the canary. The deployment circuit breaker rolls a failed service back, and the workflow then rolls back what moved.
+- **Order:** the checks of `docs/security/dependencies.md` on the registries, the SBOMs and the time frames, the images of `infra/` under `infra_image_tag` when ECR lacks them, the same time frames for the OS packages of every image that will run, `cli kms-check` with the new image, which encrypts with the platform KEK and stops the release while KMS is unusable, `migrator`, the new files, `app`, `worker` and `ops` one after the other, `migrator` again, the pages, the smoke test of [docs/release.md](../../docs/release.md#the-synthetic-tenant), five minutes in which no alarm of the output `release_alarms` of `modules/alarms` goes to ALARM after the rollout started, the git tag `release/<env>/<version>`, the pruning of old files and the code of the canary. The deployment circuit breaker rolls a failed service back, and the workflow then rolls back what moved.
 - **Canary:** once the smoke test ran and the release is verified, `infra/deploy/release-canary.mjs` ships the code of the canary to the function that the parameter names, see [Canary](#canary). It comes last, so a failed update fails the run, rolls nothing back and skips neither the tag nor the pruning. A release whose plan rolls nothing out or skips the smoke test leaves the function as it is, and `infra/deploy` alone triggers no rollout, so a change to the canary ships with the next release, or at once with the input `full`.
 - **Rollback:** first the pages of the previous release, then the revision each service ran before, then the one-off tasks with its images. Migrations stay, expand is compatible with the old code. The canary keeps its code.
 - **Shutdown:** ECS drains a task from its target group for 30 seconds, then stops it and kills it 60 seconds later. `app` and `ops` finish their requests within 20 seconds, `worker` its requests and running jobs within 40.
 
 ### Images of infra
 
-`infra_image_tag` names the images of `infra/pgbouncer`, `infra/db-bootstrap` and `infra/otel-collector`. Tags in ECR are immutable, so a change to one of them needs a new tag:
+`infra_image_tag` names the images of `infra/db-bootstrap` and `infra/otel-collector`. Tags in ECR are immutable, so a change to one of them needs a new tag:
 
-1. Build all three for ARM64 from `main` and push them to ECR under the new tag.
-2. Set the tag as `infra_image_tag` of the environment and apply. Terraform rolls out PgBouncer and the collector, and the next release registers `role-passwords` with the new image.
+1. Build both for ARM64 from `main` and push them to ECR under the new tag.
+2. Set the tag as `infra_image_tag` of the environment and apply. Terraform rolls out the collector and registers the bootstrap with the new image.
 
-Push first. A release pushes a missing tag itself, but it rolls out neither PgBouncer nor the collector: an apply before the push fails to pull the image, the circuit breaker returns both to the old one, and nothing deploys the new one later.
+Push first. A release pushes a missing tag itself, but it does not roll out the collector: an apply before the push fails to pull the image, the circuit breaker returns to the old one, and nothing deploys the new one later.
 
 ## Rights in AWS
 
@@ -169,23 +169,36 @@ They match principals by `aws:PrincipalArn`, which still matches a role created 
 
 Every task role denies every call of CloudWatch Logs, X-Ray and CloudWatch, so no task reads, shortens or deletes what it logged, see Telemetry. Every task role denies `ecs:ExecuteCommand`, and `ops` and `cli` deny every call of Secrets Manager, so neither opens a shell in `app` or reads the password of `app_runtime`, whatever is granted later. `migrator` runs every release with no rights in AWS: only `recovery` may destroy KEKs and read the journal, and `modules/app` refuses `REAPPLY_ERASURES` on any other task.
 
-The role `deploy` of a release reads its parameter, pushes to the repositories of the environment and pulls from them for the scan of the images, writes the static bucket, registers and tags revisions, updates `app`, `worker` and `ops`, runs `migrator`, `cli` and `role-passwords` in the cluster, reads the secret `<name>/release/smoke-login` of the smoke test and the state of the alarms it watches, reads and updates the code of the function of the canary and of no other, and passes only the task and execution roles of those tasks, to ECS tasks alone (`release.tftest.hcl`). It passes neither the role of `recovery` nor its own, nor that of `terraform`, and it deregisters no revision. Rolling out `worker` already runs a new image with the role of `worker`, so whoever holds `deploy` holds what `worker` may do: only a run from `main` in the environment, approved by a reviewer, gets the role. The same holds for the code of the canary, which runs with the role that reads `<name>/canary/login`.
+The role `deploy` of a release reads its parameter, pushes to the repositories of the environment and pulls from them for the scan of the images, writes the static bucket, registers and tags revisions, updates `app`, `worker` and `ops`, runs `migrator` and `cli` in the cluster, reads the secret `<name>/release/smoke-login` of the smoke test and the state of the alarms it watches, reads and updates the code of the function of the canary and of no other, and passes only the task and execution roles of those tasks, to ECS tasks alone (`release.tftest.hcl`). It passes neither the role of `recovery` nor its own, nor that of `terraform`, and it deregisters no revision. Rolling out `worker` already runs a new image with the role of `worker`, so whoever holds `deploy` holds what `worker` may do: only a run from `main` in the environment, approved by a reviewer, gets the role. The same holds for the code of the canary, which runs with the role that reads `<name>/canary/login`.
 
 ## Database bootstrap
 
-RDS has no superuser, so `idp_owner` is created by the master user, whose password RDS keeps in a secret that only the bootstrap task may read. Run each step as a one-off task with the network from the output `bootstrap_network`:
+RDS has no superuser, so `idp_owner` is created by the master user, whose password RDS keeps in a secret that only the bootstrap task may read. Run it once on a new database as a one-off task with the network from the output `bootstrap_network`:
 
 ```bash
 aws ecs run-task --cluster <cluster_name> --launch-type FARGATE \
-  --task-definition <bootstrap_task_definitions.owner> \
+  --task-definition <bootstrap_task_definition> \
   --network-configuration "awsvpcConfiguration={subnets=[...],securityGroups=[...],assignPublicIp=DISABLED}"
 ```
 
-1. `owner`, once on a new instance: creates `idp_owner` and `provisioner` with their passwords from Secrets Manager and hands the database to `idp_owner`, as `dev-tools/postgres/init.sql` does locally.
-2. `migrator`, which creates the runtime roles. Every release runs it.
-3. `role-passwords`, as `idp_owner`: sets the passwords of `app_runtime`, `worker_runtime` and `ops_runtime` from Secrets Manager. Every release of the backend runs it after `migrator`, so a new role gets its password.
+It creates `idp_owner` and `provisioner` without passwords, gives `idp_owner` the role `rds_iam` with the right to hand it on, and the database to own. `migrator`, which every release runs, then creates the runtime roles and hands `rds_iam` on to them. The services start before that, and their logins fail until it is done.
 
-PgBouncer starts before that, and its connections fail until step 3 is done. Every step is safe to repeat.
+The master user becomes a member of `idp_owner` by creating it, and so of `rds_iam`, whose members RDS lets in with a token alone. Its password is of no use from then on, and running the task again fails at the login. Nothing needs a second run: it changes nothing on a database that has the roles. This follows from the documentation of RDS and from `ProductionDatabaseTest` on a plain Postgres, and has not run against AWS.
+
+## Logins to the database
+
+No role has a password. Each task signs a token with its task role, for one role of Postgres, and `rds-db:connect` in `modules/iam` names the roles of each: `app` logs in as `app_runtime`, `worker` as `worker_runtime` and `provisioner`, `ops` and the CLI as `ops_runtime`, `migrator` and `recovery` as `idp_owner`. A token lives 15 minutes and is checked only at the login, so an open connection outlives it. `prod` and `staging` refuse to start with a password, without `DB_IAM_REGION`, or with a URL that does not verify the server.
+
+A person logs in the same way, from a host that reaches the database and with rights in IAM that allow `rds-db:connect` as that role:
+
+```bash
+export PGPASSWORD="$(aws rds generate-db-auth-token --hostname <host> --port 5432 --username idp_owner)"
+psql "host=<host> dbname=idp user=idp_owner sslmode=verify-full sslrootcert=<bundle of the region>"
+```
+
+CloudTrail records neither the token nor the login. Who may log in is a right in IAM, whose changes raise the alarm `iam-changes`, and an administrator of the account has it without a policy of its own.
+
+IAM logins take 300 to 1000 MiB of memory from the database, says AWS. `database-free-memory` watches it, and the load test on staging measures it.
 
 ## Upgrading Postgres
 
@@ -195,7 +208,7 @@ PgBouncer starts before that, and its connections fail until step 3 is done. Eve
 
 **When:** as `docs/security/dependencies.md` says, and always before the running minor version reaches its end of standard support in the [release calendar](https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-release-calendar.html). Staging goes first, then production with the same version. The switchover does not wait for the maintenance window, Saturday 18:00 to 19:00 UTC: the apply switches as soon as the green instance is ready, which takes a while. Time the run on staging and start the apply of production early enough for the switchover to fall into the window.
 
-**Until step 6 below is done** there is no release and no rollback, and nothing provisions or deletes a tenant: no operator approves a request for a new tenant, none may be provisioning at the start, and no offboarding may end its waiting period in that time, since `worker` then drops the schema of the tenant. The page of a tenant in `OFFBOARDING` in `ops` shows that date; cancel an offboarding that would end too early and start it again afterwards. A release migrates and sets role passwords, and the switchover would cut it off halfway, as it would a provisioning or a deletion.
+**Until step 6 below is done** there is no release and no rollback, and nothing provisions or deletes a tenant: no operator approves a request for a new tenant, none may be provisioning at the start, and no offboarding may end its waiting period in that time, since `worker` then drops the schema of the tenant. The page of a tenant in `OFFBOARDING` in `ops` shows that date; cancel an offboarding that would end too early and start it again afterwards. A release migrates, and the switchover would cut it off halfway, as it would a provisioning or a deletion.
 
 Before the upgrade:
 
@@ -229,7 +242,7 @@ After it:
    aws rds modify-db-instance --db-instance-identifier idp-<env> --manage-master-user-password --apply-immediately
    ```
 6. `terraform -chdir=environments/<env> apply`, which hands the new secret to the database bootstrap. Releases and approvals may go on.
-7. Check the version with `describe-db-instances` and sign in to a tenant. PgBouncer keeps an address for 15 s, longer than the 5 s AWS asks for, so it may connect to the old instance, which refuses writes, until that is deleted. If writes still fail as read-only, redeploy PgBouncer.
+7. Check the version with `describe-db-instances` and sign in to a tenant. The JVM keeps an address for up to 30 s, longer than the 5 s AWS asks for, so a service may connect to the old instance, which refuses writes, until that is deleted. If writes still fail as read-only, roll the services out again.
 8. Delete the snapshot of step 2 within 30 days, `aws rds delete-db-snapshot`: the erasure journal outlives a backup by days, not for good, see `docs/security/restore-runbook.md`.
 
 If the apply fails before the switchover, the old instance keeps serving. Look for a deployment and a green instance left behind, delete them, and do steps 5 and 6. If it fails after the switchover, the new instance serves: delete the deployment and, its deletion protection turned off first, `idp-<env>-old1` by hand, then do steps 5 and 6.
@@ -244,29 +257,26 @@ None of this has run against AWS: the settings are tested against a mocked provi
 
 ## Credentials
 
-Terraform generates every credential of the services into Secrets Manager, and nothing of `dev-tools` reaches an environment. The prod profile of `app` refuses Valkey without TLS or a password and an HMAC key shorter than 32 characters, so the local values cannot start it.
+Terraform generates the credentials of the services into Secrets Manager, and nothing of `dev-tools` reaches an environment. The prod profile of `app` refuses Valkey without TLS or a password and an HMAC key shorter than 32 characters, so the local values cannot start it.
 
 | Credential | Secret | Replaced by raising |
 |---|---|---|
-| Database role passwords | `<env>/db/<role>` | `db_password_versions.<role>` |
 | AUTH token of Valkey, `VALKEY_PASSWORD` | `<env>/valkey/auth-token` | `credential_versions.valkey_auth_token` |
 | HMAC key of Throttle, `THROTTLE_IP_HMAC_KEY` | `<env>/app/throttle-ip-hmac-key` | `credential_versions.throttle_ip_hmac_key` |
 | Origin header of CloudFront, `X-Origin-Verify` | `<env>/edge/origin-header` | `credential_versions.origin_header` |
-| TLS keys of PgBouncer, `app`, `ops` and the collector | `<env>/tls/<name>` | Nothing, a renewal of the certificate keeps the key, see below |
+| TLS keys of `app`, `ops` and the collector | `<env>/tls/<name>` | Nothing, a renewal of the certificate keeps the key, see below |
 
-The passwords, the token and the HMAC key are write-only values, so they reach neither the plan, the state nor the repository. The origin header is written the same way, but CloudFront and the ALB keep it in their configuration, so Terraform reads it back and it lives in the encrypted state, marked sensitive in the plan. Mail needs no credential: the task role of `worker` may send through SES from the one address of `modules/mail`. `ProductionDatabaseTest` runs the database images and connection settings against a Postgres that behaves like RDS, `ValkeyTlsTest` the client of `app` against a Valkey that serves TLS alone.
+The token and the HMAC key are write-only values, so they reach neither the plan, the state nor the repository. The origin header is written the same way, but CloudFront and the ALB keep it in their configuration, so Terraform reads it back and it lives in the encrypted state, marked sensitive in the plan. Mail and the database need no credential: the task role of `worker` may send through SES from the one address of `modules/mail`, and every task role may log in to Postgres as its own roles, see [Logins to the database](#logins-to-the-database). `ProductionDatabaseTest` runs the bootstrap and the connection settings against a Postgres that behaves like RDS, `ValkeyTlsTest` the client of `app` against a Valkey that serves TLS alone.
 
 The logins of the two synthetic users are not generated: people write `<env>/release/smoke-login` of the release smoke test and `<env>/canary/login` of the canary, which Terraform creates empty, see [docs/release.md](../../docs/release.md#the-synthetic-tenant).
 
-To replace a database password, raise its version and apply. Then run `owner` for `idp_owner` and `provisioner` or `role-passwords` for a runtime role, and redeploy PgBouncer and the services that use the role. Connections that PgBouncer opened before keep working until they close.
-
-To replace another credential, raise its version, apply and redeploy the service that reads it:
+To replace a credential, raise its version, apply and redeploy the service that reads it:
 
 - **Valkey token:** ElastiCache accepts the new token beside the previous one (`ROTATE`), so `app` keeps working while it redeploys. The previous token stays valid until it is removed, so once `app` runs on the new one, set the token of the secret alone: `aws elasticache modify-replication-group --replication-group-id <env> --auth-token-update-strategy SET --apply-immediately --cli-input-json file://token.json`, with `{"AuthToken": "<the value of <env>/valkey/auth-token>"}` in a file that is deleted afterwards. Terraform keeps `ROTATE` for the next replacement and sees no change.
 - **HMAC key:** the counters start over, nothing else depends on the key.
 - **Origin header:** the listener takes the new value at once, while CloudFront needs some minutes to deploy it to every edge, and the ALB refuses the API and SAML with `403` meanwhile. Nothing redeploys, but replace it only after a leak and outside working hours.
 
-The TLS keys and certificates have no version to raise. An apply in the last 60 days of a certificate issues it again for the same key. The alarm `internal-certificate-expiry` fires 30 days before the server certificate of `app` or `ops` ends. One apply issues all four, so the certificates of PgBouncer and the collector end with them, and every connection to those two fails then. Apply the environment, which issues new certificates in their last 60 days and redeploys PgBouncer and the collector, then run `Deploy` with `full`, since `app` and `ops` take theirs only with a release. The alarm returns to OK once the new tasks report.
+The TLS keys and certificates have no version to raise. An apply in the last 60 days of a certificate issues it again for the same key. The alarm `internal-certificate-expiry` fires 30 days before the server certificate of `app` or `ops` ends. One apply issues all three, so the certificate of the collector ends with them, and every connection to it fails then. Apply the environment, which issues new certificates in their last 60 days and redeploys the collector, then run `Deploy` with `full`, since `app` and `ops` take theirs only with a release. The alarm returns to OK once the new tasks report.
 
 ## Platform KEK and erasure journal
 
@@ -278,21 +288,13 @@ A KEK that a move to another KMS replaced opens the backups taken before the mov
 
 ## TLS to Postgres
 
-Every client verifies the server certificate and its name, `sslmode=verify-full`, and trusts one CA alone, never the public ones:
-
-| Connection | Host | Trusted CA |
-|---|---|---|
-| `app`, `worker` and `ops` to PgBouncer | `pgbouncer.idp.internal` | The internal CA of `modules/pki` |
-| PgBouncer to RDS | The RDS endpoint | The RDS roots of the region |
-| `migrator`, the provisioner in `worker` and the bootstrap tasks to RDS | The RDS endpoint | The RDS root of `ca_cert_identifier` |
-
-The JDBC URLs in the output `database` read the certificate from a variable: `DB_TLS_CA` for `DB_URL`, `PROVISIONER_DB_TLS_CA` for `PROVISIONER_DB_URL`. PgBouncer accepts only TLS clients, and RDS only TLS connections through `rds.force_ssl`.
+Every client verifies the server certificate and its name, `sslmode=verify-full`, and trusts one CA alone, the RDS root of `ca_cert_identifier` and never the public ones. The programs and the bootstrap read it from `DB_TLS_CA`, which the JDBC URLs in the output `database` name. RDS refuses a connection without TLS through `rds.force_ssl`.
 
 The internal CA is a key in the Terraform state, which its own KMS key encrypts and only the `terraform` role reads. An apply in the last 60 days of a server certificate issues a new one, and the CA itself lives ten years.
 
 ## Timeouts to the database
 
-A lost availability zone or a dead PgBouncer leaves connections that answer nothing, which TCP notices only after up to about 15 minutes. Every hop gives up sooner, so a query fails within seconds in `app` and `ops`, within 90 s in `worker`, and the next one works once the database is back:
+A lost availability zone leaves connections that answer nothing, which TCP notices only after up to about 15 minutes. Every hop gives up sooner, so a query fails within seconds in `app` and `ops`, within 90 s in `worker`, and the next one works once the database is back:
 
 | Where | Setting | `app` | `ops` | `worker` |
 |---|---|---|---|---|
@@ -302,20 +304,11 @@ A lost availability zone or a dead PgBouncer leaves connections that answer noth
 | JDBC | `socketTimeout`, above the statement timeout | 10 s | 15 s | 90 s |
 | Hikari (`application.yml`) | `connection-timeout`, `keepalive-time` | 5 s, 60 s | 5 s, 60 s | 5 s, 60 s |
 
-PgBouncer, shared by all three (`infra/pgbouncer`, and `dev-tools/pgbouncer` locally):
-
-| Setting | Value | Effect |
-|---|---|---|
-| `query_wait_timeout` | 10 s | A query waits this long for a server connection, so a short failover or switchover shows as latency rather than as an error |
-| `server_connect_timeout` | 5 s | A login to Postgres that hangs is dropped |
-| `tcp_keepalive`, `tcp_keepidle`, `tcp_keepintvl`, `tcp_keepcnt` | 1, 30 s, 10 s, 3 | An idle connection to a peer that is gone is closed about a minute later |
-| `tcp_user_timeout` | 60 s | The same for a connection with a query or a check in flight, where no keepalive probe is sent and TCP would retransmit for about 15 minutes |
-
-The clock of `socketTimeout` runs from the moment a query is sent, so it covers the wait in PgBouncer too: a query that waited there for most of `query_wait_timeout` has less than its `statement_timeout` left before the driver gives up.
+Each task holds at most `maximum-pool-size` connections, 10. The default counts make 50, and 100 while a release runs both versions, which stays far below the alarm `database-connections`. Check that before raising `desired_counts`.
 
 Long work, such as an import, runs in `worker` in short transactions, and the API only registers the job. A request never gets a longer timeout for it.
 
-`idp_owner` and `provisioner` have no timeout in Postgres, for migrations and the DDL of provisioning. The provisioner in `worker` has no pool, and its URL carries `connectTimeout=5&socketTimeout=300`, which covers the DDL of a new tenant and the wait for the schema lock during a release. `migrator` and the bootstrap tasks have no socket timeout.
+`idp_owner` and `provisioner` have no timeout in Postgres, for migrations and the DDL of provisioning. The provisioner in `worker` has no pool, and its URL carries `connectTimeout=5&socketTimeout=300`, which covers the DDL of a new tenant and the wait for the schema lock during a release. `migrator` and the bootstrap have no socket timeout.
 
 ## TLS to the services and the collector
 
@@ -353,9 +346,9 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 | `elb-5xx`, `target-5xx` | `HTTPCode_ELB_5XX_Count` and `HTTPCode_Target_5XX_Count` of the public ALB | More than 10 in 5 minutes, critical |
 | `app-no-healthy-target`, `ops-no-healthy-target` | `HealthyHostCount` of the target group of `app` and of `ops` | No healthy target, or no value, for 2 minutes; critical for `app`, a warning for `ops` |
 | `app-unhealthy-target` | `UnHealthyHostCount` of the target group of `app` | An unhealthy target for 5 minutes |
-| `worker-no-task`, `pgbouncer-no-task`, `otel-collector-no-task` | `RunningTaskCount` of Container Insights | No task, or no value, for 3 minutes, critical |
-| `worker-below-desired`, `pgbouncer-below-desired`, `otel-collector-below-desired` | `RunningTaskCount` of Container Insights | Fewer tasks than the desired count for 5 minutes |
-| `app-cpu`, `worker-cpu`, `ops-cpu`, `pgbouncer-cpu`, `otel-collector-cpu` | `CPUUtilization` of the ECS service | Above 80% for 15 minutes |
+| `worker-no-task`, `otel-collector-no-task` | `RunningTaskCount` of Container Insights | No task, or no value, for 3 minutes, critical |
+| `worker-below-desired`, `otel-collector-below-desired` | `RunningTaskCount` of Container Insights | Fewer tasks than the desired count for 5 minutes |
+| `app-cpu`, `worker-cpu`, `ops-cpu`, `otel-collector-cpu` | `CPUUtilization` of the ECS service | Above 80% for 15 minutes |
 | `database-cpu` | `CPUUtilization` of RDS | Above 80% for 15 minutes |
 | `database-free-storage` | `FreeStorageSpace` of RDS | Below 10 GiB, critical |
 | `database-free-memory` | `FreeableMemory` of RDS | Below 512 MiB for 15 minutes |

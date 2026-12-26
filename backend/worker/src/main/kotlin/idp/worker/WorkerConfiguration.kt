@@ -26,6 +26,7 @@ import idp.sharedkernel.migration.TenantMigrationRunner
 import idp.sharedkernel.migration.TenantSchemaFactory
 import idp.sharedkernel.observability.Failures
 import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.persistence.DatabaseLogin
 import idp.sharedkernel.scheduling.ScheduledJob
 import idp.sharedkernel.scheduling.TenantCleanup
 import idp.sharedkernel.tenant.PlatformTransaction
@@ -62,7 +63,6 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.Environment
 import org.springframework.core.env.Profiles
-import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.mail.javamail.JavaMailSender
 import java.time.Duration
 import javax.sql.DataSource
@@ -369,11 +369,12 @@ class WorkerConfiguration(
         keys: KeyHierarchy,
         identity: IdentityService,
         federation: FederationService,
+        login: DatabaseLogin,
         @Value("\${idp.provisioner.url}") url: String,
         @Value("\${idp.provisioner.username}") username: String,
         @Value("\${idp.provisioner.password}") password: String,
     ): TenantProvisioningProcess {
-        val provisioner = DriverManagerDataSource(url, username, password)
+        val provisioner = login.dataSource(url, username, password)
         return TenantProvisioningProcess(
             tenancy,
             TenantSchemaFactory(provisioner),
@@ -391,10 +392,11 @@ class WorkerConfiguration(
         tenancy: TenancyService,
         kms: KeyManagementService,
         journal: ErasureJournal,
+        login: DatabaseLogin,
         @Value("\${idp.provisioner.url}") url: String,
         @Value("\${idp.provisioner.username}") username: String,
         @Value("\${idp.provisioner.password}") password: String,
-    ) = TenantOffboardingProcess(tenancy, TenantSchemaFactory(DriverManagerDataSource(url, username, password)), kms, journal)
+    ) = TenantOffboardingProcess(tenancy, TenantSchemaFactory(login.dataSource(url, username, password)), kms, journal)
 
     private fun mailRecipients(identity: IdentityService) =
         MailRecipients { userId, which ->

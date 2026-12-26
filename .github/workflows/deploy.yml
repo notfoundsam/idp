@@ -188,9 +188,6 @@ jobs:
         run: >-
           node infra/deploy/release-tasks.mjs run --config "$RUNNER_TEMP/release-config.json" --task migrator
           --state "$RUNNER_TEMP/release-state.json"
-      - name: Role passwords
-        if: steps.plan.outputs.backend == 'true'
-        run: node infra/deploy/release-tasks.mjs run --config "$RUNNER_TEMP/release-config.json" --task role-passwords
       - name: Stage the frontend
         if: steps.plan.outputs.frontend == 'true'
         env:

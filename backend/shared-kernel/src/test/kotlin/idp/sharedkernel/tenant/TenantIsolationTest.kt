@@ -1,5 +1,6 @@
 package idp.sharedkernel.tenant
 
+import com.zaxxer.hikari.HikariDataSource
 import idp.db.jooq.tenant.tables.TenantKeys.TENANT_KEYS
 import idp.sharedkernel.migration.TenantSchema
 import idp.sharedkernel.migration.query
@@ -13,7 +14,6 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.jooq.DSLContext
 import org.jooq.exception.DataAccessException
-import org.springframework.jdbc.datasource.SingleConnectionDataSource
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -305,9 +305,19 @@ class TenantIsolationTest :
             }
         }
 
-        context("through PgBouncer") {
-            // One client like a Hikari connection: PgBouncer restores search_path for a new client and would hide a leak.
-            fun DataSource.oneClient() = SingleConnectionDataSource(connection, true)
+        context("on the one connection of a pool") {
+            val pools = mutableListOf<HikariDataSource>()
+            afterSpec { pools.forEach { it.close() } }
+
+            fun Tenants.pool() =
+                HikariDataSource().also {
+                    it.jdbcUrl = database.runtimeUrl
+                    it.username = "app_runtime"
+                    it.password = "app_runtime"
+                    it.maximumPoolSize = 1
+                    database.role("app_runtime")
+                    pools += it
+                }
 
             fun DataSource.backend(): Pair<String, String> =
                 connection.use { connection ->
@@ -329,9 +339,9 @@ class TenantIsolationTest :
                     }
                 }
 
-            test("the role and search_path do not survive a commit on the same server connection") {
+            test("the role and search_path do not survive a commit on the same connection") {
                 Tenants().run {
-                    val pooled = database.pooled("app_runtime").oneClient()
+                    val pooled = pool()
                     val transaction = TenantTransaction(pooled)
 
                     val insideTenant =
@@ -347,9 +357,9 @@ class TenantIsolationTest :
                 }
             }
 
-            test("the role and search_path do not survive a rollback on the same server connection") {
+            test("the role and search_path do not survive a rollback on the same connection") {
                 Tenants().run {
-                    val pooled = database.pooled("app_runtime").oneClient()
+                    val pooled = pool()
                     val transaction = TenantTransaction(pooled)
                     val pids = mutableListOf<String>()
 
@@ -369,9 +379,9 @@ class TenantIsolationTest :
                 }
             }
 
-            test("the next tenant on the same server connection sees only itself") {
+            test("the next tenant on the same connection sees only itself") {
                 Tenants().run {
-                    val transaction = TenantTransaction(database.pooled("app_runtime"))
+                    val transaction = TenantTransaction(pool())
 
                     val first = inTenant(a) { transaction.execute { it.value("SELECT pg_backend_pid()") } }
                     denied {
@@ -387,7 +397,7 @@ class TenantIsolationTest :
 
             test("repeated statements work without server-side prepared statements") {
                 Tenants().run {
-                    val transaction = TenantTransaction(database.pooled("app_runtime"))
+                    val transaction = TenantTransaction(pool())
 
                     val counts =
                         (1..20).map {

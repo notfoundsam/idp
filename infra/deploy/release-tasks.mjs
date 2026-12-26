@@ -6,7 +6,7 @@ import { derive, environmentOf, imageTagOf, tagsOf } from './task-definitions.mj
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const KMS_CHECK = 'kms-check'
-export const RUNS = ['migrator', KMS_CHECK, 'role-passwords']
+export const RUNS = ['migrator', KMS_CHECK]
 
 // What app runs is what is live: its images are the backend, APP_VERSION the frontend in place, and its tags the commits of both.
 export async function live(ecs, config) {

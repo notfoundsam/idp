@@ -28,7 +28,6 @@ class ContractWithoutExpand(
     val expand: String,
 ) : IllegalStateException("V$contract of $schema removes what V$expand added, and V$expand must be released before it")
 
-/** Needs a direct connection: migrations do not go through PgBouncer. */
 class TenantMigrationRunner(
     private val dataSource: DataSource,
     private val parallelism: Int = 4,

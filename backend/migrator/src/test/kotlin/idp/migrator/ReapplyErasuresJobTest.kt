@@ -38,7 +38,7 @@ private class Restore {
     private val platformKekUri = kms.createKey("platform-${UUID.randomUUID()}")
     val journalFile: Path = Files.createTempDirectory("erasures").resolve("journal")
     val journal = FileErasureJournal(journalFile)
-    private val worker = database.pooled("worker_runtime")
+    private val worker = database.role("worker_runtime")
     private val transaction = TenantTransaction(worker)
     private val keys = KeyHierarchy(kms, transaction, PlatformTransaction(worker), Duration.ofMinutes(1))
     private val identity = IdentityService(transaction, keys, AuditService(transaction, keys), OutboxPublisher())

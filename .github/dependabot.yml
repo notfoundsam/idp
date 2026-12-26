@@ -34,7 +34,6 @@ updates:
       - /backend
       - /infra/db-bootstrap
       - /infra/otel-collector
-      - /infra/pgbouncer
       - /dev-tools/aws-emulator
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }

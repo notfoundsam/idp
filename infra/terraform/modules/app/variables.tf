@@ -124,25 +124,18 @@ variable "services" {
 variable "database" {
   description = "Connection settings of the database, the output database of the root."
   type = object({
-    pooled_jdbc_url      = string
-    pooled_tls_ca_pem    = string
-    direct_jdbc_url      = string
+    runtime_jdbc_url     = string
+    jdbc_url             = string
     provisioner_jdbc_url = string
-    direct_tls_ca_pem    = string
-    role_secret_arns     = map(string)
+    tls_ca_pem           = string
   })
 
   validation {
     condition = alltrue([
-      for url in [var.database.pooled_jdbc_url, var.database.direct_jdbc_url, var.database.provisioner_jdbc_url] :
+      for url in [var.database.runtime_jdbc_url, var.database.jdbc_url, var.database.provisioner_jdbc_url] :
       startswith(url, "jdbc:postgresql://") && strcontains(url, "sslmode=verify-full")
     ])
     error_message = "Every JDBC URL is Postgres with sslmode=verify-full."
-  }
-
-  validation {
-    condition     = alltrue([for role in ["app_runtime", "worker_runtime", "ops_runtime", "idp_owner", "provisioner"] : contains(keys(var.database.role_secret_arns), role)])
-    error_message = "Secrets for app_runtime, worker_runtime, ops_runtime, idp_owner and provisioner are needed."
   }
 }
 

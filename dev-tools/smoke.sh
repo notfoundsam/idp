@@ -90,10 +90,6 @@ ops_encrypts_only() {
       bao write transit/decrypt/platform-contacts ciphertext="$cipher"
 }
 
-pgbouncer_query() {
-  docker compose exec -T -e PGPASSWORD=idp_owner postgres psql -h pgbouncer -p 5432 -U idp_owner -d idp -tAc 'select 1' | grep -q '^1$'
-}
-
 platform_migrated() {
   [ "$(docker compose exec -T postgres psql -U postgres -d idp -tAc 'select count(*) from platform.flyway_schema_history where success')" -gt 0 ]
 }
@@ -171,7 +167,6 @@ check "reset link opens the login" expect_status acme.$IDP_DOMAIN /reset-passwor
 check "confirmation link opens the login" expect_status acme.$IDP_DOMAIN /confirm-email 200
 check "/ leads to the console" root_leads_to_console
 check "nginx serves the routes of spa-routes.json" spa_routes_on_nginx
-check "postgres through pgbouncer" pgbouncer_query
 check "platform schema migrated" platform_migrated
 check "runtime role connects" runtime_role_connects
 check "valkey" docker compose exec -T valkey valkey-cli ping

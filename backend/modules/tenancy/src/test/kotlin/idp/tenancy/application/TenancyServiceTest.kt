@@ -121,9 +121,9 @@ private class Platform {
         TestOpenBao.tokenWithPolicy("decrypt-$name", """path "transit/decrypt/$name" { capabilities = ["update"] }""")
 
     val clock = MovableClock()
-    val opsTransaction = PlatformTransaction(database.pooled("ops_runtime"))
+    val opsTransaction = PlatformTransaction(database.role("ops_runtime"))
     val ops = service(opsTransaction, encryptOnly)
-    val worker = service(PlatformTransaction(database.pooled("worker_runtime")), decryptOnly)
+    val worker = service(PlatformTransaction(database.role("worker_runtime")), decryptOnly)
 
     private fun service(
         transaction: PlatformTransaction,
@@ -243,7 +243,7 @@ class TenancyServiceTest :
                 Platform().run {
                     val tenant = approved()
                     TenantSchemaFactory(owner).create(tenant)
-                    val transaction = TenantTransaction(database.pooled("worker_runtime"))
+                    val transaction = TenantTransaction(database.role("worker_runtime"))
 
                     TenantContext.with(TenantContext(tenant, KEK)) {
                         transaction.execute { worker.site(tenant) }
@@ -2079,7 +2079,7 @@ class TenancyServiceTest :
                     val tenant = active()
                     entitle(tenant, Entitlements(Plan.FREE, setOf(Feature.GROUPS)))
                     TenantSchemaFactory(owner).create(tenant)
-                    val transaction = TenantTransaction(database.pooled("worker_runtime"))
+                    val transaction = TenantTransaction(database.role("worker_runtime"))
 
                     TenantContext.with(TenantContext(tenant, KEK)) {
                         transaction.execute { worker.entitlements(tenant) }

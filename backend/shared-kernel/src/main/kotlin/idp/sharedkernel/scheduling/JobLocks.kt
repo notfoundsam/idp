@@ -9,8 +9,8 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /**
- * A lock is a row with an end time: PgBouncer in transaction mode hands a session advisory lock to the next client,
- * and a job outlives its transactions. A worker that dies leaves the job to come back when the lease ends.
+ * A lock is a row with an end time: a session advisory lock would hold a connection of the pool for as long as the job runs, and a
+ * job outlives its transactions. A worker that dies leaves the job to come back when the lease ends.
  */
 class JobLocks(
     private val platform: PlatformTransaction,

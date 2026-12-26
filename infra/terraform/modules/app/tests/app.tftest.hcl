@@ -94,18 +94,10 @@ variables {
     }
   }
   database = {
-    pooled_jdbc_url      = "jdbc:postgresql://pgbouncer.idp.internal:5432/idp?prepareThreshold=0&sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=env:DB_TLS_CA"
-    pooled_tls_ca_pem    = "internal CA"
-    direct_jdbc_url      = "jdbc:postgresql://idp-test.abc.eu-central-1.rds.amazonaws.com:5432/idp?sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=env:DB_TLS_CA"
-    provisioner_jdbc_url = "jdbc:postgresql://idp-test.abc.eu-central-1.rds.amazonaws.com:5432/idp?options=-c%20role%3Didp_owner&sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=env:PROVISIONER_DB_TLS_CA"
-    direct_tls_ca_pem    = "RDS root"
-    role_secret_arns = {
-      app_runtime    = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/app_runtime-Aa11Aa"
-      worker_runtime = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/worker_runtime-Bb22Bb"
-      ops_runtime    = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/ops_runtime-Cc33Cc"
-      idp_owner      = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/idp_owner-Dd44Dd"
-      provisioner    = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/provisioner-Ee55Ee"
-    }
+    runtime_jdbc_url     = "jdbc:postgresql://idp-test.abc.eu-central-1.rds.amazonaws.com:5432/idp?prepareThreshold=0&sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=env:DB_TLS_CA"
+    jdbc_url             = "jdbc:postgresql://idp-test.abc.eu-central-1.rds.amazonaws.com:5432/idp?sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=env:DB_TLS_CA"
+    provisioner_jdbc_url = "jdbc:postgresql://idp-test.abc.eu-central-1.rds.amazonaws.com:5432/idp?options=-c%20role%3Didp_owner&sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=env:DB_TLS_CA"
+    tls_ca_pem           = "RDS root"
   }
   task_role_arns = {
     app      = "arn:aws:iam::111111111111:role/idp-test-app-task"
@@ -396,41 +388,44 @@ run "each_task_gets_its_database_role_and_settings" {
   assert {
     condition = (
       local.tasks.app.environment.DB_USERNAME == "app_runtime" &&
-      local.tasks.app.environment.DB_URL == var.database.pooled_jdbc_url &&
-      local.tasks.app.secrets.DB_PASSWORD == var.database.role_secret_arns["app_runtime"] &&
+      local.tasks.app.environment.DB_URL == var.database.runtime_jdbc_url &&
       local.tasks.app.environment.CLIENT_IP_HEADER == "CloudFront-Viewer-Address" &&
       local.tasks.app.environment.APP_VERSION == "1.4.0" &&
       local.tasks.app.secrets.VALKEY_PASSWORD == var.services.app.secrets.VALKEY_PASSWORD
     )
-    error_message = "app does not get its role through PgBouncer, its version and the settings of the root."
+    error_message = "app does not get its role, its version and the settings of the root."
   }
 
   assert {
     condition = (
       local.tasks.worker.environment.DB_USERNAME == "worker_runtime" &&
       local.tasks.worker.environment.PROVISIONER_DB_URL == var.database.provisioner_jdbc_url &&
-      local.tasks.worker.environment.PROVISIONER_DB_TLS_CA == var.database.direct_tls_ca_pem &&
       local.tasks.worker.environment.PROVISIONER_DB_USERNAME == "provisioner" &&
-      local.tasks.worker.secrets.PROVISIONER_DB_PASSWORD == var.database.role_secret_arns["provisioner"] &&
       local.tasks.worker.environment.TENANTS_BASE_DOMAIN == "idp.example.com"
     )
-    error_message = "worker does not provision tenants directly on Postgres as provisioner."
+    error_message = "worker does not provision tenants as provisioner."
   }
 
   assert {
     condition = (
       local.tasks.migrator.environment.DB_USERNAME == "idp_owner" &&
-      local.tasks.migrator.environment.DB_URL == var.database.direct_jdbc_url &&
-      local.tasks.migrator.environment.DB_TLS_CA == var.database.direct_tls_ca_pem
+      local.tasks.migrator.environment.DB_URL == var.database.jdbc_url
     )
-    error_message = "migrator does not reach Postgres directly as idp_owner."
+    error_message = "migrator does not reach Postgres as idp_owner."
   }
 
   assert {
     condition = alltrue([
-      for name in ["ops", "cli"] :
-      local.tasks[name].environment.DB_USERNAME == "ops_runtime" && local.tasks[name].secrets.DB_PASSWORD == var.database.role_secret_arns["ops_runtime"]
+      for task in local.tasks : (
+        task.environment.DB_IAM_REGION == "eu-central-1" && task.environment.DB_TLS_CA == var.database.tls_ca_pem &&
+        !anytrue([for name in concat(keys(task.environment), keys(task.secrets)) : endswith(name, "DB_PASSWORD")])
+      )
     ])
+    error_message = "A task logs in to Postgres with a password instead of a token, or trusts another CA than the root of RDS."
+  }
+
+  assert {
+    condition     = alltrue([for name in ["ops", "cli"] : local.tasks[name].environment.DB_USERNAME == "ops_runtime"])
     error_message = "ops or the CLI uses another role than ops_runtime."
   }
 
@@ -923,32 +918,31 @@ run "each_execution_role_reads_its_own_secrets" {
   command = plan
 
   assert {
-    condition = one([for statement in data.aws_iam_policy_document.execution_secrets["worker"].statement : statement.resources if statement.effect == "Allow"]) == toset([
-      "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/worker_runtime-Bb22Bb",
-      "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/provisioner-Ee55Ee",
-    ])
-    error_message = "worker reads other secrets than those of its two roles."
+    condition = {
+      for name, document in data.aws_iam_policy_document.execution_secrets : name => join(" ", sort(flatten([
+        for statement in document.statement : tolist(statement.resources) if statement.effect == "Allow"
+      ])))
+      } == {
+      app = join(" ", sort([
+        "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/app/throttle-ip-hmac-key-Ef34Gh",
+        "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/valkey/auth-token-Ab12Cd",
+        var.server_tls.app.key_secret_arn,
+      ]))
+      ops      = var.server_tls.ops.key_secret_arn
+      worker   = ""
+      cli      = ""
+      migrator = ""
+      recovery = ""
+    }
+    error_message = "An execution role reads another secret than those of its task, such as a password of the database."
   }
 
+  # IAM refuses a statement without a resource.
   assert {
-    condition = one([for statement in data.aws_iam_policy_document.execution_secrets["ops"].statement : statement.resources if statement.effect == "Allow"]) == toset([
-      "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/ops_runtime-Cc33Cc",
-      "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/ops-Tl52Op",
-    ])
-    error_message = "ops reads other secrets than its role and its TLS key."
-  }
-
-  assert {
-    condition = alltrue([
-      for name in ["cli", "migrator", "recovery"] :
-      length(one([for statement in data.aws_iam_policy_document.execution_secrets[name].statement : statement.resources if statement.effect == "Allow"])) == 1
-    ])
-    error_message = "A one-off task reads more than the password of its role."
-  }
-
-  assert {
-    condition     = !contains(one([for statement in data.aws_iam_policy_document.execution_secrets["ops"].statement : statement.resources if statement.effect == "Allow"]), var.services.app.secrets.VALKEY_PASSWORD)
-    error_message = "ops reads a secret of app."
+    condition = alltrue(flatten([
+      for document in data.aws_iam_policy_document.execution_secrets : [for statement in document.statement : length(statement.resources) > 0]
+    ]))
+    error_message = "A task without secrets gets a policy that IAM refuses."
   }
 }
 
@@ -1158,8 +1152,7 @@ run "the_recovery_run_is_migrator_applying_the_journal_again" {
       local.tasks.recovery.image == "migrator" &&
       local.tasks.recovery.environment.REAPPLY_ERASURES == "true" &&
       local.tasks.recovery.environment.DB_USERNAME == "idp_owner" &&
-      local.tasks.recovery.environment.DB_URL == var.database.direct_jdbc_url &&
-      local.tasks.recovery.secrets.DB_PASSWORD == var.database.role_secret_arns["idp_owner"]
+      local.tasks.recovery.environment.DB_URL == var.database.jdbc_url
     )
     error_message = "The recovery run is not migrator applying the erasure journal again as idp_owner."
   }
@@ -1397,18 +1390,10 @@ run "a_database_url_without_verify_full_refused" {
 
   variables {
     database = {
-      pooled_jdbc_url      = "jdbc:postgresql://pgbouncer.idp.internal:5432/idp?sslmode=require"
-      pooled_tls_ca_pem    = "internal CA"
-      direct_jdbc_url      = "jdbc:postgresql://idp-test.abc.eu-central-1.rds.amazonaws.com:5432/idp?sslmode=verify-full"
+      runtime_jdbc_url     = "jdbc:postgresql://idp-test.abc.eu-central-1.rds.amazonaws.com:5432/idp?sslmode=require"
+      jdbc_url             = "jdbc:postgresql://idp-test.abc.eu-central-1.rds.amazonaws.com:5432/idp?sslmode=verify-full"
       provisioner_jdbc_url = "jdbc:postgresql://idp-test.abc.eu-central-1.rds.amazonaws.com:5432/idp?sslmode=verify-full"
-      direct_tls_ca_pem    = "RDS root"
-      role_secret_arns = {
-        app_runtime    = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/app_runtime-Aa11Aa"
-        worker_runtime = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/worker_runtime-Bb22Bb"
-        ops_runtime    = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/ops_runtime-Cc33Cc"
-        idp_owner      = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/idp_owner-Dd44Dd"
-        provisioner    = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/provisioner-Ee55Ee"
-      }
+      tls_ca_pem           = "RDS root"
     }
   }
 

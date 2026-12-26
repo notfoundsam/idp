@@ -3,46 +3,36 @@ package idp.sharedkernel.testing
 import idp.sharedkernel.migration.TenantMigrationRunner
 import idp.sharedkernel.migration.TenantSchemaFactory
 import org.postgresql.ds.PGSimpleDataSource
-import org.testcontainers.containers.GenericContainer
-import org.testcontainers.containers.Network
-import org.testcontainers.containers.wait.strategy.Wait
+import org.testcontainers.images.builder.Transferable
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.MountableFile
+import java.net.URLEncoder
 import java.sql.DriverManager
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import javax.sql.DataSource
 
 /** One Postgres per test JVM. Roles are cluster-wide, so tests isolate themselves with a new database. */
-private val network: Network by lazy { Network.newNetwork() }
+private val ca = TestCa("Test RDS Root CA")
 
 private val postgres: PostgreSQLContainer by lazy {
+    val (certificate, key) = ca.issue("localhost")
     PostgreSQLContainer(System.getProperty("idp.postgres.image"))
         .withDatabaseName("idp")
         .withUsername("postgres")
-        .withNetwork(network)
-        .withNetworkAliases("postgres")
-        // PgBouncer keeps idle connections to every test database for ten minutes, and each test has a database.
-        .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=500")
-        .withCopyFileToContainer(
+        .withCopyToContainer(Transferable.of(certificate), "/tls/server.crt")
+        .withCopyToContainer(Transferable.of(key), "/tls/server.key")
+        // Postgres reads its key only when the key belongs to it, and a copied file belongs to root. Specs keep their pools open
+        // until the JVM ends, hence the connections.
+        .withCommand(
+            "sh",
+            "-c",
+            "install -o postgres -m 0600 /tls/server.key /tmp/server.key && exec docker-entrypoint.sh postgres " +
+                "-c fsync=off -c max_connections=500 -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tmp/server.key",
+        ).withCopyFileToContainer(
             MountableFile.forHostPath(System.getProperty("idp.postgres.init")),
             "/docker-entrypoint-initdb.d/init.sql",
         ).also { it.start() }
-}
-
-private const val PGBOUNCER_PORT = 5432
-
-/** Runs the configuration from dev-tools, so tests exercise what the local environment runs. */
-private val pgbouncer: GenericContainer<*> by lazy {
-    val config = System.getProperty("idp.pgbouncer.config")
-    postgres
-    GenericContainer(System.getProperty("idp.pgbouncer.image"))
-        .withNetwork(network)
-        .withExposedPorts(PGBOUNCER_PORT)
-        .withCopyFileToContainer(MountableFile.forHostPath("$config/pgbouncer.ini"), "/etc/pgbouncer/pgbouncer.ini")
-        .withCopyFileToContainer(MountableFile.forHostPath("$config/userlist.txt"), "/etc/pgbouncer/userlist.txt")
-        .waitingFor(Wait.forListeningPort())
-        .also { it.start() }
 }
 
 private const val POOLED_TENANTS = 4
@@ -78,20 +68,14 @@ class TestDatabase private constructor(
         superuser(postgres.jdbcUrl) { execute("DROP DATABASE $name WITH (FORCE)") }
     }
 
-    /** Passwords match dev-tools/pgbouncer/userlist.txt, which holds each role under its own name. */
-    fun pooledUrl(): String {
-        val name = url.substringAfterLast('/')
-        return "jdbc:postgresql://${pgbouncer.host}:${pgbouncer.getMappedPort(PGBOUNCER_PORT)}/$name?prepareThreshold=0"
-    }
+    /** The URL of a service: one connection serves every tenant, so a plan that Postgres keeps for one is of no use to the next. */
+    val runtimeUrl = "$url?prepareThreshold=0"
 
-    fun pooled(name: String): DataSource {
-        role(name)
-        return PGSimpleDataSource().also {
-            it.setUrl(pooledUrl())
-            it.user = name
-            it.password = name
-        }
-    }
+    /** The URL of a deployed service, which checks the certificate and the name of the server. */
+    val verifiedUrl: String
+        get() =
+            "$runtimeUrl&sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=" +
+                URLEncoder.encode(ca.pem, Charsets.UTF_8)
 
     fun owner(): DataSource = role("idp_owner", password = "idp_owner")
 
@@ -105,7 +89,7 @@ class TestDatabase private constructor(
 
     /**
      * A copy of this database as it is now, which a test restores later like a backup. A template takes no connections, so the
-     * ones PgBouncer keeps open go first, and it opens new ones on demand.
+     * open ones go first.
      */
     fun backup(): TestDatabase {
         val name = url.substringAfterLast('/')

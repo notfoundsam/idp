@@ -119,7 +119,7 @@ PLATFORM ?= linux/arm64
 
 checkout-image-sboms:
 	mkdir -p build/sbom
-	for name in pgbouncer db-bootstrap otel-collector backend; do \
+	for name in db-bootstrap otel-collector backend; do \
 	  if [ "$$name" = backend ]; then source="--target java backend"; else source="infra/$$name"; fi; \
 	  docker build --platform $(PLATFORM) --tag "idp-scan/$$name" $$source \
 	    && docker save --output build/sbom/image.tar "idp-scan/$$name" \

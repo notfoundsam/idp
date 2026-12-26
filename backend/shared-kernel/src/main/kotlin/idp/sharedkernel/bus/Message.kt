@@ -6,7 +6,7 @@ enum class TransactionScope {
     TENANT,
     PLATFORM,
 
-    /** For work too slow to hold a PgBouncer connection, such as hashing a password with Argon2id. */
+    /** For work too slow to hold a connection of the pool, such as hashing a password with Argon2id. */
     NONE,
 }
 

@@ -85,8 +85,8 @@ private class Alerts(
 ) {
     val database = TestDatabase.migrated()
     val jdbc = JdbcTemplate(database.owner())
-    private val opsPlatform = PlatformTransaction(database.pooled("ops_runtime"))
-    private val worker = database.pooled("worker_runtime")
+    private val opsPlatform = PlatformTransaction(database.role("ops_runtime"))
+    private val worker = database.role("worker_runtime")
     private val workerPlatform = PlatformTransaction(worker)
 
     /** `ops` on a clock that stands still, so a scheduled change takes effect at a known time. */

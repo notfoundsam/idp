@@ -200,7 +200,7 @@ internal class Operators {
 
     /**
      * Held until the transaction ends, so two runs of the break-glass, or one and an approved `ADD`, cannot both count the last free
-     * place. Transaction-scoped, so it stays safe with PgBouncer in transaction mode.
+     * place, and never left behind on a connection of the pool.
      */
     fun lockBreakGlass(dsl: DSLContext) {
         dsl.fetch("SELECT pg_advisory_xact_lock(?)", BREAK_GLASS_LOCK)

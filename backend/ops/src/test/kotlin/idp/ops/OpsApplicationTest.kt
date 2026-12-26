@@ -104,7 +104,7 @@ class OpsApplicationTest :
         }
 
         "with a certificate both ports answer over TLS alone, so the ALB checks health over TLS too" {
-            runApplication<OpsApplication>(*environment.tlsArguments, "--spring.profiles.active=prod").use { context ->
+            environment.runDeployed("prod", *environment.tlsArguments).use { context ->
                 val main = context.environment.getProperty("local.server.port")
                 val management = context.environment.getProperty("local.management.port")
                 val trust = environment.serverCa.trust()
@@ -152,7 +152,7 @@ class OpsApplicationTest :
 
         listOf("prod", "staging").forEach { profile ->
             "the $profile profile refuses to serve without TLS" {
-                val failure = shouldThrow<Exception> { runApplication<OpsApplication>(*arguments, "--spring.profiles.active=$profile") }
+                val failure = shouldThrow<Exception> { environment.runDeployed(profile, *arguments) }
 
                 NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
                     "SERVER_TLS_ENABLED=false is refused in the $profile profile"

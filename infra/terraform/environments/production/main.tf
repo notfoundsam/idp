@@ -57,7 +57,6 @@ module "pki" {
   name = local.name
   # The ALB reaches app and ops by address and checks no name, the services reach the collector by its name in the namespace.
   certificates = {
-    pgbouncer        = ["pgbouncer.${module.cluster.namespace}"]
     app              = ["app.${module.cluster.namespace}"]
     ops              = ["ops.${module.cluster.namespace}"]
     "otel-collector" = ["otel-collector.${module.cluster.namespace}"]
@@ -85,18 +84,15 @@ module "alarms" {
     aws.us_east_1 = aws.us_east_1
   }
 
-  name                  = local.name
-  trail_bucket          = "${local.name}-trail-${var.account_id}"
-  metrics_namespace     = module.telemetry.metrics_namespace
-  security_log_group    = module.telemetry.log_groups["security"]
-  task_role_arns        = module.iam.task_role_arns
-  log_tampering_actions = module.telemetry.log_tampering_actions
-  waf                   = module.edge.waf_metrics
-  cluster_name          = module.cluster.cluster_name
-  services = merge(
-    module.app.services,
-    { pgbouncer = module.data.pgbouncer_service, "otel-collector" = module.telemetry.collector_service },
-  )
+  name                      = local.name
+  trail_bucket              = "${local.name}-trail-${var.account_id}"
+  metrics_namespace         = module.telemetry.metrics_namespace
+  security_log_group        = module.telemetry.log_groups["security"]
+  task_role_arns            = module.iam.task_role_arns
+  log_tampering_actions     = module.telemetry.log_tampering_actions
+  waf                       = module.edge.waf_metrics
+  cluster_name              = module.cluster.cluster_name
+  services                  = merge(module.app.services, { "otel-collector" = module.telemetry.collector_service })
   alb_arn_suffixes          = { public = module.network.alb_arn_suffix, ops = module.network.ops_alb_arn_suffix }
   target_group_arn_suffixes = module.app.target_group_arn_suffixes
   database_identifier       = module.data.database_identifier
@@ -122,18 +118,10 @@ module "data" {
 
   name                  = local.name
   database_subnet_ids   = module.network.database_subnet_ids
-  private_subnet_ids    = module.network.private_subnet_ids
   security_group_ids    = module.network.security_group_ids
-  cluster_arn           = module.cluster.cluster_arn
-  namespace_id          = module.cluster.namespace_id
-  namespace             = module.cluster.namespace
-  pgbouncer_image       = "${module.registry.repository_urls["pgbouncer"]}:${var.infra_image_tag}"
   db_bootstrap_image    = "${module.registry.repository_urls["db-bootstrap"]}:${var.infra_image_tag}"
-  internal_ca_pem       = module.pki.ca_cert_pem
-  pgbouncer_tls         = module.pki.certificates["pgbouncer"]
   instance_class        = var.db_instance_class
   engine_version        = var.db_engine_version
-  role_secret_arns      = module.keys.db_role_secret_arns
   log_tampering_actions = module.telemetry.log_tampering_actions
 }
 
@@ -158,7 +146,6 @@ module "keys" {
   throttle_ip_hmac_key_version = lookup(var.credential_versions, "throttle_ip_hmac_key", 1)
   origin_header_version        = lookup(var.credential_versions, "origin_header", 1)
   valkey_auth_token_version    = lookup(var.credential_versions, "valkey_auth_token", 1)
-  db_password_versions         = var.db_password_versions
 }
 
 module "iam" {
@@ -167,6 +154,7 @@ module "iam" {
   name                       = local.name
   platform_kek_arn           = module.keys.platform_kek_arn
   erasure_journal_bucket_arn = module.erasure_journal.bucket_arn
+  database_resource_id       = module.data.database_resource_id
   mail                       = { identity_arn = module.mail.identity_arn, from = module.mail.from }
 }
 
@@ -226,12 +214,10 @@ locals {
   }
 
   database = {
-    pooled_jdbc_url      = module.data.pooled_jdbc_url
-    pooled_tls_ca_pem    = module.data.pooled_tls_ca_pem
-    direct_jdbc_url      = module.data.direct_jdbc_url
+    runtime_jdbc_url     = module.data.runtime_jdbc_url
+    jdbc_url             = module.data.jdbc_url
     provisioner_jdbc_url = module.data.provisioner_jdbc_url
-    direct_tls_ca_pem    = module.data.direct_tls_ca_pem
-    role_secret_arns     = module.keys.db_role_secret_arns
+    tls_ca_pem           = module.data.tls_ca_pem
   }
 }
 
@@ -282,30 +268,21 @@ data "aws_iam_role" "deploy" {
 module "release" {
   source = "../../modules/release"
 
-  name                         = local.name
-  deploy_role_name             = data.aws_iam_role.deploy.name
-  cluster_name                 = module.cluster.cluster_name
-  static_bucket                = module.static.bucket
-  repository_urls              = module.registry.repository_urls
-  repository_arns              = module.registry.repository_arns
-  infra_image_tag              = var.infra_image_tag
-  services                     = { for key, service in module.app.services : key => service.name }
-  task_families                = module.app.task_families
-  one_off_tasks                = module.app.one_off_tasks
-  task_role_arns               = module.iam.task_role_arns
-  execution_role_arns          = module.app.execution_role_arns
-  bootstrap_execution_role_arn = module.data.bootstrap_execution_role_arn
-  smoke_host                   = "release-smoke.${var.domain}"
-  watched_alarms               = module.alarms.release_alarms
-  canary_function              = { name = module.canary.function_name, arn = module.canary.function_arn }
-  role_passwords_task = {
-    task_definition = module.data.bootstrap_task_definitions["role-passwords"]
-    network = {
-      subnets        = module.network.private_subnet_ids
-      securityGroups = [module.network.security_group_ids["db-bootstrap"]]
-      assignPublicIp = "DISABLED"
-    }
-  }
+  name                = local.name
+  deploy_role_name    = data.aws_iam_role.deploy.name
+  cluster_name        = module.cluster.cluster_name
+  static_bucket       = module.static.bucket
+  repository_urls     = module.registry.repository_urls
+  repository_arns     = module.registry.repository_arns
+  infra_image_tag     = var.infra_image_tag
+  services            = { for key, service in module.app.services : key => service.name }
+  task_families       = module.app.task_families
+  one_off_tasks       = module.app.one_off_tasks
+  task_role_arns      = module.iam.task_role_arns
+  execution_role_arns = module.app.execution_role_arns
+  smoke_host          = "release-smoke.${var.domain}"
+  watched_alarms      = module.alarms.release_alarms
+  canary_function     = { name = module.canary.function_name, arn = module.canary.function_arn }
 }
 
 moved {
@@ -314,16 +291,6 @@ moved {
 }
 
 # The generated secrets live in modules/keys, so the modules that use them plan in terraform test.
-moved {
-  from = module.data.aws_secretsmanager_secret.role
-  to   = module.keys.aws_secretsmanager_secret.db_role
-}
-
-moved {
-  from = module.data.aws_secretsmanager_secret_version.role
-  to   = module.keys.aws_secretsmanager_secret_version.db_role
-}
-
 moved {
   from = module.valkey.aws_secretsmanager_secret.auth_token
   to   = module.keys.aws_secretsmanager_secret.valkey_auth_token

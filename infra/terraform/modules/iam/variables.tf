@@ -35,3 +35,13 @@ variable "mail" {
     error_message = "The ARN of one identity of SES."
   }
 }
+
+variable "database_resource_id" {
+  description = "ID of the database from modules/data that the tasks log in to."
+  type        = string
+
+  validation {
+    condition     = can(regex("^(db|cluster)-[A-Z0-9]+$", var.database_resource_id))
+    error_message = "The resource ID of one instance or cluster, not its name or a wildcard."
+  }
+}

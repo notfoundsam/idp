@@ -16,9 +16,12 @@ import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestDatabase
+import idp.sharedkernel.testing.TestDatabaseTokens
 import idp.sharedkernel.testing.TestOpenBao
 import idp.sharedkernel.testing.awaitLockWaits
+import idp.sharedkernel.testing.deployed
 import idp.tenancy.application.TenancyService
+import org.springframework.boot.SpringApplication
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.ApplicationContextInitializer
 import org.springframework.context.ConfigurableApplicationContext
@@ -140,7 +143,7 @@ class OpsEnvironment {
             )
         }
 
-    private val workerPlatform = PlatformTransaction(database.pooled("worker_runtime"))
+    private val workerPlatform = PlatformTransaction(database.role("worker_runtime"))
 
     /** The service of `worker` under [rules], on its role, which applies what `ops` scheduled. */
     private fun worker(rules: ApprovalRules = WORKER_RULES) =
@@ -170,7 +173,7 @@ class OpsEnvironment {
 
     val settings =
         arrayOf(
-            "--DB_URL=${database.pooledUrl()}",
+            "--DB_URL=${database.runtimeUrl}",
             "--DB_USERNAME=ops_runtime",
             "--DB_PASSWORD=ops_runtime",
             "--TENANTS_BASE_DOMAIN=idp.test",
@@ -206,6 +209,14 @@ class OpsEnvironment {
             .initializers(
                 ApplicationContextInitializer<ConfigurableApplicationContext> { it.beanFactory.registerSingleton("clock", clock) },
             ).run(*replaced(arguments, *extra))
+
+    /** `ops` under a deployed profile, with the login to the database it has in AWS. */
+    fun runDeployed(
+        profile: String,
+        vararg arguments: String,
+    ): ConfigurableApplicationContext =
+        SpringApplication(OpsApplication::class.java, TestDatabaseTokens::class.java)
+            .run(*arguments, *database.deployed(), "--spring.profiles.active=$profile")
 
     /** Moves [clock] to [instant], which then runs on with the time. */
     fun moveTo(instant: Instant) {

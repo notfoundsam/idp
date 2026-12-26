@@ -8,7 +8,7 @@ run "every_image_has_a_repository_with_immutable_tags_scanned_on_push" {
   command = plan
 
   assert {
-    condition     = toset([for repository in aws_ecr_repository.this : repository.name]) == toset([for image in ["app", "worker", "ops", "migrator", "pgbouncer", "db-bootstrap", "otel-collector"] : "idp-test/${image}"])
+    condition     = toset([for repository in aws_ecr_repository.this : repository.name]) == toset([for image in ["app", "worker", "ops", "migrator", "db-bootstrap", "otel-collector"] : "idp-test/${image}"])
     error_message = "An image of a release has no repository, or a repository lies outside the environment."
   }
 
@@ -37,7 +37,7 @@ run "old_releases_expire_but_enough_stay_for_a_rollback" {
         "untagged sinceImagePushed 7",
         "any imageCountMoreThan 100",
       ]
-    ]) && length(aws_ecr_lifecycle_policy.this) == 7
+    ]) && length(aws_ecr_lifecycle_policy.this) == 6
     error_message = "A lifecycle policy removes the tagged images of the releases a rollback needs, or keeps the layers of failed pushes."
   }
 }

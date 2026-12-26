@@ -11,14 +11,11 @@ locals {
   registered = ["app", "worker", "ops", "migrator", "cli"]
   one_offs   = ["migrator", "cli"]
 
-  role_passwords_family = regex("task-definition/([^:/]+):[0-9]+$", var.role_passwords_task.task_definition)[0]
-
-  run_families = concat([for name in local.one_offs : var.task_families[name]], [local.role_passwords_family])
+  run_families = [for name in local.one_offs : var.task_families[name]]
 
   passed_roles = distinct(concat(
     [for name in local.registered : var.task_role_arns[name]],
     [for name in local.registered : var.execution_role_arns[name]],
-    [var.bootstrap_execution_role_arn],
   ))
 
   # What the scripts of infra/deploy read before they touch anything.
@@ -30,13 +27,10 @@ locals {
     repositories    = var.repository_urls
     infra_image_tag = var.infra_image_tag
     services        = { for name, service in var.services : name => { service = service, family = var.task_families[name] } }
-    tasks = merge(
-      { for name in local.one_offs : name => { family = var.task_families[name], network = var.one_off_tasks[name].network } },
-      { role-passwords = { family = local.role_passwords_family, network = var.role_passwords_task.network } },
-    )
-    smoke  = { host = var.smoke_host, secret = aws_secretsmanager_secret.smoke_login.arn }
-    alarms = { names = var.watched_alarms }
-    canary = { function = var.canary_function.name }
+    tasks           = { for name in local.one_offs : name => { family = var.task_families[name], network = var.one_off_tasks[name].network } }
+    smoke           = { host = var.smoke_host, secret = aws_secretsmanager_secret.smoke_login.arn }
+    alarms          = { names = var.watched_alarms }
+    canary          = { function = var.canary_function.name }
   }
 }
 

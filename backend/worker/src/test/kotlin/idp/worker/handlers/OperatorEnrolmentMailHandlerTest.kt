@@ -53,8 +53,8 @@ private class Platform(
 ) {
     val database = TestDatabase.migrated()
     val jdbc = JdbcTemplate(database.owner())
-    private val opsPlatform = PlatformTransaction(database.pooled("ops_runtime"))
-    private val worker = database.pooled("worker_runtime")
+    private val opsPlatform = PlatformTransaction(database.role("ops_runtime"))
+    private val worker = database.role("worker_runtime")
     private val workerPlatform = PlatformTransaction(worker)
     val ops = OperatorsService(opsPlatform, OperatorAuditService(opsPlatform))
     val changes =
@@ -190,7 +190,7 @@ class OperatorEnrolmentMailHandlerTest :
                 "--spring.mail.properties.mail.smtp.starttls.enable=false",
                 "--spring.mail.properties.mail.smtp.starttls.required=false",
             ).use {
-                val platform = PlatformTransaction(environment.database.pooled("ops_runtime"))
+                val platform = PlatformTransaction(environment.database.role("ops_runtime"))
                 val ops = OperatorsService(platform, OperatorAuditService(platform))
                 val changes =
                     OperatorChangesService(

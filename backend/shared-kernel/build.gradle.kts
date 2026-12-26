@@ -16,6 +16,7 @@ dependencies {
     implementation(libs.aws.sdk.sts)
     implementation(libs.aws.sdk.s3)
     implementation(libs.aws.sdk.sesv2)
+    implementation(libs.aws.sdk.rds)
     implementation(libs.tink)
     implementation(libs.lettuce.core)
     implementation(libs.bucket4j.lettuce)
@@ -25,10 +26,13 @@ dependencies {
     compileOnly(libs.logback.classic)
     compileOnly(libs.spring.web)
     compileOnly(libs.spring.context)
+    compileOnly(libs.hikari)
     compileOnly(libs.jakarta.servlet.api)
 
     testImplementation(libs.logback.classic)
     testImplementation(libs.spring.web)
+    testImplementation(libs.spring.context)
+    testImplementation(libs.hikari)
     testImplementation(libs.testcontainers)
     testImplementation(libs.webauthn4j.test)
 
@@ -51,7 +55,7 @@ dependencies {
     testFixturesCompileOnly(libs.jakarta.servlet.api)
 }
 
-// AWS Emulator runs as its own CI job, so `check` needs nothing beyond Postgres, PgBouncer and OpenBao.
+// AWS Emulator runs as its own CI job, so `check` needs nothing beyond Postgres and OpenBao.
 tasks.test {
     exclude("**/*EmulatorTest*")
 }

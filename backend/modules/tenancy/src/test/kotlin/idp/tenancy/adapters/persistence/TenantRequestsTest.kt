@@ -47,8 +47,8 @@ private val TARGET = Entitlements(Plan.FREE, setOf(Feature.CUSTOM_SUBDOMAIN, Fea
 private class Requests {
     val database = TestDatabase.migrated()
     val sql = JdbcTemplate(database.owner())
-    val ops = PlatformTransaction(database.pooled("ops_runtime"))
-    val worker = PlatformTransaction(database.pooled("worker_runtime"))
+    val ops = PlatformTransaction(database.role("ops_runtime"))
+    val worker = PlatformTransaction(database.role("worker_runtime"))
     val requests = TenantRequests()
 
     private val root = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)

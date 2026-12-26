@@ -219,7 +219,7 @@ groups:
         execErrState: Error
         labels: { severity: warning }
         annotations:
-          summary: Every connection to PgBouncer and the collector fails when they end. Apply the environment, then release.
+          summary: Every connection to the collector fails when they end. Apply the environment, then release.
         data:
           - refId: A
             relativeTimeRange: { from: 7200, to: 0 }

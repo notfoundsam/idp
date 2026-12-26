@@ -105,9 +105,9 @@ private class Schedule {
 class TenantJobRunnerTest :
     FunSpec({
         context("locking") {
-            test("a second worker on PgBouncer does not start a job the first one is running") {
+            test("a second worker does not start a job the first one is running") {
                 Schedule().run {
-                    val pooled = database.pooled("worker_runtime")
+                    val pooled = database.role("worker_runtime")
                     val started = CountDownLatch(1)
                     val finish = CountDownLatch(1)
                     val job =
@@ -129,7 +129,7 @@ class TenantJobRunnerTest :
 
             test("of the workers that tick together one runs the job") {
                 Schedule().run {
-                    val pooled = database.pooled("worker_runtime")
+                    val pooled = database.role("worker_runtime")
                     val job = CountingJob()
                     val start = CyclicBarrier(WORKERS)
 

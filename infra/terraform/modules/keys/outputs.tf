@@ -14,11 +14,6 @@ output "origin_header_value" {
   sensitive   = true
 }
 
-output "db_role_secret_arns" {
-  description = "Secret with the password of each database role, for modules/data and the services."
-  value       = { for role, secret in aws_secretsmanager_secret.db_role : role => secret.arn }
-}
-
 output "valkey_auth_token_secret_arn" {
   description = "Secret with the AUTH token of Valkey, VALKEY_PASSWORD of app."
   value       = aws_secretsmanager_secret.valkey_auth_token.arn

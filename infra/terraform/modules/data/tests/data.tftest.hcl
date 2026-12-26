@@ -50,6 +50,7 @@ override_resource {
     address            = "idp-test.abcdefghijkl.eu-central-1.rds.amazonaws.com"
     endpoint           = "idp-test.abcdefghijkl.eu-central-1.rds.amazonaws.com:5432"
     port               = 5432
+    resource_id        = "db-ABCDEFGHIJKL01234"
     master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!db-master-AbCdEf", kms_key_id = "", secret_status = "active" }]
   }
 }
@@ -58,23 +59,10 @@ variables {
   name                = "idp-test"
   engine_version      = "18.1"
   database_subnet_ids = ["subnet-0a1b2c3d4e5f60721", "subnet-0a1b2c3d4e5f60722"]
-  private_subnet_ids  = ["subnet-0a1b2c3d4e5f60711", "subnet-0a1b2c3d4e5f60712"]
   security_group_ids = {
-    for name in ["database", "pgbouncer", "db-bootstrap", "migrator", "app", "worker", "ops"] : name => "sg-${name}"
+    for name in ["database", "db-bootstrap", "migrator", "app", "worker", "ops"] : name => "sg-${name}"
   }
-  cluster_arn        = "arn:aws:ecs:eu-central-1:111111111111:cluster/idp-test"
-  namespace_id       = "ns-0a1b2c3d4e5f6071"
-  namespace          = "idp.internal"
-  pgbouncer_image    = "111111111111.dkr.ecr.eu-central-1.amazonaws.com/idp-test/pgbouncer:0.1.0"
-  db_bootstrap_image = "111111111111.dkr.ecr.eu-central-1.amazonaws.com/idp-test/db-bootstrap:0.1.0"
-  internal_ca_pem    = "internal CA"
-  pgbouncer_tls = {
-    cert_pem       = "pgbouncer certificate"
-    key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/pgbouncer-AbCdEf"
-  }
-  role_secret_arns = {
-    for role in ["idp_owner", "provisioner", "app_runtime", "worker_runtime", "ops_runtime"] : role => "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/${role}-AbCdEf"
-  }
+  db_bootstrap_image    = "111111111111.dkr.ecr.eu-central-1.amazonaws.com/idp-test/db-bootstrap:0.1.0"
   log_tampering_actions = ["logs:Delete*", "logs:PutRetentionPolicy"]
 }
 
@@ -99,13 +87,15 @@ run "postgres_takes_tls_and_scram_alone" {
   }
 
   assert {
-    condition     = output.direct_tls_ca_pem == "-----BEGIN CERTIFICATE-----\nrsa2048 root\n-----END CERTIFICATE-----\n"
-    error_message = "Direct clients trust another certificate than the root of ca_cert_identifier."
+    condition     = output.tls_ca_pem == "-----BEGIN CERTIFICATE-----\nrsa2048 root\n-----END CERTIFICATE-----\n"
+    error_message = "Clients trust another certificate than the root of ca_cert_identifier."
   }
 
   assert {
     condition = alltrue([
-      for url in [output.pooled_jdbc_url, output.direct_jdbc_url, output.provisioner_jdbc_url] : strcontains(url, "sslmode=verify-full")
+      for url in [output.runtime_jdbc_url, output.jdbc_url, output.provisioner_jdbc_url] :
+      startswith(url, "jdbc:postgresql://idp-test.abcdefghijkl.eu-central-1.rds.amazonaws.com:5432/idp?") &&
+      strcontains(url, "sslmode=verify-full") && strcontains(url, "sslfactoryarg=env:DB_TLS_CA")
     ])
     error_message = "A client connects without checking the certificate and the name of the server."
   }
@@ -113,6 +103,11 @@ run "postgres_takes_tls_and_scram_alone" {
   assert {
     condition     = output.master_user_secret_arn == "arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!db-master-AbCdEf"
     error_message = "The owner bootstrap has no master password to read."
+  }
+
+  assert {
+    condition     = strcontains(output.runtime_jdbc_url, "prepareThreshold=0")
+    error_message = "Postgres prepares statements on connections that every tenant shares."
   }
 
   assert {
@@ -141,10 +136,14 @@ run "the_database_and_its_backups_stay_encrypted_private_and_protected" {
   assert {
     condition = (
       !aws_db_instance.this.publicly_accessible &&
-      aws_db_instance.this.vpc_security_group_ids == toset(["sg-database"]) &&
-      !aws_db_instance.this.iam_database_authentication_enabled
+      aws_db_instance.this.vpc_security_group_ids == toset(["sg-database"])
     )
-    error_message = "The database is reachable from outside the VPC or by another group, or takes IAM logins."
+    error_message = "The database is reachable from outside the VPC or by another group."
+  }
+
+  assert {
+    condition     = aws_db_instance.this.iam_database_authentication_enabled && output.database_resource_id == "db-ABCDEFGHIJKL01234"
+    error_message = "The database takes no tokens of IAM, or the rights to log in name another one."
   }
 
   assert {
@@ -240,58 +239,41 @@ run "another_form_of_a_version_refused" {
   expect_failures = [var.engine_version]
 }
 
-run "only_the_clients_of_adr_005_reach_postgres_directly" {
+run "only_the_programs_and_the_bootstrap_reach_postgres" {
   command = plan
 
   assert {
-    condition     = toset([for rule in aws_vpc_security_group_ingress_rule.database : rule.referenced_security_group_id]) == toset(["sg-pgbouncer", "sg-db-bootstrap", "sg-migrator", "sg-worker"])
-    error_message = "app or ops reach Postgres past PgBouncer, or one of its direct clients cannot."
+    condition     = toset([for rule in aws_vpc_security_group_ingress_rule.database : rule.referenced_security_group_id]) == toset(["sg-db-bootstrap", "sg-migrator", "sg-app", "sg-worker", "sg-ops"])
+    error_message = "Another workload than the programs and the bootstrap reaches Postgres, or one of them cannot."
   }
 
   assert {
-    condition     = toset([for rule in aws_vpc_security_group_ingress_rule.pgbouncer : rule.referenced_security_group_id]) == toset(["sg-app", "sg-worker", "sg-ops"])
-    error_message = "Another workload than app, worker and ops reaches PgBouncer."
+    condition     = toset([for rule in aws_vpc_security_group_egress_rule.database : rule.security_group_id]) == toset(["sg-db-bootstrap", "sg-migrator", "sg-app", "sg-worker", "sg-ops"])
+    error_message = "A client of Postgres has no way out to it."
   }
 }
 
-run "each_task_reads_the_passwords_of_its_roles_alone" {
+run "the_bootstrap_reads_the_master_password_alone" {
   command = plan
 
   assert {
-    condition = [for secret in one(jsondecode(aws_ecs_task_definition.pgbouncer.container_definitions)).secrets : secret.name] == [
-      "CLIENT_TLS_KEY", "APP_RUNTIME_PASSWORD", "WORKER_RUNTIME_PASSWORD", "OPS_RUNTIME_PASSWORD",
+    condition = one(jsondecode(aws_ecs_task_definition.bootstrap.container_definitions)).secrets == [
+      { name = "PGPASSWORD", valueFrom = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!db-master-AbCdEf:password::" }
     ]
-    error_message = "PgBouncer gets the password of idp_owner or provisioner, or misses one of a runtime role."
+    error_message = "The bootstrap gets another secret than the master password, or a role gets a password again."
   }
 
   assert {
-    condition = [
-      for name, task in aws_ecs_task_definition.bootstrap : "${name}: ${join(",", sort([for secret in one(jsondecode(task.container_definitions)).secrets : secret.name]))}"
-      ] == [
-      "owner: IDP_OWNER_PASSWORD,PGPASSWORD,PROVISIONER_PASSWORD",
-      "role-passwords: APP_RUNTIME_PASSWORD,OPS_RUNTIME_PASSWORD,PGPASSWORD,WORKER_RUNTIME_PASSWORD",
-    ]
-    error_message = "A bootstrap step reads more passwords than it sets."
+    condition = one([
+      for statement in data.aws_iam_policy_document.bootstrap_execution.statement : statement.resources if statement.actions == toset(["secretsmanager:GetSecretValue"])
+    ]) == toset(["arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!db-master-AbCdEf"])
+    error_message = "The execution role of the bootstrap reads another secret."
   }
 
   assert {
-    condition = alltrue(flatten([
-      for task in concat([aws_ecs_task_definition.pgbouncer], values(aws_ecs_task_definition.bootstrap)) : [
-        for container in jsondecode(task.container_definitions) : container.readonlyRootFilesystem
-      ]
-    ]))
-    error_message = "PgBouncer or a bootstrap step can write its root file system."
+    condition     = one(jsondecode(aws_ecs_task_definition.bootstrap.container_definitions)).readonlyRootFilesystem
+    error_message = "The bootstrap can write its root file system."
   }
-}
-
-run "a_missing_role_secret_refused" {
-  command = plan
-
-  variables {
-    role_secret_arns = { idp_owner = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/idp_owner-AbCdEf" }
-  }
-
-  expect_failures = [var.role_secret_arns]
 }
 
 run "another_rds_ca_than_the_known_ones_refused" {
@@ -302,17 +284,4 @@ run "another_rds_ca_than_the_known_ones_refused" {
   }
 
   expect_failures = [var.ca_cert_identifier]
-}
-
-run "the_alarms_get_the_service_of_pgbouncer_and_its_size" {
-  command = plan
-
-  variables {
-    pgbouncer_count = 3
-  }
-
-  assert {
-    condition     = output.pgbouncer_service.name == "pgbouncer" && output.pgbouncer_service.desired_count == 3
-    error_message = "The alarms on the tasks of PgBouncer would watch another service, or expect another count."
-  }
 }

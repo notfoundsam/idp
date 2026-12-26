@@ -17,6 +17,17 @@ locals {
   # AwsKeyManagementService names a tenant KEK alias/tenant-<id>, and one created by a move alias/tenant-<id>-v<version>.
   tenant_kek_aliases = "${local.kms}:alias/tenant-*"
 
+  # The roles of Postgres each task logs in as, with a token that its task role signs.
+  database_users = {
+    app      = ["app_runtime"]
+    worker   = ["worker_runtime", "provisioner"]
+    ops      = ["ops_runtime"]
+    cli      = ["ops_runtime"]
+    migrator = ["idp_owner"]
+    recovery = ["idp_owner"]
+  }
+  database_logins = "arn:${data.aws_partition.current.partition}:rds-db:${data.aws_region.current.region}:${local.account}:dbuser:${var.database_resource_id}"
+
   platform_kek_encrypt = { sid = "PlatformKekEncrypt", actions = ["kms:Encrypt"], resources = [var.platform_kek_arn] }
 
   # A tenant KEK appears at runtime, so no ARN names it here: worker attaches the policy tenant_kek of kms.tf to each one it
@@ -120,6 +131,13 @@ data "aws_iam_policy_document" "task" {
         }
       }
     }
+  }
+
+  statement {
+    sid       = "DatabaseLogin"
+    effect    = "Allow"
+    actions   = ["rds-db:connect"]
+    resources = [for user in local.database_users[each.key] : "${local.database_logins}/${user}"]
   }
 
   dynamic "statement" {

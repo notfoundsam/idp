@@ -252,11 +252,11 @@ class OutboxDispatcherTest :
         }
 
         context("claiming") {
-            test("two workers on PgBouncer never run the same event") {
+            test("two workers never run the same event") {
                 Outbox().run {
                     repeat(40) { publish(if (it % 2 == 0) a else b) }
                     val handler = Recording(scope = EventScope.PLATFORM)
-                    val pooled = database.pooled("worker_runtime")
+                    val pooled = database.role("worker_runtime")
                     val start = CyclicBarrier(2)
 
                     val workers =

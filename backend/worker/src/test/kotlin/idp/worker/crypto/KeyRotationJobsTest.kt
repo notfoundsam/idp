@@ -113,7 +113,7 @@ private class ObservedKms(
 private class Rotation {
     val database = TestDatabase.migrated()
     val sql = JdbcTemplate(database.owner())
-    val worker = database.pooled("worker_runtime")
+    val worker = database.role("worker_runtime")
     val clock = MovableClock()
     val registry = SimpleMeterRegistry()
     val openBao = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
