@@ -352,7 +352,7 @@ services:
 
   # Load scenarios of dev-tools/k6, see dev-tools/README.md. Their metrics go to LGTM, so `make load` needs `make up-observability`.
   k6:
-    image: grafana/k6:2.3.0
+    image: grafana/k6:2.4.0
     profiles: [load]
     working_dir: /scripts
     environment:
