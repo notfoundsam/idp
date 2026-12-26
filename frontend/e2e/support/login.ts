@@ -37,6 +37,14 @@ export function expectLocalStorage(entries: [string, string][], picked: 'en' | '
   expect(entries).toEqual(picked === null ? [] : [['idp:locale', picked]])
 }
 
+/**
+ * Session storage holds nothing but the empty list of scroll positions that vue-router writes on every navigation. It fills the list
+ * only for a router with `scrollBehavior`, and then with the paths a user visited, ids included, so the apps set none.
+ */
+export function expectSessionStorage(entries: [string, string][]) {
+  expect(entries.filter(([key, value]) => !(key === 'vue-router:scroll' && value === '{}'))).toEqual([])
+}
+
 /** The narrowest phone the pages support. */
 export const NARROW = { width: 360, height: 760 }
 

@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@xmldom/xmldom": "0.8.15",
+    "@xmldom/xmldom": "0.9.12",
     "xml-crypto": "6.4.0"
   }
 }
