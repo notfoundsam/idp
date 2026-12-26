@@ -27,7 +27,7 @@ x-otel-environment: &otel-environment
 
 services:
   traefik:
-    image: traefik:v3.7.17
+    image: traefik:v3.8.2
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
@@ -74,7 +74,7 @@ services:
         condition: service_healthy
 
   valkey:
-    image: valkey/valkey:9.0.7-alpine3.24
+    image: valkey/valkey:9.2.1-alpine3.24
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 2s
@@ -82,14 +82,14 @@ services:
       retries: 30
 
   openbao:
-    image: openbao/openbao:2.7.2
+    image: openbao/openbao:2.7.4
     command: ["server"]
     volumes:
       - ./dev-tools/openbao/config.hcl:/openbao/config/config.hcl:ro
       - idp-openbao:/openbao/file
 
   openbao-init:
-    image: openbao/openbao:2.7.2
+    image: openbao/openbao:2.7.4
     entrypoint: ["sh", "/init.sh"]
     environment:
       BAO_ADDR: http://openbao:8200
@@ -101,7 +101,7 @@ services:
         condition: service_started
 
   mail:
-    image: axllent/mailpit:v1.33.0
+    image: axllent/mailpit:v1.35.1
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: "1"
       MP_SMTP_AUTH_ALLOW_INSECURE: "1"
@@ -131,7 +131,7 @@ services:
       - traefik.http.services.sp.loadbalancer.serverstransport=self-signed-backend@file
 
   dashboard:
-    image: b4bz/homer:v26.08.3
+    image: b4bz/homer:v26.12.2
     volumes:
       - type: volume
         source: idp-dev-config
@@ -334,7 +334,7 @@ services:
 
   # Grafana with Tempo, Prometheus and Loki behind one OTLP endpoint. It takes a lot of memory, so it runs only on request.
   lgtm:
-    image: grafana/otel-lgtm:0.38.0
+    image: grafana/otel-lgtm:0.44.0
     profiles: [observability]
     ports:
       - "127.0.0.1:${IDP_GRAFANA_PORT:-3000}:3000"
@@ -352,7 +352,7 @@ services:
 
   # Load scenarios of dev-tools/k6, see dev-tools/README.md. Their metrics go to LGTM, so `make load` needs `make up-observability`.
   k6:
-    image: grafana/k6:2.3.0
+    image: grafana/k6:2.4.0
     profiles: [load]
     working_dir: /scripts
     environment:
@@ -396,7 +396,7 @@ services:
       - .:/repo:ro
 
   tflint:
-    image: ghcr.io/terraform-linters/tflint:v0.65.0
+    image: ghcr.io/terraform-linters/tflint:v0.66.0
     profiles: [infra]
     working_dir: /repo/infra/terraform
     environment:
@@ -479,7 +479,7 @@ services:
   # Matches the SBOMs of a release with known vulnerabilities, see docs/security/dependencies.md. The database is downloaded once a
   # day into its volume.
   trivy:
-    image: aquasec/trivy:0.76.1
+    image: aquasec/trivy:0.77.0
     profiles: [release]
     working_dir: /repo
     environment:
@@ -513,7 +513,7 @@ services:
 
   # Stands in for S3 behind CloudFront: the same headers, caching and SPA fallback.
   nginx:
-    image: nginx:1.30.6-alpine3.24
+    image: nginx:1.31-alpine3.24
     volumes:
       - idp-web:/usr/share/nginx/html:ro
       - idp-nginx-config:/etc/nginx/conf.d:ro
