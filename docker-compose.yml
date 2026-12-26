@@ -74,7 +74,7 @@ services:
         condition: service_healthy
 
   valkey:
-    image: valkey/valkey:9.0.7-alpine3.24
+    image: valkey/valkey:9.2.1-alpine3.24
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 2s
