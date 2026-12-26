@@ -31,8 +31,45 @@ jobs:
       - id: jobs
         uses: ./.github/actions/ci-jobs
 
-  backend:
+  # The tests of the backend on three machines, each with modules that take about as long together. Their results go to the job
+  # backend through the build cache of Gradle.
+  backend-tests:
     needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    name: backend-tests (${{ matrix.group }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: kernel
+            tasks: :shared-kernel:test :modules:federation:test :modules:audit:test :modules:operators:test :audience:login:test
+          - group: services
+            tasks: :ops:test :app:test :modules:tenancy:test :modules:authentication:test
+          - group: worker
+            tasks: :worker:test :migrator:test :modules:identity:test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: corretto
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: ./gradlew ${{ matrix.tasks }}
+        working-directory: backend
+      - if: always()
+        uses: ./.github/actions/retried-tests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gradle-build-cache-${{ matrix.group }}
+          path: ~/.gradle/caches/build-cache-1
+          retention-days: 1
+
+  # The whole check, which takes the tests above from the cache. It runs what they left out itself, so a module missing from the
+  # groups costs time and no test, and it alone judges the coverage of all modules together.
+  backend:
+    needs: [changes, backend-tests]
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -43,24 +80,20 @@ jobs:
           distribution: corretto
           java-version: "25"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gradle-build-cache-*
+          path: ${{ runner.temp }}/build-caches
+      # One after the other: the groups compile the same modules, and entries of one name written at once would be torn.
+      - run: |
+          mkdir -p ~/.gradle/caches/build-cache-1
+          for group in "$RUNNER_TEMP"/build-caches/*/; do
+            cp -r "$group". ~/.gradle/caches/build-cache-1/
+          done
       - run: ./gradlew check
         working-directory: backend
-      # A test measuring real time may pass on a retry. Each retry is shown, so noise stays visible and a regression is not hidden.
-      - name: Report retried tests
-        if: always()
-        working-directory: backend
-        run: |
-          shopt -s nullglob
-          reports=(*/build/test-results/retries/*.txt */*/build/test-results/retries/*.txt)
-          [ ${#reports[@]} -eq 0 ] && exit 0
-          {
-            echo "### Retried tests"
-            echo
-            echo "| Spec | Test | Attempts | Outcome |"
-            echo "|---|---|---|---|"
-            cat "${reports[@]}" | sed 's/^/| /; s/$/ |/'
-          } >> "$GITHUB_STEP_SUMMARY"
-          cat "${reports[@]}" | while IFS= read -r line; do echo "::warning title=Retried test::$line"; done
+      - if: always()
+        uses: ./.github/actions/retried-tests
 
   aws-emulator:
     needs: changes
@@ -219,7 +252,7 @@ jobs:
   # The one check a merge waits for. A job the change did not need is skipped and counts as passed, one that failed or was
   # cancelled does not.
   ci-ok:
-    needs: [changes, backend, aws-emulator, frontend, infra, e2e, api-contract, dependency-review, dependency-submission]
+    needs: [changes, backend-tests, backend, aws-emulator, frontend, infra, e2e, api-contract, dependency-review, dependency-submission]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5

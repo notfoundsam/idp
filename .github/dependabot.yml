@@ -8,6 +8,8 @@ updates:
     cooldown: { default-days: 7 }
     open-pull-requests-limit: 10
     commit-message: { prefix: chore, include: scope }
+    groups:
+      minor-and-patch: { update-types: [minor, patch] }
     ignore:
       # CodeQL analyzes Kotlin only up to this version. Raise it when CodeQL supports a newer one.
       - dependency-name: "org.jetbrains.kotlin*"
@@ -19,6 +21,9 @@ updates:
     cooldown: { default-days: 7 }
     open-pull-requests-limit: 10
     commit-message: { prefix: chore, include: scope }
+    groups:
+      # Playwright needs its image raised by hand in the same pull request, so it waits for nobody else.
+      minor-and-patch: { update-types: [minor, patch], exclude-patterns: ["@playwright/test"] }
 
   - package-ecosystem: docker
     directories:
@@ -30,6 +35,8 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     commit-message: { prefix: chore, include: scope }
+    groups:
+      minor-and-patch: { update-types: [minor, patch] }
     ignore:
       # A new major version of Java moves with the toolchain of Gradle.
       - dependency-name: amazoncorretto
@@ -41,6 +48,8 @@ updates:
     cooldown: { default-days: 7 }
     open-pull-requests-limit: 10
     commit-message: { prefix: chore, include: scope }
+    groups:
+      minor-and-patch: { update-types: [minor, patch] }
     ignore:
       - dependency-name: amazoncorretto
         update-types: ["version-update:semver-major"]
@@ -58,3 +67,6 @@ updates:
     cooldown: { default-days: 7 }
     open-pull-requests-limit: 10
     commit-message: { prefix: chore, include: scope }
+    groups:
+      # In one pull request, since the steps of codeql-action have to share a version.
+      actions: { patterns: ["*"] }
