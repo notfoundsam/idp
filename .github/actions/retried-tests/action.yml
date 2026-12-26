@@ -1,0 +1,20 @@
+name: Retried tests
+description: Shows every retry of a backend test. A test measuring real time may pass on one, so noise stays visible and a regression is not hidden.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: backend
+      run: |
+        shopt -s nullglob
+        reports=(*/build/test-results/retries/*.txt */*/build/test-results/retries/*.txt)
+        [ ${#reports[@]} -eq 0 ] && exit 0
+        {
+          echo "### Retried tests"
+          echo
+          echo "| Spec | Test | Attempts | Outcome |"
+          echo "|---|---|---|---|"
+          cat "${reports[@]}" | sed 's/^/| /; s/$/ |/'
+        } >> "$GITHUB_STEP_SUMMARY"
+        cat "${reports[@]}" | while IFS= read -r line; do echo "::warning title=Retried test::$line"; done
