@@ -25,13 +25,13 @@ resource "aws_ecs_task_definition" "bootstrap" {
       readonlyRootFilesystem = true
       mountPoints            = [{ sourceVolume = "run", containerPath = "/run/idp" }]
       environment = [
-        { name = "PGHOST", value = aws_db_instance.this.address },
-        { name = "PGPORT", value = tostring(aws_db_instance.this.port) },
-        { name = "PGDATABASE", value = aws_db_instance.this.db_name },
+        { name = "PGHOST", value = aws_rds_cluster.this.endpoint },
+        { name = "PGPORT", value = tostring(aws_rds_cluster.this.port) },
+        { name = "PGDATABASE", value = aws_rds_cluster.this.database_name },
         { name = "PGUSER", value = var.master_username },
         { name = "DB_TLS_CA", value = local.rds_root_pem },
       ]
-      secrets = [{ name = "PGPASSWORD", valueFrom = "${aws_db_instance.this.master_user_secret[0].secret_arn}:password::" }]
+      secrets = [{ name = "PGPASSWORD", valueFrom = "${aws_rds_cluster.this.master_user_secret[0].secret_arn}:password::" }]
       logConfiguration = {
         logDriver = "awslogs"
         options = {

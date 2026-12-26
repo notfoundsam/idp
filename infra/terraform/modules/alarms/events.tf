@@ -1,10 +1,15 @@
 # What AWS itself reports, beside the alarms on its metrics.
 resource "aws_db_event_subscription" "database" {
-  name             = "${var.name}-database"
+  for_each = {
+    cluster  = { ids = [var.database_cluster_identifier], categories = ["failover", "failure", "maintenance"] }
+    instance = { ids = var.database_instance_identifiers, categories = ["availability", "failure", "low storage", "maintenance"] }
+  }
+
+  name             = "${var.name}-database-${each.key}"
   sns_topic        = aws_sns_topic.alarms.arn
-  source_type      = "db-instance"
-  source_ids       = [var.database_identifier]
-  event_categories = ["failover", "failure", "low storage", "maintenance"]
+  source_type      = "db-${each.key}"
+  source_ids       = each.value.ids
+  event_categories = each.value.categories
 
   # RDS checks that it may publish when it creates the subscription.
   depends_on = [aws_sns_topic_policy.alarms]

@@ -123,51 +123,63 @@ locals {
     }
   }
 
-  database_alarms = {
-    for key, alarm in {
-      "database-cpu" = {
-        description = "RDS uses more than 80% of its CPU for 15 minutes. Performance Insights names the queries."
-        severity    = "warning"
-        metric      = "CPUUtilization"
-        statistic   = "Average"
-        periods     = 3
-        threshold   = 80
-        comparison  = "GreaterThanThreshold"
-      }
-      "database-free-storage" = {
-        description = "RDS has less than 10 GiB of storage left. It grows by itself only up to max_allocated_storage, and a full disk stops Postgres."
-        severity    = "critical"
-        metric      = "FreeStorageSpace"
-        statistic   = "Minimum"
-        periods     = 1
-        threshold   = 10 * pow(1024, 3)
-        comparison  = "LessThanThreshold"
-      }
-      "database-free-memory" = {
-        description = "RDS has less than 512 MiB of memory left for 15 minutes."
-        severity    = "warning"
-        metric      = "FreeableMemory"
-        statistic   = "Minimum"
-        periods     = 3
-        threshold   = 512 * pow(1024, 2)
-        comparison  = "LessThanThreshold"
-      }
-      "database-connections" = {
-        description = "More than ${var.database_connections_threshold} connections to RDS. At max_connections it refuses the next one."
-        severity    = "warning"
-        metric      = "DatabaseConnections"
-        statistic   = "Maximum"
-        periods     = 1
-        threshold   = var.database_connections_threshold
-        comparison  = "GreaterThanThreshold"
-      }
-      } : key => merge(alarm, {
-        namespace  = "AWS/RDS"
-        dimensions = { DBInstanceIdentifier = var.database_identifier }
-        period     = 300
-        missing    = "notBreaching"
-    })
-  }
+  # Aurora publishes per instance, and a failover makes the reader the writer.
+  database_alarms = merge([
+    for identifier in var.database_instance_identifiers : {
+      for key, alarm in {
+        "cpu" = {
+          description = "The instance uses more than 80% of its CPU for 15 minutes. Performance Insights names the queries."
+          severity    = "warning"
+          metric      = "CPUUtilization"
+          statistic   = "Average"
+          periods     = 3
+          threshold   = 80
+          comparison  = "GreaterThanThreshold"
+        }
+        "local-storage" = {
+          description = "The instance has less than 2 GiB of local storage left, which sorts and temporary tables take. A larger class has more. The volume of the data grows by itself."
+          severity    = "critical"
+          metric      = "FreeLocalStorage"
+          statistic   = "Minimum"
+          periods     = 1
+          threshold   = 2 * pow(1024, 3)
+          comparison  = "LessThanThreshold"
+        }
+        "free-memory" = {
+          description = "The instance has less than 512 MiB of memory left for 15 minutes."
+          severity    = "warning"
+          metric      = "FreeableMemory"
+          statistic   = "Minimum"
+          periods     = 3
+          threshold   = 512 * pow(1024, 2)
+          comparison  = "LessThanThreshold"
+        }
+        "connections" = {
+          description = "More than ${var.database_connections_threshold} connections to the instance. At max_connections it refuses the next one."
+          severity    = "warning"
+          metric      = "DatabaseConnections"
+          statistic   = "Maximum"
+          periods     = 1
+          threshold   = var.database_connections_threshold
+          comparison  = "GreaterThanThreshold"
+        }
+        "replica-lag" = {
+          description = "The reader is more than a second behind the writer for 15 minutes, so a failover takes longer."
+          severity    = "warning"
+          metric      = "AuroraReplicaLag"
+          statistic   = "Maximum"
+          periods     = 3
+          threshold   = 1000
+          comparison  = "GreaterThanThreshold"
+        }
+        } : "database-${trimprefix(identifier, "${var.name}-")}-${key}" => merge(alarm, {
+          namespace  = "AWS/RDS"
+          dimensions = { DBInstanceIdentifier = identifier }
+          period     = 300
+          missing    = "notBreaching"
+      })
+    }
+  ]...)
 
   # ElastiCache publishes per node, and the primary moves between them.
   valkey_alarms = merge([

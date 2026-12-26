@@ -44,14 +44,14 @@ override_data {
 }
 
 override_resource {
-  target          = aws_db_instance.this
+  target          = aws_rds_cluster.this
   override_during = plan
   values = {
-    address            = "idp-test.abcdefghijkl.eu-central-1.rds.amazonaws.com"
-    endpoint           = "idp-test.abcdefghijkl.eu-central-1.rds.amazonaws.com:5432"
-    port               = 5432
-    resource_id        = "db-ABCDEFGHIJKL01234"
-    master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!db-master-AbCdEf", kms_key_id = "", secret_status = "active" }]
+    id                  = "idp-test"
+    endpoint            = "idp-test.cluster-abcdefghijkl.eu-central-1.rds.amazonaws.com"
+    port                = 5432
+    cluster_resource_id = "cluster-ABCDEFGHIJKL01234"
+    master_user_secret  = [{ secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!cluster-master-AbCdEf", kms_key_id = "", secret_status = "active" }]
   }
 }
 
@@ -59,6 +59,7 @@ variables {
   name                = "idp-test"
   engine_version      = "18.1"
   database_subnet_ids = ["subnet-0a1b2c3d4e5f60721", "subnet-0a1b2c3d4e5f60722"]
+  availability_zones  = ["eu-central-1a", "eu-central-1b", "eu-central-1c"]
   security_group_ids = {
     for name in ["database", "db-bootstrap", "migrator", "app", "worker", "ops"] : name => "sg-${name}"
   }
@@ -71,19 +72,18 @@ run "postgres_takes_tls_and_scram_alone" {
 
   assert {
     condition = {
-      for parameter in aws_db_parameter_group.this.parameter : parameter.name => parameter.value
+      for parameter in aws_rds_cluster_parameter_group.this.parameter : parameter.name => parameter.value
       } == {
       "rds.force_ssl"            = "1"
       "ssl_min_protocol_version" = "TLSv1.2"
       "password_encryption"      = "scram-sha-256"
-      "rds.logical_replication"  = "1"
     }
     error_message = "RDS takes connections without TLS or below TLS 1.2, or stores passwords as MD5."
   }
 
   assert {
-    condition     = aws_db_parameter_group.this.family == "postgres18" && aws_db_instance.this.ca_cert_identifier == "rds-ca-rsa2048-g1"
-    error_message = "The parameters belong to another major version than the instance runs, or the instance has another CA than direct clients trust."
+    condition     = aws_rds_cluster_parameter_group.this.family == "aurora-postgresql18" && alltrue([for instance in aws_rds_cluster_instance.this : instance.ca_cert_identifier == "rds-ca-rsa2048-g1"])
+    error_message = "The parameters belong to another major version than the instance runs, or an instance has another CA than direct clients trust."
   }
 
   assert {
@@ -94,14 +94,14 @@ run "postgres_takes_tls_and_scram_alone" {
   assert {
     condition = alltrue([
       for url in [output.runtime_jdbc_url, output.jdbc_url, output.provisioner_jdbc_url] :
-      startswith(url, "jdbc:postgresql://idp-test.abcdefghijkl.eu-central-1.rds.amazonaws.com:5432/idp?") &&
-      strcontains(url, "sslmode=verify-full") && strcontains(url, "sslfactoryarg=env:DB_TLS_CA")
+      startswith(url, "jdbc:postgresql://idp-test.cluster-abcdefghijkl.eu-central-1.rds.amazonaws.com:5432/idp?") &&
+      strcontains(url, "sslmode=verify-full") && strcontains(url, "sslfactoryarg=env:DB_TLS_CA") && strcontains(url, "targetServerType=primary")
     ])
-    error_message = "A client connects without checking the certificate and the name of the server."
+    error_message = "A client connects without checking the certificate and the name of the server, or keeps a reader for the writer."
   }
 
   assert {
-    condition     = output.master_user_secret_arn == "arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!db-master-AbCdEf"
+    condition     = output.master_user_secret_arn == "arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!cluster-master-AbCdEf"
     error_message = "The owner bootstrap has no master password to read."
   }
 
@@ -111,8 +111,8 @@ run "postgres_takes_tls_and_scram_alone" {
   }
 
   assert {
-    condition     = output.database_identifier == "idp-test"
-    error_message = "The alarms and events of RDS would watch another instance."
+    condition     = output.database_cluster_identifier == "idp-test" && output.database_instance_identifiers == ["idp-test-1", "idp-test-2"]
+    error_message = "The alarms and events of Aurora would watch another cluster or instance."
   }
 
   assert {
@@ -126,96 +126,99 @@ run "the_database_and_its_backups_stay_encrypted_private_and_protected" {
 
   assert {
     condition = (
-      aws_db_instance.this.storage_encrypted &&
-      aws_db_instance.this.performance_insights_enabled &&
-      aws_kms_key.database.enable_key_rotation
+      aws_rds_cluster.this.storage_encrypted &&
+      aws_kms_key.database.enable_key_rotation &&
+      alltrue([for instance in aws_rds_cluster_instance.this : instance.performance_insights_enabled])
     )
-    error_message = "The storage, the snapshots or Performance Insights are not encrypted with the rotating key of the database."
+    error_message = "The storage or the snapshots are not encrypted with the rotating key of the database, or nothing names a slow query."
   }
 
   assert {
     condition = (
-      !aws_db_instance.this.publicly_accessible &&
-      aws_db_instance.this.vpc_security_group_ids == toset(["sg-database"])
+      aws_rds_cluster.this.vpc_security_group_ids == toset(["sg-database"]) &&
+      alltrue([for instance in aws_rds_cluster_instance.this : !instance.publicly_accessible])
     )
     error_message = "The database is reachable from outside the VPC or by another group."
   }
 
   assert {
-    condition     = aws_db_instance.this.iam_database_authentication_enabled && output.database_resource_id == "db-ABCDEFGHIJKL01234"
+    condition     = aws_rds_cluster.this.iam_database_authentication_enabled && output.database_resource_id == "cluster-ABCDEFGHIJKL01234"
     error_message = "The database takes no tokens of IAM, or the rights to log in name another one."
   }
 
   assert {
     condition = (
-      aws_db_instance.this.deletion_protection &&
-      !aws_db_instance.this.skip_final_snapshot &&
-      !aws_db_instance.this.delete_automated_backups &&
-      aws_db_instance.this.backup_retention_period == 30 &&
-      aws_db_instance.this.multi_az
+      aws_rds_cluster.this.deletion_protection &&
+      !aws_rds_cluster.this.skip_final_snapshot &&
+      !aws_rds_cluster.this.delete_automated_backups &&
+      aws_rds_cluster.this.backup_retention_period == 30
     )
-    error_message = "The database can be deleted without a snapshot, keeps backups for less than 30 days, or lives in one zone."
+    error_message = "The database can be deleted without a snapshot, or keeps backups for less than 30 days."
   }
 
   assert {
-    condition     = aws_db_instance.this.manage_master_user_password && !aws_db_instance.this.allow_major_version_upgrade
+    condition     = aws_rds_cluster.this.manage_master_user_password && !aws_rds_cluster.this.allow_major_version_upgrade
     error_message = "The master password lives in the state, or a major version arrives without a migration test."
   }
+
+  assert {
+    condition = (
+      aws_rds_cluster.this.enabled_cloudwatch_logs_exports == toset(["iam-db-auth-error"]) &&
+      aws_cloudwatch_log_group.refused_logins.name == "/aws/rds/cluster/idp-test/iam-db-auth-error" &&
+      aws_cloudwatch_log_group.refused_logins.deletion_protection_enabled
+    )
+    error_message = "Nothing tells why the database refused a login, or the group of its lines is another one or can be deleted."
+  }
 }
 
-run "postgres_upgrades_by_hand_through_blue_green" {
+run "a_reader_in_another_zone_takes_over" {
   command = plan
 
   assert {
-    condition     = !aws_db_instance.this.auto_minor_version_upgrade && aws_db_instance.this.engine_version == "18.1"
-    error_message = "RDS upgrades a minor version on its own, which takes both nodes of a Multi-AZ instance down."
+    condition     = [for instance in aws_rds_cluster_instance.this : instance.availability_zone] == ["eu-central-1a", "eu-central-1b"]
+    error_message = "The loss of one zone takes the writer and the reader."
   }
 
   assert {
-    condition     = one(aws_db_instance.this.blue_green_update).enabled
-    error_message = "A new version is applied to the running instance, with minutes of downtime."
+    condition     = length(distinct([for instance in aws_rds_cluster_instance.this : instance.instance_class])) == 1
+    error_message = "The reader is smaller than the writer whose load it takes over."
+  }
+}
+
+run "one_zone_refused" {
+  command = plan
+
+  variables {
+    availability_zones = ["eu-central-1a", "eu-central-1a"]
+  }
+
+  expect_failures = [var.availability_zones]
+}
+
+run "postgres_upgrades_only_by_an_apply_and_at_once" {
+  command = plan
+
+  assert {
+    condition     = aws_rds_cluster.this.engine == "aurora-postgresql" && aws_rds_cluster.this.engine_version == "18.1" && aws_rds_cluster.this.apply_immediately
+    error_message = "A new version waits for the maintenance window, where nobody watches it."
   }
 
   assert {
-    condition     = aws_db_parameter_group.this.name_prefix == "idp-test-postgres18-" && aws_db_parameter_group.this.family == "postgres18"
-    error_message = "A minor upgrade replaces the parameter group, or asks for a family that does not exist."
+    condition     = alltrue([for instance in aws_rds_cluster_instance.this : !instance.auto_minor_version_upgrade])
+    error_message = "Aurora upgrades a minor version on its own."
   }
 
   assert {
-    condition = {
-      for parameter in aws_db_parameter_group.this.parameter : parameter.name => parameter.apply_method
-    }["rds.logical_replication"] == "pending-reboot"
-    error_message = "RDS refuses to apply the static parameter rds.logical_replication at once."
+    condition     = aws_rds_cluster_parameter_group.this.name_prefix == "idp-test-aurora-postgresql18-"
+    error_message = "A minor upgrade replaces the parameter group."
   }
 
   assert {
-    condition     = aws_db_instance.this.maintenance_window == "sat:18:00-sat:19:00" && aws_db_instance.this.backup_window == "16:30-17:30"
+    condition = (
+      aws_rds_cluster.this.preferred_maintenance_window == "sat:18:00-sat:19:00" && aws_rds_cluster.this.preferred_backup_window == "16:30-17:30" &&
+      alltrue([for instance in aws_rds_cluster_instance.this : instance.preferred_maintenance_window == "sat:18:00-sat:19:00"])
+    )
     error_message = "Maintenance leaves the night of Saturday to Sunday in Japan, or the backup no longer comes before it."
-  }
-}
-
-# The second step of an upgrade in infra/terraform/README.md, while RDS keeps no secret.
-run "an_upgrade_applies_the_instance_alone_without_the_secret_of_rds" {
-  command = plan
-
-  plan_options {
-    target = [aws_db_instance.this]
-  }
-
-  override_resource {
-    target          = aws_db_instance.this
-    override_during = plan
-    values = {
-      address            = "idp-test.abcdefghijkl.eu-central-1.rds.amazonaws.com"
-      endpoint           = "idp-test.abcdefghijkl.eu-central-1.rds.amazonaws.com:5432"
-      port               = 5432
-      master_user_secret = []
-    }
-  }
-
-  assert {
-    condition     = output.master_user_secret_arn == null
-    error_message = "The targeted apply of an upgrade fails on the secret that RDS no longer keeps."
   }
 }
 
@@ -258,7 +261,7 @@ run "the_bootstrap_reads_the_master_password_alone" {
 
   assert {
     condition = one(jsondecode(aws_ecs_task_definition.bootstrap.container_definitions)).secrets == [
-      { name = "PGPASSWORD", valueFrom = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!db-master-AbCdEf:password::" }
+      { name = "PGPASSWORD", valueFrom = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!cluster-master-AbCdEf:password::" }
     ]
     error_message = "The bootstrap gets another secret than the master password, or a role gets a password again."
   }
@@ -266,7 +269,7 @@ run "the_bootstrap_reads_the_master_password_alone" {
   assert {
     condition = one([
       for statement in data.aws_iam_policy_document.bootstrap_execution.statement : statement.resources if statement.actions == toset(["secretsmanager:GetSecretValue"])
-    ]) == toset(["arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!db-master-AbCdEf"])
+    ]) == toset(["arn:aws:secretsmanager:eu-central-1:111111111111:secret:rds!cluster-master-AbCdEf"])
     error_message = "The execution role of the bootstrap reads another secret."
   }
 

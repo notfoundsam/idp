@@ -2,8 +2,6 @@
 
 Use this after a restore of a snapshot or of a point in time. The restored database still holds every user erased and every tenant deleted after that moment. The erasure journal lives outside the database and lists them, and `migrator` applies them again before anything serves the data.
 
-In AWS a Blue/Green upgrade of Postgres cuts the history: a point in time reaches back only to the creation of the instance that took over, and an earlier moment only to the snapshot taken before that upgrade, for as long as it is kept, see "Upgrading Postgres" in `infra/terraform/README.md`.
-
 ## 1. Stop everything that reads the data
 
 Scale `app`, `worker` and `ops` to zero before the restore and keep them there until step 3 succeeds. In AWS their alarms fire while they are at zero: `<env>-app-no-healthy-target`, `<env>-worker-no-task` and, while requests still arrive, `<env>-elb-5xx` as critical, `<env>-ops-no-healthy-target` and `<env>-worker-below-desired` as warnings, `<env>-outbox-lag`, and, with `canary_enabled`, `<env>-canary`. They return to OK after step 4.
@@ -12,7 +10,35 @@ Scale `app`, `worker` and `ops` to zero before the restore and keep them there u
 
 ## 2. Restore the database
 
-Restore as usual. Do not touch the journal bucket: Object Lock keeps its entries for the retention period, and neither the task roles nor an operator can delete them. Only `worker` writes it and only the task `recovery` lists it.
+Restore as usual, in AWS as below. Do not touch the journal bucket: Object Lock keeps its entries for the retention period, and neither the task roles nor an operator can delete them. Only `worker` writes it and only the task `recovery` lists it.
+
+In AWS a restore makes a new cluster without instances. It takes the names of the old one, which keep the settings of Terraform and the services valid, so the old one is renamed first and stays until the new one serves:
+
+1. Rename the old cluster and its instances, and wait until all are `available` under the new names:
+   ```bash
+   aws rds modify-db-cluster --db-cluster-identifier idp-<env> --new-db-cluster-identifier idp-<env>-old --apply-immediately
+   aws rds modify-db-instance --db-instance-identifier idp-<env>-1 --new-db-instance-identifier idp-<env>-old-1 --apply-immediately
+   aws rds modify-db-instance --db-instance-identifier idp-<env>-2 --new-db-instance-identifier idp-<env>-old-2 --apply-immediately
+   ```
+2. Restore a point in time of the last 30 days. Name every setting, since a restore falls back to the defaults of the account for the security group, the parameters and the login through IAM. `aws rds describe-db-clusters` of the old cluster shows the values:
+   ```bash
+   aws rds restore-db-cluster-to-point-in-time --source-db-cluster-identifier idp-<env>-old --db-cluster-identifier idp-<env> \
+     --restore-to-time <2026-12-26T18:00:00Z> --db-subnet-group-name idp-<env> --vpc-security-group-ids <sg of the database> \
+     --db-cluster-parameter-group-name <group of the old cluster> --kms-key-id alias/idp-<env>-database \
+     --enable-iam-database-authentication --enable-cloudwatch-logs-exports iam-db-auth-error --deletion-protection --copy-tags-to-snapshot
+   aws rds wait db-cluster-available --db-cluster-identifier idp-<env>
+   ```
+   From a snapshot it is `restore-db-cluster-from-snapshot` with `--snapshot-identifier` and `--engine aurora-postgresql`, and the same settings.
+3. Add the writer and the reader, `idp-<env>-1` and `idp-<env>-2`, with the class and the zones of the old ones:
+   ```bash
+   aws rds create-db-instance --db-cluster-identifier idp-<env> --db-instance-identifier idp-<env>-1 \
+     --engine aurora-postgresql --db-instance-class <class> --availability-zone <zone> --no-auto-minor-version-upgrade
+   ```
+4. Apply the environment. `rds-db:connect` names the database by an ID that the new cluster does not share with the old one, so **no task can log in before this apply**. Read the plan first: it may change settings of the cluster and its instances, and replaces neither.
+
+The roles, their membership in `rds_iam` and the data come from the backup, so the bootstrap does not run again. Delete the old cluster once step 4 below is done, with its deletion protection turned off first, and keep its final snapshot no longer than 30 days.
+
+These commands follow the reference of the AWS CLI and have not run against AWS. Try them on staging before production needs them.
 
 ## 3. Apply the erasures again
 

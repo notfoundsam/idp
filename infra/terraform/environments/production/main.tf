@@ -95,10 +95,11 @@ module "alarms" {
   services                  = merge(module.app.services, { "otel-collector" = module.telemetry.collector_service })
   alb_arn_suffixes          = { public = module.network.alb_arn_suffix, ops = module.network.ops_alb_arn_suffix }
   target_group_arn_suffixes = module.app.target_group_arn_suffixes
-  database_identifier       = module.data.database_identifier
   valkey_node_ids           = module.valkey.node_ids
   notification_endpoints    = var.alarm_endpoints
 
+  database_cluster_identifier    = module.data.database_cluster_identifier
+  database_instance_identifiers  = module.data.database_instance_identifiers
   database_connections_threshold = var.db_connections_threshold
 }
 
@@ -118,6 +119,7 @@ module "data" {
 
   name                  = local.name
   database_subnet_ids   = module.network.database_subnet_ids
+  availability_zones    = module.network.availability_zones
   security_group_ids    = module.network.security_group_ids
   db_bootstrap_image    = "${module.registry.repository_urls["db-bootstrap"]}:${var.infra_image_tag}"
   instance_class        = var.db_instance_class

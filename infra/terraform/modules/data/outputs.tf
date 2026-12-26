@@ -1,16 +1,23 @@
-output "database_address" {
-  description = "Host name of RDS, which its certificate names."
-  value       = aws_db_instance.this.address
+locals {
+  # The endpoint of the cluster, which names the writer. After a failover an address may still lead to the old one, now a reader,
+  # which targetServerType refuses instead of failing the first write.
+  jdbc_url = "jdbc:postgresql://${aws_rds_cluster.this.endpoint}:${aws_rds_cluster.this.port}/${aws_rds_cluster.this.database_name}"
+  settings = "${local.tls_factory}&targetServerType=primary"
 }
 
-output "database_identifier" {
-  description = "Identifier of the RDS instance, which its metrics and events name."
-  value       = aws_db_instance.this.identifier
+output "database_instance_identifiers" {
+  description = "Identifiers of the instances of Aurora, which its metrics and events name."
+  value       = [for instance in aws_rds_cluster_instance.this : instance.identifier]
+}
+
+output "database_cluster_identifier" {
+  description = "Identifier of the cluster, which its events name."
+  value       = aws_rds_cluster.this.cluster_identifier
 }
 
 output "database_resource_id" {
   description = "ID that IAM names the database by in the rights to log in."
-  value       = aws_db_instance.this.resource_id
+  value       = aws_rds_cluster.this.cluster_resource_id
 }
 
 output "database_kms_key_arn" {
@@ -20,28 +27,27 @@ output "database_kms_key_arn" {
 
 output "backup_retention_days" {
   description = "Days RDS keeps automated backups. The erasure journal keeps its entries longer."
-  value       = aws_db_instance.this.backup_retention_period
+  value       = aws_rds_cluster.this.backup_retention_period
 }
 
 output "master_user_secret_arn" {
   description = "Secret that RDS keeps the master password in. Only the owner bootstrap reads it."
-  # Null while an upgrade has the management by RDS off, so that its targeted apply still evaluates.
-  value = one(aws_db_instance.this.master_user_secret[*].secret_arn)
+  value       = aws_rds_cluster.this.master_user_secret[0].secret_arn
 }
 
 output "runtime_jdbc_url" {
   description = "DB_URL of app, worker and ops, with verify-full against the certificate in DB_TLS_CA. A connection serves every tenant, so Postgres prepares no statement for it."
-  value       = "jdbc:postgresql://${aws_db_instance.this.endpoint}/${aws_db_instance.this.db_name}?prepareThreshold=0&${local.tls_factory}"
+  value       = "${local.jdbc_url}?prepareThreshold=0&${local.settings}"
 }
 
 output "jdbc_url" {
   description = "DB_URL of migrator, with verify-full against the certificate in DB_TLS_CA."
-  value       = "jdbc:postgresql://${aws_db_instance.this.endpoint}/${aws_db_instance.this.db_name}?${local.tls_factory}"
+  value       = "${local.jdbc_url}?${local.settings}"
 }
 
 output "provisioner_jdbc_url" {
   description = "PROVISIONER_DB_URL of worker, as idp_owner and with verify-full against the certificate in DB_TLS_CA."
-  value       = "jdbc:postgresql://${aws_db_instance.this.endpoint}/${aws_db_instance.this.db_name}?options=-c%20role%3Didp_owner&${local.tls_factory}&connectTimeout=5&socketTimeout=300"
+  value       = "${local.jdbc_url}?options=-c%20role%3Didp_owner&${local.settings}&connectTimeout=5&socketTimeout=300"
 }
 
 output "tls_ca_pem" {

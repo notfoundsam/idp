@@ -96,13 +96,23 @@ variable "target_group_arn_suffixes" {
   })
 }
 
-variable "database_identifier" {
-  description = "Identifier of the RDS instance from modules/data, the dimension DBInstanceIdentifier."
+variable "database_cluster_identifier" {
+  description = "Identifier of the Aurora cluster from modules/data, which reports its failovers."
   type        = string
 }
 
+variable "database_instance_identifiers" {
+  description = "Identifiers of the writer and the reader from modules/data, the dimension DBInstanceIdentifier."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.database_instance_identifiers) >= 2 && alltrue([for identifier in var.database_instance_identifiers : startswith(identifier, "${var.name}-")])
+    error_message = "The instances are a writer and a reader named after the environment, and one left out has no alarm."
+  }
+}
+
 variable "database_connections_threshold" {
-  description = "Connections of RDS above which the alarm fires, 80% of max_connections of the instance class."
+  description = "Connections of an instance above which the alarm fires, 80% of max_connections of the instance class."
   type        = number
 
   validation {

@@ -16,7 +16,7 @@ A multi-tenant SAML Identity Provider for B2B customers, built as one Kotlin and
 - **Layers:** bounded contexts in `modules/` expose services. Audiences in `audience/` own CQRS messages, controllers, permissions and responses.
 - **Context graph:** `federation → authentication → identity` and `federation → identity`. `tenancy`, `identity` and `audit` depend on no other context.
 - **Events:** one `platform.outbox` table holding IDs only. Audit is a synchronous port, not an event consumer.
-- **Portability:** the application speaks open protocols, and the AWS SDK lives only in the `adapter.aws` packages of `shared-kernel`, so a move on-premises replaces infrastructure rather than code.
+- **Portability:** AWS is the platform, and an installation on premises is no goal. The application still speaks the protocols of Postgres, Valkey and OTLP, and the AWS SDK lives only in the `adapter.aws` packages of `shared-kernel`, so the local environment and the tests run without AWS, and a move would replace adapters rather than the domain.
 
 ## Rationale
 

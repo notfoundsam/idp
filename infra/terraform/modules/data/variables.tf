@@ -4,8 +4,18 @@ variable "name" {
 }
 
 variable "database_subnet_ids" {
-  description = "Subnets of RDS, in at least two availability zones."
+  description = "Subnets of Aurora, in at least two availability zones."
   type        = list(string)
+}
+
+variable "availability_zones" {
+  description = "Zones of the database subnets. The writer and the reader take the first two."
+  type        = list(string)
+
+  validation {
+    condition     = length(distinct(var.availability_zones)) >= 2
+    error_message = "Two zones, since the reader takes over when the zone of the writer is lost."
+  }
 }
 
 variable "security_group_ids" {
@@ -26,35 +36,23 @@ variable "db_bootstrap_image" {
 }
 
 variable "engine_version" {
-  description = "Version of Postgres as major.minor, such as 18.7. RDS upgrades nothing on its own, see infra/terraform/README.md."
+  description = "Version of Postgres as major.minor, such as 18.7. Aurora upgrades nothing on its own, see infra/terraform/README.md."
   type        = string
 
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+$", var.engine_version))
-    error_message = "A full minor version such as 18.7: a major version alone leaves the minor to RDS."
+    error_message = "A full minor version such as 18.7: a major version alone leaves the minor to Aurora."
   }
 }
 
 variable "instance_class" {
-  description = "Instance class of RDS."
+  description = "Class of the writer and of the reader, which has to carry the load of the writer after a failover."
   type        = string
-  default     = "db.m7g.large"
-}
-
-variable "allocated_storage" {
-  description = "Initial storage in GiB."
-  type        = number
-  default     = 50
-}
-
-variable "max_allocated_storage" {
-  description = "Limit of storage autoscaling in GiB."
-  type        = number
-  default     = 500
+  default     = "db.r8g.large"
 }
 
 variable "master_username" {
-  description = "Master user of RDS. Its password lives in a secret RDS manages, which only the bootstrap task reads and which RDS stops taking once that ran."
+  description = "Master user of Aurora. Its password lives in a secret RDS manages, which only the bootstrap task reads and which RDS stops taking once that ran."
   type        = string
   default     = "idp_master"
 }
@@ -71,13 +69,13 @@ variable "ca_cert_identifier" {
 }
 
 variable "deletion_protection" {
-  description = "Protects the instance from deletion."
+  description = "Protects the cluster from deletion."
   type        = bool
   default     = true
 }
 
 variable "log_retention_days" {
-  description = "Days CloudWatch keeps the console lines of the bootstrap task."
+  description = "Days CloudWatch keeps the console lines of the bootstrap task and the refused logins."
   type        = number
   default     = 90
 }

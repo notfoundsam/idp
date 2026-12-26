@@ -44,7 +44,8 @@ const ALARM_INPUTS = [
   'services = merge(module.app.services, { "otel-collector" = module.telemetry.collector_service })',
   'alb_arn_suffixes = { public = module.network.alb_arn_suffix, ops = module.network.ops_alb_arn_suffix }',
   'target_group_arn_suffixes = module.app.target_group_arn_suffixes',
-  'database_identifier = module.data.database_identifier',
+  'database_cluster_identifier = module.data.database_cluster_identifier',
+  'database_instance_identifiers = module.data.database_instance_identifiers',
   'valkey_node_ids = module.valkey.node_ids',
   'database_connections_threshold = var.db_connections_threshold',
 ]

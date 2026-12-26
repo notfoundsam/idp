@@ -70,7 +70,7 @@ People raise what Dependabot does not:
 - **TFLint plugin** in `infra/terraform/.tflint.hcl` and **pnpm** in `packageManager`.
 - **Playwright image** in `docker-compose.yml`: raise it in the pull request of `@playwright/test`, whose e2e tests fail until both have the same version.
 
-No pull request and no gate covers the Postgres of RDS. RDS applies no minor version on its own, and a person raises `db_engine_version` of each environment by "Upgrading Postgres" in `infra/terraform/README.md`, within the time frames above, counted from the day RDS offers the version. The pull request of Dependabot that raises the `postgres` image of `docker-compose.yml` announces a new one.
+No pull request and no gate covers the Postgres of Aurora. Aurora applies no minor version on its own, and a person raises `db_engine_version` of each environment by "Upgrading Postgres" in `infra/terraform/README.md`, within the time frames above, counted from the day Aurora offers the version, which comes weeks after the release of Postgres. The pull request of Dependabot that raises the `postgres` image of `docker-compose.yml` announces a new one.
 
 ## What else watches
 
