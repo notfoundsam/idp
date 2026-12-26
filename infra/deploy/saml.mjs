@@ -37,13 +37,16 @@ const listOf = (nodes) => Array.from({ length: nodes.length }, (_, index) => nod
 // A document type could declare entities, and nothing the IdP sends has one.
 export function parseXml(xml, what) {
   if (/<!DOCTYPE/i.test(xml)) refuse(`${what} carries a document type`)
-  let failure
-  const record = (message) => {
-    failure ??= message
+  const onError = (level, message) => {
+    if (level !== 'warning') throw new Error(message)
   }
-  const document = new DOMParser({ errorHandler: { warning: () => {}, error: record, fatalError: record } }).parseFromString(xml, 'text/xml')
-  if (failure !== undefined || document?.documentElement == null) refuse(`${what} is no well-formed XML`)
-  return document.documentElement
+  let root
+  try {
+    root = new DOMParser({ onError }).parseFromString(xml, 'text/xml').documentElement
+  } catch {
+    refuse(`${what} is no well-formed XML`)
+  }
+  return root ?? refuse(`${what} is no well-formed XML`)
 }
 
 const elementsOf = (node) => listOf(node.childNodes).filter((it) => it.nodeType === 1)
