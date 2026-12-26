@@ -23,11 +23,6 @@ output "security_group_ids" {
   value       = { for name, group in aws_security_group.this : name => group.id }
 }
 
-output "endpoint_security_group_id" {
-  description = "Security group of the interface endpoints, the destination of SMTP to SES."
-  value       = aws_security_group.endpoints.id
-}
-
 output "alb_arn" {
   description = "The public ALB."
   value       = aws_lb.public.arn

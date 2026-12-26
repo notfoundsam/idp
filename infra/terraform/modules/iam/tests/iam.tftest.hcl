@@ -33,6 +33,10 @@ variables {
   name                       = "idp-test"
   platform_kek_arn           = "arn:aws:kms:eu-central-1:111111111111:key/0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41"
   erasure_journal_bucket_arn = "arn:aws:s3:::idp-test-erasures-111111111111"
+  mail = {
+    identity_arn = "arn:aws:ses:eu-central-1:111111111111:identity/idp.example.com"
+    from         = "no-reply@idp.example.com"
+  }
 }
 
 # Statements are compared as "effect actions -> resources", with actions and resources sorted.
@@ -244,6 +248,44 @@ run "the_erasure_journal_is_put_by_worker_and_listed_by_recovery" {
     }
     error_message = "Another task than worker writes the journal, or another than recovery lists it."
   }
+}
+
+run "worker_alone_sends_mail_and_from_one_address" {
+  command = plan
+
+  assert {
+    condition = flatten([
+      for name in sort(keys(aws_iam_role.task)) : [
+        for statement in data.aws_iam_policy_document.task[name].statement :
+        "${name}: ${statement.effect} ${join(",", sort(statement.actions))} -> ${join(",", statement.resources)} if ${join(" ", [for condition in statement.condition : "${condition.test} ${condition.variable} ${join(",", condition.values)}"])}"
+        if anytrue([for action in statement.actions : startswith(action, "ses:")])
+      ]
+    ]) == ["worker: Allow ses:SendEmail,ses:SendRawEmail -> ${var.mail.identity_arn} if StringEquals ses:FromAddress no-reply@idp.example.com"]
+    error_message = "Another task than worker sends mail, or worker sends for another identity or from another address."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for name in keys(aws_iam_role.task) : [
+        for statement in data.aws_iam_policy_document.task[name].statement : length(statement.condition) == 0
+        if !anytrue([for action in statement.actions : startswith(action, "ses:")])
+      ]
+    ]))
+    error_message = "The condition on the sender reached another right."
+  }
+}
+
+run "every_identity_of_ses_refused" {
+  command = plan
+
+  variables {
+    mail = {
+      identity_arn = "arn:aws:ses:eu-central-1:111111111111:identity/*"
+      from         = "no-reply@idp.example.com"
+    }
+  }
+
+  expect_failures = [var.mail]
 }
 
 run "a_release_of_migrator_and_app_hold_no_rights_in_iam" {

@@ -39,13 +39,3 @@ resource "aws_vpc_security_group_ingress_rule" "vpn" {
   from_port         = 443
   to_port           = 443
 }
-
-# SES answers inside the VPC through the interface endpoint email-smtp, SMTP with STARTTLS.
-resource "aws_vpc_security_group_egress_rule" "smtp" {
-  security_group_id            = var.security_group_ids["worker"]
-  description                  = "SMTP to SES through the interface endpoint"
-  referenced_security_group_id = var.endpoint_security_group_id
-  ip_protocol                  = "tcp"
-  from_port                    = 587
-  to_port                      = 587
-}

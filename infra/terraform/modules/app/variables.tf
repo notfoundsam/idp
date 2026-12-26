@@ -76,18 +76,13 @@ variable "private_subnet_ids" {
 }
 
 variable "security_group_ids" {
-  description = "Security groups from the network module, by workload. The module adds the rules of the load balancers and of SMTP, modules/telemetry those of OTLP."
+  description = "Security groups from the network module, by workload. The module adds the rules of the load balancers, modules/telemetry those of OTLP."
   type        = map(string)
 
   validation {
     condition     = alltrue([for name in ["alb", "ops-alb", "app", "worker", "ops", "migrator"] : contains(keys(var.security_group_ids), name)])
     error_message = "Groups for alb, ops-alb, app, worker, ops and migrator are needed."
   }
-}
-
-variable "endpoint_security_group_id" {
-  description = "Security group of the interface endpoints, where worker reaches SES on 587."
-  type        = string
 }
 
 variable "services" {

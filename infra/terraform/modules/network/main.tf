@@ -152,16 +152,13 @@ resource "aws_security_group" "endpoints" {
   }
 }
 
-# HTTPS for the AWS APIs, 587 for SMTP with STARTTLS to SES.
 resource "aws_vpc_security_group_ingress_rule" "endpoints" {
-  for_each = toset(["443", "587"])
-
   security_group_id = aws_security_group.endpoints.id
-  description       = "Port ${each.key} from the VPC"
+  description       = "HTTPS from the VPC"
   cidr_ipv4         = aws_vpc.this.cidr_block
   ip_protocol       = "tcp"
-  from_port         = tonumber(each.key)
-  to_port           = tonumber(each.key)
+  from_port         = 443
+  to_port           = 443
 }
 
 resource "aws_vpc_endpoint" "interface" {

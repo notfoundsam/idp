@@ -21,6 +21,7 @@ import idp.sharedkernel.crypto.KeyManagementService
 import idp.sharedkernel.crypto.adapter.KeyManagementSettings
 import idp.sharedkernel.erasure.ErasureJournal
 import idp.sharedkernel.erasure.adapter.ErasureJournalSettings
+import idp.sharedkernel.mail.adapter.aws.SesMailTransport
 import idp.sharedkernel.migration.TenantMigrationRunner
 import idp.sharedkernel.migration.TenantSchemaFactory
 import idp.sharedkernel.observability.Failures
@@ -51,6 +52,7 @@ import idp.worker.mail.MailAddress
 import idp.worker.mail.MailDispatcher
 import idp.worker.mail.MailRecipients
 import idp.worker.mail.MailTemplates
+import idp.worker.mail.TransportMailSender
 import idp.worker.offboarding.TenantOffboardingProcess
 import idp.worker.provisioning.TenantProvisioningProcess
 import idp.worker.seed.LOCAL_ONLY
@@ -196,10 +198,18 @@ class WorkerConfiguration(
 
     @Bean
     fun mailDispatcher(
-        sender: JavaMailSender,
+        smtp: JavaMailSender,
         identity: IdentityService,
+        environment: Environment,
         @Value("\${idp.mail.from}") from: String,
-    ) = MailDispatcher(sender, mailRecipients(identity), MailTemplates(), from)
+        @Value("\${idp.mail.ses-region}") sesRegion: String,
+    ): MailDispatcher {
+        check(sesRegion.isNotBlank() || !environment.acceptsProfiles(Profiles.of("prod | staging"))) {
+            "MAIL_SES_REGION is missing: a deployed worker sends through the API of SES, whose rights come from its task role"
+        }
+        val sender = if (sesRegion.isBlank()) smtp else TransportMailSender(SesMailTransport.create(sesRegion))
+        return MailDispatcher(sender, mailRecipients(identity), MailTemplates(), from)
+    }
 
     @Bean
     fun invitationMailHandler(
