@@ -46,11 +46,15 @@ private class LocalUser(
     val assigned: Boolean,
 )
 
-/** Alice may use the test SP, Bob may not, so both answers of the assignment check are a login away. */
+/**
+ * Alice may use the test SP, Bob may not, so both answers of the assignment check are a login away. Carol keeps the e2e tests of one
+ * user from waiting for the next TOTP code of another test.
+ */
 private val USERS =
     listOf(
         LocalUser("alice@acme.test", "Alice Example", assigned = true),
         LocalUser("bob@acme.test", "Bob Example", assigned = false),
+        LocalUser("carol@acme.test", "Carol Example", assigned = false),
     )
 
 /**

@@ -316,7 +316,7 @@ test.describe.serial('an admin of the tenant', () => {
     await alice.page.goto(SP_WHOAMI)
     await enterLogin(alice.page, ALICE.login)
     await enterPassword(alice.page, ALICE.password)
-    await enterTotp(alice.page, ALICE.totp)
+    await enterTotp(alice.page, ALICE)
     await alice.page.waitForURL(SP_WHOAMI)
     expect(await alice.page.locator('body').innerText()).toContain(ALICE.login)
     await alice.context.close()

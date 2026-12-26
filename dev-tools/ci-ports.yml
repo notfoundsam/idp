@@ -1,0 +1,10 @@
+# For the CI job e2e. A GitHub runner may hold 127.0.0.2:443 with a proxy of its own (actions/runner-images#15496), and then nothing
+# can publish 443 on all addresses. So Traefik takes the two that are used: the loopback for the host, and the bridge of Docker,
+# which is `host-gateway` for the containers.
+services:
+  traefik:
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "172.17.0.1:80:80"
+      - "172.17.0.1:443:443"

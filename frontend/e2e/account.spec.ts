@@ -19,7 +19,7 @@ import {
 } from './support/login'
 import { virtualAuthenticator } from './support/passkey'
 import { expect, test } from './support/test'
-import { totp } from './support/totp'
+import { freshTotp, totp } from './support/totp'
 
 const SECOND_BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) e2e-second-browser'
 
@@ -54,7 +54,7 @@ test.describe.serial('the account of a user', () => {
     const first = await acceptInvitation(page, request, ACCOUNT_USER)
     await page.getByRole('button', { name: 'Set up an authenticator app' }).click()
     const enrolled = (await page.getByTestId('totp-secret').innerText()).replace(/\s/g, '')
-    await page.getByLabel('Code from your authenticator app').fill(totp(enrolled))
+    await page.getByLabel('Code from your authenticator app').fill(await freshTotp(enrolled))
     await page.getByRole('button', { name: 'Confirm' }).click()
     await page.getByRole('button', { name: 'I have saved them' }).click()
     await page.waitForURL(CONSOLE)
@@ -97,7 +97,7 @@ test.describe.serial('the account of a user', () => {
     await page.getByLabel('Code from your authenticator app').fill(totp(secret, Date.now() - 120_000))
     await page.getByRole('button', { name: 'Confirm' }).click()
     await expect(page.getByRole('alert')).toContainText('That code did not work')
-    await page.getByLabel('Code from your authenticator app').fill(totp(secret))
+    await page.getByLabel('Code from your authenticator app').fill(await freshTotp(secret))
     await page.getByRole('button', { name: 'Confirm' }).click()
     await expect(page.getByTestId('totp-status')).toHaveText('An authenticator app is set up.')
     await expect(page.getByTestId('recovery-codes')).toHaveCount(0)

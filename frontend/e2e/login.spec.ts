@@ -25,7 +25,7 @@ import {
 import { linkFromMail, mailIds } from './support/mail'
 import { virtualAuthenticator } from './support/passkey'
 import { expect, test } from './support/test'
-import { totp } from './support/totp'
+import { freshTotp } from './support/totp'
 
 const FLOW_URL = /\/login\/\?flow=([0-9a-f-]{36})$/
 
@@ -45,7 +45,7 @@ test.describe('login through an SP', () => {
     await expect(page.getByLabel('Password')).toBeVisible()
 
     await enterPassword(page, ALICE.password)
-    await enterTotp(page, ALICE.totp)
+    await enterTotp(page, ALICE)
 
     await page.waitForURL(SP_WHOAMI)
     const said = JSON.parse((await page.locator('body').innerText()).trim()) as Whoami
@@ -59,7 +59,7 @@ test.describe('login through an SP', () => {
     await enterPassword(page, BOB.password)
     const [refusal] = await Promise.all([
       page.waitForResponse((it) => it.url().startsWith(`${ACME}/saml/resume/`)),
-      enterTotp(page, BOB.totp),
+      enterTotp(page, BOB),
     ])
     expect(refusal.status()).toBe(403)
     await page.waitForURL(new RegExp(`^${ACME}/saml/resume/`))
@@ -92,7 +92,7 @@ test.describe('the browser of a user', () => {
     const scripts = await page.locator('script').evaluateAll((all) => all.map((it) => (it as HTMLScriptElement).src))
     expect(scripts.length).toBeGreaterThan(0)
     expect(scripts.filter((src) => !src.startsWith(`${ACME}/login/assets/`))).toEqual([])
-    await enterTotp(page, BOB.totp)
+    await enterTotp(page, BOB)
     await page.waitForURL(`${ACME}/console/`)
     const signedIn = await readableStorage(page)
 
@@ -200,7 +200,7 @@ test.describe.serial('an invited user', () => {
     await expect(page.getByTestId('qr-code')).toBeVisible()
     await fitsWidth(page)
     secret = (await page.getByTestId('totp-secret').innerText()).replace(/\s/g, '')
-    await page.getByLabel('Code from your authenticator app').fill(totp(secret))
+    await page.getByLabel('Code from your authenticator app').fill(await freshTotp(secret))
     await page.getByRole('button', { name: 'Confirm' }).click()
     await expect(page.getByTestId('recovery-codes').locator('li').first()).toBeVisible()
     await fitsWidth(page)
@@ -291,7 +291,7 @@ test.describe('two tenants', () => {
 
     await enterLogin(page, ALICE.login)
     await enterPassword(page, ALICE.password)
-    await enterTotp(page, ALICE.totp)
+    await enterTotp(page, ALICE)
     await page.waitForURL(`${ACME}/console/`)
     const session = await sessionCookie(context)
     if (session === undefined) throw new Error('No session at acme')
