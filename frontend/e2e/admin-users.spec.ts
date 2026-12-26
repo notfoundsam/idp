@@ -13,6 +13,7 @@ import {
   enterPassword,
   enterRecoveryCode,
   newBrowser,
+  newPassword,
   sentToLogin,
   sessionCookie,
 } from './support/login'
@@ -93,7 +94,7 @@ test.describe.serial('an admin of the tenant', () => {
 
     const user = await newBrowser(browser)
     const link = await linkFromMail(request, { to: invitee, subject: 'You are invited', path: '/invite', skip: first })
-    const userPassword = randomBytes(16).toString('hex')
+    const userPassword = newPassword()
     await user.page.goto(link)
     await user.page.getByLabel('New password').fill(userPassword)
     await user.page.getByRole('button', { name: 'Set password' }).click()
