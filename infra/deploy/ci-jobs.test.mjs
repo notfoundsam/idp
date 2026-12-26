@@ -88,7 +88,9 @@ test('the image of AWS Emulator runs only the backend, whose adapter tests build
 })
 
 test('the release workflows run only the job infra, which lints them', () => {
-  assert.deepEqual(jobsFor(['.github/workflows/deploy.yml']), { ...NOTHING, infra: true })
+  for (const path of ['.github/workflows/deploy.yml', '.github/workflows/vulnerabilities.yml', '.github/dependabot.yml']) {
+    assert.deepEqual(jobsFor([path]), { ...NOTHING, infra: true })
+  }
 })
 
 test('what decides the jobs runs every job', () => {

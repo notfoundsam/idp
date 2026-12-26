@@ -30,10 +30,10 @@ const PATHS = {
 const NOT_E2E = [
   /^LICENSE$/,
   /^\.gitignore$/,
-  /^renovate\.json$/,
+  /^\.github\/dependabot\.yml$/,
   /^infra\/terraform\//,
   /^infra\/deploy\//,
-  /^\.github\/workflows\/(deploy|rollback)\.yml$/,
+  /^\.github\/workflows\/(deploy|rollback|vulnerabilities)\.yml$/,
   /^backend\/(.+\/)?src\/(test|testFixtures)\//,
   /^dev-tools\/aws-emulator\//,
   /^frontend\/(?!e2e\/).*\.test\.ts$/,

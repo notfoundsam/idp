@@ -12,7 +12,7 @@ Where third-party components come from, how a release lists them, and how long a
 | Gradle | `services.gradle.org` with `distributionSha256Sum` | `backend/gradle/wrapper/gradle-wrapper.properties` |
 | npm packages | `https://registry.npmjs.org/` | `.npmrc` of `frontend` and of `infra/deploy`, each with its lockfile |
 
-`infra/deploy/registries.mjs` fails on any other repository in a Gradle script, a Shibboleth repository outside `exclusiveContent`, another or a scoped npm registry, and a package in a lockfile that comes from a tarball, git or a file. `make check-registries` runs it in the CI job `infra`, and the release runs it first. Gradle resolves the exact versions of `backend/gradle/libs.versions.toml` and the Spring Boot BOM, pnpm installs from its lockfiles with the integrity hashes of the registry and takes only versions at least 7 days old, as Renovate does.
+`infra/deploy/registries.mjs` fails on any other repository in a Gradle script, a Shibboleth repository outside `exclusiveContent`, another or a scoped npm registry, and a package in a lockfile that comes from a tarball, git or a file. `make check-registries` runs it in the CI job `infra`, and the release runs it first. Gradle resolves the exact versions of `backend/gradle/libs.versions.toml` and the Spring Boot BOM, pnpm installs from its lockfiles with the integrity hashes of the registry and takes only versions at least 7 days old, as Dependabot does.
 
 ## SBOM
 
@@ -45,18 +45,28 @@ A version that a library asks for and that is past its time frame is overridden 
 
 Tags in ECR are immutable, so a fix in an image of `infra/` needs a new `infra_image_tag`, see "Images of infra" in `infra/terraform/README.md`. For a package of Alpine in `infra/pgbouncer` a new build is enough. `infra/db-bootstrap` installs from the release of Amazon Linux that its Dockerfile names, so a fix there raises that tag first.
 
+The workflow `Vulnerabilities` runs the same check on `main` every Sunday, between releases. It scans the SBOMs, the images of `infra/` as `main` builds them and the base image of the backend, and fails on what passes its time frame within 14 days. It sees no environment, so an environment that runs older images is judged only by its next release. GitHub mails a failed run to whoever last changed the schedule, and it pauses the schedule of a public repository after 60 days without activity.
+
 ## Updates
 
-Renovate opens a pull request for every new version at least 7 days old and labels it `dependencies`, a major one also `major`. An update is merged, or closed with the reason in a comment, within:
+Dependabot looks every week for new versions at least 7 days old and opens a pull request for each, as `.github/dependabot.yml` says. It belongs to GitHub, which holds the code anyway, so no other company gets write access to the repository. An update is merged, or closed with the reason in a comment, within:
 
 | Update | Time frame |
 |---|---|
 | Patch or minor | 30 days |
 | Major | 90 days |
 
-`infra/deploy/updates.mjs` reads the open pull requests with `gh pr list` and stops the release on one older than its time frame. A version that `renovate.json` holds back, such as Kotlin for CodeQL, gets no pull request, and its reason stays in that rule. A vulnerability with a fix takes the shorter time frame above.
+`infra/deploy/updates.mjs` reads the pull requests of Dependabot with `gh pr list` and stops the release on an open one older than its time frame. It tells a major update by the versions in the title. It also stops the release when Dependabot opened none in 60 days, because then it does not run. A version that `.github/dependabot.yml` holds back, such as Kotlin for CodeQL, gets no pull request, and its reason stays in that rule. A vulnerability with a fix takes the shorter time frame above.
 
-No pull request and no gate covers the Postgres of RDS. RDS applies no minor version on its own, and a person raises `db_engine_version` of each environment by "Upgrading Postgres" in `infra/terraform/README.md`, within the time frames above, counted from the day RDS offers the version. The pull request of Renovate that raises the `postgres` image of `docker-compose.yml` announces a new one.
+The images that a release ships are pinned by digest next to their tag, so a rebuild of the same tag, such as Corretto with new packages of Amazon Linux, comes as a pull request too. Public ECR tells no publication dates, so a new image of Amazon Linux comes without the wait of 7 days.
+
+People raise what Dependabot does not:
+
+- **Terraform and its providers:** Dependabot runs `terraform init` with a version of its own, and the roots accept only the exact version they name, so that nobody writes the state with another one. The image in `docker-compose.yml` and `required_version` of each root change together.
+- **TFLint plugin** in `infra/terraform/.tflint.hcl` and **pnpm** in `packageManager`.
+- **Playwright image** in `docker-compose.yml`: raise it in the pull request of `@playwright/test`, whose e2e tests fail until both have the same version.
+
+No pull request and no gate covers the Postgres of RDS. RDS applies no minor version on its own, and a person raises `db_engine_version` of each environment by "Upgrading Postgres" in `infra/terraform/README.md`, within the time frames above, counted from the day RDS offers the version. The pull request of Dependabot that raises the `postgres` image of `docker-compose.yml` announces a new one.
 
 ## What else watches
 

@@ -2,7 +2,7 @@ import { expect, type APIRequestContext, type Browser, type BrowserContext, type
 import { randomBytes } from 'node:crypto'
 import { host } from './domain'
 import { linkFromMail } from './mail'
-import { totp } from './totp'
+import { freshTotp } from './totp'
 
 export const ACME = `https://${host('acme')}`
 export const CONSOLE = `${ACME}/console/`
@@ -11,6 +11,7 @@ export const SP_WHOAMI = `https://${host('sp')}/simplesaml/whoami.php`
 
 /** The fixtures of `acme`, see dev-tools/README.md. */
 export const ALICE = { login: 'alice@acme.test', password: 'local-fixture-password-acme', totp: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' }
+export const CAROL = { login: 'carol@acme.test', password: 'local-fixture-password-acme', totp: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' }
 export const BOB = { login: 'bob@acme.test', password: 'local-fixture-password-acme', totp: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' }
 
 /** Invited anew by `dev-tools/e2e-invitation.sh` before every run, so they start without factors. */
@@ -23,10 +24,9 @@ export const SP_ADMIN = 'services@acme.test'
 /** Admins of `globex`, which stays on FREE over its user limit, invited anew like the ones of `acme`. */
 export const FREE_ADMIN = 'admin@globex.test'
 export const FREE_SECOND_ADMIN = 'deputy@globex.test'
-/** Admins of `acme` and `globex` for the project `mobile`, a user of `acme` who picks languages, and an admin of `acme` for axe. */
+/** Admins of `acme` and `globex` for the project `mobile`, and an admin of `acme` for axe. */
 export const MOBILE_ADMIN = 'mobile@acme.test'
 export const MOBILE_FREE_ADMIN = 'mobile@globex.test'
-export const LANGUAGE_USER = 'language@acme.test'
 export const AXE_ADMIN = 'axe@acme.test'
 
 /**
@@ -119,7 +119,7 @@ export async function enrollTotp(page: Page): Promise<{ secret: string; codes: s
   await page.getByRole('button', { name: 'Set up an authenticator app' }).click()
   await expect(page.getByRole('img', { name: 'QR code of the key for your authenticator app' })).toBeVisible()
   const secret = (await page.getByTestId('totp-secret').innerText()).replace(/\s/g, '')
-  await page.getByLabel('Code from your authenticator app').fill(totp(secret))
+  await page.getByLabel('Code from your authenticator app').fill(await freshTotp(secret))
   await page.getByRole('button', { name: 'Confirm' }).click()
   const shown = page.getByTestId('recovery-codes').locator('li')
   await expect(shown.first()).toBeVisible()
@@ -162,19 +162,18 @@ export interface TotpTexts {
 }
 
 /**
- * A code counts once, so a code that an earlier run spent in the same 30 seconds is refused. Then the test waits for the next
- * window, which costs one of the free failures.
+ * [user] is a fixture, or the secret of a user the test enrolled itself. A code that an earlier run spent in the same 30 seconds is
+ * refused, which costs one of the free failures. Then the next one goes in.
  */
-export async function enterTotp(page: Page, secret: string, texts: TotpTexts = { code: 'Code from your authenticator app', verify: 'Verify' }) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await page.getByLabel(texts.code).fill(totp(secret))
+export async function enterTotp(page: Page, user: string | { login: string; totp: string }, texts: TotpTexts = { code: 'Code from your authenticator app', verify: 'Verify' }) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.getByLabel(texts.code).fill(await (typeof user === 'string' ? freshTotp(user) : freshTotp(user.totp, user.login)))
     const [response] = await Promise.all([
       page.waitForResponse((it) => it.url().endsWith('/totp') && it.request().method() === 'POST'),
       page.getByRole('button', { name: texts.verify }).click(),
     ])
     if (response.ok()) return
     expect(response.status()).toBe(422)
-    await page.waitForTimeout(30_000 - (Date.now() % 30_000) + 1_000)
   }
-  throw new Error('The TOTP code was refused twice')
+  throw new Error('The TOTP code was refused three times')
 }

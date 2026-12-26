@@ -1,0 +1,60 @@
+# What it raises, the time frames and what stays with people: docs/security/dependencies.md.
+version: 2
+
+updates:
+  - package-ecosystem: gradle
+    directory: /backend
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 10
+    commit-message: { prefix: chore, include: scope }
+    ignore:
+      # CodeQL analyzes Kotlin only up to this version. Raise it when CodeQL supports a newer one.
+      - dependency-name: "org.jetbrains.kotlin*"
+        versions: ["> 2.4.20"]
+
+  - package-ecosystem: npm
+    directories: [/frontend, /infra/deploy]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 10
+    commit-message: { prefix: chore, include: scope }
+
+  - package-ecosystem: docker
+    directories:
+      - /backend
+      - /infra/db-bootstrap
+      - /infra/otel-collector
+      - /infra/pgbouncer
+      - /dev-tools/aws-emulator
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: chore, include: scope }
+    ignore:
+      # A new major version of Java moves with the toolchain of Gradle.
+      - dependency-name: amazoncorretto
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 10
+    commit-message: { prefix: chore, include: scope }
+    ignore:
+      - dependency-name: amazoncorretto
+        update-types: ["version-update:semver-major"]
+      # A major version follows the Postgres of RDS, see "Upgrading Postgres" in infra/terraform/README.md.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      # Every root requires this exact version of Terraform, so both are raised together by hand.
+      - dependency-name: hashicorp/terraform
+      # Raised in the pull request of @playwright/test, whose version it has to match.
+      - dependency-name: playwright
+
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/ci-jobs]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 10
+    commit-message: { prefix: chore, include: scope }
