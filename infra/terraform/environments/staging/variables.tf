@@ -41,21 +41,21 @@ variable "infra_image_tag" {
 }
 
 variable "db_instance_class" {
-  description = "Instance class of RDS."
+  description = "Class of the writer and of the reader of Aurora."
   type        = string
   default     = "db.t4g.medium"
 }
 
-# RDS for PostgreSQL sets max_connections to LEAST(DBInstanceClassMemory / 9531392, 5000): at most 450 for the 4 GiB of
-# db.t4g.medium and 901 for the 8 GiB of db.m7g.large.
+# Aurora PostgreSQL sets max_connections to LEAST(DBInstanceClassMemory / 9531392, 5000): at most 450 for the 4 GiB of
+# db.t4g.medium and 1802 for the 16 GiB of db.r8g.large.
 variable "db_connections_threshold" {
-  description = "Connections of RDS above which the alarm database-connections warns, 80% of max_connections of db_instance_class. Change both together."
+  description = "Connections of an instance above which its alarm warns, about 80% of max_connections of db_instance_class. Change both together."
   type        = number
   default     = 360
 }
 
 variable "db_engine_version" {
-  description = "Postgres of RDS as major.minor, such as 18.7. Raising it upgrades the instance, see \"Upgrading Postgres\" in infra/terraform/README.md."
+  description = "Postgres of Aurora as major.minor, such as 18.7. Raising it upgrades the cluster, see \"Upgrading Postgres\" in infra/terraform/README.md."
   type        = string
 }
 

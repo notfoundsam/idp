@@ -29,4 +29,5 @@ COPY ${MODULE}/build/libs/${MODULE}.jar /app/service.jar
 # ECS runs the task with a read-only root, and fills a volume at this path from the image. Tomcat keeps its files there.
 VOLUME /run/idp
 
-ENTRYPOINT ["java", "-Djava.io.tmpdir=/run/idp", "-jar", "/app/service.jar"]
+# A failover of the database moves its name to another address, which the JVM would otherwise learn after 30 seconds.
+ENTRYPOINT ["java", "-Djava.io.tmpdir=/run/idp", "-Dsun.net.inetaddr.ttl=5", "-jar", "/app/service.jar"]

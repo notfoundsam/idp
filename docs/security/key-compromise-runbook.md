@@ -32,7 +32,7 @@ Find how the key left and close that path before anything else. Do not wait for 
 
 The key matters only together with data. Check, for the window of the incident:
 
-1. CloudTrail, in the log group `/<env>/cloudtrail` for the last year: `Decrypt` on the tenant KEK by unexpected principals, `PutKeyPolicy` on it, and RDS `CopyDBSnapshot`, `ModifyDBSnapshotAttribute`, `StartExportTask`.
+1. CloudTrail, in the log group `/<env>/cloudtrail` for the last year: `Decrypt` on the tenant KEK by unexpected principals, `PutKeyPolicy` on it, and RDS `CopyDBClusterSnapshot`, `ModifyDBClusterSnapshotAttribute`, `StartExportTask`.
 2. Postgres logs: logins of unknown roles or from unknown addresses, and reads of the tenant schema outside `app`, `worker` and `migrator`.
 3. Which tenants are affected. A tenant key opens one tenant only.
 

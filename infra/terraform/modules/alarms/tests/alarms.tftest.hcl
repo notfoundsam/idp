@@ -135,9 +135,10 @@ variables {
     app = "targetgroup/idp-test-app/3333333333333333"
     ops = "targetgroup/idp-test-ops/4444444444444444"
   }
-  database_identifier    = "idp-test"
-  valkey_node_ids        = ["idp-test-001", "idp-test-002"]
-  notification_endpoints = [{ protocol = "email", endpoint = "oncall@example.com" }]
+  database_cluster_identifier   = "idp-test"
+  database_instance_identifiers = ["idp-test-1", "idp-test-2"]
+  valkey_node_ids               = ["idp-test-001", "idp-test-002"]
+  notification_endpoints        = [{ protocol = "email", endpoint = "oncall@example.com" }]
 }
 
 run "every_alarm_notifies_the_encrypted_topic_of_its_region" {
@@ -260,12 +261,12 @@ run "the_services_alarm_on_missing_tasks_and_on_their_cpu" {
       for key, alarm in aws_cloudwatch_metric_alarm.availability :
       jsonencode(alarm.dimensions) == jsonencode({ ClusterName = "idp-test", ServiceName = regex("^(.*)-(?:no-task|below-desired|cpu)$", key)[0] })
       if contains(["AWS/ECS", "ECS/ContainerInsights"], alarm.namespace)
-    ]) && length(aws_cloudwatch_metric_alarm.availability) == 21
-    error_message = "An alarm names another cluster or service, or the alarms are not those of the ALBs, the services, RDS and Valkey."
+    ]) && length(aws_cloudwatch_metric_alarm.availability) == 27
+    error_message = "An alarm names another cluster or service, or the alarms are not those of the ALBs, the services, Aurora and Valkey."
   }
 }
 
-run "rds_alarms_on_its_cpu_storage_memory_and_connections" {
+run "each_instance_of_aurora_alarms_on_its_cpu_storage_memory_connections_and_lag" {
   command = plan
 
   assert {
@@ -273,22 +274,33 @@ run "rds_alarms_on_its_cpu_storage_memory_and_connections" {
       for key, alarm in aws_cloudwatch_metric_alarm.availability :
       key => "${alarm.tags["Severity"]} ${alarm.metric_name} ${alarm.statistic} ${alarm.comparison_operator} ${alarm.threshold} ${alarm.period}x${alarm.evaluation_periods}/${alarm.datapoints_to_alarm} ${alarm.treat_missing_data}"
       if alarm.namespace == "AWS/RDS"
-      } == {
-      "database-cpu"          = "warning CPUUtilization Average GreaterThanThreshold 80 300x3/3 notBreaching"
-      "database-free-storage" = "critical FreeStorageSpace Minimum LessThanThreshold 10737418240 300x1/1 notBreaching"
-      "database-free-memory"  = "warning FreeableMemory Minimum LessThanThreshold 536870912 300x3/3 notBreaching"
-      "database-connections"  = "warning DatabaseConnections Maximum GreaterThanThreshold 720 300x1/1 notBreaching"
-    }
-    error_message = "An alarm of RDS is missing, or reads another metric, threshold or missing data."
+      } == merge([for instance in ["1", "2"] : {
+        "database-${instance}-cpu"           = "warning CPUUtilization Average GreaterThanThreshold 80 300x3/3 notBreaching"
+        "database-${instance}-local-storage" = "critical FreeLocalStorage Minimum LessThanThreshold 2147483648 300x1/1 notBreaching"
+        "database-${instance}-free-memory"   = "warning FreeableMemory Minimum LessThanThreshold 536870912 300x3/3 notBreaching"
+        "database-${instance}-connections"   = "warning DatabaseConnections Maximum GreaterThanThreshold 720 300x1/1 notBreaching"
+        "database-${instance}-replica-lag"   = "warning AuroraReplicaLag Maximum GreaterThanThreshold 1000 300x3/3 notBreaching"
+    }]...)
+    error_message = "An alarm of Aurora is missing, or reads another metric, threshold or missing data."
   }
 
   assert {
     condition = alltrue([
-      for alarm in aws_cloudwatch_metric_alarm.availability :
-      jsonencode(alarm.dimensions) == jsonencode({ DBInstanceIdentifier = "idp-test" }) if alarm.namespace == "AWS/RDS"
+      for key, alarm in aws_cloudwatch_metric_alarm.availability :
+      jsonencode(alarm.dimensions) == jsonencode({ DBInstanceIdentifier = "idp-test-${regex("^database-([0-9]+)-", key)[0]}" }) if alarm.namespace == "AWS/RDS"
     ])
-    error_message = "An alarm of RDS watches another instance."
+    error_message = "An alarm of Aurora watches another instance than its name says."
   }
+}
+
+run "an_instance_without_alarms_refused" {
+  command = plan
+
+  variables {
+    database_instance_identifiers = ["idp-test-1"]
+  }
+
+  expect_failures = [var.database_instance_identifiers]
 }
 
 run "a_smaller_class_takes_a_smaller_threshold_of_connections" {
@@ -299,7 +311,7 @@ run "a_smaller_class_takes_a_smaller_threshold_of_connections" {
   }
 
   assert {
-    condition     = aws_cloudwatch_metric_alarm.availability["database-connections"].threshold == 360
+    condition     = aws_cloudwatch_metric_alarm.availability["database-2-connections"].threshold == 360
     error_message = "The alarm on connections ignores the threshold of the instance class."
   }
 }
@@ -322,17 +334,19 @@ run "every_node_of_valkey_alarms_on_its_engine_and_memory" {
   }
 }
 
-run "rds_reports_failovers_failures_maintenance_and_low_storage" {
+run "aurora_reports_failovers_failures_maintenance_and_low_storage" {
   command = plan
 
   assert {
-    condition = (
-      aws_db_event_subscription.database.sns_topic == aws_sns_topic.alarms.arn &&
-      aws_db_event_subscription.database.source_type == "db-instance" &&
-      aws_db_event_subscription.database.source_ids == toset(["idp-test"]) &&
-      aws_db_event_subscription.database.event_categories == toset(["failover", "failure", "low storage", "maintenance"])
-    )
-    error_message = "An event of RDS reaches nobody, or of another instance."
+    condition = {
+      for key, subscription in aws_db_event_subscription.database :
+      subscription.source_type => "${join(",", sort(subscription.source_ids))}: ${join(",", sort(subscription.event_categories))}"
+      if subscription.sns_topic == aws_sns_topic.alarms.arn
+      } == {
+      "db-cluster"  = "idp-test: failover,failure,maintenance"
+      "db-instance" = "idp-test-1,idp-test-2: availability,failure,low storage,maintenance"
+    }
+    error_message = "An event of Aurora reaches nobody, or of another cluster or instance."
   }
 }
 
@@ -375,7 +389,7 @@ run "each_topic_keeps_its_owner_and_takes_its_publishers_alone" {
       home = {
         "Account"               = "AWS arn:aws:iam::111111111111:root"
         "AlarmsPublish"         = "Service cloudwatch.amazonaws.com ArnLike:aws:SourceArn=arn:aws:cloudwatch:eu-central-1:111111111111:alarm:* StringEquals:aws:SourceAccount=111111111111"
-        "DatabaseEventsPublish" = "Service events.rds.amazonaws.com ArnLike:aws:SourceArn=arn:aws:rds:eu-central-1:111111111111:db:idp-test StringEquals:aws:SourceAccount=111111111111"
+        "DatabaseEventsPublish" = "Service events.rds.amazonaws.com ArnLike:aws:SourceArn=arn:aws:rds:eu-central-1:111111111111:cluster:idp-test,arn:aws:rds:eu-central-1:111111111111:db:idp-test-1,arn:aws:rds:eu-central-1:111111111111:db:idp-test-2 StringEquals:aws:SourceAccount=111111111111"
         "HealthPublish"         = "Service events.amazonaws.com ArnEquals:aws:SourceArn=arn:aws:events:eu-central-1:111111111111:rule/idp-test-health"
       }
       us_east_1 = {
@@ -748,7 +762,7 @@ run "the_key_of_a_topic_serves_the_publishers_of_its_topic_alone" {
       home = {
         "Account"               = "AWS arn:aws:iam::111111111111:root"
         "AlarmsPublish"         = "Service cloudwatch.amazonaws.com ArnLike:aws:SourceArn=arn:aws:cloudwatch:eu-central-1:111111111111:alarm:* StringEquals:aws:SourceAccount=111111111111"
-        "DatabaseEventsPublish" = "Service events.rds.amazonaws.com ArnLike:aws:SourceArn=arn:aws:rds:eu-central-1:111111111111:db:idp-test StringEquals:aws:SourceAccount=111111111111"
+        "DatabaseEventsPublish" = "Service events.rds.amazonaws.com ArnLike:aws:SourceArn=arn:aws:rds:eu-central-1:111111111111:cluster:idp-test,arn:aws:rds:eu-central-1:111111111111:db:idp-test-1,arn:aws:rds:eu-central-1:111111111111:db:idp-test-2 StringEquals:aws:SourceAccount=111111111111"
         "HealthPublish"         = "Service events.amazonaws.com"
       }
       us_east_1 = {

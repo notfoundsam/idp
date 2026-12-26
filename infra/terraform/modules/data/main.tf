@@ -48,9 +48,9 @@ locals {
   major_version = split(".", var.engine_version)[0]
 }
 
-resource "aws_db_parameter_group" "this" {
-  name_prefix = "${var.name}-postgres${local.major_version}-"
-  family      = "postgres${local.major_version}"
+resource "aws_rds_cluster_parameter_group" "this" {
+  name_prefix = "${var.name}-aurora-postgresql${local.major_version}-"
+  family      = "aurora-postgresql${local.major_version}"
 
   parameter {
     name  = "rds.force_ssl"
@@ -67,58 +67,40 @@ resource "aws_db_parameter_group" "this" {
     value = "scram-sha-256"
   }
 
-  # A Blue/Green deployment of a new major version replicates logically. Static, so an instance takes it with a reboot.
-  parameter {
-    name         = "rds.logical_replication"
-    value        = "1"
-    apply_method = "pending-reboot"
-  }
-
   lifecycle {
     create_before_destroy = true
   }
 }
 
-# Encryption cannot be turned on later, so the instance is encrypted with its own key from the start.
-resource "aws_db_instance" "this" {
-  identifier                            = var.name
-  engine                                = "postgres"
-  engine_version                        = var.engine_version
-  instance_class                        = var.instance_class
-  allocated_storage                     = var.allocated_storage
-  max_allocated_storage                 = var.max_allocated_storage
-  storage_type                          = "gp3"
-  storage_encrypted                     = true
-  kms_key_id                            = aws_kms_key.database.arn
-  db_name                               = "idp"
-  username                              = var.master_username
-  manage_master_user_password           = true
-  multi_az                              = true
-  db_subnet_group_name                  = aws_db_subnet_group.this.name
-  vpc_security_group_ids                = [var.security_group_ids["database"]]
-  parameter_group_name                  = aws_db_parameter_group.this.name
-  ca_cert_identifier                    = var.ca_cert_identifier
-  publicly_accessible                   = false
-  iam_database_authentication_enabled   = true
-  backup_retention_period               = 30
-  backup_window                         = "16:30-17:30"
-  maintenance_window                    = "sat:18:00-sat:19:00"
-  copy_tags_to_snapshot                 = true
-  delete_automated_backups              = false
-  deletion_protection                   = var.deletion_protection
-  skip_final_snapshot                   = false
-  final_snapshot_identifier             = "${var.name}-final"
-  auto_minor_version_upgrade            = false
-  allow_major_version_upgrade           = false
-  performance_insights_enabled          = true
-  performance_insights_kms_key_id       = aws_kms_key.database.arn
-  performance_insights_retention_period = 7
+# Encryption cannot be turned on later, so the cluster is encrypted with its own key from the start. Every change applies at once:
+# a new version is an apply that a person times, see "Upgrading Postgres" in infra/terraform/README.md.
+resource "aws_rds_cluster" "this" {
+  cluster_identifier                  = var.name
+  engine                              = "aurora-postgresql"
+  engine_version                      = var.engine_version
+  database_name                       = "idp"
+  master_username                     = var.master_username
+  manage_master_user_password         = true
+  iam_database_authentication_enabled = true
+  storage_encrypted                   = true
+  kms_key_id                          = aws_kms_key.database.arn
+  db_subnet_group_name                = aws_db_subnet_group.this.name
+  db_cluster_parameter_group_name     = aws_rds_cluster_parameter_group.this.name
+  vpc_security_group_ids              = [var.security_group_ids["database"]]
+  backup_retention_period             = 30
+  preferred_backup_window             = "16:30-17:30"
+  preferred_maintenance_window        = "sat:18:00-sat:19:00"
+  copy_tags_to_snapshot               = true
+  delete_automated_backups            = false
+  deletion_protection                 = var.deletion_protection
+  skip_final_snapshot                 = false
+  final_snapshot_identifier           = "${var.name}-final"
+  apply_immediately                   = true
+  allow_major_version_upgrade         = false
+  enabled_cloudwatch_logs_exports     = ["iam-db-auth-error"]
 
-  # RDS refuses a Blue/Green deployment while it manages the master password, so every change of the instance but
-  # deletion_protection and tags follows "Upgrading Postgres" in infra/terraform/README.md.
-  blue_green_update {
-    enabled = true
-  }
+  # RDS would create the group itself, without an end to its lines.
+  depends_on = [aws_cloudwatch_log_group.refused_logins]
 
   lifecycle {
     precondition {
@@ -126,6 +108,35 @@ resource "aws_db_instance" "this" {
       error_message = "The RDS bundle of the region holds no ${local.rds_root_name}."
     }
   }
+}
+
+# The writer and one reader, which a failover makes the writer. Which of the two writes changes with every failover, so nothing but
+# the endpoint of the cluster tells.
+resource "aws_rds_cluster_instance" "this" {
+  for_each = { "1" = var.availability_zones[0], "2" = var.availability_zones[1] }
+
+  identifier                            = "${var.name}-${each.key}"
+  cluster_identifier                    = aws_rds_cluster.this.id
+  engine                                = aws_rds_cluster.this.engine
+  instance_class                        = var.instance_class
+  availability_zone                     = each.value
+  db_subnet_group_name                  = aws_db_subnet_group.this.name
+  ca_cert_identifier                    = var.ca_cert_identifier
+  publicly_accessible                   = false
+  copy_tags_to_snapshot                 = true
+  auto_minor_version_upgrade            = false
+  preferred_maintenance_window          = "sat:18:00-sat:19:00"
+  apply_immediately                     = true
+  performance_insights_enabled          = true
+  performance_insights_kms_key_id       = aws_kms_key.database.arn
+  performance_insights_retention_period = 7
+}
+
+# Why Postgres refused a token, which the client is not told and CloudTrail does not record.
+resource "aws_cloudwatch_log_group" "refused_logins" {
+  name                        = "/aws/rds/cluster/${var.name}/iam-db-auth-error"
+  retention_in_days           = var.log_retention_days
+  deletion_protection_enabled = true
 }
 
 resource "aws_cloudwatch_log_group" "bootstrap" {
@@ -159,7 +170,7 @@ resource "aws_iam_role_policy_attachment" "bootstrap_execution" {
 data "aws_iam_policy_document" "bootstrap_execution" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_db_instance.this.master_user_secret[0].secret_arn]
+    resources = [aws_rds_cluster.this.master_user_secret[0].secret_arn]
   }
 
   # ECS appends the console lines with this role, and whatever is granted later reads, changes or deletes none of them.

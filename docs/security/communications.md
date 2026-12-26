@@ -28,8 +28,8 @@ Operators log in to `ops` itself, on the internal ALB, whose pages come from `op
 
 | Client | Server | Protocol | Trusted |
 |---|---|---|---|
-| `app`, `worker`, `ops`, the CLI, `migrator`, the recovery run | RDS | Postgres with TLS, `verify-full`, and a login with a token of IAM | The RDS root of `ca_cert_identifier` in `DB_TLS_CA` |
-| The database bootstrap | RDS | Postgres with TLS, `verify-full`, as the master user | The same root |
+| `app`, `worker`, `ops`, the CLI, `migrator`, the recovery run | Aurora | Postgres with TLS, `verify-full`, and a login with a token of IAM | The RDS root of `ca_cert_identifier` in `DB_TLS_CA` |
+| The database bootstrap | Aurora | Postgres with TLS, `verify-full`, as the master user | The same root |
 | `app` | ElastiCache Valkey on 6379 | `rediss://` with the AUTH token | The roots of Amazon Trust Services in `VALKEY_TLS_CA` |
 | `app`, `worker`, `ops`, the CLI | The collector at `otel-collector.idp.internal:4318` | OTLP over HTTPS | The internal CA in `OTLP_TLS_CA`, the bundle `otlp` of every exporter |
 | ECS in the task of `worker` | `worker` on `localhost:8081` | HTTP | Its own health check inside the task. The security group of `worker` admits nothing |
@@ -54,7 +54,7 @@ The canary alone runs outside the VPC and calls Secrets Manager at its public re
 
 ## External services
 
-The application relies on AWS alone at runtime: CloudFront, WAF, ACM, S3, the load balancers, ECS on Fargate with Cloud Map, RDS, ElastiCache, KMS, Secrets Manager, ECR, CloudWatch, X-Ray and SES, and for the canary Lambda and EventBridge Scheduler. GitHub Actions reaches the accounts only through OIDC for releases and Terraform, and Terraform downloads the RDS and Amazon Trust Services roots at plan time. No service calls anything outside AWS.
+The application relies on AWS alone at runtime: CloudFront, WAF, ACM, S3, the load balancers, ECS on Fargate with Cloud Map, Aurora, ElastiCache, KMS, Secrets Manager, ECR, CloudWatch, X-Ray and SES, and for the canary Lambda and EventBridge Scheduler. GitHub Actions reaches the accounts only through OIDC for releases and Terraform, and Terraform downloads the RDS and Amazon Trust Services roots at plan time. No service calls anything outside AWS.
 
 ## Addresses a user gives
 

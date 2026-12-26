@@ -1,13 +1,13 @@
 # Portability
 
-How the platform leaves AWS: what replaces each AWS service, what already runs without AWS, what an installation on premises still needs, and in which order an environment moves. The decision is in [ADR-001](adr/001-record-architecture-decisions.md): the services speak open protocols, and the AWS SDK stays in the `adapter.aws` packages of `shared-kernel`, which an architecture rule enforces. The first version ships no stack for on premises.
+How the platform would leave AWS: what replaces each AWS service, what already runs without AWS, what an installation on premises would still need, and in which order an environment moves. It is no goal: production runs on AWS alone and uses what only AWS has, such as Aurora, logins with tokens of IAM and the API of SES ([ADR-001](adr/001-record-architecture-decisions.md)). The local environment and the tests run without AWS, which keeps the way out short: the AWS SDK stays in the `adapter.aws` packages of `shared-kernel`, which an architecture rule enforces.
 
 ## What replaces what
 
 | Concern | AWS | On premises | State |
 |---|---|---|---|
 | Services and one-off tasks | ECS Fargate | Docker Swarm or a similar orchestrator | No stack yet. The images are the same |
-| Database | RDS Multi-AZ, PITR | Postgres with a synchronous replica, such as Patroni, and pgBackRest | Runs as is |
+| Database | Aurora PostgreSQL, PITR | Postgres with a synchronous replica, such as Patroni, and pgBackRest | Runs as is |
 | Logins to the database | Tokens of IAM | Passwords, as the local environment uses | The `prod` profile takes only tokens |
 | Limits | ElastiCache Valkey | Valkey with TLS and a password | Runs as is |
 | Keys | AWS KMS | OpenBao transit | Adapter exists, its production setup does not, see below |

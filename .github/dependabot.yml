@@ -50,7 +50,7 @@ updates:
     groups:
       minor-and-patch: { update-types: [minor, patch] }
     ignore:
-      # A major version follows the Postgres of RDS, see "Upgrading Postgres" in infra/terraform/README.md.
+      # A major version follows the Postgres of Aurora, see "Upgrading Postgres" in infra/terraform/README.md.
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]
       # The version of ElastiCache in infra/terraform/modules/valkey, whose test compares both.

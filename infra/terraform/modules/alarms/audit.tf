@@ -55,7 +55,7 @@ locals {
       pattern     = "{ ${local.call_patterns.keys} }"
     }
     "rds-snapshot-export" = {
-      description = "A snapshot of RDS copied, shared or exported, see docs/security/key-compromise-runbook.md."
+      description = "A snapshot of the database copied, shared or exported, see docs/security/key-compromise-runbook.md."
       pattern     = "{ ${local.call_patterns.snapshots} }"
     }
     "root-activity" = {

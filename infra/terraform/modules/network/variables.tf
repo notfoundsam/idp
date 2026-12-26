@@ -9,7 +9,7 @@ variable "cidr_block" {
 }
 
 variable "availability_zones" {
-  description = "Number of availability zones. RDS Multi-AZ and the ALB need at least two."
+  description = "Number of availability zones. The writer and the reader of Aurora and the ALB need two."
   type        = number
   default     = 2
 

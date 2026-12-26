@@ -14,7 +14,7 @@ output "private_subnet_ids" {
 }
 
 output "database_subnet_ids" {
-  description = "Subnets of RDS and ElastiCache."
+  description = "Subnets of Aurora and ElastiCache."
   value       = [for subnet in aws_subnet.database : subnet.id]
 }
 
@@ -51,4 +51,9 @@ output "ops_alb_arn_suffix" {
 output "ops_alb_dns_name" {
   description = "DNS name of the internal ALB. It resolves to private addresses, which only the VPN reaches."
   value       = aws_lb.ops.dns_name
+}
+
+output "availability_zones" {
+  description = "Zones of the subnets, in the order of the subnets."
+  value       = local.zones
 }

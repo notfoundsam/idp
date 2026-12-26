@@ -9,7 +9,14 @@ locals {
 
   database_sources = [
     { test = "StringEquals", variable = "aws:SourceAccount", values = [local.account] },
-    { test = "ArnLike", variable = "aws:SourceArn", values = ["arn:${local.partition}:rds:${local.region}:${local.account}:db:${var.database_identifier}"] },
+    {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values = concat(
+        ["arn:${local.partition}:rds:${local.region}:${local.account}:cluster:${var.database_cluster_identifier}"],
+        [for identifier in var.database_instance_identifiers : "arn:${local.partition}:rds:${local.region}:${local.account}:db:${identifier}"],
+      )
+    },
   ]
 
   # Publishers to the topic of the region of the environment alone.
