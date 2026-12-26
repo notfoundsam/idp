@@ -93,6 +93,7 @@ class ReinviteAdminHandlerTest :
                 received = received()
                 received shouldHaveSize count
             }
+            environment.settled()
             return received
         }
 
@@ -201,6 +202,22 @@ class ReinviteAdminHandlerTest :
             environment.devices(tenant) shouldBe 0
             val journal = TenantContext.with(tenant) { context.getBean(AuditService::class.java).read(JOURNAL_PAGE) }
             journal.single { it.action == "session.revoked_for_user" }.details.shouldNotBeNull()["devices"] shouldBe "1"
+        }
+
+        // The mail leaves before the transaction that issued its token commits, since a failed send has to take the token back.
+        test("a link works once its event is done, however long after the mail the commit comes") {
+            val tenant = environment.tenant(context)
+            val invitations = tenant.table("invitations")
+            environment.jdbc.execute(
+                """
+                CREATE FUNCTION ${tenant.table("slow_commit")}() RETURNS trigger LANGUAGE plpgsql
+                    AS 'BEGIN PERFORM pg_sleep(1); RETURN NULL; END';
+                CREATE CONSTRAINT TRIGGER slow_commit AFTER INSERT OR UPDATE ON $invitations DEFERRABLE INITIALLY DEFERRED
+                    FOR EACH ROW EXECUTE FUNCTION ${tenant.table("slow_commit")}();
+                """.trimIndent(),
+            )
+
+            tenant.active(ADMIN)
         }
 
         test("the journal of the tenant shows a system action and never the operator") {
