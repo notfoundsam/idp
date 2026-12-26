@@ -131,7 +131,7 @@ services:
       - traefik.http.services.sp.loadbalancer.serverstransport=self-signed-backend@file
 
   dashboard:
-    image: b4bz/homer:v26.08.3
+    image: b4bz/homer:v26.12.2
     volumes:
       - type: volume
         source: idp-dev-config
