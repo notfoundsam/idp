@@ -513,7 +513,7 @@ services:
 
   # Stands in for S3 behind CloudFront: the same headers, caching and SPA fallback.
   nginx:
-    image: nginx:1.30.6-alpine3.24
+    image: nginx:1.31-alpine3.24
     volumes:
       - idp-web:/usr/share/nginx/html:ro
       - idp-nginx-config:/etc/nginx/conf.d:ro
