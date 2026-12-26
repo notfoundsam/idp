@@ -19,9 +19,14 @@ variable "security_group_ids" {
 }
 
 variable "engine_version" {
-  description = "Version of Valkey."
+  description = "Version of Valkey as major.minor, that of the image in docker-compose.yml, on which the tests run."
   type        = string
-  default     = "8.1"
+  default     = "9.2"
+
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+$", var.engine_version))
+    error_message = "ElastiCache takes Valkey as major.minor, such as 9.2."
+  }
 }
 
 variable "node_type" {

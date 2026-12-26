@@ -130,6 +130,25 @@ run "app_trusts_the_roots_of_amazon_trust_services_alone" {
   }
 }
 
+run "valkey_runs_the_version_of_the_tests" {
+  command = plan
+
+  assert {
+    condition     = strcontains(file("../../../../docker-compose.yml"), "image: valkey/valkey:${aws_elasticache_replication_group.this.engine_version}.")
+    error_message = "The tests run on another version of Valkey than ElastiCache: raise the image in docker-compose.yml and engine_version together."
+  }
+}
+
+run "a_patch_version_refused" {
+  command = plan
+
+  variables {
+    engine_version = "9.2.1"
+  }
+
+  expect_failures = [var.engine_version]
+}
+
 run "a_single_node_refused" {
   command = plan
 
