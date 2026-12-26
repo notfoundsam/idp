@@ -22,6 +22,7 @@ No service writes log files. `migrator` has no exporter, its lines reach the con
 | Metrics `idp.*` | CloudWatch metrics through the embedded metric format | Namespace `<env>`, dimension `service.name` and the tags of the metric. The EMF events stay in `/<env>/otlp/metrics` |
 | Spans | X-Ray with Transaction Search | The log group `aws/spans` |
 | Console of the collector | CloudWatch Logs | `/<env>/otel-collector` |
+| Console of the canary, a Lambda | CloudWatch Logs | `/<env>/canary`, in plain text: the steps of a login of the synthetic user and the step that failed, neither its password nor its codes |
 
 The services send metrics as deltas (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`), as EMF takes them. Other metrics of Micrometer stop at the collector, each would cost a custom metric, and so does the histogram of request latency that `app` and `ops` export for the local dashboard.
 
@@ -73,8 +74,9 @@ The JSON encoder escapes line breaks and control characters, so a value cannot s
 | `idp.outbox.lag` | How long the most overdue pending event has waited past its `available_at`. An event planned for later, as offboarding plans one 30 days ahead, does not count | Over 5 minutes, or no value |
 | `idp.outbox.dead` | Events that ran out of attempts | Any |
 | `idp.saml.certificate.expiry` | The earliest end of a published signing certificate, in seconds since the epoch, refreshed hourly by `worker` | Less than 30 days left |
+| `idp.tls.certificate.expiry` | The end of the server certificate of `app` and `ops`, in seconds since the epoch, read when a task starts. Nothing without TLS, as locally | Less than 30 days left, as `internal-certificate-expiry` |
 
-Metrics carry no tenant: hundreds of tenants would make a series each. `dev-tools/lgtm` provisions the dashboard and these alerts into the local Grafana. In AWS `modules/alarms` turns them into CloudWatch alarms on the namespace `<env>` with the same thresholds, which a load test on staging replaces with measured ones, and notifies the on-call engineers through SNS. The refusals of Throttle are counted by a metric filter on `/<env>/otlp/security`.
+Metrics carry no tenant: hundreds of tenants would make a series each. `dev-tools/lgtm` provisions the dashboard and these alerts into the local Grafana. In AWS `modules/alarms` turns them into CloudWatch alarms on the namespace `<env>` with the same thresholds, which a load test on staging replaces with measured ones, and notifies the on-call engineers through SNS. The refusals of Throttle are counted by a metric filter on `/<env>/otlp/security`. The same module alarms on the metrics of AWS for the load balancers, ECS, RDS and ElastiCache, and passes on the events of RDS, ElastiCache and AWS Health, see `infra/terraform/README.md`.
 
 ## Audit of AWS
 

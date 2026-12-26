@@ -27,3 +27,8 @@ output "collector_task_role_arn" {
   description = "Task role of the collector, the only principal of the services that writes to the telemetry log groups."
   value       = aws_iam_role.task.arn
 }
+
+output "collector_service" {
+  description = "Name and desired count of the ECS service of the collector."
+  value       = { name = aws_ecs_service.collector.name, desired_count = aws_ecs_service.collector.desired_count }
+}

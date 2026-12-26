@@ -111,7 +111,7 @@ const reply = (status, body = '', headers = {}) => {
 }
 
 // [response] overrides fields of the signed Response, [tamper] changes its XML after signing.
-export function fakeIdp({ host, sp, user, now, key = signingKey(), metadataKeys, version, spentCode, response = {}, tamper = (it) => it, accept = true, locked = false }) {
+export function fakeIdp({ host, sp, user, now, key = signingKey(), metadataKeys, version, spentCode, response = {}, tamper = (it) => it, accept = true, locked = false, page = {} }) {
   const origin = `https://${host}`
   const issuer = `${origin}/saml/metadata`
   const state = { requests: [], totps: [], calls: [] }
@@ -141,6 +141,7 @@ export function fakeIdp({ host, sp, user, now, key = signingKey(), metadataKeys,
     if (method === 'GET' && path === `/saml/sso/${sso}`) {
       return reply(303, '', { Location: `/login/?flow=${flow}`, 'Set-Cookie': '__Host-flow=browser; Path=/; Secure; HttpOnly', version })
     }
+    if (method === 'GET' && path === '/login/') return reply(page.status ?? 200, page.body ?? '<!doctype html><title>Sign in</title><div id="app"></div>', { version })
     if (!cookie.includes('__Host-flow=browser')) return json(410, {})
     if (method === 'POST' && path === `/api/flows/${flow}/login` && step === 'IDENTIFY') {
       step = 'PASSWORD'

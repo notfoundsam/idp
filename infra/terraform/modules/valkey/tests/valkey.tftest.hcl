@@ -26,6 +26,8 @@ variables {
   subnet_ids         = ["subnet-0a1b2c3d4e5f60711", "subnet-0a1b2c3d4e5f60712"]
   security_group_ids = { valkey = "sg-0000000000000a1b1", app = "sg-0000000000000a1b2", worker = "sg-0000000000000a1b3" }
   auth_token         = "token-of-the-test"
+
+  notification_topic_arn = "arn:aws:sns:eu-central-1:111111111111:idp-test-valkey-events"
 }
 
 run "valkey_speaks_tls_alone_and_asks_for_the_token" {
@@ -56,12 +58,44 @@ run "valkey_speaks_tls_alone_and_asks_for_the_token" {
   }
 
   assert {
+    condition     = aws_elasticache_replication_group.this.maintenance_window == "sat:19:00-sat:20:00"
+    error_message = "ElastiCache is maintained apart from the window of RDS, which is the night of Saturday to Sunday in Japan."
+  }
+
+  assert {
     condition = (
       aws_elasticache_replication_group.this.automatic_failover_enabled &&
       aws_elasticache_replication_group.this.multi_az_enabled &&
       aws_elasticache_replication_group.this.num_cache_clusters == 2
     )
     error_message = "A failed node stops Throttle."
+  }
+}
+
+run "each_node_is_named_and_events_reach_the_topic" {
+  command = plan
+
+  assert {
+    condition     = aws_elasticache_replication_group.this.notification_topic_arn == "arn:aws:sns:eu-central-1:111111111111:idp-test-valkey-events"
+    error_message = "ElastiCache reports no failover or replaced node."
+  }
+
+  assert {
+    condition     = join(",", output.node_ids) == "idp-test-001,idp-test-002"
+    error_message = "The alarms would watch other nodes than those of the replication group."
+  }
+}
+
+run "a_third_node_is_named" {
+  command = plan
+
+  variables {
+    nodes = 3
+  }
+
+  assert {
+    condition     = join(",", output.node_ids) == "idp-test-001,idp-test-002,idp-test-003"
+    error_message = "A node has no alarm."
   }
 }
 

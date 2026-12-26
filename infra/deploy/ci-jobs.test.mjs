@@ -48,6 +48,11 @@ test('the pnpm lockfile runs the job infra too', () => {
   assert.equal(jobsFor(['frontend/apps/console/package.json']).infra, false)
 })
 
+test('the page of the login app runs the job infra too, whose test of the smoke login reads it', () => {
+  assert.equal(jobsFor(['frontend/apps/login/index.html']).infra, true)
+  assert.equal(jobsFor(['frontend/apps/console/index.html']).infra, false)
+})
+
 test('a contract runs both sides, their comparison with the release and the environment', () => {
   assert.deepEqual(jobsFor(['contracts/openapi/admin.yaml']), { ...NOTHING, backend: true, frontend: true, contracts: true, e2e: true })
 })

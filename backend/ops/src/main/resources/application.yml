@@ -8,6 +8,13 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+    # A query on a dead connection fails instead of waiting for TCP, see "Timeouts to the database" in infra/terraform/README.md.
+    hikari:
+      connection-timeout: 5000
+      keepalive-time: 60000
+      data-source-properties:
+        connectTimeout: 5
+        socketTimeout: 15
   jackson:
     deserialization:
       fail-on-unknown-properties: true

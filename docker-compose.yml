@@ -247,7 +247,7 @@ services:
       DB_USERNAME: worker_runtime
       DB_PASSWORD: worker_runtime
       # Directly to Postgres, because schema creation uses session locks that PgBouncer would lose.
-      PROVISIONER_DB_URL: jdbc:postgresql://postgres:5432/idp?options=-c%20role%3Didp_owner
+      PROVISIONER_DB_URL: jdbc:postgresql://postgres:5432/idp?options=-c%20role%3Didp_owner&connectTimeout=5&socketTimeout=300
       PROVISIONER_DB_USERNAME: provisioner
       PROVISIONER_DB_PASSWORD: provisioner
       TENANTS_BASE_DOMAIN: ${IDP_DOMAIN:-idp.test}

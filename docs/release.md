@@ -10,7 +10,9 @@ Run the workflow `Deploy` for the environment from `main`: the workflow refuses 
 - `skip-smoke` only for the first release of an environment, which has no synthetic tenant yet. The plan refuses it later.
 - `min-client-version` before a contract step, see ADR-007. Empty keeps the minimum that runs.
 
-The release stops before anything moves when a dependency comes from another registry, when a vulnerability or an update is past its time frame, or when the plan refuses the inputs. After the services moved, a failed step rolls the release back by itself: the smoke test, a critical alarm on the metrics of the services (`modules/alarms` output `release_alarms`) that goes to ALARM between the start of the rollout and five minutes after the smoke test, a service that does not get healthy, or `migrator`. `migrator` also refuses a contract step, a migration whose first line is `-- contract of V<n>: ...`, while V<n> is not yet applied to a schema that has data: release the expand step first, then the contract step. The summary of the run shows the plan, and the artifact `sbom-<env>-<version>` holds the SBOMs and what Trivy found in them for 90 days.
+No release and no rollback runs while Postgres is being upgraded, see [Upgrading Postgres](../infra/terraform/README.md#upgrading-postgres).
+
+The release stops before anything moves when a dependency comes from another registry, when a vulnerability or an update is past its time frame, or when the plan refuses the inputs. After the services moved, a failed step rolls the release back by itself: the smoke test, a critical alarm on the metrics of the services, on the 5xx answers of the public ALB or on the healthy targets of `app` (`modules/alarms` output `release_alarms`) that goes to ALARM between the start of the rollout and five minutes after the smoke test, a service that does not get healthy, or `migrator`. Once the smoke test passed and the release is verified, it ships the code of [the canary](#the-canary) as its last step, which rolls nothing back when it fails. `migrator` also refuses a contract step, a migration whose first line is `-- contract of V<n>: ...`, while V<n> is not yet applied to a schema that has data: release the expand step first, then the contract step. The summary of the run shows the plan, and the artifact `sbom-<env>-<version>` holds the SBOMs and what Trivy found in them for 90 days.
 
 | The run stopped at | Then |
 |---|---|
@@ -19,15 +21,16 @@ The release stops before anything moves when a dependency comes from another reg
 | Updates | Merge the Renovate pull request, or close it with the reason in a comment |
 | KMS check | KMS refuses the platform KEK to the CLI: fix the key policy or the network before releasing again |
 | Smoke SSO | The run names the check that failed. A `410` after the password or the code can be the delay of the synthetic user after failed attempts, which ends within 15 minutes |
-| Alarms | Look at the alarm in CloudWatch: the release is rolled back, and so is what made it fire unless the cause lies elsewhere. A watched alarm that already fired before the rollout is named as a warning and does not stop the release, nor do warnings, the audit alarms and those of the WAF, which notify the on-call engineers |
+| Alarms | Look at the alarm in CloudWatch: the release is rolled back, and so is what made it fire unless the cause lies elsewhere. A watched alarm that already fired before the rollout is named as a warning and does not stop the release, nor does any alarm outside `release_alarms`, critical ones such as the canary and the no-task alarms included. Those notify the on-call engineers |
+| Canary | The release is live and stays. The function may run the code of an earlier release, or only throws if none shipped it: fix what the step names and run `Deploy` with `full` |
 
 ## Rollback
 
-A failed release rolls back by itself. To leave a release that went out, run the workflow `Rollback` for the environment from `main`: each run goes one release further back, first the pages, then the revision each service ran before, then the one-off tasks with its images. Migrations stay, since expand is compatible with the old code. The pages of `ops` live in `ops.jar`, not in S3, so they go back with the revision of `ops`.
+A failed release rolls back by itself. To leave a release that went out, run the workflow `Rollback` for the environment from `main`: each run goes one release further back, first the pages, then the revision each service ran before, then the one-off tasks with its images. Migrations stay, since expand is compatible with the old code. The pages of `ops` live in `ops.jar`, not in S3, so they go back with the revision of `ops`. The canary keeps its code.
 
 ## The synthetic tenant
 
-The smoke test signs in as a user of the tenant `release-smoke` through the test SP of `infra/deploy/smoke-sp-metadata.xml`. That SP holds no key: the script sends its AuthnRequest unsigned by HTTP-Redirect, walks the flow API as the login page does with the password and a TOTP code, and checks the form the IdP hands back as an SP would: the signature with a certificate of the published metadata, the Audience, Destination, Recipient, InResponseTo, the times and the MFA context. Its ACS lies under `.invalid`, so the assertion never leaves the runner. It also checks that the API answers with `X-App-Version` of the release.
+The smoke test signs in as a user of the tenant `release-smoke` through the test SP of `infra/deploy/smoke-sp-metadata.xml`. That SP holds no key: the script sends its AuthnRequest unsigned by HTTP-Redirect, fetches the login page, walks the flow API as that page does with the password and a TOTP code, and checks the form the IdP hands back as an SP would: the signature with a certificate of the published metadata, the Audience, Destination, Recipient, InResponseTo, the times and the MFA context. Its ACS lies under `.invalid`, so the assertion never leaves the runner. It also checks that the API answers with `X-App-Version` of the release.
 
 Set the tenant up once per environment, after the first release with `skip-smoke`:
 
@@ -48,6 +51,32 @@ Set the tenant up once per environment, after the first release with `skip-smoke
 The role `deploy` reads that secret alone and changes nothing in it. A changed password or TOTP of the user goes into the secret before the next release. Every failed smoke test counts as a failed login of the user, so after a few of them the delay of the account runs, at most 15 minutes.
 
 Locally `make release-smoke` sets up the same tenant on `release-smoke.idp.test` with the operator CLI, the local approver of `worker` and the API, and writes the login to `dev-tools/release-smoke/login.json`. `make smoke-sso` then runs the smoke test against it, see [dev-tools/README.md](../dev-tools/README.md#release-smoke-test).
+
+## The canary
+
+Every 5 minutes the Lambda of `modules/canary` signs in to the tenant `release-smoke` as the smoke test does, without the check of `X-App-Version`, see [Canary](../infra/terraform/README.md#canary). It signs in as a user of its own: a TOTP code counts once and a failed login delays the account, so a shared user would make the canary and a release fail each other.
+
+Set it up once per environment, after the synthetic tenant:
+
+1. As the admin of `release-smoke`, invite a second user with the role `User` at another address of the mailbox, accept the invitation, set a password and TOTP, and note the secret the page shows. Keep the recovery codes in the password manager of the team.
+2. Assign that user to the SP `Release smoke test`.
+3. Write its login into the secret of the output `canary_login_secret` of the environment:
+
+   ```bash
+   aws secretsmanager put-secret-value --secret-id <canary_login_secret> \
+     --secret-string '{"login":"<address>","password":"<password>","totpSecret":"<base32 secret>"}'
+   ```
+
+4. After a release has shipped the code of the canary, set `canary_enabled = true` in `terraform.tfvars` and apply. Until then the function only throws. A release ships it once its smoke test passed, the one of step 7 of the synthetic tenant included. A change to `infra/deploy` alone rolls nothing out, so a change to the canary ships with the next release, or at once with the input `full`.
+
+A changed password or TOTP of the user goes into the secret right away, or the canary fails and its account is delayed, for at most 15 minutes after the secret is right again.
+
+The canary makes 288 logins a day, each from a browser that is new to the IdP and never logs out:
+
+- **Sessions:** a user keeps at most 10, a further login ends the one seen longest ago, and `worker` removes ended and timed out sessions every hour, so only a couple of dozen rows exist at a time.
+- **Trusted devices:** a user keeps at most 20, and each login beyond removes the oldest row.
+- **Flows and SAML requests** expire, and `worker` removes them every hour.
+- **Journal:** each run adds `login.succeeded`, `session.opened` and `sp.login` to the journal of `release-smoke`, about 860 records a day, and nothing removes them, since a journal only grows.
 
 ## Why the smoke test has packages
 

@@ -76,6 +76,7 @@ After a downgrade or a lowered override a tenant may hold more users than its li
 | Subject | Limit | Beyond it |
 |---|---|---|
 | Body of an API or SAML request | 32 KiB, the same on every tenant | `413` |
+| Time of the database for a request | A statement runs 5 s and a transaction idles 10 s in `app`, 10 s and 30 s in `ops`. A connection of the pool is waited for 5 s, one of PgBouncer 10 s, see [Timeouts to the database](../../infra/terraform/README.md#timeouts-to-the-database) | `500` |
 | Upload of SP metadata, `POST /api/admin/service-providers` | 160 KiB for the form, kept in memory. The importer refuses a file over 128 KiB | `413`, then `422` |
 | Users in one assignment or revocation | 500 | `400` |
 | Records in one page of the journal, `GET /api/admin/audit` | 100, 50 when not asked | `400` |

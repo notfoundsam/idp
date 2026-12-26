@@ -46,6 +46,19 @@ variable "db_instance_class" {
   default     = "db.m7g.large"
 }
 
+# RDS for PostgreSQL sets max_connections to LEAST(DBInstanceClassMemory / 9531392, 5000): at most 450 for the 4 GiB of
+# db.t4g.medium and 901 for the 8 GiB of db.m7g.large.
+variable "db_connections_threshold" {
+  description = "Connections of RDS above which the alarm database-connections warns, 80% of max_connections of db_instance_class. Change both together."
+  type        = number
+  default     = 720
+}
+
+variable "db_engine_version" {
+  description = "Postgres of RDS as major.minor, such as 18.7. Raising it upgrades the instance, see \"Upgrading Postgres\" in infra/terraform/README.md."
+  type        = string
+}
+
 variable "db_password_versions" {
   description = "Version of each generated database password, by role. Raising one replaces that password."
   type        = map(number)
@@ -147,4 +160,10 @@ variable "alarm_endpoints" {
     endpoint = string
   }))
   default = []
+}
+
+variable "canary_enabled" {
+  description = "Runs the canary and its alarm. Set it after the canary user and its secret exist and a release shipped the code, see docs/release.md."
+  type        = bool
+  default     = false
 }

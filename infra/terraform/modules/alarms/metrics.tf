@@ -56,9 +56,9 @@ locals {
       comparison  = "GreaterThanThreshold"
       missing     = "notBreaching"
     }
-    # No value means that no worker reports, which is as bad as a late event.
+    # No value means that no worker or no collector reports, which is as bad as a late event.
     "outbox-lag" = {
-      description = "A pending event waits more than 5 minutes past its available_at, or no worker reports. No worker runs, or one died holding claims."
+      description = "A pending event waits more than 5 minutes past its available_at, or no worker reports. No worker runs, one died holding claims, or the collector passes no metrics on."
       severity    = "critical"
       query       = "SELECT MAX(\"idp.outbox.lag\") FROM ${local.by_service}"
       period      = 60
@@ -166,6 +166,46 @@ resource "aws_cloudwatch_metric_alarm" "certificate_expiry" {
   metric_query {
     id          = "days"
     expression  = "(expiry - EPOCH(expiry)) / 86400"
+    label       = "Days left"
+    return_data = true
+  }
+
+  tags = {
+    Severity = "warning"
+  }
+}
+
+# app and ops report the end of their own server certificate, which stands in for those of PgBouncer and the collector: one apply
+# issues all four.
+resource "aws_cloudwatch_metric_alarm" "internal_certificate_expiry" {
+  alarm_name          = "${var.name}-internal-certificate-expiry"
+  alarm_description   = "Internal TLS certificates end within 30 days, and every connection to PgBouncer and the collector fails when they do. Apply the environment, then release: run Deploy with full, which app and ops need to take theirs."
+  evaluation_periods  = 1
+  comparison_operator = "LessThanThreshold"
+  threshold           = 30
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+  ok_actions          = [aws_sns_topic.alarms.arn]
+
+  dynamic "metric_query" {
+    for_each = toset(["app", "ops"])
+
+    content {
+      id = metric_query.value
+
+      metric {
+        namespace   = var.metrics_namespace
+        metric_name = "idp.tls.certificate.expiry"
+        dimensions  = { "service.name" = metric_query.value }
+        stat        = "Minimum"
+        period      = 3600
+      }
+    }
+  }
+
+  metric_query {
+    id          = "days"
+    expression  = "(MIN([app, ops]) - EPOCH(app)) / 86400"
     label       = "Days left"
     return_data = true
   }

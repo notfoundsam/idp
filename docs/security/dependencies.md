@@ -19,6 +19,7 @@ Where third-party components come from, how a release lists them, and how long a
 Every release writes CycloneDX 1.6 SBOMs of what it ships into `build/sbom`, `make sbom` locally:
 
 - `backend.cdx.json`: the runtime classpath of `app`, `worker`, `ops` and `migrator` as Gradle resolves it for each jar, by the plugin `org.cyclonedx.bom` of the version catalog. Tests and build tools stay out.
+- `idp-canary.cdx.json`: the packages of `infra/deploy/package.json` from its lockfile, which a release zips into the Lambda of the canary. The AWS SDK comes with the Lambda runtime and is not listed.
 - `idp-login.cdx.json` and `idp-console.cdx.json`: the production packages of each app from the lockfile, by `pnpm sbom` of the pnpm pinned in `frontend/package.json`, in the `frontend` container.
 - `image-<name>.cdx.json`: every image that runs once the release is live, the backend images of the release and those of `infra/` under `infra_image_tag`, with the OS packages of their base images, by `make image-sbom` with Trivy from ECR. The images exist only after the build, so the release scans them after pushing them and before any revision names them.
 
@@ -52,6 +53,8 @@ Renovate opens a pull request for every new version at least 7 days old and labe
 | Major | 90 days |
 
 `infra/deploy/updates.mjs` reads the open pull requests with `gh pr list` and stops the release on one older than its time frame. A version that `renovate.json` holds back, such as Kotlin for CodeQL, gets no pull request, and its reason stays in that rule. A vulnerability with a fix takes the shorter time frame above.
+
+No pull request and no gate covers the Postgres of RDS. RDS applies no minor version on its own, and a person raises `db_engine_version` of each environment by "Upgrading Postgres" in `infra/terraform/README.md`, within the time frames above, counted from the day RDS offers the version. The pull request of Renovate that raises the `postgres` image of `docker-compose.yml` announces a new one.
 
 ## What else watches
 

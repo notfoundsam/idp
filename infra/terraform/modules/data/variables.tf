@@ -64,9 +64,13 @@ variable "pgbouncer_tls" {
 }
 
 variable "engine_version" {
-  description = "Major version of Postgres. RDS applies minor versions on its own."
+  description = "Version of Postgres as major.minor, such as 18.7. RDS upgrades nothing on its own, see infra/terraform/README.md."
   type        = string
-  default     = "18"
+
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+$", var.engine_version))
+    error_message = "A full minor version such as 18.7: a major version alone leaves the minor to RDS."
+  }
 }
 
 variable "instance_class" {

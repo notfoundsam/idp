@@ -18,7 +18,7 @@ locals {
   subscriptions = { for subscriber in var.notification_endpoints : "${subscriber.protocol}:${subscriber.endpoint}" => subscriber }
 }
 
-# CloudWatch publishes to an encrypted topic only with a key that lets it encrypt, which no key managed by AWS does.
+# A service publishes to an encrypted topic only with a key that lets it encrypt, which no key managed by AWS does.
 data "aws_iam_policy_document" "topic_key" {
   for_each = local.regions
 
@@ -34,27 +34,29 @@ data "aws_iam_policy_document" "topic_key" {
     }
   }
 
-  statement {
-    sid       = "AlarmsPublish"
-    effect    = "Allow"
-    actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
-    resources = ["*"]
+  dynamic "statement" {
+    for_each = local.publishers[each.key]
 
-    principals {
-      type        = "Service"
-      identifiers = ["cloudwatch.amazonaws.com"]
-    }
+    content {
+      sid       = statement.key
+      effect    = "Allow"
+      actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
+      resources = ["*"]
 
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [local.account]
-    }
+      principals {
+        type        = "Service"
+        identifiers = [statement.value.service]
+      }
 
-    condition {
-      test     = "ArnLike"
-      variable = "aws:SourceArn"
-      values   = ["arn:${local.partition}:cloudwatch:${each.value}:${local.account}:alarm:*"]
+      dynamic "condition" {
+        for_each = statement.value.key_conditions
+
+        content {
+          test     = condition.value.test
+          variable = condition.value.variable
+          values   = condition.value.values
+        }
+      }
     }
   }
 }
@@ -98,6 +100,20 @@ resource "aws_sns_topic_subscription" "alarms_us_east_1" {
   for_each = local.subscriptions
 
   topic_arn = aws_sns_topic.alarms_us_east_1.arn
+  protocol  = each.value.protocol
+  endpoint  = each.value.endpoint
+}
+
+# ElastiCache publishes to no encrypted topic, whatever the key policy grants, so its events have a topic of their own without a
+# key. They name the replication group and its nodes, and nothing that it stores.
+resource "aws_sns_topic" "valkey_events" {
+  name = "${var.name}-valkey-events"
+}
+
+resource "aws_sns_topic_subscription" "valkey_events" {
+  for_each = local.subscriptions
+
+  topic_arn = aws_sns_topic.valkey_events.arn
   protocol  = each.value.protocol
   endpoint  = each.value.endpoint
 }

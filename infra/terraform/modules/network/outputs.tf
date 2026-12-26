@@ -33,6 +33,11 @@ output "alb_arn" {
   value       = aws_lb.public.arn
 }
 
+output "alb_arn_suffix" {
+  description = "The public ALB in the dimension LoadBalancer of CloudWatch."
+  value       = aws_lb.public.arn_suffix
+}
+
 output "alb_dns_name" {
   description = "DNS name of the public ALB, the origin of CloudFront."
   value       = aws_lb.public.dns_name
@@ -41,6 +46,11 @@ output "alb_dns_name" {
 output "ops_alb_arn" {
   description = "The internal ALB of ops."
   value       = aws_lb.ops.arn
+}
+
+output "ops_alb_arn_suffix" {
+  description = "The internal ALB in the dimension LoadBalancer of CloudWatch."
+  value       = aws_lb.ops.arn_suffix
 }
 
 output "ops_alb_dns_name" {

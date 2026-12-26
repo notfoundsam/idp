@@ -85,14 +85,36 @@ module "alarms" {
     aws.us_east_1 = aws.us_east_1
   }
 
-  name                   = local.name
-  trail_bucket           = "${local.name}-trail-${var.account_id}"
-  metrics_namespace      = module.telemetry.metrics_namespace
-  security_log_group     = module.telemetry.log_groups["security"]
-  task_role_arns         = module.iam.task_role_arns
-  log_tampering_actions  = module.telemetry.log_tampering_actions
-  waf                    = module.edge.waf_metrics
-  notification_endpoints = var.alarm_endpoints
+  name                  = local.name
+  trail_bucket          = "${local.name}-trail-${var.account_id}"
+  metrics_namespace     = module.telemetry.metrics_namespace
+  security_log_group    = module.telemetry.log_groups["security"]
+  task_role_arns        = module.iam.task_role_arns
+  log_tampering_actions = module.telemetry.log_tampering_actions
+  waf                   = module.edge.waf_metrics
+  cluster_name          = module.cluster.cluster_name
+  services = merge(
+    module.app.services,
+    { pgbouncer = module.data.pgbouncer_service, "otel-collector" = module.telemetry.collector_service },
+  )
+  alb_arn_suffixes          = { public = module.network.alb_arn_suffix, ops = module.network.ops_alb_arn_suffix }
+  target_group_arn_suffixes = module.app.target_group_arn_suffixes
+  database_identifier       = module.data.database_identifier
+  valkey_node_ids           = module.valkey.node_ids
+  notification_endpoints    = var.alarm_endpoints
+
+  database_connections_threshold = var.db_connections_threshold
+}
+
+# Signs in to the synthetic tenant from outside every 5 minutes, see docs/release.md.
+module "canary" {
+  source = "../../modules/canary"
+
+  name                  = local.name
+  host                  = "release-smoke.${var.domain}"
+  enabled               = var.canary_enabled
+  alarm_topic_arn       = module.alarms.topic_arns.home
+  log_tampering_actions = module.telemetry.log_tampering_actions
 }
 
 module "data" {
@@ -110,6 +132,7 @@ module "data" {
   internal_ca_pem       = module.pki.ca_cert_pem
   pgbouncer_tls         = module.pki.certificates["pgbouncer"]
   instance_class        = var.db_instance_class
+  engine_version        = var.db_engine_version
   role_secret_arns      = module.keys.db_role_secret_arns
   log_tampering_actions = module.telemetry.log_tampering_actions
 }
@@ -123,6 +146,8 @@ module "valkey" {
   node_type          = var.valkey_node_type
   auth_token         = module.keys.valkey_auth_token
   auth_token_version = lookup(var.credential_versions, "valkey_auth_token", 1)
+
+  notification_topic_arn = module.alarms.valkey_events_topic_arn
 }
 
 module "keys" {
@@ -270,7 +295,7 @@ module "release" {
   repository_urls              = module.registry.repository_urls
   repository_arns              = module.registry.repository_arns
   infra_image_tag              = var.infra_image_tag
-  services                     = module.app.services
+  services                     = { for key, service in module.app.services : key => service.name }
   task_families                = module.app.task_families
   one_off_tasks                = module.app.one_off_tasks
   task_role_arns               = module.iam.task_role_arns
@@ -278,6 +303,7 @@ module "release" {
   bootstrap_execution_role_arn = module.data.bootstrap_execution_role_arn
   smoke_host                   = "release-smoke.${var.domain}"
   watched_alarms               = module.alarms.release_alarms
+  canary_function              = { name = module.canary.function_name, arn = module.canary.function_arn }
   role_passwords_task = {
     task_definition = module.data.bootstrap_task_definitions["role-passwords"]
     network = {

@@ -1,14 +1,20 @@
 package idp.sharedkernel.migration
 
 import idp.sharedkernel.testing.TestDatabase
+import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.assertions.nondeterministic.eventuallyConfig
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.postgresql.util.PSQLException
+import org.postgresql.util.PSQLState
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import javax.sql.DataSource
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class DatabaseRolesTest :
     FunSpec({
@@ -39,6 +45,62 @@ class DatabaseRolesTest :
                 it.createStatement().use { statement ->
                     statement.execute("""SET ROLE "$role"""")
                     statement.execute(sql)
+                }
+            }
+        }
+
+        context("timeouts of the runtime roles") {
+            val timeouts =
+                mapOf(
+                    "app_runtime" to listOf("statement_timeout=5s", "idle_in_transaction_session_timeout=10s"),
+                    "ops_runtime" to listOf("statement_timeout=10s", "idle_in_transaction_session_timeout=30s"),
+                    "worker_runtime" to listOf("statement_timeout=60s", "idle_in_transaction_session_timeout=60s"),
+                )
+
+            test("each runtime role carries its own, idp_owner and provisioner none") {
+                val owner = TestDatabase.migrated().owner()
+
+                fun settings(role: String) =
+                    owner.query("SELECT coalesce(array_to_string(rolconfig, ','), '') FROM pg_roles WHERE rolname = '$role'")
+
+                timeouts.forEach { (role, expected) -> settings(role).split(",") shouldContainExactlyInAnyOrder expected }
+                listOf("idp_owner", "provisioner").forEach { settings(it) shouldBe "" }
+            }
+
+            test("a statement past its timeout is cancelled under each runtime role behind PgBouncer") {
+                val database = TestDatabase.migrated()
+
+                // At once, so the test takes as long as the longest timeout and not their sum.
+                timeouts.keys
+                    .map { database.pooled(it) }
+                    .map { pool ->
+                        CompletableFuture.supplyAsync { shouldThrow<PSQLException> { pool.query("SELECT pg_sleep(120)") }.sqlState }
+                    }.map { it.get() } shouldBe List(timeouts.size) { PSQLState.QUERY_CANCELED.state }
+            }
+
+            test("an idle transaction past its timeout ends the session of app_runtime behind PgBouncer") {
+                val database = TestDatabase.migrated()
+                val superuser = database.superuser()
+
+                database.pooled("app_runtime").connection.use { connection ->
+                    connection.autoCommit = false
+                    val statement = connection.createStatement()
+                    val pid =
+                        statement.executeQuery("SELECT pg_backend_pid()").use {
+                            it.next()
+                            it.getInt(1)
+                        }
+                    val sessions = "SELECT count(*) FROM pg_stat_activity WHERE pid = $pid"
+                    superuser.query(sessions) shouldBe "1"
+
+                    eventually(
+                        eventuallyConfig {
+                            duration = 60.seconds
+                            interval = 500.milliseconds
+                        },
+                    ) { superuser.query(sessions) shouldBe "0" }
+
+                    shouldThrow<PSQLException> { statement.execute("SELECT 1") }
                 }
             }
         }

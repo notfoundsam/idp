@@ -18,8 +18,13 @@ output "task_families" {
 }
 
 output "services" {
-  description = "Name of each ECS service."
-  value       = { for name, service in aws_ecs_service.this : name => service.name }
+  description = "Name and desired count of each ECS service."
+  value       = { for name, service in aws_ecs_service.this : name => { name = service.name, desired_count = service.desired_count } }
+}
+
+output "target_group_arn_suffixes" {
+  description = "Target group of app and ops in the dimension TargetGroup of CloudWatch."
+  value       = { for name, group in aws_lb_target_group.this : name => group.arn_suffix }
 }
 
 output "execution_role_arns" {

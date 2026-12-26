@@ -278,9 +278,12 @@ class AuthenticationService(
     ): FlowAttempt =
         transaction.execute { dsl ->
             val now = clock.instant()
+            // Before the flow is read, or a check that ends in between leaves a stale step here and a code is checked twice. A
+            // refusal rolls the lease back.
+            val leased = flows.lease(dsl, access.id, now, now.plus(stepLease))
             val flow = load(dsl, access)
             if (!allowed(flow, now)) throw StepNotAllowed()
-            if (!flows.lease(dsl, flow.id, now, now.plus(stepLease))) throw StepInProgress()
+            if (!leased) throw StepInProgress()
             FlowAttempt(flow.userId, isActive(flow))
         }
 

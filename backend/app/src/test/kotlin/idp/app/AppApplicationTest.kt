@@ -1,5 +1,6 @@
 package idp.app
 
+import com.zaxxer.hikari.HikariDataSource
 import idp.audit.application.AuditService
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.bus.CommandBus
@@ -27,12 +28,14 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.registry.otlp.OtlpMeterRegistry
 import io.opentelemetry.proto.metrics.v1.Metric
 import io.opentelemetry.sdk.logs.export.LogRecordExporter
 import io.opentelemetry.sdk.trace.export.SpanExporter
 import org.springframework.boot.runApplication
 import org.springframework.boot.ssl.SslBundles
+import org.springframework.context.ConfigurableApplicationContext
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -116,6 +119,27 @@ class AppApplicationTest :
             }
         }
 
+        "the certificate gauge reports the end of the certificate both ports serve, and NaN without TLS" {
+            fun ConfigurableApplicationContext.certificateEnd() =
+                getBean(MeterRegistry::class.java).get("idp.tls.certificate.expiry").gauge().value()
+
+            runApplication<AppApplication>(*tls).use { context ->
+                val port = context.environment.getProperty("local.server.port")!!.toInt()
+                val served =
+                    (serverCa.trust().socketFactory.createSocket("localhost", port) as SSLSocket).use { socket ->
+                        socket.startHandshake()
+                        socket.session.peerCertificates.first() as X509Certificate
+                    }
+
+                context.certificateEnd() shouldBe
+                    served.notAfter
+                        .toInstant()
+                        .epochSecond
+                        .toDouble()
+            }
+            runApplication<AppApplication>(*arguments).use { it.certificateEnd().isNaN() shouldBe true }
+        }
+
         "TLS without a certificate does not start" {
             shouldThrowAny { runApplication<AppApplication>(*tls.filterNot { it.startsWith("--SERVER_TLS_") }.toTypedArray()) }
         }
@@ -146,6 +170,19 @@ class AppApplicationTest :
                 health.body() shouldContain "\"status\":\"UP\""
 
                 get(main, "/actuator/health").statusCode() shouldBe 404
+            }
+        }
+
+        "the pool and the driver bound the wait for a connection and for an answer of the database" {
+            runApplication<AppApplication>(*arguments).use { context ->
+                val pool = context.getBean(HikariDataSource::class.java)
+
+                pool.connectionTimeout shouldBe 5_000
+                pool.keepaliveTime shouldBe 60_000
+                pool.dataSourceProperties["connectTimeout"].toString() shouldBe "5"
+                pool.dataSourceProperties["socketTimeout"].toString() shouldBe "10"
+                // What the driver made of it, in milliseconds.
+                pool.connection.use { it.networkTimeout shouldBe 10_000 }
             }
         }
 

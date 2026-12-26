@@ -92,6 +92,19 @@ variable "smoke_host" {
   }
 }
 
+variable "canary_function" {
+  description = "Function of modules/canary, whose code a release ships and no other."
+  type = object({
+    name = string
+    arn  = string
+  })
+
+  validation {
+    condition     = can(regex("^arn:[a-z-]+:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+$", var.canary_function.arn))
+    error_message = "The ARN of one function, without a wildcard."
+  }
+}
+
 variable "watched_alarms" {
   description = "Alarms in the region of the environment that roll a release back when they go to ALARM during it, from modules/alarms."
   type        = list(string)

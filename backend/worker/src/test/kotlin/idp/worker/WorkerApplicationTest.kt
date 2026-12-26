@@ -1,5 +1,6 @@
 package idp.worker
 
+import com.zaxxer.hikari.HikariDataSource
 import idp.audit.application.AuditService
 import idp.audit.application.OperatorAuditService
 import idp.identity.application.IdentityEvents
@@ -111,6 +112,19 @@ class WorkerApplicationTest :
                         )
 
                 health.statusCode() shouldBe 200
+            }
+        }
+
+        "the pool and the driver bound the wait for a connection and for an answer of the database" {
+            runApplication<WorkerApplication>(*arguments).use { context ->
+                val pool = context.getBean(HikariDataSource::class.java)
+
+                pool.connectionTimeout shouldBe 5_000
+                pool.keepaliveTime shouldBe 60_000
+                pool.dataSourceProperties["connectTimeout"].toString() shouldBe "5"
+                pool.dataSourceProperties["socketTimeout"].toString() shouldBe "90"
+                // What the driver made of it, in milliseconds.
+                pool.connection.use { it.networkTimeout shouldBe 90_000 }
             }
         }
 

@@ -40,9 +40,23 @@ test('the synthetic user signs in to the test SP and the IdP hands back a Respon
   assert.equal(verified.nameId, 'name-id-of-the-user')
   assert.equal(idp.state.requests[0].issuer, SP.entityId)
   assert.deepEqual(idp.state.calls.slice(0, 2), ['GET /saml/metadata', 'GET /saml/sso'])
+  assert.ok(idp.state.calls.includes('GET /login/'))
   assert.match(idp.state.calls.at(-1), /^GET \/saml\/resume\//)
   assert.match(lines.at(-1), /the synthetic user reached https:\/\/release-smoke.invalid\/saml\/metadata/)
   assert.ok(lines.every((it) => !it.includes(USER.login)))
+})
+
+test('every request of the release smoke test names it in the User-Agent', async () => {
+  const time = clock()
+  const idp = fakeIdp({ host: HOST, sp: SP, user: USER, now: time.now })
+  const agents = []
+  const fetch = (url, init) => {
+    agents.push(init.headers['User-Agent'])
+    return idp.fetch(url, init)
+  }
+  await smoke({ host: HOST, login: USER, spMetadata: SP_METADATA, fetch, now: time.now, wait: time.wait, log: () => {} })
+  assert.equal(agents.length, idp.state.calls.length)
+  assert.deepEqual([...new Set(agents)], ['idp-release-smoke'])
 })
 
 test('a code that an earlier run spent in the same window is followed by the code of the next window', async () => {
@@ -59,6 +73,25 @@ test('a wrong TOTP secret fails after the code of the next window, a wrong passw
   assert.equal(wrongSecret.idp.state.totps.length, 2)
   await assert.rejects(run({}, { login: { ...USER, password: 'wrong' } }).result, /refused the password/)
   await assert.rejects(run({ locked: true }).result, /answer 410 \(the flow expired, or the synthetic user may not log in now/)
+})
+
+test('a login page that is missing or is not the app fails before anything is typed', async () => {
+  for (const [page, why] of [
+    [{ status: 403, body: '<Error><Code>AccessDenied</Code></Error>' }, /The login page answered 403 without the login app/],
+    [{ body: '<!doctype html><p>Under maintenance</p>' }, /The login page answered 200 without the login app/],
+  ]) {
+    const { result, idp } = run({ page })
+    await assert.rejects(result, why)
+    assert.equal(idp.state.calls.at(-1), 'GET /login/')
+  }
+})
+
+// The smoke test knows the login app by a mark of its page, which a change of that page must not lose.
+test('the page of the login app passes, whatever its mount point carries beside the id', async () => {
+  const served = readFileSync(new URL('../../frontend/apps/login/index.html', import.meta.url), 'utf8')
+  for (const body of [served, '<!doctype html><div class="app" id="app" data-v-app></div>']) {
+    await run({ page: { body } }).result
+  }
 })
 
 test('a Response for another audience fails, though the IdP signed it', async () => {
@@ -78,7 +111,7 @@ test('an IdP that refuses the request or runs another version than the release f
 test('the login of Secrets Manager and the options are checked before anything is sent', () => {
   assert.deepEqual(parseLogin(JSON.stringify(USER)), USER)
   assert.throws(() => parseLogin('{"login":"a"}'), /misses password, totpSecret/)
-  assert.throws(() => parseLogin(undefined), /no JSON/)
+  assert.throws(() => parseLogin(undefined), /SMOKE_LOGIN holds no JSON/)
   assert.deepEqual({ ...parseOptions(['--host', HOST, '--app-version', '1.2']) }, { host: HOST, 'app-version': '1.2' })
   assert.throws(() => parseOptions(['--host', 'https://x']), /Usage/)
 })

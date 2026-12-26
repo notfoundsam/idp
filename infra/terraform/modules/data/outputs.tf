@@ -3,6 +3,11 @@ output "database_address" {
   value       = aws_db_instance.this.address
 }
 
+output "database_identifier" {
+  description = "Identifier of the RDS instance, which its metrics and events name."
+  value       = aws_db_instance.this.identifier
+}
+
 output "database_kms_key_arn" {
   description = "Key of the database storage and its snapshots."
   value       = aws_kms_key.database.arn
@@ -15,7 +20,8 @@ output "backup_retention_days" {
 
 output "master_user_secret_arn" {
   description = "Secret that RDS keeps the master password in. Only the owner bootstrap reads it."
-  value       = aws_db_instance.this.master_user_secret[0].secret_arn
+  # Null while an upgrade has the management by RDS off, so that its targeted apply still evaluates.
+  value = one(aws_db_instance.this.master_user_secret[*].secret_arn)
 }
 
 output "pooled_jdbc_url" {
@@ -35,7 +41,7 @@ output "direct_jdbc_url" {
 
 output "provisioner_jdbc_url" {
   description = "PROVISIONER_DB_URL of worker: RDS as idp_owner with verify-full against the certificate in PROVISIONER_DB_TLS_CA."
-  value       = "jdbc:postgresql://${aws_db_instance.this.endpoint}/${aws_db_instance.this.db_name}?options=-c%20role%3Didp_owner&${local.tls_factory}&sslfactoryarg=env:PROVISIONER_DB_TLS_CA"
+  value       = "jdbc:postgresql://${aws_db_instance.this.endpoint}/${aws_db_instance.this.db_name}?options=-c%20role%3Didp_owner&${local.tls_factory}&sslfactoryarg=env:PROVISIONER_DB_TLS_CA&connectTimeout=5&socketTimeout=300"
 }
 
 output "direct_tls_ca_pem" {
@@ -51,4 +57,9 @@ output "bootstrap_task_definitions" {
 output "bootstrap_execution_role_arn" {
   description = "Execution role of the bootstrap tasks, which whoever runs one passes to ECS."
   value       = aws_iam_role.execution["db-bootstrap"].arn
+}
+
+output "pgbouncer_service" {
+  description = "Name and desired count of the ECS service of PgBouncer."
+  value       = { name = aws_ecs_service.pgbouncer.name, desired_count = aws_ecs_service.pgbouncer.desired_count }
 }

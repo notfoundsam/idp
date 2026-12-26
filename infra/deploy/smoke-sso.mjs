@@ -34,15 +34,15 @@ export function totp(secret, at) {
 }
 
 // The secret of Secrets Manager, see docs/release.md.
-export function parseLogin(body) {
+export function parseLogin(body, source = 'SMOKE_LOGIN') {
   let login
   try {
     login = JSON.parse(body ?? '')
   } catch {
-    refuse('SMOKE_LOGIN holds no JSON')
+    refuse(`${source} holds no JSON`)
   }
   const missing = ['login', 'password', 'totpSecret'].filter((key) => typeof login?.[key] !== 'string' || login[key] === '')
-  if (missing.length > 0) refuse(`SMOKE_LOGIN misses ${missing.join(', ')}`)
+  if (missing.length > 0) refuse(`${source} misses ${missing.join(', ')}`)
   return login
 }
 
@@ -60,10 +60,10 @@ function formOf(html) {
 }
 
 // One browser on the host of the tenant: it keeps the cookies the IdP sets and follows no redirect by itself.
-function browser(origin, fetch, appVersion) {
+function browser(origin, fetch, appVersion, userAgent) {
   const cookies = new Map()
   return async (method, path, body) => {
-    const headers = { 'User-Agent': 'idp-release-smoke', Accept: body === undefined ? 'text/html,application/json' : 'application/json' }
+    const headers = { 'User-Agent': userAgent, Accept: body === undefined ? 'text/html,application/json' : 'application/json' }
     if (cookies.size > 0) headers.Cookie = [...cookies].map(([name, value]) => `${name}=${value}`).join('; ')
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     const response = await fetch(new URL(path, origin), {
@@ -107,11 +107,11 @@ async function step(request, flow, name, body, what) {
   return { status: 200, ...json(reply, what) }
 }
 
-// A login of the synthetic user through the test SP, as a browser makes it: the AuthnRequest by HTTP-Redirect, the flow API of the
-// login page with the password and a TOTP code, and the form the IdP hands back for the ACS, checked as the SP would check it.
-export async function smoke({ host, login, spMetadata, fetch = globalThis.fetch, now = Date.now, wait = sleep, appVersion, log = console.log }) {
+// A login of the synthetic user through the test SP, as a browser makes it: the AuthnRequest by HTTP-Redirect, the login page, its
+// flow API with the password and a TOTP code, and the form the IdP hands back for the ACS, checked as the SP would check it.
+export async function smoke({ host, login, spMetadata, fetch = globalThis.fetch, now = Date.now, wait = sleep, appVersion, userAgent = 'idp-release-smoke', log = console.log }) {
   const origin = `https://${host}`
-  const request = browser(origin, fetch, appVersion)
+  const request = browser(origin, fetch, appVersion, userAgent)
   const sp = serviceProviderOf(spMetadata)
 
   const metadata = await request('GET', '/saml/metadata')
@@ -128,6 +128,9 @@ export async function smoke({ host, login, spMetadata, fetch = globalThis.fetch,
   const proceeded = await request('GET', bounce[1])
   const flow = new RegExp(`^/login/\\?flow=(${UUID})$`).exec(proceeded.location ?? '')?.[1]
   if (proceeded.status !== 303 || flow === undefined) refuse(`The IdP started no login for the request, it answered ${proceeded.status}`)
+  // The pages come from another tier than the API, and without this one nobody signs in.
+  const page = await request('GET', proceeded.location)
+  if (page.status !== 200 || !page.text.includes('id="app"')) refuse(`The login page answered ${page.status} without the login app`)
 
   const identified = await step(request, flow, 'login', { login: login.login }, 'The login')
   if (identified.step !== 'PASSWORD') refuse(`After the login the IdP gave ${identified.step}, not the password step`)

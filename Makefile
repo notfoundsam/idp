@@ -8,7 +8,7 @@ FRONTEND := docker compose run --rm frontend corepack pnpm
 GRADLE := cd backend && ./gradlew
 TERRAFORM := docker compose run --rm terraform
 TERRAFORM_ROOTS := bootstrap environments/staging environments/production
-TERRAFORM_TESTED_MODULES := modules/alarms modules/app modules/cluster modules/data modules/edge modules/erasure-journal modules/iam modules/mail modules/network modules/pki modules/registry \
+TERRAFORM_TESTED_MODULES := modules/alarms modules/app modules/canary modules/cluster modules/data modules/edge modules/erasure-journal modules/iam modules/mail modules/network modules/pki modules/registry \
   modules/release modules/static modules/telemetry modules/valkey
 TFLINT := docker compose run --rm tflint --config /repo/infra/terraform/.tflint.hcl
 
@@ -89,13 +89,15 @@ check-registries:
 	docker compose run --rm --no-deps -v "$(CURDIR):/repo:ro" -w /repo frontend node infra/deploy/registries.mjs
 
 # The CycloneDX SBOMs of what a release ships, into build/sbom: the runtime classpath of the jars and the production packages of the
-# apps. Then Trivy matches them with known vulnerabilities, and the release stops on one past its time frame.
+# apps and of the canary. Then Trivy matches them with known vulnerabilities, and the release stops on one past its time frame.
 sbom:
 	$(GRADLE) cyclonedxBom
 	mkdir -p build/sbom
 	cp backend/build/reports/cyclonedx/bom.json build/sbom/backend.cdx.json
 	docker compose run --rm --no-deps -v "$(CURDIR)/build/sbom:/sbom" frontend corepack pnpm --filter './apps/*' sbom \
 	  --sbom-format cyclonedx --sbom-type application --sbom-spec-version 1.6 --prod --lockfile-only --out '/sbom/%s.cdx.json'
+	docker compose run --rm --no-deps -v "$(CURDIR)/build/sbom:/sbom" -w /app/infra/deploy frontend corepack pnpm sbom \
+	  --sbom-format cyclonedx --sbom-type application --sbom-spec-version 1.6 --prod --lockfile-only --out /sbom/idp-canary.cdx.json
 
 # The CycloneDX SBOM of an image in a registry with its OS packages, into build/sbom for `vulnerabilities`, as deploy.yml makes
 # one of every image a release runs: `make image-sbom NAME=app IMAGE=<repository>:<tag>`, with TRIVY_USERNAME and TRIVY_PASSWORD
