@@ -50,6 +50,9 @@ updates:
       # A major version follows the Postgres of RDS, see "Upgrading Postgres" in infra/terraform/README.md.
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]
+      # The version of ElastiCache in infra/terraform/modules/valkey, whose test compares both.
+      - dependency-name: valkey/valkey
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # Every root requires this exact version of Terraform, so both are raised together by hand.
       - dependency-name: hashicorp/terraform
       # Raised in the pull request of @playwright/test, whose version it has to match.

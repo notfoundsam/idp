@@ -65,6 +65,7 @@ The backend runs on an image of its own, `backend/Dockerfile`: Corretto from the
 People raise what Dependabot does not:
 
 - **Terraform and its providers:** Dependabot runs `terraform init` with a version of its own, and the roots accept only the exact version they name, so that nobody writes the state with another one. The image in `docker-compose.yml` and `required_version` of each root change together.
+- **Valkey:** `engine_version` of `modules/valkey` and the image in `docker-compose.yml` change together, once ElastiCache offers the version. Dependabot raises only the patch version of the image, and ElastiCache applies its own patches.
 - **TFLint plugin** in `infra/terraform/.tflint.hcl` and **pnpm** in `packageManager`.
 - **Playwright image** in `docker-compose.yml`: raise it in the pull request of `@playwright/test`, whose e2e tests fail until both have the same version.
 
