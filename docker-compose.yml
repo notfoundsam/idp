@@ -479,7 +479,7 @@ services:
   # Matches the SBOMs of a release with known vulnerabilities, see docs/security/dependencies.md. The database is downloaded once a
   # day into its volume.
   trivy:
-    image: aquasec/trivy:0.76.1
+    image: aquasec/trivy:0.77.0
     profiles: [release]
     working_dir: /repo
     environment:
