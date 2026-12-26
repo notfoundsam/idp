@@ -15,9 +15,12 @@ locals {
       ] : []
       # worker has no load balancer to replace a task that stopped being ready.
       healthCheck = name == "worker" ? {
-        command     = ["CMD", "curl", "-fs", "http://localhost:${local.management_port}/actuator/health/readiness"]
-        interval    = 15
-        timeout     = 5
+        command = [
+          "CMD", "java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xmx16m", "-cp", "/app/service.jar", "idp.healthcheck.HealthCheck",
+          "http://localhost:${local.management_port}/actuator/health/readiness",
+        ]
+        interval    = 30
+        timeout     = 10
         retries     = 3
         startPeriod = 60
       } : null

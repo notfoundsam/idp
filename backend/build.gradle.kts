@@ -120,6 +120,26 @@ configure(subprojects.filter { it.childProjects.isEmpty() }) {
     }
 }
 
+// The health check lies in the root of each service jar, where `java -cp` finds it, see HealthCheck.
+listOf(":app", ":ops", ":worker").forEach { path ->
+    project(path) {
+        val healthCheck =
+            configurations.create("healthCheck") {
+                isTransitive = false
+                attributes {
+                    attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+                    attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.CLASSES))
+                }
+            }
+        dependencies.add(healthCheck.name, project(":healthcheck"))
+        plugins.withId("org.springframework.boot") {
+            tasks.named<Jar>("bootJar") {
+                from(healthCheck) { include("idp/healthcheck/**") }
+            }
+        }
+    }
+}
+
 // Coverage counts the tests of every module: the audiences and much of the contexts are tested over HTTP in the deployables.
 // `db` holds only jOOQ code, generated from the migrations, which the tests of the migrations cover instead.
 dependencies {

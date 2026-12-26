@@ -103,7 +103,12 @@ runtime_role_connects() {
 }
 
 health() {
-  docker compose exec -T "$1" curl -fs http://localhost:8081/actuator/health | grep -q '"status":"UP"'
+  docker compose exec -T "$1" java -cp /app/service.jar idp.healthcheck.HealthCheck http://localhost:8081/actuator/health
+}
+
+# The image of the services holds a JVM and nothing to run a command with.
+no_shell() {
+  docker compose exec -T app java -version && ! docker compose exec -T app sh -c true
 }
 
 lgtm_running() {
@@ -175,6 +180,7 @@ check "ops token cannot decrypt" ops_encrypts_only
 check "app health" health app
 check "worker health" health worker
 check "ops health" health ops
+check "no shell in the image of the services" no_shell
 
 if lgtm_running; then
   check "grafana.$IDP_DOMAIN reaches Grafana" grafana_health

@@ -12,12 +12,13 @@ TERRAFORM_TESTED_MODULES := modules/alarms modules/app modules/canary modules/cl
   modules/release modules/static modules/telemetry modules/valkey
 TFLINT := docker compose run --rm tflint --config /repo/infra/terraform/.tflint.hcl
 
-.PHONY: install up up-observability stop clean cleanup dns-mapping setup-ssl smoke jars build test test-backend test-frontend test-deploy test-infra test-e2e load lint lint-backend lint-frontend lint-infra frontend-install ops-web web-release deploy-install check-registries sbom image-sbom checkout-image-sboms vulnerabilities release-smoke smoke-sso
+.PHONY: install up up-observability stop clean cleanup dns-mapping setup-ssl smoke jars java-image build test test-backend test-frontend test-deploy test-infra test-e2e load lint lint-backend lint-frontend lint-infra frontend-install ops-web web-release deploy-install check-registries sbom image-sbom checkout-image-sboms vulnerabilities release-smoke smoke-sso
 
 install: dns-mapping setup-ssl frontend-install jars
 
 # Docker on Linux would create the missing mount of SimpleSAMLphp as root, and fetch-idp-metadata.sh could not write there.
-up: jars
+up:
+	$(MAKE) -j2 jars java-image
 	mkdir -p dev-tools/simplesamlphp/metadata
 	docker compose up -d --wait --wait-timeout 180
 	@command -v open >/dev/null && open https://dashboard.$(IDP_DOMAIN) || xdg-open https://dashboard.$(IDP_DOMAIN) || true
@@ -44,6 +45,10 @@ setup-ssl:
 
 smoke:
 	./dev-tools/smoke.sh
+
+# The JVM without a jar, which the local services share. Docker keeps its layers, so only a change of its Dockerfile takes time.
+java-image:
+	docker compose build --quiet app
 
 jars: ops-web
 	$(GRADLE) bootJar
@@ -108,19 +113,19 @@ image-sbom:
 	docker compose run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD trivy image --quiet --image-src remote --platform linux/arm64 \
 	  --format cyclonedx --output "build/sbom/image-$(NAME).cdx.json" "$(IMAGE)"
 
-# The SBOMs of the images of infra/ as the checkout builds them and of the base image of the backend, for the weekly check, which has
-# no registry of an environment.
+# The SBOMs of the images of infra/ and of the image of the backend without a jar, as the checkout builds them, for the weekly check,
+# which has no registry of an environment.
 PLATFORM ?= linux/arm64
 
 checkout-image-sboms:
 	mkdir -p build/sbom
-	for name in pgbouncer db-bootstrap otel-collector; do \
-	  docker build --platform $(PLATFORM) --tag "idp-scan/$$name" "infra/$$name" \
+	for name in pgbouncer db-bootstrap otel-collector backend; do \
+	  if [ "$$name" = backend ]; then source="--target java backend"; else source="infra/$$name"; fi; \
+	  docker build --platform $(PLATFORM) --tag "idp-scan/$$name" $$source \
 	    && docker save --output build/sbom/image.tar "idp-scan/$$name" \
 	    && docker compose run --rm trivy image --quiet --input build/sbom/image.tar \
 	      --format cyclonedx --output "build/sbom/image-$$name.cdx.json" || exit 1; \
 	done
-	$(MAKE) image-sbom NAME=backend IMAGE="$$(sed -n 's/^FROM //p' backend/Dockerfile)"
 
 # `make vulnerabilities AHEAD=14` also fails on what goes past its time frame in the next 14 days.
 AHEAD ?= 0
