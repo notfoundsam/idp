@@ -135,7 +135,7 @@ jobs:
       - run: make check-registries
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.22.2
+          node-version: 24.24.0
       # The tests fake pnpm and zip, so the zip that a release ships is built here with the real ones and its handler imported.
       - name: Bundle of the canary
         run: |
