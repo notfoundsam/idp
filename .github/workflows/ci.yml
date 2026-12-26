@@ -166,25 +166,25 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - if: steps.release.outputs.tag != ''
-        uses: oasdiff/oasdiff-action/breaking@9e56cf8b3aff7edb326d5767d3d23f96127e20c3 # v0.1.21
+        uses: oasdiff/oasdiff-action/breaking@3fe3c9d05cf99c7b9e85983096bba7cfada9d1d9 # v0.2.8
         with:
           base: .release/contracts/openapi/ops.yaml
           revision: contracts/openapi/ops.yaml
           fail-on: ERR
       - if: steps.release.outputs.tag != '' && hashFiles('.release/contracts/openapi/auth.yaml') != ''
-        uses: oasdiff/oasdiff-action/breaking@9e56cf8b3aff7edb326d5767d3d23f96127e20c3 # v0.1.21
+        uses: oasdiff/oasdiff-action/breaking@3fe3c9d05cf99c7b9e85983096bba7cfada9d1d9 # v0.2.8
         with:
           base: .release/contracts/openapi/auth.yaml
           revision: contracts/openapi/auth.yaml
           fail-on: ERR
       - if: steps.release.outputs.tag != '' && hashFiles('.release/contracts/openapi/account.yaml') != ''
-        uses: oasdiff/oasdiff-action/breaking@9e56cf8b3aff7edb326d5767d3d23f96127e20c3 # v0.1.21
+        uses: oasdiff/oasdiff-action/breaking@3fe3c9d05cf99c7b9e85983096bba7cfada9d1d9 # v0.2.8
         with:
           base: .release/contracts/openapi/account.yaml
           revision: contracts/openapi/account.yaml
           fail-on: ERR
       - if: steps.release.outputs.tag != '' && hashFiles('.release/contracts/openapi/admin.yaml') != ''
-        uses: oasdiff/oasdiff-action/breaking@9e56cf8b3aff7edb326d5767d3d23f96127e20c3 # v0.1.21
+        uses: oasdiff/oasdiff-action/breaking@3fe3c9d05cf99c7b9e85983096bba7cfada9d1d9 # v0.2.8
         with:
           base: .release/contracts/openapi/admin.yaml
           revision: contracts/openapi/admin.yaml
