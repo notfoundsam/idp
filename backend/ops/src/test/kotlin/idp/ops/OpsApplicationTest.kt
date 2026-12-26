@@ -39,6 +39,7 @@ import java.security.cert.X509Certificate
 import java.time.Duration
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
+import javax.sql.DataSource
 import kotlin.time.Duration.Companion.seconds
 
 class OpsApplicationTest :
@@ -368,8 +369,10 @@ class OpsApplicationTest :
         "requests export a base-2 exponential histogram of their latency, and other timers no buckets" {
             OtlpMetricsReceiver().use { collector ->
                 runApplication<OpsApplication>(*arguments, *collector.arguments).use { context ->
-                    get(context.environment.getProperty("local.server.port"), "/nothing")
                     eventually(10.seconds) {
+                        // An export carries what the last second recorded and drops what a late one missed, so every try records again.
+                        get(context.environment.getProperty("local.server.port"), "/nothing")
+                        context.getBean(DataSource::class.java).connection.close()
                         val metrics = collector.metrics()
                         metrics.filter { it.name == "http.server.requests" }.shouldNotBeEmpty().forAll {
                             it.dataCase shouldBe Metric.DataCase.EXPONENTIAL_HISTOGRAM

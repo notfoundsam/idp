@@ -13,6 +13,8 @@ import idp.sharedkernel.testing.TestDatabaseTokens
 import idp.sharedkernel.testing.TestOpenBao
 import idp.sharedkernel.testing.deployed
 import idp.tenancy.application.TenancyService
+import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.matchers.shouldBe
 import org.springframework.boot.SpringApplication
 import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.jdbc.core.JdbcTemplate
@@ -22,6 +24,7 @@ import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 
 const val BASE_DOMAIN = "idp.test"
 const val SECURITY_ADDRESS = "security@ops.test"
@@ -116,6 +119,20 @@ class WorkerEnvironment {
             since,
         )
         return Actor.Operator(id.toString())
+    }
+
+    /**
+     * No event waits or runs, those planned for much later aside. A mail leaves before the transaction of its event commits, so a test
+     * uses the link in it only after this.
+     */
+    suspend fun settled() {
+        eventually(30.seconds) {
+            jdbc.queryForObject(
+                "SELECT count(*) FROM platform.outbox WHERE status = 'PENDING' AND available_at < ?",
+                Int::class.java,
+                Timestamp.from(Instant.now().plus(Duration.ofHours(1))),
+            ) shouldBe 0
+        }
     }
 
     /** A device of [user] written directly, live for 90 days unless [expiresAt] says otherwise, by the clock of the test. */
