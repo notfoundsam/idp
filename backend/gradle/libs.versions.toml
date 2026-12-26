@@ -65,7 +65,7 @@ testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgr
 opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api" }
 opentelemetry-sdk-testing = { module = "io.opentelemetry:opentelemetry-sdk-testing" }
 opentelemetry-proto = { module = "io.opentelemetry.proto:opentelemetry-proto", version.ref = "opentelemetry-proto" }
-# Not a dependency of any module: the Gradle plugin runs this agent, and Renovate reads its version here.
+# Not a dependency of any module: the Gradle plugin runs this agent, and Dependabot reads its version here.
 jacoco-agent = { module = "org.jacoco:org.jacoco.agent", version.ref = "jacoco" }
 
 [plugins]

@@ -1,4 +1,4 @@
-FROM amazoncorretto:25.0.5-al2023-headless
+FROM amazoncorretto:25.0.5-al2023-headless@sha256:59de9f6a9d900e1563ca3996baf4c4e3cceefb4bef25df465a0f270b45ecfdf6
 
 ARG MODULE
 

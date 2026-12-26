@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { overdueUpdates, parseOptions as parseUpdateOptions } from './updates.mjs'
-import { checkAcceptances, DEADLINES, emptySboms, findingsOf, judge } from './vulnerabilities.mjs'
+import { overdueUpdates, parseOptions as parseUpdateOptions, silence } from './updates.mjs'
+import { checkAcceptances, DEADLINES, emptySboms, findingsOf, judge, parseOptions } from './vulnerabilities.mjs'
 
 const NOW = Date.parse('2026-11-10T00:00:00Z')
 const DAY = 86_400_000
@@ -63,18 +63,46 @@ test('the reports of both SBOMs are read once per advisory and package version',
   assert.equal(findingsOf([report(one), report(one, finding({ InstalledVersion: '0.9' })), { Results: [{ Target: 'x' }] }]).length, 2)
 })
 
-test('a Renovate pull request open past its time frame stops the release, a major one after 90 days', () => {
+test('the weekly check finds what is going to stop a release, also once an acceptance ends', () => {
+  const soon = finding({ Severity: 'HIGH', PublishedDate: ago(20) })
+  assert.equal(judge([soon], [], NOW).breaches.length, 0)
+  assert.equal(judge([soon], [], NOW + 14 * DAY).breaches.length, 1)
+  const accepted = [{ id: 'CVE-2026-1', package: 'org.example:lib', reason: 'Not reachable', until: '2026-11-20' }]
+  assert.equal(judge([soon], accepted, NOW + 14 * DAY).breaches.length, 1)
+})
+
+test('the check of the vulnerabilities takes the days to look ahead, none by default', () => {
+  const files = ['--sbom', 'a.cdx.json', '--report', 'a.trivy.json', '--accepted', 'accepted.json']
+  assert.equal(parseOptions(files).ahead, 0)
+  assert.equal(parseOptions([...files, '--ahead', '14']).ahead, 14)
+  for (const wrong of ['', 'x', '1.5', '100']) assert.throws(() => parseOptions([...files, `--ahead=${wrong}`]), /Usage/)
+  assert.throws(() => parseOptions(files.slice(2)), /Usage/)
+})
+
+test('a pull request of Dependabot open past its time frame stops the release, a major one after 90 days', () => {
+  const open = (number, title, days) => ({ number, title, state: 'OPEN', createdAt: ago(days) })
   const pulls = [
-    { number: 1, title: 'chore(deps): update vue to 3.5.45', createdAt: ago(29), labels: [{ name: 'dependencies' }] },
-    { number: 2, title: 'chore(deps): update kotest to 6.2.7', createdAt: ago(31), labels: [{ name: 'dependencies' }] },
-    { number: 3, title: 'chore(deps): update spring boot to 5', createdAt: ago(60), labels: [{ name: 'dependencies' }, { name: 'major' }] },
-    { number: 4, title: 'chore(deps): update vite to 9', createdAt: ago(91), labels: [{ name: 'major' }] },
+    open(1, 'chore(deps): bump vue from 3.5.44 to 3.5.45 in /frontend', 29),
+    open(2, 'chore(deps): bump kotest from 6.2.6 to 6.2.7 in /backend', 31),
+    open(3, 'chore(deps): bump spring-boot from 4.2.1 to 5.0.0 in /backend', 60),
+    open(4, 'chore(deps): bump traefik from v3.8.2 to v4.0.0', 91),
+    open(5, 'chore(deps): bump the actions group with 2 updates', 31),
+    { ...open(6, 'chore(deps): bump vite from 8.3.5 to 8.4.4 in /frontend', 200), state: 'CLOSED' },
+    { ...open(7, 'chore(deps): bump pinia from 4.1.0 to 4.1.1 in /frontend', 200), state: 'MERGED' },
   ]
   assert.deepEqual(overdueUpdates(pulls, NOW), [
-    '#2 chore(deps): update kotest to 6.2.7 (minor or patch), due 2026-11-09',
-    '#4 chore(deps): update vite to 9 (major), due 2026-11-09',
+    '#2 chore(deps): bump kotest from 6.2.6 to 6.2.7 in /backend (minor or patch), due 2026-11-09',
+    '#4 chore(deps): bump traefik from v3.8.2 to v4.0.0 (major), due 2026-11-09',
+    '#5 chore(deps): bump the actions group with 2 updates (minor or patch), due 2026-11-09',
   ])
-  assert.equal(overdueUpdates([{ number: 5, title: 'x', labels: [] }], NOW).length, 1)
+  assert.equal(overdueUpdates([{ number: 8, title: 'x', state: 'OPEN' }], NOW).length, 1)
+})
+
+test('a Dependabot that has been silent for 60 days stops the release, as an empty list would read as all up to date', () => {
+  const merged = (days) => ({ number: 1, title: 'x', state: 'MERGED', createdAt: ago(days) })
+  assert.deepEqual(silence([merged(200), merged(59)], NOW), [])
+  assert.match(silence([merged(61)], NOW)[0], /no pull request in 60 days/)
+  assert.equal(silence([], NOW).length, 1)
 })
 
 test('the check of the updates reads the pull requests from the file it is given', () => {

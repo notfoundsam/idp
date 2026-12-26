@@ -1,4 +1,4 @@
-FROM edoburu/pgbouncer:v1.26.2-p0
+FROM edoburu/pgbouncer:v1.26.2-p0@sha256:001ba8507c02529935f25116d7ca678b95a1112c7b1d8b682f6d986b8c76f28c
 
 USER root
 # The base image is not rebuilt for every fix of Alpine.

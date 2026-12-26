@@ -12,7 +12,7 @@ TERRAFORM_TESTED_MODULES := modules/alarms modules/app modules/canary modules/cl
   modules/release modules/static modules/telemetry modules/valkey
 TFLINT := docker compose run --rm tflint --config /repo/infra/terraform/.tflint.hcl
 
-.PHONY: install up up-observability stop clean cleanup dns-mapping setup-ssl smoke jars build test test-backend test-frontend test-deploy test-infra test-e2e load lint lint-backend lint-frontend lint-infra frontend-install ops-web web-release deploy-install check-registries sbom image-sbom vulnerabilities release-smoke smoke-sso
+.PHONY: install up up-observability stop clean cleanup dns-mapping setup-ssl smoke jars build test test-backend test-frontend test-deploy test-infra test-e2e load lint lint-backend lint-frontend lint-infra frontend-install ops-web web-release deploy-install check-registries sbom image-sbom checkout-image-sboms vulnerabilities release-smoke smoke-sso
 
 install: dns-mapping setup-ssl frontend-install jars
 
@@ -108,13 +108,30 @@ image-sbom:
 	docker compose run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD trivy image --quiet --image-src remote --platform linux/arm64 \
 	  --format cyclonedx --output "build/sbom/image-$(NAME).cdx.json" "$(IMAGE)"
 
+# The SBOMs of the images of infra/ as the checkout builds them and of the base image of the backend, for the weekly check, which has
+# no registry of an environment.
+PLATFORM ?= linux/arm64
+
+checkout-image-sboms:
+	mkdir -p build/sbom
+	for name in pgbouncer db-bootstrap otel-collector; do \
+	  docker build --platform $(PLATFORM) --tag "idp-scan/$$name" "infra/$$name" \
+	    && docker save --output build/sbom/image.tar "idp-scan/$$name" \
+	    && docker compose run --rm trivy image --quiet --input build/sbom/image.tar \
+	      --format cyclonedx --output "build/sbom/image-$$name.cdx.json" || exit 1; \
+	done
+	$(MAKE) image-sbom NAME=backend IMAGE="$$(sed -n 's/^FROM //p' backend/Dockerfile)"
+
+# `make vulnerabilities AHEAD=14` also fails on what goes past its time frame in the next 14 days.
+AHEAD ?= 0
+
 vulnerabilities:
 	for bom in build/sbom/*.cdx.json; do \
 	  docker compose run --rm trivy sbom --quiet --format json --output "$${bom%.cdx.json}.trivy.json" "$$bom" || exit 1; \
 	done
 	docker compose run --rm --no-deps -v "$(CURDIR):/repo:ro" -w /repo frontend node infra/deploy/vulnerabilities.mjs \
 	  $$(for bom in build/sbom/*.cdx.json; do printf -- '--sbom %s --report %s ' "$$bom" "$${bom%.cdx.json}.trivy.json"; done) \
-	  --accepted infra/deploy/accepted-vulnerabilities.json
+	  --accepted infra/deploy/accepted-vulnerabilities.json --ahead $(AHEAD)
 
 # The synthetic tenant of the release smoke test, set up once like in an environment, and the smoke test against it.
 release-smoke: deploy-install

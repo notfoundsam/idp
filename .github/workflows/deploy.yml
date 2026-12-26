@@ -53,7 +53,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-      # The open Renovate pull requests, whose age the update time frames bound.
+      # The pull requests of Dependabot, whose age the update time frames bound.
       pull-requests: read
     env:
       ENVIRONMENT: ${{ inputs.environment }}
@@ -105,8 +105,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh pr list --repo "$GITHUB_REPOSITORY" --label dependencies --state open --limit 500 \
-            --json number,title,createdAt,labels > "$RUNNER_TEMP/updates.json"
+          gh pr list --repo "$GITHUB_REPOSITORY" --app dependabot --state all --limit 1000 \
+            --json number,title,state,createdAt > "$RUNNER_TEMP/updates.json"
           node infra/deploy/updates.mjs --pulls "$RUNNER_TEMP/updates.json"
 
       - name: Log in to ECR
