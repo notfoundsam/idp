@@ -72,7 +72,7 @@ locals {
   }
 
   # app and ops have a load balancer that counts their healthy tasks, the other services are counted by Container Insights.
-  services_without_alb = ["otel-collector", "pgbouncer", "worker"]
+  services_without_alb = ["otel-collector", "worker"]
 
   no_task_alarms = {
     for service in local.services_without_alb : "${service}-no-task" => {

@@ -4,7 +4,7 @@ import idp.sharedkernel.migration.TenantSchema
 import org.jooq.DSLContext
 import javax.sql.DataSource
 
-/** `SET LOCAL` ends with the transaction, so PgBouncer can hand the connection to the next tenant. */
+/** `SET LOCAL` ends with the transaction, so the pool can hand the connection to the next tenant. */
 class TenantTransaction(
     dataSource: DataSource,
 ) {

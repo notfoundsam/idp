@@ -47,7 +47,7 @@ class BusDenialTest :
     FunSpec({
         val database = TestDatabase.migrated()
         val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
-        val runtime = database.pooled("app_runtime")
+        val runtime = database.role("app_runtime")
         val transaction = TenantTransaction(runtime)
         val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), Duration.ofMinutes(1))
         val audit = AuditService(transaction, keys)

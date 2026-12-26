@@ -76,20 +76,11 @@ variables {
       }
     }
   }
-  role_passwords_task = {
-    task_definition = "arn:aws:ecs:eu-central-1:111111111111:task-definition/idp-test-db-role-passwords:3"
-    network = {
-      subnets        = ["subnet-0a1b2c3d4e5f60711"]
-      securityGroups = ["sg-0000000000000a1b6"]
-      assignPublicIp = "DISABLED"
-    }
-  }
   task_role_arns      = { for name in ["app", "worker", "ops", "cli", "migrator", "recovery"] : name => "arn:aws:iam::111111111111:role/idp-test-${name}-task" }
   execution_role_arns = { for name in ["app", "worker", "ops", "cli", "migrator", "recovery"] : name => "arn:aws:iam::111111111111:role/idp-test-${name}-execution" }
 
-  bootstrap_execution_role_arn = "arn:aws:iam::111111111111:role/idp-test-db-bootstrap-execution"
-  watched_alarms               = ["idp-test-backend-tls-failures", "idp-test-outbox-lag"]
-  canary_function              = { name = "idp-test-canary", arn = "arn:aws:lambda:eu-central-1:111111111111:function:idp-test-canary" }
+  watched_alarms  = ["idp-test-backend-tls-failures", "idp-test-outbox-lag"]
+  canary_function = { name = "idp-test-canary", arn = "arn:aws:lambda:eu-central-1:111111111111:function:idp-test-canary" }
 }
 
 # Statements are compared as "effect actions -> resources", with actions and resources sorted.
@@ -111,9 +102,8 @@ run "the_release_reads_its_settings_from_one_parameter" {
       infra_image_tag = "0.1.0"
       services        = { for name in ["app", "worker", "ops"] : name => { service = name, family = "idp-test-${name}" } }
       tasks = {
-        migrator       = { family = "idp-test-migrator", network = var.one_off_tasks.migrator.network }
-        cli            = { family = "idp-test-cli", network = var.one_off_tasks.cli.network }
-        role-passwords = { family = "idp-test-db-role-passwords", network = var.role_passwords_task.network }
+        migrator = { family = "idp-test-migrator", network = var.one_off_tasks.migrator.network }
+        cli      = { family = "idp-test-cli", network = var.one_off_tasks.cli.network }
       }
       smoke = {
         host   = "release-smoke.idp.example.com"
@@ -142,7 +132,7 @@ run "the_release_rolls_out_and_runs_its_own_tasks_alone" {
       "ecs:DescribeTaskDefinition,ecs:RegisterTaskDefinition -> *",
       "ecs:TagResource -> ${join(",", sort([for name in ["app", "cli", "migrator", "ops", "worker"] : "arn:aws:ecs:eu-central-1:111111111111:task-definition/idp-test-${name}:*"]))}",
       "ecs:DescribeServices,ecs:UpdateService -> arn:aws:ecs:eu-central-1:111111111111:service/idp-test/app,arn:aws:ecs:eu-central-1:111111111111:service/idp-test/ops,arn:aws:ecs:eu-central-1:111111111111:service/idp-test/worker",
-      "ecs:RunTask -> arn:aws:ecs:eu-central-1:111111111111:task-definition/idp-test-cli:*,arn:aws:ecs:eu-central-1:111111111111:task-definition/idp-test-db-role-passwords:*,arn:aws:ecs:eu-central-1:111111111111:task-definition/idp-test-migrator:*",
+      "ecs:RunTask -> arn:aws:ecs:eu-central-1:111111111111:task-definition/idp-test-cli:*,arn:aws:ecs:eu-central-1:111111111111:task-definition/idp-test-migrator:*",
       "ecs:DescribeTasks -> arn:aws:ecs:eu-central-1:111111111111:task/idp-test/*",
     ])
     error_message = "A release may update another service, run another task, such as the recovery run, or tag another revision."
@@ -181,7 +171,6 @@ run "the_release_passes_the_roles_of_its_tasks_to_ecs_alone" {
       ] == [toset(concat(
         [for name in ["app", "worker", "ops", "migrator", "cli"] : "arn:aws:iam::111111111111:role/idp-test-${name}-task"],
         [for name in ["app", "worker", "ops", "migrator", "cli"] : "arn:aws:iam::111111111111:role/idp-test-${name}-execution"],
-        ["arn:aws:iam::111111111111:role/idp-test-db-bootstrap-execution"],
     ))]
     error_message = "A release may pass another role, such as that of the recovery run, deploy or terraform."
   }

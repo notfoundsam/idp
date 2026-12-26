@@ -12,7 +12,7 @@ Audiences own the command and query bus. Bounded contexts expose services and kn
 - **Audience:** `audience/{login,account,admin,operator}` owns commands, queries, handlers, controllers, `*SecurityConfig`, `*ThrottleConfig` and responses. A response belongs to its audience, so two audiences can shape the same data differently.
 - **Pipeline:** every message passes Throttle, Security, Logger, Transaction and its handler in that order. Exactly one handler serves a message, and the bus refuses to start otherwise.
 - **Permissions:** `*SecurityConfig` maps a message to a permission and a role to its permissions. A message without an entry is refused. `null` makes a message public, and every public message is listed in `ArchitectureRules.publicMessages`.
-- **Transactions:** a message declares `TENANT`, `PLATFORM` or `NONE`. `NONE` is for slow work such as Argon2id, which must not hold a PgBouncer connection.
+- **Transactions:** a message declares `TENANT`, `PLATFORM` or `NONE`. `NONE` is for slow work such as Argon2id, which must not hold a connection of the pool.
 - **Writes across contexts:** one audience handler calls several services inside the one transaction the decorator opened.
 - **Composite queries:** a screen that needs data from several contexts gets one query, and its handler calls the read methods of each service. A controller does not dispatch two messages for one response.
 - **System actions:** `worker` and `migrator` call services directly, without the bus. `IdempotentHandler`, `TenantJobRunner` or the process itself opens the transaction, and the database role and IAM set the boundary.

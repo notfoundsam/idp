@@ -72,7 +72,7 @@ private class Recovery {
     val database = TestDatabase.migrated()
     val sql = JdbcTemplate(database.owner())
     val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
-    val runtime = database.pooled("worker_runtime")
+    val runtime = database.role("worker_runtime")
     val transaction = TenantTransaction(runtime)
     val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), KEY_CACHE_TTL)
     val audit = RecoveryAudit()

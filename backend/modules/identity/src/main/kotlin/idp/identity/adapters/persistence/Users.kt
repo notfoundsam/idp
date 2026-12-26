@@ -63,8 +63,8 @@ internal class Users {
             .fetchOne(USERS.ID)
 
     /**
-     * Held until the transaction ends, so two creations at the limit cannot both count the last free place. Transaction-scoped, so it
-     * stays safe with PgBouncer in transaction mode. Tenants whose keys collide only wait for each other.
+     * Held until the transaction ends, so two creations at the limit cannot both count the last free place, and never left behind on a
+     * connection of the pool. Tenants whose keys collide only wait for each other.
      */
     fun lockLimit(
         dsl: DSLContext,

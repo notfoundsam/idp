@@ -8,11 +8,11 @@ export const config = {
   platform: 'linux/arm64',
   infra_image_tag: '0.1.0',
   repositories: Object.fromEntries(
-    ['app', 'worker', 'ops', 'migrator', 'pgbouncer', 'db-bootstrap', 'otel-collector'].map((name) => [name, `${REGISTRY}/${name}`]),
+    ['app', 'worker', 'ops', 'migrator', 'db-bootstrap', 'otel-collector'].map((name) => [name, `${REGISTRY}/${name}`]),
   ),
   services: Object.fromEntries(['app', 'worker', 'ops'].map((name) => [name, { service: name, family: `idp-test-${name}` }])),
   tasks: Object.fromEntries(
-    ['migrator', 'cli', 'role-passwords'].map((name) => [
+    ['migrator', 'cli'].map((name) => [
       name,
       { family: `idp-test-${name}`, network: { subnets: ['subnet-1'], securityGroups: [`sg-${name}`], assignPublicIp: 'DISABLED' } },
     ]),
@@ -20,7 +20,7 @@ export const config = {
   canary: { function: 'idp-test-canary' },
 }
 
-const IMAGES = { app: 'app', worker: 'worker', ops: 'ops', migrator: 'migrator', cli: 'ops', 'role-passwords': 'db-bootstrap' }
+const IMAGES = { app: 'app', worker: 'worker', ops: 'ops', migrator: 'migrator', cli: 'ops' }
 
 // A revision as Terraform registers it: every container on the image of var.release.
 export function definitionOf(name, tag, environment = {}) {
@@ -28,7 +28,7 @@ export function definitionOf(name, tag, environment = {}) {
     name: containerName,
     image: `${REGISTRY}/${image}:${tag}`,
     environment: Object.entries(environment).map(([key, value]) => ({ name: key, value })),
-    secrets: [{ name: 'DB_PASSWORD', valueFrom: 'arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/db/x' }],
+    secrets: [{ name: 'SERVER_TLS_KEY', valueFrom: 'arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/x' }],
   })
   return {
     family: `idp-test-${name}`,
@@ -40,7 +40,7 @@ export function definitionOf(name, tag, environment = {}) {
     memory: '1024',
     runtimePlatform: { operatingSystemFamily: 'LINUX', cpuArchitecture: 'ARM64' },
     volumes: [{ name: 'run' }],
-    containerDefinitions: [container(name === 'role-passwords' ? 'db-bootstrap' : name, IMAGES[name])],
+    containerDefinitions: [container(name, IMAGES[name])],
   }
 }
 
@@ -132,6 +132,6 @@ export function applied(options) {
     const environment = name === 'app' ? { APP_VERSION: '1.0', MIN_CLIENT_VERSION: '' } : {}
     ecs.run(name, ecs.seed(definitionOf(name, '1.0', environment)))
   }
-  for (const name of ['migrator', 'cli', 'role-passwords']) ecs.seed(definitionOf(name, name === 'role-passwords' ? '0.1.0' : '1.0'))
+  for (const name of ['migrator', 'cli']) ecs.seed(definitionOf(name, '1.0'))
   return ecs
 }

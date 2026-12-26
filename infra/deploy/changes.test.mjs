@@ -33,7 +33,7 @@ test('tests, documents, Terraform, the local environment and the release scripts
       'infra/terraform/modules/app/main.tf',
       'infra/deploy/plan-release.mjs',
       'infra/web/nginx.conf.template',
-      'infra/pgbouncer/Dockerfile',
+      'infra/db-bootstrap/Dockerfile',
       'dev-tools/smoke.sh',
       '.github/workflows/deploy.yml',
       'Makefile',

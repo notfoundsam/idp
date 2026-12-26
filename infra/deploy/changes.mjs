@@ -14,7 +14,7 @@ const NEITHER = [
   /^dev-tools\//,
   /^infra\/terraform\//,
   /^infra\/deploy\//,
-  /^infra\/(pgbouncer|db-bootstrap|otel-collector)\//,
+  /^infra\/(db-bootstrap|otel-collector)\//,
   /^infra\/web\/(?!content-types\.mjs$)/,
   /^frontend\/e2e\//,
   /^frontend\/lint\//,

@@ -175,11 +175,11 @@ resource "aws_cloudwatch_metric_alarm" "certificate_expiry" {
   }
 }
 
-# app and ops report the end of their own server certificate, which stands in for those of PgBouncer and the collector: one apply
-# issues all four.
+# app and ops report the end of their own server certificate, which stands in for that of the collector: one apply
+# issues all three.
 resource "aws_cloudwatch_metric_alarm" "internal_certificate_expiry" {
   alarm_name          = "${var.name}-internal-certificate-expiry"
-  alarm_description   = "Internal TLS certificates end within 30 days, and every connection to PgBouncer and the collector fails when they do. Apply the environment, then release: run Deploy with full, which app and ops need to take theirs."
+  alarm_description   = "Internal TLS certificates end within 30 days, and every connection to the collector fails when they do. Apply the environment, then release: run Deploy with full, which app and ops need to take theirs."
   evaluation_periods  = 1
   comparison_operator = "LessThanThreshold"
   threshold           = 30

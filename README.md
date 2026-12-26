@@ -14,7 +14,7 @@ Each tenant lives in a Postgres schema of its own, and its personal data is encr
 backend/      Kotlin and Spring Boot: one monolith built into app, worker, ops and migrator
 frontend/     Vue 3 pnpm workspace: the login and console apps in English, Russian and Japanese, the operator UI, their design system, the API client, end-to-end tests
 contracts/    OpenAPI contracts, one per audience
-infra/        Terraform for AWS, the release scripts, the headers and routes of the static files, the images of PgBouncer, the database bootstrap and the collector
+infra/        Terraform for AWS, the release scripts, the headers and routes of the static files, the images of the database bootstrap and the collector
 dev-tools/    The local environment of docker-compose.yml
 docs/         Architecture, decisions, security, testing, releases
 ```

@@ -9,7 +9,7 @@ variable "vpc_id" {
 }
 
 variable "namespace" {
-  description = "Private DNS zone where tasks find each other, such as pgbouncer.<namespace>. Internal certificates name hosts in it."
+  description = "Private DNS zone where tasks find each other, such as otel-collector.<namespace>. Internal certificates name hosts in it."
   type        = string
   default     = "idp.internal"
 }

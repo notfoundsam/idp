@@ -9,8 +9,12 @@ import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.testing.TestDatabase
+import idp.sharedkernel.testing.TestDatabaseTokens
 import idp.sharedkernel.testing.TestOpenBao
+import idp.sharedkernel.testing.deployed
 import idp.tenancy.application.TenancyService
+import org.springframework.boot.SpringApplication
+import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.jdbc.core.JdbcTemplate
 import java.nio.file.Files
 import java.nio.file.Path
@@ -39,7 +43,7 @@ class WorkerEnvironment {
     val arguments =
         arrayOf(
             "--server.port=0",
-            "--DB_URL=${database.pooledUrl()}",
+            "--DB_URL=${database.runtimeUrl}",
             "--DB_USERNAME=worker_runtime",
             "--DB_PASSWORD=worker_runtime",
             "--PROVISIONER_DB_URL=${database.url}?options=-c%20role%3Didp_owner",
@@ -62,12 +66,26 @@ class WorkerEnvironment {
             "--idp.outbox.poll-interval=PT0.05S",
         )
 
+    /** `worker` on [arguments] under a deployed profile, with the logins to the database it has in AWS. */
+    fun runDeployed(
+        profile: String,
+        vararg extra: String,
+    ): ConfigurableApplicationContext =
+        SpringApplication(WorkerApplication::class.java, TestDatabaseTokens::class.java).run(
+            *arguments,
+            *database.deployed(),
+            "--idp.provisioner.url=${database.verifiedUrl}&options=-c%20role%3Didp_owner",
+            "--idp.provisioner.password=",
+            "--spring.profiles.active=$profile",
+            *extra,
+        )
+
     /**
      * The service as `ops` builds it: it writes its own audit and publishes to the outbox. A re-invite it schedules is due after
      * [changeDelay], at once by default, so a running `worker` applies it as soon as it polls.
      */
     fun operatorService(changeDelay: Duration = Duration.ZERO): TenancyService {
-        val platform = PlatformTransaction(database.pooled("ops_runtime"))
+        val platform = PlatformTransaction(database.role("ops_runtime"))
         return TenancyService(
             platform,
             OperatorAuditService(platform),

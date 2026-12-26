@@ -8,7 +8,7 @@ How the platform leaves AWS: what replaces each AWS service, what already runs w
 |---|---|---|---|
 | Services and one-off tasks | ECS Fargate | Docker Swarm or a similar orchestrator | No stack yet. The images are the same |
 | Database | RDS Multi-AZ, PITR | Postgres with a synchronous replica, such as Patroni, and pgBackRest | Runs as is |
-| Connection pool | PgBouncer of `infra/pgbouncer` | The same image | Runs as is |
+| Logins to the database | Tokens of IAM | Passwords, as the local environment uses | The `prod` profile takes only tokens |
 | Limits | ElastiCache Valkey | Valkey with TLS and a password | Runs as is |
 | Keys | AWS KMS | OpenBao transit | Adapter exists, its production setup does not, see below |
 | Mail | The API of SES | Any SMTP server | The SMTP adapter runs locally. The `prod` profile takes only SES |
@@ -25,9 +25,9 @@ How the platform leaves AWS: what replaces each AWS service, what already runs w
 
 ## Already without AWS
 
-The local environment of `docker-compose.yml` runs every service with Postgres, PgBouncer, Valkey, OpenBao, an SMTP server, nginx and an OTLP backend, and no AWS. In particular:
+The local environment of `docker-compose.yml` runs every service with Postgres, Valkey, OpenBao, an SMTP server, nginx and an OTLP backend, and no AWS. In particular:
 
-- **Database:** the services need plain Postgres and the roles of `migrator`. The images of `infra/pgbouncer` and `infra/db-bootstrap` run against any Postgres without a superuser, as `ProductionDatabaseTest` shows.
+- **Database:** the services need plain Postgres and the roles of `migrator`. The platform migration skips the role `rds_iam` where there is none.
 - **Static files:** nginx serves the pages with the config that `infra/web` renders from the same headers and routes as the CloudFront Function, and `make smoke` checks it.
 - **Client address:** `app` reads the address from the header in `CLIENT_IP_HEADER`, any header that the ingress overwrites. The `prod` profile refuses `X-Forwarded-For` and `Forwarded`.
 - **Telemetry:** the services only export OTLP, and the alerts of `dev-tools/lgtm/alerts.yaml` are the source of the CloudWatch alarms.
@@ -55,7 +55,7 @@ Move the keys first and the data after them. The key policies of tenant KEKs let
 2. **Move the tenant KEKs** as [crypto-inventory.md](security/crypto-inventory.md#moving-tenants-to-another-kms) describes, with `KMS_NEW_KEYS=hcvault` in `worker`. Every active or suspended tenant then has a `kek_uri` of `hcvault://` and the record `tenant.kek_replaced` in its journal.
 3. **Switch the platform KEK** as step 6 of the same section describes.
 4. **Wait for the previous KEKs.** `PreviousKekJob` destroys each in AWS KMS after `KMS_PREVIOUS_KEK_RETENTION`, 45 days. Until then a restore of an RDS backup needs both adapters, see [restore-runbook.md](security/restore-runbook.md). Then remove the AWS adapter.
-5. **Copy the data.** Stop `app`, `worker` and `ops` as before a restore, copy the database with its roles and the entries of the erasure journal, set the passwords of the runtime roles as `role-passwords` does, and start the services on premises.
+5. **Copy the data.** Stop `app`, `worker` and `ops` as before a restore, copy the database with its roles and the entries of the erasure journal, set passwords for the runtime roles as `dev-tools/postgres/role-passwords.sql` does, and start the services on premises.
 6. **Point the domain at the new ingress.** Keep the domain: passkeys are bound to it, and the SAML metadata of every tenant names it, so neither users nor Service Providers notice the move.
 
 Throttle counters stay behind in Valkey, which only restarts the limits. Sessions, flows and SAML state live in Postgres and move with it.

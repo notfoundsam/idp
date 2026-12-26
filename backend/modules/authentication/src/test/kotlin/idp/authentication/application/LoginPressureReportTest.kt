@@ -42,7 +42,7 @@ class LoginPressureReportTest :
         val clock = MovableClock()
         val database = TestDatabase.migrated()
         val sql = JdbcTemplate(database.owner())
-        val runtime = database.pooled("app_runtime")
+        val runtime = database.role("app_runtime")
         val transaction = TenantTransaction(runtime)
         val audit = PressureAudit()
         val service = LoginPressureService(transaction, audit, OutboxPublisher(clock), clock)

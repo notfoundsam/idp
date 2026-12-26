@@ -9,7 +9,7 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 - `backend/` — Kotlin, Spring Boot, Gradle multi-project. The root package is `idp`.
 - `frontend/` — Vue 3, pnpm workspace.
 - `contracts/openapi/` — API contracts, one per audience.
-- `infra/` — Terraform for AWS in `terraform/` (see its `README.md`), release scripts in `deploy/`, static file headers and routes in `web/`, images of PgBouncer, the database bootstrap and the collector.
+- `infra/` — Terraform for AWS in `terraform/` (see its `README.md`), release scripts in `deploy/`, static file headers and routes in `web/`, images of the database bootstrap and the collector.
 
 ## Architecture rules
 

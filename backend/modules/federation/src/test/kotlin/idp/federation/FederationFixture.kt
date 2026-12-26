@@ -45,7 +45,7 @@ class Federation(
     val database = TestDatabase.migrated()
     val sql = JdbcTemplate(database.owner())
     private val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
-    private val runtime = database.pooled("app_runtime")
+    private val runtime = database.role("app_runtime")
     val transaction = TenantTransaction(runtime)
     private val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), Duration.ofMinutes(1))
     val audit = RecordingAudit()

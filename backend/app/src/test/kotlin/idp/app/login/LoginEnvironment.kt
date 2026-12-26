@@ -85,7 +85,7 @@ class LoginEnvironment {
     val globex = tenant(GLOBEX)
 
     private val keys =
-        database.pooled("app_runtime").let { runtime ->
+        database.role("app_runtime").let { runtime ->
             KeyHierarchy(kms, TenantTransaction(runtime), PlatformTransaction(runtime), Duration.ofMinutes(1))
         }
 
@@ -124,7 +124,7 @@ class LoginEnvironment {
             "--server.port=0",
             "--management.server.port=0",
             "--SERVER_TLS_ENABLED=false",
-            "--spring.datasource.url=${database.pooledUrl()}",
+            "--spring.datasource.url=${database.runtimeUrl}",
             "--spring.datasource.username=app_runtime",
             "--spring.datasource.password=app_runtime",
             "--THROTTLE_ENABLED=$throttled",

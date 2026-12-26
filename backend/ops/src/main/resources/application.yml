@@ -7,9 +7,12 @@ spring:
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
+    # Empty in AWS, where DB_IAM_REGION makes every login use a token of the task role instead.
+    password: ${DB_PASSWORD:}
     # A query on a dead connection fails instead of waiting for TCP, see "Timeouts to the database" in infra/terraform/README.md.
     hikari:
+      # Times the tasks, twice that while a release rolls them out, it stays far below max_connections of the database.
+      maximum-pool-size: 10
       connection-timeout: 5000
       keepalive-time: 60000
       data-source-properties:
@@ -39,6 +42,8 @@ spring:
             certificate: ${OTLP_TLS_CA:}
 
 idp:
+  database:
+    iam-region: ${DB_IAM_REGION:}
   ops:
     # Approvals by approvers other than the author that apply a request, counted against the setting of the approving task, not
     # of the submitting one. Below 1 ops does not start.

@@ -7,9 +7,12 @@ spring:
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
+    # Empty in AWS, where DB_IAM_REGION makes every login use a token of the task role instead.
+    password: ${DB_PASSWORD:}
     # A query on a dead connection fails instead of waiting for TCP, see "Timeouts to the database" in infra/terraform/README.md.
     hikari:
+      # Times the tasks, twice that while a release rolls them out, it stays far below max_connections of the database.
+      maximum-pool-size: 10
       connection-timeout: 5000
       keepalive-time: 60000
       data-source-properties:
@@ -47,6 +50,8 @@ spring:
             certificate: ${OTLP_TLS_CA:}
 
 idp:
+  database:
+    iam-region: ${DB_IAM_REGION:}
   # The same values as for ops, since worker applies the operator changes ops schedules and checks the rules of ops again.
   ops:
     # The domains an operator's email may be in, comma-separated, matched exactly.
@@ -70,10 +75,9 @@ idp:
     # The API of SES in this region. Without it mail goes to the SMTP server of spring.mail, as locally.
     ses-region: ${MAIL_SES_REGION:}
   provisioner:
-    # Directly to Postgres: schema locks live in a session, and PgBouncer in transaction mode would lose them.
     url: ${PROVISIONER_DB_URL}
     username: ${PROVISIONER_DB_USERNAME}
-    password: ${PROVISIONER_DB_PASSWORD}
+    password: ${PROVISIONER_DB_PASSWORD:}
   kms:
     new-keys: ${KMS_NEW_KEYS}
     platform-kek-uri: ${PLATFORM_KEK_URI}

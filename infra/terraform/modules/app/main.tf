@@ -13,10 +13,13 @@ locals {
     KMS_AWS_REGION         = data.aws_region.current.region
   }
 
-  pooled_database = {
-    DB_URL    = var.database.pooled_jdbc_url
-    DB_TLS_CA = var.database.pooled_tls_ca_pem
+  # Every login takes a token of the task role, so no task gets a password of the database.
+  database_login = {
+    DB_IAM_REGION = data.aws_region.current.region
+    DB_TLS_CA     = var.database.tls_ca_pem
   }
+
+  runtime_database = merge(local.database_login, { DB_URL = var.database.runtime_jdbc_url })
 
   # migrator exports nothing, its lines reach the console alone.
   telemetry = {
@@ -29,7 +32,7 @@ locals {
 
   operator_email_domains = join(",", var.ops_operator_email_domains)
 
-  ops_environment = merge(var.services.ops.environment, local.shared_environment, local.pooled_database, local.telemetry, {
+  ops_environment = merge(var.services.ops.environment, local.shared_environment, local.runtime_database, local.telemetry, {
     DB_USERNAME                 = "ops_runtime"
     TENANTS_BASE_DOMAIN         = var.domain
     OPS_REQUIRED_APPROVALS      = tostring(var.ops_required_approvals)
@@ -43,9 +46,8 @@ locals {
     OPS_WORKING_HOURS_DAYS      = var.ops_working_hours.days
   })
 
-  migrator_environment = merge(var.services.migrator.environment, local.shared_environment, {
-    DB_URL              = var.database.direct_jdbc_url
-    DB_TLS_CA           = var.database.direct_tls_ca_pem
+  migrator_environment = merge(var.services.migrator.environment, local.shared_environment, local.database_login, {
+    DB_URL              = var.database.jdbc_url
     DB_USERNAME         = "idp_owner"
     TENANTS_BASE_DOMAIN = var.domain
   })
@@ -57,14 +59,13 @@ locals {
       cpu   = 1024
       # Argon2id takes its memory from the heap of every login running at once.
       memory = 2048
-      environment = merge(var.services.app.environment, local.shared_environment, local.pooled_database, local.telemetry, {
+      environment = merge(var.services.app.environment, local.shared_environment, local.runtime_database, local.telemetry, {
         DB_USERNAME        = "app_runtime"
         APP_VERSION        = var.release
         MIN_CLIENT_VERSION = var.min_client_version
         SERVER_TLS_CERT    = var.server_tls.app.cert_pem
       })
       secrets = merge(var.services.app.secrets, {
-        DB_PASSWORD    = var.database.role_secret_arns["app_runtime"]
         SERVER_TLS_KEY = var.server_tls.app.key_secret_arn
       })
       command = null
@@ -73,10 +74,9 @@ locals {
       image  = "worker"
       cpu    = 512
       memory = 1024
-      environment = merge(var.services.worker.environment, local.shared_environment, local.pooled_database, local.telemetry, {
+      environment = merge(var.services.worker.environment, local.shared_environment, local.runtime_database, local.telemetry, {
         DB_USERNAME             = "worker_runtime"
         PROVISIONER_DB_URL      = var.database.provisioner_jdbc_url
-        PROVISIONER_DB_TLS_CA   = var.database.direct_tls_ca_pem
         PROVISIONER_DB_USERNAME = "provisioner"
         TENANTS_BASE_DOMAIN     = var.domain
         KMS_AWS_KEY_POLICY      = var.tenant_kek_policy
@@ -90,10 +90,7 @@ locals {
         OPS_SECURITY_ALERT_EMAIL    = var.ops_security_alert_email
         OPS_WORKING_HOURS_ZONE      = var.ops_working_hours.zone
       })
-      secrets = merge(var.services.worker.secrets, {
-        DB_PASSWORD             = var.database.role_secret_arns["worker_runtime"]
-        PROVISIONER_DB_PASSWORD = var.database.role_secret_arns["provisioner"]
-      })
+      secrets = var.services.worker.secrets
       command = null
     }
     ops = {
@@ -102,7 +99,6 @@ locals {
       memory      = 1024
       environment = merge(local.ops_environment, { OPS_ENVIRONMENT_LABEL = var.environment, SERVER_TLS_CERT = var.server_tls.ops.cert_pem })
       secrets = merge(var.services.ops.secrets, {
-        DB_PASSWORD    = var.database.role_secret_arns["ops_runtime"]
         SERVER_TLS_KEY = var.server_tls.ops.key_secret_arn
       })
       command = null
@@ -112,7 +108,7 @@ locals {
       cpu         = 512
       memory      = 1024
       environment = local.ops_environment
-      secrets     = merge(var.services.ops.secrets, { DB_PASSWORD = var.database.role_secret_arns["ops_runtime"] })
+      secrets     = var.services.ops.secrets
       command     = ["cli"]
     }
     migrator = {
@@ -120,7 +116,7 @@ locals {
       cpu         = 1024
       memory      = 2048
       environment = local.migrator_environment
-      secrets     = merge(var.services.migrator.secrets, { DB_PASSWORD = var.database.role_secret_arns["idp_owner"] })
+      secrets     = var.services.migrator.secrets
       command     = null
     }
     # migrator after a restore, see docs/security/restore-runbook.md. Only its task role may destroy KEKs and list the
@@ -130,7 +126,7 @@ locals {
       cpu         = 1024
       memory      = 2048
       environment = merge(local.migrator_environment, { REAPPLY_ERASURES = "true" })
-      secrets     = merge(var.services.migrator.secrets, { DB_PASSWORD = var.database.role_secret_arns["idp_owner"] })
+      secrets     = var.services.migrator.secrets
       command     = null
     }
   }
@@ -185,11 +181,16 @@ resource "aws_iam_role_policy_attachment" "execution" {
 data "aws_iam_policy_document" "execution_secrets" {
   for_each = local.execution_secrets
 
-  statement {
-    sid       = "OwnSecrets"
-    effect    = "Allow"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = each.value
+  # IAM refuses a statement without a resource, and most tasks have no secret.
+  dynamic "statement" {
+    for_each = length(each.value) > 0 ? [each.value] : []
+
+    content {
+      sid       = "OwnSecrets"
+      effect    = "Allow"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = statement.value
+    }
   }
 
   # ECS appends the console lines with this role, and whatever is granted later reads, changes or deletes none of them.

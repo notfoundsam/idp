@@ -175,12 +175,7 @@ class WorkerApplicationTest :
         "the prod profile refuses to export over plain HTTP" {
             val failure =
                 shouldThrowAny {
-                    runApplication<WorkerApplication>(
-                        *arguments,
-                        *OTLP_EXPORT,
-                        "--spring.profiles.active=prod",
-                        "--MAIL_SES_REGION=eu-central-1",
-                    )
+                    environment.runDeployed("prod", *OTLP_EXPORT, "--MAIL_SES_REGION=eu-central-1")
                 }
 
             NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain
@@ -190,13 +185,9 @@ class WorkerApplicationTest :
         "a deployed worker starts only with the region of SES" {
             listOf("prod", "staging").forEach { profile ->
                 shouldThrowAny {
-                    runApplication<WorkerApplication>(*arguments, "--spring.profiles.active=$profile")
+                    environment.runDeployed(profile)
                 }.stackTraceToString() shouldContain "MAIL_SES_REGION is missing"
-                runApplication<WorkerApplication>(
-                    *arguments,
-                    "--spring.profiles.active=$profile",
-                    "--MAIL_SES_REGION=eu-central-1",
-                ).close()
+                environment.runDeployed(profile, "--MAIL_SES_REGION=eu-central-1").close()
             }
         }
 
@@ -256,7 +247,7 @@ class WorkerApplicationTest :
         }
 
         "a deployed worker applies scheduled re-invites by the rule of operators alone, never counting the local approver" {
-            val platform = PlatformTransaction(environment.database.pooled("ops_runtime"))
+            val platform = PlatformTransaction(environment.database.role("ops_runtime"))
             val ops =
                 TenancyService(
                     platform,

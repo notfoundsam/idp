@@ -47,7 +47,7 @@ private class Audit {
     val database = TestDatabase.migrated()
     val sql = JdbcTemplate(database.owner())
     val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
-    val runtime = database.pooled("app_runtime")
+    val runtime = database.role("app_runtime")
     val transaction = TenantTransaction(runtime)
     val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), KEY_CACHE_TTL)
     val clock = MovableClock()
@@ -583,7 +583,7 @@ class AuditTest :
                 val database = TestDatabase.migrated()
                 val owner = database.owner()
                 val sql = JdbcTemplate(owner)
-                val platform = PlatformTransaction(database.pooled("ops_runtime"))
+                val platform = PlatformTransaction(database.role("ops_runtime"))
                 val audit = OperatorAuditService(platform)
                 val tenantId: UUID = UUID.randomUUID()
 

@@ -67,11 +67,11 @@ class DatabaseRolesTest :
                 listOf("idp_owner", "provisioner").forEach { settings(it) shouldBe "" }
             }
 
-            test("the sessions behind PgBouncer run with them") {
+            test("the sessions of each run with them") {
                 val database = TestDatabase.migrated()
 
                 timeouts.forEach { (role, expected) ->
-                    val pool = database.pooled(role)
+                    val pool = database.role(role)
                     expected.map { it.split("=") }.forEach { (setting, value) ->
                         pool.query("SELECT current_setting('$setting')::interval = '$value'::interval") shouldBe "t"
                     }
@@ -79,17 +79,17 @@ class DatabaseRolesTest :
             }
 
             // Only the shortest timeout is waited for: the longest is a minute, and Postgres enforces them all alike.
-            test("a statement past its timeout is cancelled under app_runtime behind PgBouncer") {
-                val pool = TestDatabase.migrated().pooled("app_runtime")
+            test("a statement past its timeout is cancelled under app_runtime") {
+                val pool = TestDatabase.migrated().role("app_runtime")
 
                 shouldThrow<PSQLException> { pool.query("SELECT pg_sleep(30)") }.sqlState shouldBe PSQLState.QUERY_CANCELED.state
             }
 
-            test("an idle transaction past its timeout ends the session of app_runtime behind PgBouncer") {
+            test("an idle transaction past its timeout ends the session of app_runtime") {
                 val database = TestDatabase.migrated()
                 val superuser = database.superuser()
 
-                database.pooled("app_runtime").connection.use { connection ->
+                database.role("app_runtime").connection.use { connection ->
                     connection.autoCommit = false
                     val statement = connection.createStatement()
                     val pid =

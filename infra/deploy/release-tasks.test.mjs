@@ -132,14 +132,12 @@ test('one-off runs take the revision of the release, and kms-check runs the CLI 
 
   await runOneOff(ecs, config, 'kms-check', { ...quick, oneOffs: state.oneOffs })
   await runOneOff(ecs, config, 'migrator', { ...quick, oneOffs: state.oneOffs })
-  await runOneOff(ecs, config, 'role-passwords', quick)
 
   assert.deepEqual(
     ecs.log.filter(([kind]) => kind === 'run'),
     [
       ['run', state.oneOffs.cli, 'cli kms-check'],
       ['run', state.oneOffs.migrator, undefined],
-      ['run', 'idp-test-role-passwords', undefined],
     ],
   )
 })
@@ -162,7 +160,7 @@ test('options name a command and what it needs', () => {
     state: 's',
     service: 'app',
   })
-  assert.throws(() => parseOptions(['rollout', '--config', 'c', '--state', 's', '--service', 'pgbouncer']), /Usage/)
+  assert.throws(() => parseOptions(['rollout', '--config', 'c', '--state', 's', '--service', 'migrator']), /Usage/)
   assert.throws(() => parseOptions(['run', '--config', 'c', '--task', 'recovery']), /Usage/)
   assert.throws(() => parseOptions(['register', '--config', 'c', '--plan', 'p']), /Usage/)
   assert.throws(() => parseOptions(['deploy', '--config', 'c']), /Usage/)
@@ -171,7 +169,7 @@ test('options name a command and what it needs', () => {
 test('the settings of modules/release are checked before anything runs', () => {
   assert.deepEqual(parseConfig(JSON.stringify(config)), config)
   const { tasks, ...partial } = config
-  assert.throws(() => parseConfig(JSON.stringify({ ...partial, tasks: { migrator: tasks.migrator } })), /miss tasks.cli, tasks.role-passwords/)
+  assert.throws(() => parseConfig(JSON.stringify({ ...partial, tasks: { migrator: tasks.migrator } })), /miss tasks.cli/)
   assert.throws(() => parseConfig(JSON.stringify({ ...config, bucket: '' })), /miss bucket/)
   assert.throws(() => parseConfig('{'), /no JSON/)
 })

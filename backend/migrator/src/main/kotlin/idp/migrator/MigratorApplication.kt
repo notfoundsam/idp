@@ -1,10 +1,13 @@
 package idp.migrator
 
+import idp.sharedkernel.persistence.DatabaseLogin
 import org.springframework.boot.SpringApplication
 import org.springframework.boot.autoconfigure.SpringBootApplication
+import org.springframework.context.annotation.Import
 import kotlin.system.exitProcess
 
 @SpringBootApplication
+@Import(DatabaseLogin::class)
 class MigratorApplication
 
 fun main(args: Array<String>) {

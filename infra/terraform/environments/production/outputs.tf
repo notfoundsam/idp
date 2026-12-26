@@ -43,9 +43,9 @@ output "cluster_name" {
   value       = module.cluster.cluster_name
 }
 
-output "bootstrap_task_definitions" {
-  description = "Task definitions of the database bootstrap, see infra/terraform/README.md."
-  value       = module.data.bootstrap_task_definitions
+output "bootstrap_task_definition" {
+  description = "Task definition of the database bootstrap, see infra/terraform/README.md."
+  value       = module.data.bootstrap_task_definition
 }
 
 output "bootstrap_network" {
@@ -78,7 +78,7 @@ output "task_role_arns" {
 }
 
 output "database" {
-  description = "Connection settings the services get. The CA certificates are public, the passwords stay in the secrets."
+  description = "Connection settings the services get. The CA certificate is public, and there are no passwords."
   value       = merge(local.database, { master_user_secret_arn = module.data.master_user_secret_arn })
 }
 

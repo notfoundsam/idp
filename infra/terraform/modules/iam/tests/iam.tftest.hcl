@@ -37,6 +37,7 @@ variables {
     identity_arn = "arn:aws:ses:eu-central-1:111111111111:identity/idp.example.com"
     from         = "no-reply@idp.example.com"
   }
+  database_resource_id = "db-ABCDEFGHIJKL01234"
 }
 
 # Statements are compared as "effect actions -> resources", with actions and resources sorted.
@@ -288,19 +289,55 @@ run "every_identity_of_ses_refused" {
   expect_failures = [var.mail]
 }
 
-run "a_release_of_migrator_and_app_hold_no_rights_in_iam" {
+run "each_task_logs_in_to_the_database_as_its_own_roles_alone" {
   command = plan
 
   assert {
-    condition     = alltrue([for name in ["app", "migrator"] : alltrue([for statement in data.aws_iam_policy_document.task[name].statement : statement.effect == "Deny"])])
-    error_message = "app or migrator gets a right in IAM: app decrypts through the policy of a tenant KEK, and a release needs no AWS call."
+    condition = {
+      for name in keys(aws_iam_role.task) : name => join(" ", flatten([
+        for statement in data.aws_iam_policy_document.task[name].statement :
+        [for resource in sort(statement.resources) : "${statement.effect} ${trimprefix(resource, "arn:aws:rds-db:eu-central-1:111111111111:dbuser:db-ABCDEFGHIJKL01234/")}"]
+        if anytrue([for action in statement.actions : startswith(action, "rds-db:")])
+      ]))
+      } == {
+      app      = "Allow app_runtime"
+      worker   = "Allow provisioner Allow worker_runtime"
+      ops      = "Allow ops_runtime"
+      cli      = "Allow ops_runtime"
+      migrator = "Allow idp_owner"
+      recovery = "Allow idp_owner"
+    }
+    error_message = "A task may log in to the database as the role of another, or to another database."
+  }
+}
+
+run "a_wildcard_as_the_database_refused" {
+  command = plan
+
+  variables {
+    database_resource_id = "*"
+  }
+
+  expect_failures = [var.database_resource_id]
+}
+
+run "a_release_of_migrator_and_app_hold_no_right_but_their_login" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for name in ["app", "migrator"] : toset(flatten([
+        for statement in data.aws_iam_policy_document.task[name].statement : tolist(statement.actions) if statement.effect == "Allow"
+      ])) == toset(["rds-db:connect"])
+    ])
+    error_message = "app or migrator gets another right in IAM: app decrypts through the policy of a tenant KEK, and a release needs no AWS call."
   }
 
   assert {
     condition = toset(flatten([
       for statement in data.aws_iam_policy_document.task["recovery"].statement : tolist(statement.actions) if statement.effect == "Allow"
-    ])) == toset(["kms:ListAliases", "kms:DeleteAlias", "s3:ListBucket"])
-    error_message = "The recovery run gets more in IAM than the aliases of tenant KEKs and the listing of the journal."
+    ])) == toset(["kms:ListAliases", "kms:DeleteAlias", "s3:ListBucket", "rds-db:connect"])
+    error_message = "The recovery run gets more in IAM than its login, the aliases of tenant KEKs and the listing of the journal."
   }
 }
 

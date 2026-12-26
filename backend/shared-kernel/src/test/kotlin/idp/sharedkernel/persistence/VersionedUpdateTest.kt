@@ -20,7 +20,7 @@ private class Row {
 
     init {
         owner.update("INSERT INTO platform.tenants (id, name, status) VALUES ('$id', 'first', 'ACTIVE')")
-        transaction = PlatformTransaction(database.pooled("ops_runtime"))
+        transaction = PlatformTransaction(database.role("ops_runtime"))
     }
 
     fun read(column: String) = owner.query("SELECT $column FROM platform.tenants WHERE id = '$id'")

@@ -13,8 +13,17 @@ BEGIN
 END
 $$;
 
--- On the roles, since a session setting of a client would not survive the transaction pooling of PgBouncer. `idp_owner` and
--- `provisioner` stay unlimited for migrations and the DDL of provisioning.
+-- In AWS the services log in with tokens of IAM, which RDS takes from the members of this role alone. A plain Postgres has none.
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'rds_iam') THEN
+        GRANT rds_iam TO app_runtime, worker_runtime, ops_runtime;
+    END IF;
+END
+$$;
+
+-- On the roles, so they hold whatever a client sets. `idp_owner` and `provisioner` stay unlimited for migrations and the DDL of
+-- provisioning.
 ALTER ROLE app_runtime SET statement_timeout = '5s';
 ALTER ROLE app_runtime SET idle_in_transaction_session_timeout = '10s';
 ALTER ROLE ops_runtime SET statement_timeout = '10s';

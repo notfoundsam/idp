@@ -6,7 +6,7 @@ private const val KEY = 7_320_411L
 
 /**
  * Keeps a tenant from being created on an old schema version while the migrator runs.
- * A session-level advisory lock needs a direct connection: PgBouncer in transaction mode would lose it.
+ * A session-level advisory lock, since the migrations it covers run in many transactions.
  */
 class SchemaLock(
     private val dataSource: DataSource,

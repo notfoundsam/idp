@@ -42,14 +42,6 @@ val postgresInitScript: String =
     rootDir
         .resolve("../dev-tools/postgres/init.sql")
         .canonicalPath
-val pgbouncerImage: String =
-    Regex("""image: (edoburu/pgbouncer:\S+)""")
-        .find(rootDir.resolve("../docker-compose.yml").readText())!!
-        .groupValues[1]
-val pgbouncerConfig: String =
-    rootDir
-        .resolve("../dev-tools/pgbouncer")
-        .canonicalPath
 val openbaoImage: String =
     Regex("""image: (openbao/openbao:\S+)""")
         .find(rootDir.resolve("../docker-compose.yml").readText())!!
@@ -106,14 +98,11 @@ configure(subprojects.filter { it.childProjects.isEmpty() }) {
         useJUnitPlatform()
         systemProperty("idp.postgres.image", postgresImage)
         systemProperty("idp.postgres.init", postgresInitScript)
-        systemProperty("idp.pgbouncer.image", pgbouncerImage)
-        systemProperty("idp.pgbouncer.config", pgbouncerConfig)
         systemProperty("idp.openbao.image", openbaoImage)
         systemProperty("idp.valkey.image", valkeyImage)
         systemProperty("idp.mailpit.image", mailpitImage)
         systemProperty("idp.simplesamlphp.image", simpleSamlPhpImage)
         systemProperty("idp.simplesamlphp.config", simpleSamlPhpConfig)
-        inputs.dir(pgbouncerConfig).withPathSensitivity(PathSensitivity.RELATIVE)
         inputs
             .files(fileTree(simpleSamlPhpConfig) { exclude("metadata/**") })
             .withPathSensitivity(PathSensitivity.RELATIVE)

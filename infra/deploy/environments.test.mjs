@@ -41,7 +41,7 @@ test('a change in one root alone is caught', () => {
 // The alarms test of modules/alarms takes made-up values, so this is what holds that each alarm watches the resource it names.
 const ALARM_INPUTS = [
   'cluster_name = module.cluster.cluster_name',
-  'services = merge( module.app.services, { pgbouncer = module.data.pgbouncer_service, "otel-collector" = module.telemetry.collector_service }, )',
+  'services = merge(module.app.services, { "otel-collector" = module.telemetry.collector_service })',
   'alb_arn_suffixes = { public = module.network.alb_arn_suffix, ops = module.network.ops_alb_arn_suffix }',
   'target_group_arn_suffixes = module.app.target_group_arn_suffixes',
   'database_identifier = module.data.database_identifier',

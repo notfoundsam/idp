@@ -28,7 +28,7 @@ variable "interface_endpoints" {
 variable "services" {
   description = "Workloads that get a security group of their own, which other modules add rules to."
   type        = list(string)
-  default     = ["app", "worker", "ops", "migrator", "pgbouncer", "db-bootstrap", "otel-collector"]
+  default     = ["app", "worker", "ops", "migrator", "db-bootstrap", "otel-collector"]
 }
 
 variable "deletion_protection" {

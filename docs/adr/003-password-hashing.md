@@ -35,7 +35,7 @@ Each hash allocates 19 MiB on the heap, in `PasswordHasherTest`. No run hit an `
 
 Argon2id at these parameters is the OWASP recommendation that ASVS Appendix C accepts. Bouncy Castle is pure Java, so the same artifact runs on every platform without a native library, and its output matches the reference CLI in `PasswordHasherTest`.
 
-Hashing holds memory and a CPU for tens of milliseconds, which a pooled PgBouncer connection must not wait for. Past the vCPU count more threads gain little and then lose: four threads on two CPUs add about 10%, while eight lose about a third and triple the GC time, with 152 MiB of a 247 MiB heap held by hashes. One permit per vCPU keeps the heap bound simple and stays clear of that drop, so rejecting early keeps the service responsive under a flood.
+Hashing holds memory and a CPU for tens of milliseconds, which a connection of the pool must not wait for. Past the vCPU count more threads gain little and then lose: four threads on two CPUs add about 10%, while eight lose about a third and triple the GC time, with 152 MiB of a 247 MiB heap held by hashes. One permit per vCPU keeps the heap bound simple and stays clear of that drop, so rejecting early keeps the service responsive under a flood.
 
 Claiming before hashing means a crash or a parallel burst cannot win free guesses, since a request that never reports back has already paid. Holding no lock during the claim keeps a hot account from stalling other work, and the loser of a race is refused like any other wrong guess. A login form submits once, so a legitimate user does not meet that race.
 

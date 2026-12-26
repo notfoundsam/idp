@@ -5,8 +5,8 @@ mock_provider "tls" {}
 variables {
   name = "idp-test"
   certificates = {
-    pgbouncer = ["pgbouncer.idp.internal"]
-    app       = ["app.idp.internal"]
+    ops = ["ops.idp.internal"]
+    app = ["app.idp.internal"]
   }
 }
 
@@ -32,7 +32,7 @@ run "each_service_gets_a_server_certificate_for_its_names_alone" {
   command = plan
 
   assert {
-    condition     = [for name, request in tls_cert_request.server : "${name}=${join(",", request.dns_names)}"] == ["app=app.idp.internal", "pgbouncer=pgbouncer.idp.internal"]
+    condition     = [for name, request in tls_cert_request.server : "${name}=${join(",", request.dns_names)}"] == ["app=app.idp.internal", "ops=ops.idp.internal"]
     error_message = "A certificate covers other names than the service asked for."
   }
 
@@ -56,7 +56,7 @@ run "the_key_of_each_service_lives_in_a_secret_of_its_own" {
 
   assert {
     condition = (
-      { for name, secret in aws_secretsmanager_secret.server_key : name => secret.name } == { pgbouncer = "idp-test/tls/pgbouncer", app = "idp-test/tls/app" } &&
+      { for name, secret in aws_secretsmanager_secret.server_key : name => secret.name } == { ops = "idp-test/tls/ops", app = "idp-test/tls/app" } &&
       alltrue([for secret in aws_secretsmanager_secret.server_key : secret.recovery_window_in_days == 7])
     )
     error_message = "The key of a service lives elsewhere than infra/terraform/README.md says, or a deleted secret cannot be recovered."

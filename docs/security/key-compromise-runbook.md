@@ -25,7 +25,8 @@ Find how the key left and close that path before anything else. Do not wait for 
 |---|---|
 | `Decrypt` calls on the tenant KEK from a principal other than the task roles of `app`, `worker` and `recovery` | The key policy denies them to everybody else, so somebody changed it: put back the output `tenant_kek_policy` of `infra/terraform` with `PutKeyPolicy` and find who changed it in CloudTrail. On OpenBao revoke the token. The KEK stays: its material never left the KMS |
 | Memory of a running task, for example a heap dump or remote code execution | Replace every task of the affected service from a known image. A new task holds no unwrapped key until it reads one again |
-| A leaked database credential, snapshot or backup | Rotate the credential, stop the snapshot sharing or export, and treat the data as copied in step 2 |
+| A login to the database by somebody else | No role has a password: a token is signed with the credentials of a task role or of a person whose rights in IAM allow `rds-db:connect`. Take the right away or replace the tasks of the service. A token works for 15 minutes more and a connection until it closes, so end the sessions with `pg_terminate_backend`, and treat the data as copied in step 2. CloudTrail does not record these logins |
+| A leaked snapshot or backup | Stop the snapshot sharing or export, and treat the data as copied in step 2 |
 
 ## 2. Assess what was copied
 
@@ -64,10 +65,10 @@ Choose with the customer: the first keeps their users and setup, the second is r
 
 ## A leaked internal TLS key
 
-The keys of PgBouncer, `app`, `ops` and the collector lie in Secrets Manager, `<env>/tls/<name>`, and in the Terraform state. A renewal of a certificate keeps its key, so a leaked one is replaced by hand. A key is of use only to somebody inside the VPC who gets the connections of the others: posing as PgBouncer, they see what `app`, `worker` and `ops` send to the database, and posing as the collector, the telemetry. The ALB checks the certificate of no target, so the keys of `app` and `ops` add little.
+The keys of `app`, `ops` and the collector lie in Secrets Manager, `<env>/tls/<name>`, and in the Terraform state. A renewal of a certificate keeps its key, so a leaked one is replaced by hand. A key is of use only to somebody inside the VPC who gets the connections of the others: posing as the collector, they see the telemetry. The ALB checks the certificate of no target, so the keys of `app` and `ops` add little.
 
 1. Close the path the key left by, as in step 1 above.
-2. Replace the key, with `<name>` one of `pgbouncer`, `app`, `ops` and `otel-collector`: `terraform -chdir=environments/<env> apply -replace='module.pki.tls_private_key.server["<name>"]'`. The apply issues a certificate for the new key and redeploys PgBouncer and the collector.
+2. Replace the key, with `<name>` one of `app`, `ops` and `otel-collector`: `terraform -chdir=environments/<env> apply -replace='module.pki.tls_private_key.server["<name>"]'`. The apply issues a certificate for the new key and redeploys the collector.
 3. For `app` and `ops`, run `Deploy` with `full`, since they take the new key only with a release.
 
-Nothing revokes the old certificate, which stays valid until it ends. To end the trust in it, or when the state leaked and with it the key of the CA, replace the CA as well, `-replace='module.pki.tls_private_key.ca'`. PgBouncer and the collector then serve certificates of the new CA from the apply on, while `app`, `worker` and `ops` trust it only once a release rolled them out, so they reach no database in between. These steps are read from the configuration and have not run against AWS.
+Nothing revokes the old certificate, which stays valid until it ends. To end the trust in it, or when the state leaked and with it the key of the CA, replace the CA as well, `-replace='module.pki.tls_private_key.ca'`. The collector then serves a certificate of the new CA from the apply on, while `app`, `worker` and `ops` trust it only once a release rolled them out, so their telemetry is lost in between. These steps are read from the configuration and have not run against AWS.

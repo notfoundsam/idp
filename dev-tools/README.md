@@ -84,11 +84,11 @@ A machine runs one environment: the compose project is `idp` in every checkout, 
 
 ## Database
 
-`migrator` runs on every `up`, connects to Postgres directly as `idp_owner`, and migrates `platform` and every tenant schema. Then `role-passwords` sets the passwords of the roles the migration created, because secrets do not belong in migrations.
+`migrator` runs on every `up`, connects to Postgres as `idp_owner`, and migrates `platform` and every tenant schema. Then `role-passwords` sets the passwords of the roles the migration created, because secrets do not belong in migrations. In AWS no role has one, see [ADR-005](../docs/adr/005-database-roles-and-connections.md).
 
 `dev-tools/postgres/init.sql` only runs on an empty volume, so after it changes run `make clean`.
 
-`app`, `worker` and `ops` connect through PgBouncer in transaction mode under their own roles, and every tenant transaction sets its role with `SET LOCAL`. Tests start PgBouncer from the same `dev-tools/pgbouncer` files, so a new role goes into `userlist.txt`. `worker` also connects directly as `provisioner` to create tenant schemas.
+`app`, `worker` and `ops` connect under their own roles, and every tenant transaction sets its role with `SET LOCAL`. `worker` also connects as `provisioner` to create tenant schemas. A new role that logs in goes into `dev-tools/postgres/role-passwords.sql`.
 
 `worker` records erased users and deleted tenants by ID in a file in the `idp-erasures` volume, apart from the database. After restoring the database, apply them again with `docker compose run --rm -e REAPPLY_ERASURES=true migrator`, see [the runbook](../docs/security/restore-runbook.md).
 

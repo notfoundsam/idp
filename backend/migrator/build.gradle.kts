@@ -25,9 +25,8 @@ tasks.test {
     val jar = tasks.bootJar.flatMap { it.archiveFile }
     inputs.file(jar).withPathSensitivity(PathSensitivity.NONE)
     jvmArgumentProviders.add { listOf("-Didp.migrator.jar=${jar.get().asFile}") }
-    // ProductionDatabaseTest builds the images of the database in AWS from these folders.
+    // ProductionDatabaseTest builds the image of the database bootstrap in AWS from this folder.
     val infra = rootDir.resolve("../infra").canonicalFile
     inputs.dir(infra.resolve("db-bootstrap")).withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.dir(infra.resolve("pgbouncer")).withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("idp.infra.dir", infra.path)
 }

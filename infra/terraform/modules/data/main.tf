@@ -2,7 +2,7 @@ data "aws_region" "current" {}
 
 data "aws_partition" "current" {}
 
-# The roots of RDS in the region. PgBouncer trusts all of them, a direct client only the root of ca_cert_identifier.
+# The roots of RDS in the region, of which a client trusts only the one of ca_cert_identifier.
 data "http" "rds_ca" {
   url = "https://truststore.pki.rds.amazonaws.com/${data.aws_region.current.region}/${data.aws_region.current.region}-bundle.pem"
 
@@ -23,7 +23,7 @@ locals {
   rds_root_name = "Root CA ${upper(replace(trimprefix(var.ca_cert_identifier, "rds-ca-"), "-", " "))}"
   rds_root_pem  = one([for certificate in data.tls_certificate.rds_ca.certificates : certificate.cert_pem if strcontains(certificate.subject, local.rds_root_name)])
 
-  tls_factory = "sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory"
+  tls_factory = "sslmode=verify-full&sslfactory=org.postgresql.ssl.SingleCertValidatingFactory&sslfactoryarg=env:DB_TLS_CA"
 }
 
 resource "aws_kms_key" "database" {
@@ -99,7 +99,7 @@ resource "aws_db_instance" "this" {
   parameter_group_name                  = aws_db_parameter_group.this.name
   ca_cert_identifier                    = var.ca_cert_identifier
   publicly_accessible                   = false
-  iam_database_authentication_enabled   = false
+  iam_database_authentication_enabled   = true
   backup_retention_period               = 30
   backup_window                         = "16:30-17:30"
   maintenance_window                    = "sat:18:00-sat:19:00"
@@ -128,10 +128,8 @@ resource "aws_db_instance" "this" {
   }
 }
 
-resource "aws_cloudwatch_log_group" "this" {
-  for_each = toset(["pgbouncer", "db-bootstrap"])
-
-  name                        = "/${var.name}/${each.key}"
+resource "aws_cloudwatch_log_group" "bootstrap" {
+  name                        = "/${var.name}/db-bootstrap"
   retention_in_days           = var.log_retention_days
   deletion_protection_enabled = true
 }
@@ -147,34 +145,21 @@ data "aws_iam_policy_document" "ecs_tasks" {
   }
 }
 
-# PgBouncer and the bootstrap call no AWS API themselves, so they have execution roles alone, each reading only its secrets.
-resource "aws_iam_role" "execution" {
-  for_each = toset(["pgbouncer", "db-bootstrap"])
-
-  name               = "${var.name}-${each.key}-execution"
+# The bootstrap calls no AWS API itself, so it has an execution role alone, which reads only the master password.
+resource "aws_iam_role" "bootstrap_execution" {
+  name               = "${var.name}-db-bootstrap-execution"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks.json
 }
 
-resource "aws_iam_role_policy_attachment" "execution" {
-  for_each = aws_iam_role.execution
-
-  role       = each.value.name
+resource "aws_iam_role_policy_attachment" "bootstrap_execution" {
+  role       = aws_iam_role.bootstrap_execution.name
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-locals {
-  execution_secrets = {
-    pgbouncer      = concat([var.pgbouncer_tls.key_secret_arn], [for role in local.runtime_roles : var.role_secret_arns[role]])
-    "db-bootstrap" = concat([aws_db_instance.this.master_user_secret[0].secret_arn], [for role in local.roles : var.role_secret_arns[role]])
-  }
-}
-
-data "aws_iam_policy_document" "execution_secrets" {
-  for_each = local.execution_secrets
-
+data "aws_iam_policy_document" "bootstrap_execution" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = each.value
+    resources = [aws_db_instance.this.master_user_secret[0].secret_arn]
   }
 
   # ECS appends the console lines with this role, and whatever is granted later reads, changes or deletes none of them.
@@ -186,10 +171,8 @@ data "aws_iam_policy_document" "execution_secrets" {
   }
 }
 
-resource "aws_iam_role_policy" "execution_secrets" {
-  for_each = local.execution_secrets
-
+resource "aws_iam_role_policy" "bootstrap_execution" {
   name   = "secrets"
-  role   = aws_iam_role.execution[each.key].id
-  policy = data.aws_iam_policy_document.execution_secrets[each.key].json
+  role   = aws_iam_role.bootstrap_execution.id
+  policy = data.aws_iam_policy_document.bootstrap_execution.json
 }

@@ -43,7 +43,7 @@ When no fix exists or the vulnerable code cannot be reached, an entry in `infra/
 
 A version that a library asks for and that is past its time frame is overridden by a constraint in `backend/build.gradle.kts`, as for Bouncy Castle and Guava that OpenSAML 5.2.3 pulls in.
 
-Tags in ECR are immutable, so a fix in an image of `infra/` needs a new `infra_image_tag`, see "Images of infra" in `infra/terraform/README.md`. For a package of Alpine in `infra/pgbouncer` a new build is enough. `infra/db-bootstrap` installs from the release of Amazon Linux that its Dockerfile names, so a fix there raises that tag first.
+Tags in ECR are immutable, so a fix in an image of `infra/` needs a new `infra_image_tag`, see "Images of infra" in `infra/terraform/README.md`. `infra/db-bootstrap` installs from the release of Amazon Linux that its Dockerfile names, so a fix there raises that tag first.
 
 The workflow `Vulnerabilities` runs the same check on `main` every Sunday, between releases. It scans the SBOMs, the images of `infra/` and that of the backend without a jar as `main` builds them, and fails on what passes its time frame within 14 days. It sees no environment, so an environment that runs older images is judged only by its next release. GitHub mails a failed run to whoever last changed the schedule, and it pauses the schedule of a public repository after 60 days without activity.
 

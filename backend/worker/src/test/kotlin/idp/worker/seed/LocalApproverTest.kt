@@ -147,7 +147,7 @@ class LocalApproverTest :
         }
 
         test("the local worker counts the approvals of the local approver, and of operators by their rule") {
-            val platform = PlatformTransaction(environment.database.pooled("worker_runtime"))
+            val platform = PlatformTransaction(environment.database.role("worker_runtime"))
             val counts = localApprovalCounts(OperatorsService(platform, OperatorAuditService(platform)))
             val approver = environment.approver()
 
