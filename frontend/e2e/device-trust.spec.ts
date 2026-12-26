@@ -1,5 +1,5 @@
 import type { BrowserContext, Page, Response } from '@playwright/test'
-import { ACME, atConsole, BOB, enterLogin, enterPassword, enterTotp, newBrowser } from './support/login'
+import { ACME, atConsole, CAROL, enterLogin, enterPassword, enterTotp, newBrowser } from './support/login'
 import { expect, test } from './support/test'
 
 const DEVICE_COOKIE = '__Host-device'
@@ -20,13 +20,13 @@ async function issuedDevice(response: Response): Promise<string | undefined> {
 /** Signs in with the password and TOTP, and answers the response that completed the flow. */
 async function signInWithMfa(page: Page): Promise<Response> {
   await page.goto(`${ACME}/login/`)
-  await enterLogin(page, BOB.login)
-  await enterPassword(page, BOB.password)
+  await enterLogin(page, CAROL.login)
+  await enterPassword(page, CAROL.password)
   const [completed] = await Promise.all([
     page.waitForResponse((it) => /\/api\/flows\/[0-9a-f-]{36}\/complete$/.test(it.url()) && it.request().method() === 'POST'),
-    enterTotp(page, BOB.totp),
+    enterTotp(page, CAROL),
   ])
-  await atConsole(page, BOB.login)
+  await atConsole(page, CAROL.login)
   return completed
 }
 
@@ -69,7 +69,7 @@ test.describe('the trusted device', () => {
     const { context, page } = await newBrowser(browser)
     expect(await deviceCookie(context)).toBeUndefined()
     await page.goto(`${ACME}/login/`)
-    await enterLogin(page, BOB.login)
+    await enterLogin(page, CAROL.login)
     await expect(page.getByLabel('Password')).toBeVisible()
     expect(await deviceCookie(context)).toBeUndefined()
     await context.close()

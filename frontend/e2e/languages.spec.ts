@@ -1,21 +1,12 @@
 import type { Page } from '@playwright/test'
-import {
-  acceptInvitation,
-  ACME,
-  atConsole,
-  enrollTotp,
-  enterTotp,
-  expectLocalStorage,
-  fitsWidth,
-  LANGUAGE_USER,
-  sentToLogin,
-} from './support/login'
+import { ACME, ALICE, atConsole, BOB, enterTotp, expectLocalStorage, fitsWidth, sentToLogin } from './support/login'
 import { expect, test } from './support/test'
 
 /** The words a test of a language looks for, written out here: the specs never import the dictionaries of the apps. */
 const LANGUAGES = [
   {
     locale: 'ru',
+    user: ALICE,
     title: 'Вход',
     email: 'Почта',
     next: 'Далее',
@@ -29,6 +20,7 @@ const LANGUAGES = [
   },
   {
     locale: 'ja',
+    user: BOB,
     title: 'サインイン',
     email: 'メールアドレス',
     next: '次へ',
@@ -44,22 +36,8 @@ const LANGUAGES = [
 
 const storage = (page: Page) => page.evaluate(() => Object.entries(localStorage))
 
-/** One user, invited anew before every run, who signs in once in each language. */
-test.describe.serial('a language picked on the sign-in page', () => {
-  let password = ''
-  let secret = ''
-
-  test.beforeAll(async ({ browser, playwright }) => {
-    const request = await playwright.request.newContext()
-    const context = await browser.newContext()
-    const page = await context.newPage()
-    password = await acceptInvitation(page, request, LANGUAGE_USER)
-    secret = (await enrollTotp(page)).secret
-    await atConsole(page, LANGUAGE_USER)
-    await context.close()
-    await request.dispose()
-  })
-
+/** Each language signs in as a user of its own, so none waits for a new TOTP code. */
+test.describe('a language picked on the sign-in page', () => {
   for (const language of LANGUAGES) {
     test(`${language.locale}: the console keeps it until the logout`, async ({ page }) => {
       test.setTimeout(120_000)
@@ -72,13 +50,13 @@ test.describe.serial('a language picked on the sign-in page', () => {
       await expect(page.locator('html')).toHaveAttribute('lang', language.locale)
       expectLocalStorage(await storage(page), language.locale)
       await fitsWidth(page)
-      await page.getByLabel(language.email).fill(LANGUAGE_USER)
+      await page.getByLabel(language.email).fill(language.user.login)
       await page.getByRole('button', { name: language.next, exact: true }).click()
-      await page.getByLabel(language.password, { exact: true }).fill(password)
+      await page.getByLabel(language.password, { exact: true }).fill(language.user.password)
       await page.getByRole('button', { name: language.signIn, exact: true }).click()
-      await enterTotp(page, secret, language.totp)
+      await enterTotp(page, language.user, language.totp)
 
-      await atConsole(page, LANGUAGE_USER)
+      await atConsole(page, language.user.login)
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(language.console)
       await expect(page.locator('html')).toHaveAttribute('lang', language.locale)
       expectLocalStorage(await storage(page), language.locale)
