@@ -49,14 +49,14 @@ The workflow `Vulnerabilities` runs the same check on `main` every Sunday, betwe
 
 ## Updates
 
-Dependabot looks every week for new versions at least 7 days old and opens a pull request for each, as `.github/dependabot.yml` says. It belongs to GitHub, which holds the code anyway, so no other company gets write access to the repository. An update is merged, or closed with the reason in a comment, within:
+Dependabot looks every week for new versions at least 7 days old and opens one pull request for all minor and patch versions of an ecosystem and one for each major version, as `.github/dependabot.yml` says. It belongs to GitHub, which holds the code anyway, so no other company gets write access to the repository. An update is merged, or closed with the reason in a comment, within:
 
 | Update | Time frame |
 |---|---|
 | Patch or minor | 30 days |
 | Major | 90 days |
 
-`infra/deploy/updates.mjs` reads the pull requests of Dependabot with `gh pr list` and stops the release on an open one older than its time frame. It tells a major update by the versions in the title. It also stops the release when Dependabot opened none in 60 days, because then it does not run. A version that `.github/dependabot.yml` holds back, such as Kotlin for CodeQL, gets no pull request, and its reason stays in that rule. A vulnerability with a fix takes the shorter time frame above.
+`infra/deploy/updates.mjs` reads the pull requests of Dependabot with `gh pr list` and stops the release on an open one older than its time frame. It tells a major update by the versions in the title. A pull request of several updates names none and gets the shorter time frame. It also stops the release when Dependabot opened none in 60 days, because then it does not run. A version that `.github/dependabot.yml` holds back, such as Kotlin for CodeQL, gets no pull request, and its reason stays in that rule. A vulnerability with a fix takes the shorter time frame above.
 
 The images that a release ships are pinned by digest next to their tag, so a rebuild of the same tag, such as Corretto with new packages of Amazon Linux, comes as a pull request too. Public ECR tells no publication dates, so a new image of Amazon Linux comes without the wait of 7 days.
 
