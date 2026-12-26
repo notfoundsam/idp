@@ -18,7 +18,7 @@ The release stops before anything moves when a dependency comes from another reg
 |---|---|
 | Registries | Remove the repository or the registry that the step names, see [dependencies.md](security/dependencies.md#registries) |
 | Vulnerabilities | Update the component, or record an acceptance with a reason, see [dependencies.md](security/dependencies.md#vulnerabilities) |
-| Updates | Merge the Renovate pull request, or close it with the reason in a comment |
+| Updates | Merge the pull request of Dependabot, or close it with the reason in a comment. When Dependabot has been silent for 60 days, read its log under Insights, Dependency graph, Dependabot |
 | KMS check | KMS refuses the platform KEK to the CLI: fix the key policy or the network before releasing again |
 | Smoke SSO | The run names the check that failed. A `410` after the password or the code can be the delay of the synthetic user after failed attempts, which ends within 15 minutes |
 | Alarms | Look at the alarm in CloudWatch: the release is rolled back, and so is what made it fire unless the cause lies elsewhere. A watched alarm that already fired before the rollout is named as a warning and does not stop the release, nor does any alarm outside `release_alarms`, critical ones such as the canary and the no-task alarms included. Those notify the on-call engineers |

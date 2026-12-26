@@ -9,7 +9,6 @@ const NEITHER = [
   /^LICENSE$/,
   /^\.github\//,
   /^\.gitignore$/,
-  /^renovate\.json$/,
   /^Makefile$/,
   /^docker-compose\.yml$/,
   /^dev-tools\//,
