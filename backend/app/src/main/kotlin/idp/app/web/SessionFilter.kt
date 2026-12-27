@@ -8,10 +8,19 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.web.filter.OncePerRequestFilter
 
+const val PRODUCT_API = "/api/product/"
+
 /** A dead session is no error: the request goes on as anonymous, and the bus decides whether that is enough. */
+
 class SessionFilter(
     private val authentication: AuthenticationService,
 ) : OncePerRequestFilter() {
+    /**
+     * A product proves itself by a token of its own, see `ProductAuthenticationFilter`. The path is the one Tomcat matched, so no other
+     * spelling of it gets a session.
+     */
+    override fun shouldNotFilter(request: HttpServletRequest): Boolean = request.servletPath.startsWith(PRODUCT_API)
+
     override fun doFilterInternal(
         request: HttpServletRequest,
         response: HttpServletResponse,

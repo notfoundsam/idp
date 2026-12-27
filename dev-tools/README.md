@@ -94,7 +94,7 @@ A machine runs one environment: the compose project is `idp` in every checkout, 
 
 In the `local` profile `worker` requests the tenants `acme` and `globex` as `local-seed` and approves them as `local-seed-approver`, as two operators of `ops` would, then provisions them from the outbox event like any other tenant. `acme` starts on the plan `HUB`, so its admins see every paid part of the console, and `globex` on `FREE` with `CUSTOM_SUBDOMAIN` granted, so it keeps its address. A later start of `worker` leaves a tenant that exists as it is, whatever changed on it, so put `acme` back on `HUB` after trying another plan on it, see [Operator](#operator). `make up` returns after the tenants are active, because the health check of `worker` waits for it. A new or changed tenant reaches `app` within `idp.tenants.cache-ttl`, 30 seconds by default.
 
-Before the tenants it registers the product `Handbook` in the catalog, without the delay, and `acme` holds it while `globex` does not, so the console of `acme` shows a service that no admin changes. Nothing answers at the addresses of that product: the e2e tests answer there themselves.
+Before the tenants it registers the product `Handbook` in the catalog, without the delay, and `acme` holds it while `globex` does not, so the console of `acme` shows a service that no admin changes. Nothing answers at the addresses of that product: the e2e tests answer there themselves, and call the product API with the key of `frontend/e2e/support/product.ts`, whose public half the seed registers. Each run leaves one `reader-*@acme.test` in `acme`.
 
 `worker` then adds fixtures to `acme`, once, so a restart changes nothing:
 

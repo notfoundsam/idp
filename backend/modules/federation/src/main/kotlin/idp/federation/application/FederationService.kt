@@ -366,6 +366,39 @@ class FederationService(
         }
     }
 
+    /** The Service Provider of a product that signs users in here, or null while `worker` has not brought it or it is stopped. */
+    fun runningProduct(productId: UUID): UUID? =
+        transaction.execute { dsl -> serviceProviders.ofProducts(dsl).find { it.productId == productId && it.enabled }?.id }
+
+    /** The name of each product in this tenant, one that is stopped included. */
+    fun productNames(): Map<UUID, String> =
+        transaction.execute { dsl -> serviceProviders.ofProducts(dsl).associate { checkNotNull(it.productId) to it.name } }
+
+    /** Assigns the user and answers the name a Response to the SP gives them, so its backend knows them before their first login. */
+    fun admit(
+        spId: UUID,
+        userId: UUID,
+        actor: Actor,
+        ip: String? = null,
+    ): String =
+        transaction.execute { dsl ->
+            assign(spId, listOf(userId), actor, ip)
+            subjects.valueOf(dsl, spId, userId, SubjectIdentifier.generate(random), clock.instant())
+        }
+
+    /** Takes the assignment away. The user keeps the [subject], so one admitted again is known by the same. */
+    fun dismiss(
+        spId: UUID,
+        subject: String,
+        actor: Actor,
+        ip: String? = null,
+    ) {
+        transaction.execute { dsl ->
+            val userId = subjects.userOf(dsl, spId, subject) ?: throw SubjectNotFound(spId)
+            unassign(spId, listOf(userId), actor, ip)
+        }
+    }
+
     fun isAssigned(
         spId: UUID,
         userId: UUID,

@@ -51,11 +51,13 @@ export function statusBadgeOf(status: UserStatus): BadgeVariant {
 }
 
 /** The card names the user who acted only by ID, so the user themselves is told apart from someone else. */
-export function actorOf(t: ConsoleTranslate, event: Pick<UserEvent, 'actorType' | 'actorId'>, user: string | null = null): string {
+export function actorOf(t: ConsoleTranslate, event: Pick<UserEvent, 'actorType' | 'actorId' | 'actorName'>, user: string | null = null): string {
   switch (event.actorType) {
     case 'SYSTEM':
     case 'ANONYMOUS':
       return t(`actor.${event.actorType}` as const)
+    case 'PRODUCT':
+      return event.actorName === null ? t('actor.unknownProduct') : t('actor.product', { name: event.actorName })
     case 'USER':
       if (event.actorId === null) return t('actor.unknownUser')
       return event.actorId === user ? t('actor.self') : t('actor.user', { id: event.actorId })

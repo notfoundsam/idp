@@ -10,10 +10,10 @@ A map of the code: where things live and how a request moves through them. Decis
 | `backend/db` | Migrations in `db/platform` and `db/tenant`, generated jOOQ code |
 | `backend/healthcheck` | One Java class in the root of each service jar, which the containers run as their health check |
 | `backend/modules/<context>` | `tenancy`, `identity`, `authentication`, `federation`, `audit`, `operators`, `catalog`. Each has `domain`, `application/*Service` and `adapters/persistence`. `federation` also has the SAML endpoints in `adapters/saml` |
-| `backend/audience/<audience>` | `login`, `account`, `admin`, `operator`: commands, queries, controllers, `*SecurityConfig`, `*ThrottleConfig`, responses |
+| `backend/audience/<audience>` | `login`, `account`, `admin`, `product`, `operator`: commands, queries, controllers, `*SecurityConfig`, `*ThrottleConfig`, responses |
 | `backend/{app,ops,worker,migrator}` | Deployables, see below |
 | `backend/architecture-tests` | ArchUnit rules, the build graph and `tableOwners` |
-| `contracts/openapi` | `auth.yaml`, `account.yaml` and `admin.yaml` for `app`, `ops.yaml` for `ops` |
+| `contracts/openapi` | `auth.yaml`, `account.yaml`, `admin.yaml` and `product.yaml` for `app`, `ops.yaml` for `ops` |
 | `frontend` | Apps `login`, `console` and `ops`, packages `api-client` with types generated from `contracts/openapi` and `ui` with the design system and the i18n, end-to-end tests in `e2e`, see [Frontend](#frontend) |
 | `infra/web` | Security headers of the static files in `security-headers.json`, their types in `content-types.mjs`, the local nginx config rendered from both, the CloudFront Function `spa-rewrite.js` and the routes it shares with nginx in `spa-routes.json` |
 | `infra/deploy` | Release scripts that `.github/workflows/deploy.yml` and `rollback.yml` call: the frontend files into S3 with their manifests in `release-assets.mjs`, their pruning in `prune-assets.mjs`, what goes out in `plan-release.mjs` and `changes.mjs`, images in `images.mjs`, revisions in `task-definitions.mjs`, one-off runs and rollouts in `release-tasks.mjs`, the rollback in `rollback.mjs`, the smoke test in `smoke-sso.mjs` and `saml.mjs`, the alarms after it in `alarms.mjs`, the login canary that runs as a Lambda in `canary.mjs` and the release of its code in `release-canary.mjs`, the checks of `docs/security/dependencies.md` in `registries.mjs`, `vulnerabilities.mjs` and `updates.mjs`, the jobs a pull request runs in `ci-jobs.mjs`, and the CodeQL gate of pull requests in `code-scanning.mjs`. A pnpm project of its own, see `docs/release.md` |
@@ -26,16 +26,16 @@ A map of the code: where things live and how a request moves through them. Decis
 
 | Deployable | Runs | Database role |
 |---|---|---|
-| `app` | Audiences `login`, `account`, `admin`, the web filters, the bus with Throttle, SAML endpoints | `app_runtime` |
+| `app` | Audiences `login`, `account`, `admin`, `product`, the web filters, the bus with Throttle, SAML endpoints | `app_runtime` |
 | `ops` | Audience `operator`, the bus without Throttle, the passkey login of operators, the operator UI packed into `ops.jar`, the operator CLI | `ops_runtime`, `platform` only |
 | `worker` | `OutboxDispatcher`, scheduled jobs, tenant provisioning and offboarding, mail, key rotation | `worker_runtime`, provisioning as `idp_owner` |
 | `migrator` | Migrations, then `ReapplyErasuresJob` after a restore | `idp_owner` |
 
 ## A request in `app`
 
-1. **Filters**, in order: `ClientVersionFilter` (`426` for an outdated frontend), `RequestSizeFilter`, `TenantFilter`, `SessionFilter`, `DeviceFilter`, then `CsrfFilter` and `SamlThrottleFilter`.
+1. **Filters**, in order: `ClientVersionFilter` (`426` for an outdated frontend), `RequestSizeFilter`, `TenantFilter`, `SessionFilter`, `DeviceFilter`, then `CsrfFilter` and `SamlThrottleFilter`, and `ProductAuthenticationFilter` on `/api/product/*`.
 2. **Tenant:** `TenantFilter` looks up the full `Host` in `platform.tenant_domains` through a cache. Only an `ACTIVE` tenant passes, and its id and entitlements (plan, grants, limit overrides) are bound to `TenantContext` for the rest of the request. In AWS that `Host` is the one of the viewer, which CloudFront passes on to the ALB (`modules/edge`).
-3. **Session:** `SessionFilter` reads the session cookie and calls `AuthenticationService.resolveSession` in the tenant's schema. A found session puts a `Principal` into the security context. Without a cookie the database is not touched.
+3. **Session:** `SessionFilter` reads the session cookie and calls `AuthenticationService.resolveSession` in the tenant's schema. A found session puts a `Principal` into the security context. Without a cookie the database is not touched. It leaves out `/api/product/*`, where `ProductAuthenticationFilter` hands the token to `ProductAuthentication` of `catalog` and makes the product the `Principal`.
 4. **Device:** `DeviceFilter` binds the `__Host-device` token and its hash to `DeviceContext`, and lookups use only the hash. A missing cookie or a value the IdP never issued makes an unknown device. The trusted devices of the token are read in one query on the first question, by a login step or a limit, and kept for the request, so console and account requests never read them. A token of another tenant finds no row in this tenant's schema. `DeviceLookups` remembers tokens without a row for a minute and stops looking up an address that sent many, see [limits.md](security/limits.md).
 5. **Controller and bus:** a controller in an audience dispatches one message. The bus runs Throttle, Security, Logger, Transaction and the handler, in that order. Security checks the role, then the feature a `@RequiresFeature` message needs, then the age of the login.
 6. **Transaction:** `TenantTransaction` takes the schema name from the tenant UUID and runs `SET LOCAL ROLE` and `SET LOCAL search_path`. jOOQ queries carry no schema, so they hit that tenant's tables.
@@ -80,6 +80,8 @@ Products reach tenants through `worker`:
 2. A change or suspension of a product publishes `catalog.product_changed`, and `ProductChangedHandler` publishes `tenant.products_changed` for each tenant that holds it.
 3. `TenantProductsHandler` takes both, and `service_provider.removed`, which may free an entity ID. It hands `FederationService.syncProducts` the products of the tenant from `tenancy` and `catalog`, and records in `tenant_products` whether each is `READY` or in `CONFLICT`.
 
+The backend of a product calls the audience `product`, whose handlers find its Service Provider with `FederationService.runningProduct`, and ask `HeldProductsService` of `tenancy` only when there is none. [product-api.md](product-api.md) is for the teams of the products.
+
 [ADR-017](adr/017-product-catalog.md) gives the rules and the reasons.
 
 ## Frontend
@@ -94,7 +96,7 @@ Products reach tenants through `worker`:
 
 ## Actors
 
-A `Principal` pairs an `Actor` with a role. Service methods that write audit records take the `Actor` explicitly: `User`, `Operator`, `System` for `worker`, `migrator` and the login pressure alert of `app`, or `Anonymous` for a failed login. In `ops` the API takes the operator from a passkey login, named by the ID of its row in `platform.operators`, and the operator CLI builds the principal from its caller's identity.
+A `Principal` pairs an `Actor` with a role. Service methods that write audit records take the `Actor` explicitly: `User`, `Product` for the backend of a product, `Operator`, `System` for `worker`, `migrator` and the login pressure alert of `app`, or `Anonymous` for a failed login. In `ops` the API takes the operator from a passkey login, named by the ID of its row in `platform.operators`, and the operator CLI builds the principal from its caller's identity.
 
 ## Where things go
 

@@ -27,13 +27,13 @@ CREATE TABLE audit_entries (
     id                 uuid PRIMARY KEY,
     occurred_at        timestamptz NOT NULL,
     action             text        NOT NULL,
-    actor_type         text        NOT NULL CHECK (actor_type IN ('USER', 'SYSTEM', 'ANONYMOUS')),
+    actor_type         text        NOT NULL CHECK (actor_type IN ('USER', 'PRODUCT', 'SYSTEM', 'ANONYMOUS')),
     actor_id           uuid,
     target_type        text,
     target_id          uuid,
     ip_ciphertext      bytea,
     details_ciphertext bytea,
-    CHECK ((actor_type = 'USER') = (actor_id IS NOT NULL)),
+    CHECK ((actor_type IN ('USER', 'PRODUCT')) = (actor_id IS NOT NULL)),
     CHECK ((target_type IS NULL) = (target_id IS NULL))
 );
 
@@ -44,12 +44,14 @@ CREATE INDEX audit_entries_target ON audit_entries (target_type, target_id, occu
 -- The default privileges of the baseline give every new table full DML, and this one is append-only.
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_entries FROM ${flyway:defaultSchema};
 
+-- invited_at is the last time an invitation was asked for, and stays outside version: asking again changes nothing about the user.
 CREATE TABLE users (
     id               uuid PRIMARY KEY,
     email_index      bytea       NOT NULL UNIQUE,
     email_ciphertext bytea       NOT NULL,
     role             text        NOT NULL CHECK (role IN ('TENANT_ADMIN', 'USER')),
     status           text        NOT NULL CHECK (status IN ('INVITED', 'ACTIVE', 'BLOCKED')),
+    invited_at       timestamptz NOT NULL DEFAULT now(),
     version          bigint      NOT NULL DEFAULT 0,
     created_at       timestamptz NOT NULL DEFAULT now()
 );

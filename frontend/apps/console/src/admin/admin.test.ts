@@ -286,9 +286,9 @@ describe('the card of a user', () => {
         name: 'Carol',
         serviceProviders: [{ id: 'sp', entityId: 'https://sp.example/saml', name: 'Wiki' }],
         events: [
-          { id: 'e2', occurredAt: '2026-11-03T09:00:00Z', action: 'user.blocked', actorType: 'USER', actorId: 'someone' },
-          { id: 'e1', occurredAt: '2026-11-03T08:00:00Z', action: 'login.succeeded', actorType: 'USER', actorId: ID },
-          { id: 'e0', occurredAt: '2026-11-02T08:00:00Z', action: 'user.invited', actorType: 'SYSTEM', actorId: null },
+          { id: 'e2', occurredAt: '2026-11-03T09:00:00Z', action: 'user.blocked', actorType: 'USER', actorId: 'someone', actorName: null },
+          { id: 'e1', occurredAt: '2026-11-03T08:00:00Z', action: 'login.succeeded', actorType: 'USER', actorId: ID, actorName: null },
+          { id: 'e0', occurredAt: '2026-11-02T08:00:00Z', action: 'user.invited', actorType: 'SYSTEM', actorId: null, actorName: null },
         ],
       }),
     )

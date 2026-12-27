@@ -152,7 +152,10 @@ class AdminConfiguration {
     fun completeKeyRotationHandler(federation: FederationService) = CompleteKeyRotationHandler(federation)
 
     @Bean
-    fun readJournalHandler(audit: AuditService) = ReadJournalHandler(audit)
+    fun readJournalHandler(
+        audit: AuditService,
+        federation: FederationService,
+    ) = ReadJournalHandler(audit, federation)
 
     @Bean
     fun getEntitlementsHandler(

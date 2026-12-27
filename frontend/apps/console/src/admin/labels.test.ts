@@ -34,9 +34,16 @@ describe('the labels of the admin pages', () => {
   })
 
   test('tell the user themselves apart from someone else who acted, and a user no longer known', () => {
-    const by = (actorType: 'SYSTEM' | 'ANONYMOUS' | 'USER', actorId: string | null = null) => ({ actorType, actorId })
+    const by = (actorType: 'SYSTEM' | 'ANONYMOUS' | 'USER' | 'PRODUCT', actorId: string | null = null, actorName: string | null = null) => ({
+      actorType,
+      actorId,
+      actorName,
+    })
     expect(actorOf(en, by('SYSTEM'))).toBe('the system')
     expect(actorOf(en, by('ANONYMOUS'))).toBe('someone not signed in')
+    expect(actorOf(en, by('PRODUCT', 'p1', 'Handbook'))).toBe('the product Handbook')
+    expect(actorOf(ru, by('PRODUCT', 'p1', 'Handbook'))).toBe('продукт Handbook')
+    expect(actorOf(en, by('PRODUCT', 'p1'))).toBe('a product of the platform')
     expect(actorOf(en, by('USER', USER), USER)).toBe('the user')
     expect(actorOf(en, by('USER', 'other'), USER)).toBe('the user other')
     expect(actorOf(en, by('USER'))).toBe('a user no longer known')

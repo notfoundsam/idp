@@ -933,7 +933,7 @@ components:
     UserEvent:
       type: object
       additionalProperties: false
-      required: [id, occurredAt, action, actorType, actorId]
+      required: [id, occurredAt, action, actorType, actorId, actorName]
       properties:
         id:
           type: string
@@ -945,11 +945,14 @@ components:
           type: string
         actorType:
           type: string
-          enum: [USER, SYSTEM, ANONYMOUS]
+          enum: [USER, PRODUCT, SYSTEM, ANONYMOUS]
         actorId:
           type: [string, "null"]
           format: uuid
-          description: The user who acted, null unless `actorType` is `USER`
+          description: The user or product who acted, null for `SYSTEM` and `ANONYMOUS`
+        actorName:
+          type: [string, "null"]
+          description: The name of the product who acted, null for any other actor
     Policy:
       type: object
       additionalProperties: false
@@ -1200,7 +1203,7 @@ components:
     AuditEntry:
       type: object
       additionalProperties: false
-      required: [id, occurredAt, action, actorType, actorId, targetType, targetId, ip, details]
+      required: [id, occurredAt, action, actorType, actorId, actorName, targetType, targetId, ip, details]
       properties:
         id:
           type: string
@@ -1212,11 +1215,14 @@ components:
           type: string
         actorType:
           type: string
-          enum: [USER, SYSTEM, ANONYMOUS]
+          enum: [USER, PRODUCT, SYSTEM, ANONYMOUS]
         actorId:
           type: [string, "null"]
           format: uuid
-          description: The user who acted, null unless `actorType` is `USER`
+          description: The user or product who acted, null for `SYSTEM` and `ANONYMOUS`
+        actorName:
+          type: [string, "null"]
+          description: The name of the product who acted, null for any other actor
         targetType:
           oneOf:
             - $ref: "#/components/schemas/AuditTargetType"

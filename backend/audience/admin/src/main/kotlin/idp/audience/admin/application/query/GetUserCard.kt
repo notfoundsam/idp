@@ -21,6 +21,7 @@ class UserCard(
     val name: String?,
     val serviceProviders: List<ServiceProviderView>,
     val events: List<AuditEntryView>,
+    val products: Map<UUID, String>,
 )
 
 class GetUserCard(
@@ -39,12 +40,14 @@ class GetUserCardHandler(
         val id = message.userId
         val user = identity.user(id) ?: throw UserNotFound(id)
         val assigned = federation.assignmentsOf(id).toSet()
+        val events = audit.read(CARD_EVENTS, target = AuditTarget.user(id))
         return UserCard(
             user,
             checkNotNull(identity.emailOf(id)),
             identity.profile(id)?.name,
             federation.serviceProviders().filter { it.id in assigned }.sortedBy { it.name },
-            audit.read(CARD_EVENTS, target = AuditTarget.user(id)),
+            events,
+            federation.namesOfActors(events),
         )
     }
 }

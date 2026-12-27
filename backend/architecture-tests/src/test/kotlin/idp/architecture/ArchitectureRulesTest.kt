@@ -61,6 +61,13 @@ class ArchitectureRulesTest :
             failure.message shouldNotContain "ApproveRequestHandler"
         }
 
+        test("the product audience stays out of ops and takes nothing from another audience") {
+            listOf("deployableaudiences", "audienceisolation").forEach { name ->
+                val failure = shouldThrow<AssertionError> { ArchitectureRules.all.getValue(name)("archfixtures.$name").check(fixtures) }
+                failure.message shouldContain "ProductViolation"
+            }
+        }
+
         test("an admin message with a feature passes without a place in the list") {
             val failure =
                 shouldThrow<AssertionError> {

@@ -7,6 +7,18 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 internal class SubjectIdentifiers {
+    /** The user a Response to the SP names as [value], or null when none does. */
+    fun userOf(
+        dsl: DSLContext,
+        spId: UUID,
+        value: String,
+    ): UUID? =
+        dsl
+            .select(SUBJECT_IDENTIFIERS.USER_ID)
+            .from(SUBJECT_IDENTIFIERS)
+            .where(SUBJECT_IDENTIFIERS.SP_ID.eq(spId), SUBJECT_IDENTIFIERS.VALUE.eq(value))
+            .fetchOne(SUBJECT_IDENTIFIERS.USER_ID)
+
     /** Keeps the value an earlier Response named, so of two parallel logins both name the same one. */
     fun valueOf(
         dsl: DSLContext,

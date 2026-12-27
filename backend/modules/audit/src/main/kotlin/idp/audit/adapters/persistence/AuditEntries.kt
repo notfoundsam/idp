@@ -10,8 +10,10 @@ import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.UUID
 
 private const val USER = "USER"
+private const val PRODUCT = "PRODUCT"
 private const val SYSTEM = "SYSTEM"
 private const val ANONYMOUS = "ANONYMOUS"
 
@@ -26,7 +28,7 @@ internal class AuditEntries {
             .set(AUDIT_ENTRIES.OCCURRED_AT, entry.occurredAt.atOffset(ZoneOffset.UTC))
             .set(AUDIT_ENTRIES.ACTION, entry.action)
             .set(AUDIT_ENTRIES.ACTOR_TYPE, typeOf(entry.actor))
-            .set(AUDIT_ENTRIES.ACTOR_ID, entry.keyOwner)
+            .set(AUDIT_ENTRIES.ACTOR_ID, idOf(entry.actor))
             .set(AUDIT_ENTRIES.TARGET_TYPE, entry.target?.type)
             .set(AUDIT_ENTRIES.TARGET_ID, entry.target?.id)
             .set(AUDIT_ENTRIES.IP_CIPHERTEXT, entry.ipCiphertext)
@@ -75,9 +77,17 @@ internal class AuditEntries {
     private fun typeOf(actor: Actor): String =
         when (actor) {
             is Actor.User -> USER
+            is Actor.Product -> PRODUCT
             Actor.System -> SYSTEM
             Actor.Anonymous -> ANONYMOUS
             is Actor.Operator -> throw IllegalArgumentException("Operators are recorded in platform.operator_audit")
+        }
+
+    private fun idOf(actor: Actor): UUID? =
+        when (actor) {
+            is Actor.User -> actor.id
+            is Actor.Product -> actor.id
+            else -> null
         }
 
     private fun toEntry(row: AuditEntriesRecord) =
@@ -94,6 +104,7 @@ internal class AuditEntries {
     private fun actorOf(row: AuditEntriesRecord): Actor =
         when (row.actorType) {
             USER -> Actor.User(row.actorId)
+            PRODUCT -> Actor.Product(row.actorId)
             SYSTEM -> Actor.System
             ANONYMOUS -> Actor.Anonymous
             else -> error("Unknown actor type ${row.actorType}")

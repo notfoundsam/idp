@@ -35,6 +35,7 @@ const entryWith = (overrides: Partial<AuditEntry> = {}): AuditEntry => ({
   action: 'sp.settings_changed',
   actorType: 'USER',
   actorId: ADMIN,
+  actorName: null,
   targetType: 'SERVICE_PROVIDER',
   targetId: SP,
   ip: '192.0.2.10',
@@ -54,8 +55,8 @@ describe('the journal', () => {
       'readAuditJournal',
       page([
         entryWith(),
-        entryWith({ id: 'e2', action: 'user.invited', actorType: 'SYSTEM', actorId: null, targetType: 'USER', targetId: ADMIN, ip: null, details: {} }),
-        entryWith({ id: 'e3', action: 'login.failed', actorType: 'ANONYMOUS', actorId: null, targetType: null, targetId: null }),
+        entryWith({ id: 'e2', action: 'user.invited', actorType: 'SYSTEM', actorId: null, actorName: null, targetType: 'USER', targetId: ADMIN, ip: null, details: {} }),
+        entryWith({ id: 'e3', action: 'login.failed', actorType: 'ANONYMOUS', actorId: null, actorName: null, targetType: null, targetId: null }),
       ]),
     )
     const wrapper = await start(journal)
@@ -139,7 +140,7 @@ describe('the journal', () => {
     const journal = await journalAt(`/admin/audit?targetType=SERVICE_PROVIDER&targetId=${SP}`, { languages: ['ja'] })
     journal.answer(
       'readAuditJournal',
-      page([entryWith(), entryWith({ id: 'e2', actorType: 'SYSTEM', actorId: null, targetType: null, targetId: null, ip: null, details: {} })]),
+      page([entryWith(), entryWith({ id: 'e2', actorType: 'SYSTEM', actorId: null, actorName: null, targetType: null, targetId: null, ip: null, details: {} })]),
     )
     const wrapper = await start(journal)
     expect(wrapper.get('h1').text()).toBe('ジャーナル')

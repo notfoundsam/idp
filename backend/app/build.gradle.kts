@@ -17,14 +17,17 @@ dependencies {
     implementation(project(":modules:authentication"))
     implementation(project(":modules:federation"))
     implementation(project(":modules:audit"))
+    implementation(project(":modules:catalog"))
     implementation(project(":audience:login"))
     implementation(project(":audience:account"))
     implementation(project(":audience:admin"))
+    implementation(project(":audience:product"))
     runtimeOnly(libs.postgresql)
     // For ServerKey of shared-kernel.
     runtimeOnly(libs.bouncycastle.pkix)
 
     testImplementation(testFixtures(project(":shared-kernel")))
+    testImplementation(testFixtures(project(":modules:catalog")))
     testImplementation(testFixtures(project(":modules:federation")))
     testImplementation(libs.spring.test)
     testImplementation(libs.testcontainers)
@@ -45,6 +48,7 @@ tasks.test {
     inputs.file(rootProject.file("../contracts/openapi/auth.yaml")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(rootProject.file("../contracts/openapi/account.yaml")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(rootProject.file("../contracts/openapi/admin.yaml")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.file("../contracts/openapi/product.yaml")).withPathSensitivity(PathSensitivity.RELATIVE)
     // ProductionTelemetryTest builds the collector of the environments in AWS from this folder.
     val collector = rootDir.resolve("../infra/otel-collector").canonicalFile
     inputs.dir(collector).withPathSensitivity(PathSensitivity.RELATIVE)

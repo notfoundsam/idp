@@ -73,6 +73,7 @@ data class UserEventResponse(
     val action: String,
     val actorType: ActorType,
     val actorId: UUID?,
+    val actorName: String?,
 )
 
 /** Not a data class: `toString` must not print the email or the name. */
@@ -86,9 +87,9 @@ class UserCardResponse(
     val events: List<UserEventResponse>,
 )
 
-private fun AuditEntryView.response(): UserEventResponse {
+private fun AuditEntryView.response(products: Map<UUID, String>): UserEventResponse {
     val (type, actorId) = actor.typeAndId()
-    return UserEventResponse(id, occurredAt, action, type, actorId)
+    return UserEventResponse(id, occurredAt, action, type, actorId, actor.nameIn(products))
 }
 
 private fun UserCard.response() =
@@ -99,7 +100,7 @@ private fun UserCard.response() =
         user.role,
         user.status,
         serviceProviders.map { AssignedServiceProviderResponse(it.id, it.entityId, it.name) },
-        events.map { it.response() },
+        events.map { it.response(products) },
     )
 
 @RestController

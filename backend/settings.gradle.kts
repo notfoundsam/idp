@@ -41,6 +41,7 @@ include(
     ":audience:account",
     ":audience:admin",
     ":audience:operator",
+    ":audience:product",
     ":app",
     ":worker",
     ":ops",

@@ -157,6 +157,7 @@ val coveredModules =
         ":audience:account",
         ":audience:admin",
         ":audience:operator",
+        ":audience:product",
     )
 
 val coverageVerifications =

@@ -25,7 +25,7 @@ import idp.sharedkernel.security.SecurityConfig
 /** Every rule takes the root package, so the same rule runs on the code and on its fixture. */
 object ArchitectureRules {
     val contexts = listOf("tenancy", "identity", "authentication", "federation", "audit", "operators", "catalog")
-    val audiences = listOf("login", "account", "admin", "operator")
+    val audiences = listOf("login", "account", "admin", "operator", "product")
 
     val contextGraph =
         mapOf(
@@ -318,7 +318,12 @@ object ArchitectureRules {
                     .resideInAPackage("$root.ops..")
                     .should()
                     .dependOnClassesThat()
-                    .resideInAnyPackage("$root.audience.login..", "$root.audience.account..", "$root.audience.admin.."),
+                    .resideInAnyPackage(
+                        "$root.audience.login..",
+                        "$root.audience.account..",
+                        "$root.audience.admin..",
+                        "$root.audience.product..",
+                    ),
             ),
         )
 

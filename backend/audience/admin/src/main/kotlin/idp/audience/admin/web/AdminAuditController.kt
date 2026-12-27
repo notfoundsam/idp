@@ -33,6 +33,7 @@ data class AuditEntryResponse(
     val action: String,
     val actorType: ActorType,
     val actorId: UUID?,
+    val actorName: String?,
     val targetType: AuditTargetType?,
     val targetId: UUID?,
     val ip: String?,
@@ -49,7 +50,7 @@ data class AuditJournalResponse(
     val next: AuditCursorResponse?,
 )
 
-private fun AuditEntryView.response(): AuditEntryResponse {
+private fun AuditEntryView.response(products: Map<UUID, String>): AuditEntryResponse {
     val (actorType, actorId) = actor.typeAndId()
     return AuditEntryResponse(
         id,
@@ -57,6 +58,7 @@ private fun AuditEntryView.response(): AuditEntryResponse {
         action,
         actorType,
         actorId,
+        actor.nameIn(products),
         target?.let { target -> AuditTargetType.entries.single { it.stored == target.type } },
         target?.id,
         ip,
@@ -91,9 +93,9 @@ class AdminAuditController(
         if (size !in 1..MAX_PAGE) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
         val cursor = both(before, beforeId)?.let { (time, id) -> AuditCursor(time, id) }
         val target = both(targetType, targetId)?.let { (type, id) -> AuditTarget(type.stored, id) }
-        val page = queries.ask(ReadJournal(size + 1, cursor, target))
-        val entries = page.take(size)
-        val next = if (page.size > size) entries.last().let { AuditCursorResponse(it.occurredAt, it.id) } else null
-        return AuditJournalResponse(entries.map { it.response() }, next)
+        val journal = queries.ask(ReadJournal(size + 1, cursor, target))
+        val entries = journal.entries.take(size)
+        val next = if (journal.entries.size > size) entries.last().let { AuditCursorResponse(it.occurredAt, it.id) } else null
+        return AuditJournalResponse(entries.map { it.response(journal.products) }, next)
     }
 }

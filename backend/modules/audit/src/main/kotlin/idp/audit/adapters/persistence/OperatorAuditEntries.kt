@@ -32,7 +32,9 @@ internal class OperatorAuditEntries {
         when (actor) {
             is Actor.Operator -> actor.name
             Actor.Anonymous -> ANONYMOUS
-            is Actor.User, Actor.System -> throw IllegalArgumentException("Only operators are recorded in platform.operator_audit")
+            is Actor.User, is Actor.Product, Actor.System -> throw IllegalArgumentException(
+                "Only operators are recorded in platform.operator_audit",
+            )
         }
 
     /** The table has columns for neither, and an operator's address is not customer data. */

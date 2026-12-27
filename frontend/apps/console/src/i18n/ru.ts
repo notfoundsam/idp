@@ -136,6 +136,8 @@ export const ru: Messages<typeof en> = {
   'status.BLOCKED': 'Заблокирован',
   'actor.SYSTEM': 'система',
   'actor.ANONYMOUS': 'кто-то без входа',
+  'actor.product': 'продукт {name}',
+  'actor.unknownProduct': 'продукт платформы',
   'actor.self': 'сам пользователь',
   'actor.user': 'пользователь {id}',
   'actor.unknownUser': 'пользователь, которого больше нет',

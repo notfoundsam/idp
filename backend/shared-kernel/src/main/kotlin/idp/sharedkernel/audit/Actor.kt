@@ -11,6 +11,11 @@ sealed interface Actor {
         val name: String,
     ) : Actor
 
+    /** The backend of one of our products, by its id in the catalog, which proved itself with a key of its own. */
+    data class Product(
+        val id: UUID,
+    ) : Actor
+
     data object System : Actor
 
     /** Nobody has proven who they are, as in a failed login: the user named there is the target, not the actor. */
