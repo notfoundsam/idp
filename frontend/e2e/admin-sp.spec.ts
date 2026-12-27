@@ -1,7 +1,7 @@
 import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
-import { api, contextApi, invite, metadataOf, registerSp, uniqueSp } from './support/admin'
+import { api, contextApi, invite, metadataOf, registerSp, uniqueSp, userIdOf } from './support/admin'
 import { host } from './support/domain'
 import {
   ACME,
@@ -24,6 +24,7 @@ import {
   SP_WHOAMI,
 } from './support/login'
 import { linkFromMail } from './support/mail'
+import { authnRequest, samlResponseOf, serveAcs, type TestSp } from './support/saml'
 import { expect, test } from './support/test'
 
 const SP_CARD = /\/console\/admin\/service-providers\/([0-9a-f-]{36})$/
@@ -221,6 +222,43 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('no-assigned-users')).toBeVisible()
     await page.goto(`${CONSOLE}admin/users/${bob}`)
     await expect(page.getByTestId('service-provider').filter({ hasText: sp.name })).toHaveCount(0)
+  })
+
+  test('assigns users to a product of the platform, which it can neither change nor remove', async ({ page, context }) => {
+    await signInWithCode(page, password, codes[5] ?? '')
+    const product: TestSp = { entityId: `https://${host('handbook')}/saml`, acs: `https://${host('handbook')}/acs` }
+
+    await page.goto(`${CONSOLE}admin/service-providers`)
+    const row = page.getByTestId('service-provider-item').filter({ hasText: product.entityId })
+    await expect(row.getByTestId('product-badge')).toHaveText('Product')
+    await row.getByRole('button', { name: 'Actions for Handbook' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Journal of this service' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Remove service' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await row.getByRole('link', { name: 'Handbook', exact: true }).click()
+    await expect(page).toHaveURL(SP_CARD)
+    const id = SP_CARD.exec(page.url())?.[1] ?? ''
+    await expect(page.getByTestId('product-note')).toBeVisible()
+    await expect(page.getByTestId('product-settings')).toContainText('Email address')
+    await expect(page.getByTestId('settings-form')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Remove service' })).toHaveCount(0)
+    expect((await api(page, 'DELETE', `/api/admin/service-providers/${id}`)).status).toBe(409)
+
+    const me = (await userIdOf(page, SP_ADMIN)) ?? ''
+    undo.push(async () => {
+      expect((await contextApi(context, 'POST', `/api/admin/service-providers/${id}/users/removal`, { userIds: [me] })).status).toBe(204)
+    })
+    await page.getByLabel('Email address of a user').fill(SP_ADMIN)
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('button', { name: 'Assign selected' }).click()
+    await expect(page.getByTestId('admin-notice')).toHaveText('1 user can sign in to it now.')
+
+    await serveAcs(page, product)
+    const [posted] = await Promise.all([page.waitForRequest(product.acs), page.goto(authnRequest(ACME, product).url)])
+    const xml = samlResponseOf(posted)
+    expect(xml).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
+    expect(xml).toContain(SP_ADMIN)
   })
 
   test('lets a new user sign in to the test SP only while they are assigned to it', async ({ page, request, browser, context }) => {

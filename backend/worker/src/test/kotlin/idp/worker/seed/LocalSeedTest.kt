@@ -9,6 +9,7 @@ import idp.worker.mail.Mail
 import idp.worker.mail.MailDispatcher
 import idp.worker.mail.MailTemplate
 import idp.worker.mail.MailTemplates
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
@@ -22,6 +23,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 
 private val LOCAL_TENANTS = listOf("acme.idp.test", "globex.idp.test")
 
@@ -168,11 +170,39 @@ class LocalSeedTest :
                 count("SELECT count(*) FROM {schema}.totp_credentials WHERE confirmed_at IS NOT NULL") shouldBe 3
                 count("SELECT count(*) FROM {schema}.password_credentials") shouldBe 3
                 count("SELECT count(*) FROM {schema}.sp_assignments") shouldBe 1
-                jdbc.queryForMap("SELECT entity_id, released_attributes::text AS attributes FROM \"$schema\".service_providers") shouldBe
+                jdbc.queryForMap(
+                    "SELECT entity_id, released_attributes::text AS attributes FROM \"$schema\".service_providers WHERE product_id IS NULL",
+                ) shouldBe
                     mapOf(
                         "entity_id" to "https://sp.idp.test/simplesaml/module.php/saml/sp/metadata/default-sp",
                         "attributes" to "{DISPLAY_NAME,EMAIL}",
                     )
+            }
+
+            test("one product exists after the restarts too, and acme alone holds it") {
+                fun handbooks() =
+                    tenants().sorted().associateWith { domain ->
+                        val tenant =
+                            jdbc.queryForObject(
+                                "SELECT tenant_id FROM platform.tenant_domains WHERE domain = ?",
+                                UUID::class.java,
+                                domain,
+                            )!!
+                        jdbc.queryForList(
+                            "SELECT entity_id FROM \"${TenantSchema(
+                                tenant,
+                            ).name}\".service_providers WHERE product_id IS NOT NULL AND enabled",
+                            String::class.java,
+                        )
+                    }
+
+                runApplication<WorkerApplication>(*arguments).use {
+                    eventually(30.seconds) {
+                        handbooks() shouldBe
+                            mapOf("acme.idp.test" to listOf("https://handbook.idp.test/saml"), "globex.idp.test" to emptyList())
+                    }
+                }
+                jdbc.queryForList("SELECT name FROM platform.catalog_products", String::class.java) shouldBe listOf("Handbook")
             }
 
             test("mail goes to Mailpit without TLS or a password") {

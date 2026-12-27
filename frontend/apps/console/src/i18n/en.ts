@@ -208,6 +208,8 @@ export const en = {
   'services.name': 'Name',
   'services.entityId': 'EntityID',
   'services.none': 'No service is connected yet.',
+  'services.product': 'Product',
+  'services.stopped': 'Stopped',
   'services.connect': 'Connect a service',
   'services.connectDescription':
     'Upload the SAML metadata file the service gives you, at most {kib} KiB. Only its content is read. The service starts with a persistent NameID, no attributes, and nobody assigned.',
@@ -220,6 +222,9 @@ export const en = {
   'services.removeConfirm': 'Remove for good',
   'service.back': 'Back to services',
   'service.missing': 'There is no such service. It may have been removed.',
+  'service.productDetails': 'How it is connected',
+  'service.productNote': 'This is a product of the platform. Its provider sets it up, so nothing here can be changed or removed. You decide who signs in to it.',
+  'service.stopped': 'Nobody can sign in to this product at the moment. The assignments stay and count again once it is back.',
   'service.details': 'From its metadata',
   'service.requestsSigned': 'Signs its requests',
   'service.requestsSignedYes': 'Yes, so an unsigned one is refused',

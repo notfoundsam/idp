@@ -206,6 +206,8 @@ export const ja: Messages<typeof en> = {
   'services.name': '名前',
   'services.entityId': 'EntityID',
   'services.none': 'まだサービスは接続されていません。',
+  'services.product': '製品',
+  'services.stopped': '停止中',
   'services.connect': 'サービスを接続',
   'services.connectDescription':
     'サービスから受け取った SAML メタデータファイル（最大 {kib} KiB）をアップロードしてください。読み込むのは内容だけです。サービスは永続的な NameID、属性なし、割り当てなしで始まります。',
@@ -218,6 +220,9 @@ export const ja: Messages<typeof en> = {
   'services.removeConfirm': '完全に削除',
   'service.back': 'サービスに戻る',
   'service.missing': 'このサービスはありません。削除された可能性があります。',
+  'service.productDetails': '接続の詳細',
+  'service.productNote': 'これはプラットフォームの製品です。設定は提供元が行うため、ここでは変更も削除もできません。サインインできるユーザーは管理者が決めます。',
+  'service.stopped': '現在、この製品には誰もサインインできません。割り当ては保持され、再開すると再び有効になります。',
   'service.details': 'メタデータの内容',
   'service.requestsSigned': 'リクエストへの署名',
   'service.requestsSignedYes': 'あり、署名のないリクエストは拒否されます',

@@ -59,7 +59,7 @@ async function adminOnPhone(path: string) {
 const SP = '0b9f7e3c-5a1d-4c2e-8f6b-2d4a9c1e7b30'
 const CAROL = '5d2c8a90-7b1e-4f43-9c55-0e6a3b1f2d47'
 const DAVE = '9a1e6c42-3f0b-4d8e-b7a5-1c2d3e4f5a60'
-const WIKI = { id: SP, entityId: 'https://wiki.example/saml', name: 'Wiki' }
+const WIKI = { id: SP, entityId: 'https://wiki.example/saml', name: 'Wiki', product: false, enabled: true }
 
 const providerWith = (overrides: Partial<ServiceProvider> = {}): ServiceProvider => ({
   ...WIKI,
@@ -85,6 +85,41 @@ const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"], 
 const explanation = () => document.querySelector('[data-testid="hub-explanation"]')
 const hubActions = (wrapper: VueWrapper) => wrapper.findAll('[data-testid="hub-action"]').map((it) => it.text())
 const banners = (wrapper: VueWrapper) => wrapper.findAll('[data-testid="hub-banner"]')
+
+describe('a product of the platform', () => {
+  const BOARD = { ...WIKI, name: 'Board', product: true }
+
+  test('is marked in the list and cannot be removed from there', async () => {
+    const page = await adminAt('/admin/service-providers')
+    page.answer('listServiceProviders', [BOARD, { ...WIKI, id: CAROL }, { ...BOARD, id: DAVE, enabled: false }])
+    const wrapper = await start(page)
+    expect(wrapper.findAll('[data-testid="service-provider-item"]').map((it) => it.findAll('[data-testid$="-badge"]').length)).toEqual([1, 0, 2])
+    await expect(chooseFrom('Actions for Board', 'Remove service')).rejects.toThrow()
+  })
+
+  test('shows its settings to read, no removal, and still takes users', async () => {
+    const page = await adminAt(`/admin/service-providers/${SP}`)
+    page.answer('getServiceProvider', versioned('"1"', { ...BOARD, enabled: false }))
+    page.answer('listAssignedUsers', [])
+    const wrapper = await start(page)
+    expect(has(wrapper, '[data-testid="settings-form"]')).toBe(false)
+    expect(wrapper.get('[data-testid="product-settings"]').text()).toContain(en('service.signedPart'))
+    expect(wrapper.get('[data-testid="product-note"]').text()).toBe(en('service.productNote'))
+    expect(wrapper.get('[data-testid="product-stopped"]').text()).toBe(en('service.stopped'))
+    expect(hasButton(wrapper, en('services.remove'))).toBe(false)
+    expect(has(wrapper, '[data-testid="pick-form"]')).toBe(true)
+  })
+
+  test('says the same on the free plan, without the badge of Hub on its settings', async () => {
+    const page = await adminAt(`/admin/service-providers/${SP}`, FREE)
+    page.answer('getServiceProvider', versioned('"1"', BOARD))
+    page.answer('listAssignedUsers', [])
+    const wrapper = await start(page)
+    expect(has(wrapper, '[data-testid="product-note"]')).toBe(true)
+    expect(has(wrapper, '[data-testid="product-stopped"]')).toBe(false)
+    expect(has(wrapper, '[data-testid="free-actions-note"]')).toBe(false)
+  })
+})
 
 describe('the list of services', () => {
   async function list(...entitlements: Entitlements[]) {

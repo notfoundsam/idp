@@ -11,6 +11,7 @@ import idp.federation.TestSp
 import idp.federation.adapters.saml.MAX_METADATA_BYTES
 import idp.federation.application.FederationService
 import idp.federation.application.NameIdFormat
+import idp.federation.application.ProductSp
 import idp.federation.application.SamlAttribute
 import idp.federation.application.ServiceProviderView
 import idp.federation.application.SignatureAlgorithm
@@ -24,6 +25,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -57,6 +59,8 @@ private fun settings(id: Any) = "$SPS/$id/settings"
 private fun users(id: Any) = "$SPS/$id/users"
 
 private fun removal(id: Any) = "$SPS/$id/users/removal"
+
+private val PRODUCT = UUID.randomUUID()
 
 private fun metadata(entityId: String = "https://${UUID.randomUUID()}.example/saml") = TestSp(entityId).metadata().toByteArray()
 
@@ -516,6 +520,69 @@ class AdminServiceProvidersApiTest :
                 reply.json().text("error") shouldBe "reauthentication_required"
                 stored(id).shouldNotBeNull()
                 audit(admin).map { it.action } shouldContain "access.reauthentication_required"
+            }
+        }
+
+        context("a product") {
+            /** What `worker` does when the catalog changes. */
+            fun product(running: Boolean = true): UUID =
+                acme.acting {
+                    val entityId = "https://product.example/saml"
+                    val product =
+                        ProductSp(
+                            PRODUCT,
+                            entityId,
+                            "Handbook",
+                            "https://product.example/acs",
+                            emptyList(),
+                            authnRequestsSigned = false,
+                            SpSettings(),
+                            running,
+                        )
+                    federation.syncProducts({ listOf(product) }) { _, _ -> }
+                    federation.serviceProviderByEntityId(entityId).shouldNotBeNull().id
+                }
+
+            fun Reply.marks() = json().let { it.get("product").asBoolean() to it.get("enabled").asBoolean() }
+
+            test("is marked in the list and on its card, also while it is stopped, and any other SP is not") {
+                val (browser, _) = admin("sp-product-reader")
+                val own = register()
+                val id = product()
+
+                browser.get(spPath(id)).marks() shouldBe (true to true)
+                browser.get(spPath(own)).marks() shouldBe (false to true)
+                product(running = false) shouldBe id
+                browser.get(spPath(id)).marks() shouldBe (true to false)
+                val listed = browser.get(SPS).list("serviceProviders").associateBy { it.text("id") }
+                listed.getValue("$id").run { get("product").asBoolean() to get("enabled").asBoolean() } shouldBe (true to false)
+                listed.getValue("$own").run { get("product").asBoolean() to get("enabled").asBoolean() } shouldBe (false to true)
+            }
+
+            test("refuses other settings and its removal with 409, and stays as it was") {
+                val (browser, admin) = admin("sp-product-changer")
+                val id = product()
+                val before = stored(id)
+
+                browser.put(settings(id), spSettingsBody(nameIdFormat = "EMAIL"), IF_MATCH, "\"0\"").status shouldBe 409
+                browser.delete(spPath(id)).status shouldBe 409
+
+                stored(id)?.version shouldBe before?.version
+                audit(admin).map { it.action }.run {
+                    shouldNotContain("sp.settings_changed")
+                    shouldNotContain("sp.removed")
+                }
+            }
+
+            test("takes users and gives them back like any SP") {
+                val (browser, _) = admin("sp-product-assigner")
+                val target = user("sp-product-user")
+                val id = product()
+
+                browser.post(users(id), usersBody(target)).status shouldBe 204
+                browser.get(users(id)).userIds() shouldBe setOf(target)
+                browser.post(removal(id), usersBody(target)).status shouldBe 204
+                assigned(id).shouldBeEmpty()
             }
         }
 

@@ -72,7 +72,15 @@ The CLI never submits an operator change. Its break-glass, `break-glass-add`, `b
 
 ## The product catalog in `ops`
 
-`CatalogService` keeps the products of the platform. A change of one goes the way of an operator change, `PENDING`, `SCHEDULED`, then applied by `CatalogChangeDueHandler` in `worker`, through the same `DelayedChange` of the shared kernel. `catalog` does not know who is an operator: the handlers in `audience/operator` hold the session and check the approver, and pass `OperatorsService.countsApproval`, `worker` `holdsApproval`, to count the approvals. `SuspendProduct` and `RevokeProductKey` act at once. [ADR-017](adr/017-product-catalog.md) gives the rules and the reasons.
+`CatalogService` keeps the products of the platform. A change of one goes the way of an operator change, `PENDING`, `SCHEDULED`, then applied by `CatalogChangeDueHandler` in `worker`, through the same `DelayedChange` of the shared kernel. `catalog` does not know who is an operator: the handlers in `audience/operator` hold the session and check the approver, and pass `OperatorsService.countsApproval`, `worker` `holdsApproval`, to count the approvals. `SuspendProduct` and `RevokeProductKey` act at once.
+
+Products reach tenants through `worker`:
+
+1. An approved request writes `platform.tenant_products`, owned by `tenancy`, and publishes `tenant.entitlements_changed`. `TenancyService.activate` publishes `tenant.products_changed` for a new tenant that holds products.
+2. A change or suspension of a product publishes `catalog.product_changed`, and `ProductChangedHandler` publishes `tenant.products_changed` for each tenant that holds it.
+3. `TenantProductsHandler` takes both, and `service_provider.removed`, which may free an entity ID. It hands `FederationService.syncProducts` the products of the tenant from `tenancy` and `catalog`, and records in `tenant_products` whether each is `READY` or in `CONFLICT`.
+
+[ADR-017](adr/017-product-catalog.md) gives the rules and the reasons.
 
 ## Frontend
 
