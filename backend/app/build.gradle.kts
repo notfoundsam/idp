@@ -21,6 +21,8 @@ dependencies {
     implementation(project(":audience:account"))
     implementation(project(":audience:admin"))
     runtimeOnly(libs.postgresql)
+    // For ServerKey of shared-kernel.
+    runtimeOnly(libs.bouncycastle.pkix)
 
     testImplementation(testFixtures(project(":shared-kernel")))
     testImplementation(testFixtures(project(":modules:federation")))

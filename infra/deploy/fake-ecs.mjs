@@ -28,7 +28,7 @@ export function definitionOf(name, tag, environment = {}) {
     name: containerName,
     image: `${REGISTRY}/${image}:${tag}`,
     environment: Object.entries(environment).map(([key, value]) => ({ name: key, value })),
-    secrets: [{ name: 'SERVER_TLS_KEY', valueFrom: 'arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/x' }],
+    secrets: [{ name: 'VALKEY_PASSWORD', valueFrom: 'arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/valkey/x' }],
   })
   return {
     family: `idp-test-${name}`,

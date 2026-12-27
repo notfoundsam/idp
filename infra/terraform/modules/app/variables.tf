@@ -351,24 +351,6 @@ variable "desired_counts" {
   default = {}
 }
 
-variable "server_tls" {
-  description = "Server certificate of app and ops from modules/pki and the secret that holds its key. Both ports serve it to the ALB."
-  type = map(object({
-    cert_pem       = string
-    key_secret_arn = string
-  }))
-
-  validation {
-    condition     = toset(keys(var.server_tls)) == toset(["app", "ops"])
-    error_message = "Certificates for app and ops, and for nothing else."
-  }
-
-  validation {
-    condition     = alltrue([for tls in values(var.server_tls) : can(regex("^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:", tls.key_secret_arn))])
-    error_message = "A key is the ARN of a secret in Secrets Manager."
-  }
-}
-
 variable "telemetry" {
   description = "The collector of modules/telemetry and the internal CA, the one issuer the exporters trust."
   type = object({

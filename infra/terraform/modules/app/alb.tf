@@ -12,7 +12,7 @@ locals {
 }
 
 # Requests reach the port of the application, and only the health check of the ALB reaches the management port. Both serve
-# TLS with a certificate of the internal CA, which the ALB does not verify: it checks the certificate of no target.
+# TLS with a key they make at every start, since the ALB checks the certificate of no target, see ADR-016.
 resource "aws_lb_target_group" "this" {
   for_each = local.balanced
 

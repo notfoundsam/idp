@@ -44,8 +44,9 @@ variables {
   }
   collector_image = "111111111111.dkr.ecr.eu-central-1.amazonaws.com/idp-test/otel-collector:1.0.0"
   collector_tls = {
-    cert_pem       = "collector certificate"
-    key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/otel-collector-Ab12Cd"
+    cert_pem           = "collector certificate"
+    key_secret_arn     = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/otel-collector-Ab12Cd"
+    key_secret_version = "0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41"
   }
 }
 
@@ -230,9 +231,9 @@ run "the_collector_serves_tls_with_a_read_only_root_and_writes_to_aws_over_https
   assert {
     condition = (
       contains(jsondecode(aws_ecs_task_definition.collector.container_definitions)[0].environment, { name = "TLS_CERT", value = "collector certificate" }) &&
-      jsondecode(aws_ecs_task_definition.collector.container_definitions)[0].secrets == [{ name = "TLS_KEY", valueFrom = var.collector_tls.key_secret_arn }]
+      jsondecode(aws_ecs_task_definition.collector.container_definitions)[0].secrets == [{ name = "TLS_KEY", valueFrom = "${var.collector_tls.key_secret_arn}:::0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41" }]
     )
-    error_message = "The collector does not serve the certificate of the internal CA with its key from the secret."
+    error_message = "The collector does not serve the certificate of the internal CA with the version of the secret that holds its key."
   }
 
   assert {
@@ -263,8 +264,9 @@ run "a_tls_key_by_name_refused" {
 
   variables {
     collector_tls = {
-      cert_pem       = "collector certificate"
-      key_secret_arn = "idp-test/tls/otel-collector"
+      cert_pem           = "collector certificate"
+      key_secret_arn     = "idp-test/tls/otel-collector"
+      key_secret_version = "0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41"
     }
   }
 

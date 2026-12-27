@@ -15,6 +15,7 @@ import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
 import java.time.Duration
 import java.time.Instant
@@ -32,6 +33,16 @@ private fun pem(
 ) = "-----BEGIN $type-----\n" + Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(der) + "\n-----END $type-----\n"
 
 private fun ecKeys(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+
+internal fun trusting(certificate: Certificate): SSLContext {
+    val store =
+        KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null)
+            setCertificateEntry("trusted", certificate)
+        }
+    val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+    return SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }
+}
 
 /** A CA of a test, valid for a day, that issues server certificates the way the internal CA and the AWS ones do. */
 class TestCa(
@@ -65,15 +76,7 @@ class TestCa(
     }
 
     /** A client context that trusts this CA alone. */
-    fun trust(): SSLContext {
-        val store =
-            KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-                load(null)
-                setCertificateEntry("ca", CertificateFactory.getInstance("X.509").generateCertificate(pem.byteInputStream()))
-            }
-        val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
-        return SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }
-    }
+    fun trust(): SSLContext = trusting(CertificateFactory.getInstance("X.509").generateCertificate(pem.byteInputStream()))
 
     private fun sign(
         name: X500Name,

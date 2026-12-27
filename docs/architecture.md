@@ -96,7 +96,7 @@ A `Principal` pairs an `Actor` with a role. Service methods that write audit rec
 
 ## Other documents
 
-- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n, 012 operator requests and approvals, 013 operator accounts, 014 hardened operator approvals, 015 trusted devices and login budgets
+- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n, 012 operator requests and approvals, 013 operator accounts, 014 hardened operator approvals, 015 trusted devices and login budgets, 016 TLS behind the load balancers
 - `docs/security/`: ASVS map, authorization, authentication, sessions, limits, input validation, data protection, crypto inventory, logging, communications, dependencies and runbooks
 - `docs/testing.md`: test layers, tools and fixtures
 - `docs/release.md`: releases and rollbacks of an environment

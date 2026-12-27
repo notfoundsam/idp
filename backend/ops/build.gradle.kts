@@ -17,6 +17,8 @@ dependencies {
     implementation(project(":modules:operators"))
     implementation(project(":audience:operator"))
     runtimeOnly(libs.postgresql)
+    // For ServerKey of shared-kernel.
+    runtimeOnly(libs.bouncycastle.pkix)
 
     testImplementation(testFixtures(project(":shared-kernel")))
     testImplementation(libs.micrometer.registry.otlp)

@@ -6,6 +6,7 @@ import idp.sharedkernel.web.ClientIpFilter
 import idp.sharedkernel.web.ClientIpResolver
 import idp.sharedkernel.web.RequestSizeFilter
 import idp.sharedkernel.web.SecurityHeadersFilter
+import idp.sharedkernel.web.ServerKey
 import idp.sharedkernel.web.TlsGuard
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.web.servlet.FilterRegistrationBean
@@ -23,6 +24,9 @@ const val REQUEST_SIZE_ORDER = ClientVersionFilter.ORDER + 1
 class WebConfiguration {
     @Bean
     fun tlsGuard(environment: Environment) = TlsGuard(environment, serves = true)
+
+    @Bean
+    fun serverKey() = ServerKey()
 
     @Bean
     fun securityHeadersFilter() = SecurityHeadersFilter()

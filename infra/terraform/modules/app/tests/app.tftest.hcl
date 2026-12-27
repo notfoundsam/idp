@@ -118,10 +118,6 @@ variables {
   ops_operator_email_domains  = ["example.com", "corp.example.com"]
   ops_working_hours           = { zone = "Europe/Berlin" }
   ops_security_alert_email    = "security@example.org"
-  server_tls = {
-    app = { cert_pem = "app certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/app-Tl51Ap" }
-    ops = { cert_pem = "ops certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/ops-Tl52Op" }
-  }
   telemetry = {
     endpoint = "https://otel-collector.idp.internal:4318"
     ca_pem   = "-----BEGIN CERTIFICATE-----\ninternal CA\n-----END CERTIFICATE-----\n"
@@ -926,9 +922,8 @@ run "each_execution_role_reads_its_own_secrets" {
       app = join(" ", sort([
         "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/app/throttle-ip-hmac-key-Ef34Gh",
         "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/valkey/auth-token-Ab12Cd",
-        var.server_tls.app.key_secret_arn,
       ]))
-      ops      = var.server_tls.ops.key_secret_arn
+      ops      = ""
       worker   = ""
       cli      = ""
       migrator = ""
@@ -951,20 +946,10 @@ run "app_and_ops_serve_tls_and_every_service_exports_to_the_collector_over_tls" 
 
   assert {
     condition = alltrue([
-      for name in ["app", "ops"] :
-      local.tasks[name].environment.SERVER_TLS_CERT == var.server_tls[name].cert_pem &&
-      local.tasks[name].secrets.SERVER_TLS_KEY == var.server_tls[name].key_secret_arn &&
-      !contains(keys(local.tasks[name].environment), "SERVER_TLS_ENABLED")
+      for task in values(local.tasks) :
+      !anytrue([for name in concat(keys(task.environment), keys(task.secrets)) : startswith(name, "SERVER_TLS_")])
     ])
-    error_message = "app or ops does not serve the certificate of the internal CA with its key from the secret."
-  }
-
-  assert {
-    condition = alltrue([
-      for name in ["worker", "cli", "migrator", "recovery"] :
-      !contains(keys(local.tasks[name].environment), "SERVER_TLS_CERT") && !contains(keys(local.tasks[name].secrets), "SERVER_TLS_KEY")
-    ])
-    error_message = "A task that no load balancer reaches gets a server key."
+    error_message = "A task switches the TLS of its server off, or gets a server key from outside instead of making its own."
   }
 
   assert {
@@ -1037,18 +1022,6 @@ run "a_collector_without_tls_refused" {
   }
 
   expect_failures = [var.telemetry]
-}
-
-run "a_missing_server_certificate_refused" {
-  command = plan
-
-  variables {
-    server_tls = {
-      app = { cert_pem = "app certificate", key_secret_arn = "arn:aws:secretsmanager:eu-central-1:111111111111:secret:idp-test/tls/app-Tl51Ap" }
-    }
-  }
-
-  expect_failures = [var.server_tls]
 }
 
 run "services_run_in_the_private_subnets_without_exec" {

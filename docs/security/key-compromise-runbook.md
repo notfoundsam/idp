@@ -65,10 +65,9 @@ Choose with the customer: the first keeps their users and setup, the second is r
 
 ## A leaked internal TLS key
 
-The keys of `app`, `ops` and the collector lie in Secrets Manager, `<env>/tls/<name>`, and in the Terraform state. A renewal of a certificate keeps its key, so a leaked one is replaced by hand. A key is of use only to somebody inside the VPC who gets the connections of the others: posing as the collector, they see the telemetry. The ALB checks the certificate of no target, so the keys of `app` and `ops` add little.
+The key of the collector lies in Secrets Manager, `<env>/tls/otel-collector`, and in the Terraform state. It is of use only to somebody inside the VPC who gets the connections of the others: posing as the collector, they see the telemetry. `app` and `ops` keep their keys in memory and make new ones at every start, so a restart replaces them.
 
 1. Close the path the key left by, as in step 1 above.
-2. Replace the key, with `<name>` one of `app`, `ops` and `otel-collector`: `terraform -chdir=environments/<env> apply -replace='module.pki.tls_private_key.server["<name>"]'`. The apply issues a certificate for the new key and redeploys the collector.
-3. For `app` and `ops`, run `Deploy` with `full`, since they take the new key only with a release.
+2. Replace the key: `terraform -chdir=environments/<env> apply -replace='module.pki.time_rotating.server["otel-collector"]'`. The apply issues a certificate for the new key and redeploys the collector.
 
 Nothing revokes the old certificate, which stays valid until it ends. To end the trust in it, or when the state leaked and with it the key of the CA, replace the CA as well, `-replace='module.pki.tls_private_key.ca'`. The collector then serves a certificate of the new CA from the apply on, while `app`, `worker` and `ops` trust it only once a release rolled them out, so their telemetry is lost in between. These steps are read from the configuration and have not run against AWS.
