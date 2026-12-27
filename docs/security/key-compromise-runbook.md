@@ -23,7 +23,7 @@ Find how the key left and close that path before anything else. Do not wait for 
 
 | Path | Action |
 |---|---|
-| `Decrypt` calls on the tenant KEK from a principal other than the task roles of `app`, `worker` and `recovery` | The key policy denies them to everybody else, so somebody changed it: put back the output `tenant_kek_policy` of `infra/terraform` with `PutKeyPolicy` and find who changed it in CloudTrail. On OpenBao revoke the token. The KEK stays: its material never left the KMS |
+| `Decrypt` calls on the tenant KEK from a principal other than the task roles of `app`, `worker` and `recovery` | The key policy denies them to everybody else, so somebody changed it: put back the output `tenant_kek_policy` of `infra/terraform` with `PutKeyPolicy` and find who changed it in CloudTrail. On OpenBao revoke the token. The KEK stays: its material never left the KMS. Look for `ReplicateKey` too: a replica in another region decrypts under a policy of its own, so delete it there |
 | Memory of a running task, for example a heap dump or remote code execution | Replace every task of the affected service from a known image. A new task holds no unwrapped key until it reads one again |
 | A login to the database by somebody else | No role has a password: a token is signed with the credentials of a task role or of a person whose rights in IAM allow `rds-db:connect`. Take the right away or replace the tasks of the service. A token works for 15 minutes more and a connection until it closes, so end the sessions with `pg_terminate_backend`, and treat the data as copied in step 2. CloudTrail does not record these logins |
 | A leaked snapshot or backup | Stop the snapshot sharing or export, and treat the data as copied in step 2 |
@@ -32,7 +32,7 @@ Find how the key left and close that path before anything else. Do not wait for 
 
 The key matters only together with data. Check, for the window of the incident:
 
-1. CloudTrail, in the log group `/<env>/cloudtrail` for the last year: `Decrypt` on the tenant KEK by unexpected principals, `PutKeyPolicy` on it, and RDS `CopyDBClusterSnapshot`, `ModifyDBClusterSnapshotAttribute`, `StartExportTask`.
+1. CloudTrail, in the log group `/<env>/cloudtrail` for the last year: `Decrypt` on the tenant KEK by unexpected principals, `PutKeyPolicy` and `ReplicateKey` on it, and RDS `CopyDBClusterSnapshot`, `ModifyDBClusterSnapshotAttribute`, `StartExportTask`.
 2. Postgres logs: logins of unknown roles or from unknown addresses, and reads of the tenant schema outside `app`, `worker` and `migrator`.
 3. Which tenants are affected. A tenant key opens one tenant only.
 

@@ -1,6 +1,8 @@
 # Rotated as AwsKeyManagementService rotates the KEKs of tenants: KMS keeps every backing key, so nothing is wrapped again.
+# Multi-Region like the KEKs of tenants, which a key becomes only at its creation, see ADR-009.
 resource "aws_kms_key" "platform" {
   description             = "${var.name} platform KEK: contacts of tenant requests"
+  multi_region            = true
   enable_key_rotation     = true
   rotation_period_in_days = 365
   deletion_window_in_days = 30

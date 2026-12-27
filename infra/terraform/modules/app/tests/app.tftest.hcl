@@ -598,6 +598,52 @@ run "ops_and_the_cli_take_the_working_hours_with_their_defaults" {
   }
 }
 
+run "app_alone_takes_the_sales_contact" {
+  command = plan
+
+  variables {
+    sales_contact = "https://example.com/contact?topic=hub"
+  }
+
+  assert {
+    condition     = contains(jsondecode(aws_ecs_task_definition.this["app"].container_definitions)[0].environment, { name = "SALES_CONTACT", value = "https://example.com/contact?topic=hub" })
+    error_message = "app does not get the sales contact of the root."
+  }
+
+  assert {
+    condition     = alltrue([for name in ["worker", "ops", "cli", "migrator", "recovery"] : !contains(keys(local.tasks[name].environment), "SALES_CONTACT")])
+    error_message = "A task that shows no console gets the sales contact."
+  }
+}
+
+run "a_sales_contact_by_mail_accepted" {
+  command = plan
+
+  variables {
+    sales_contact = "mailto:sales@example.com"
+  }
+}
+
+run "a_sales_contact_without_tls_refused" {
+  command = plan
+
+  variables {
+    sales_contact = "http://example.com/contact"
+  }
+
+  expect_failures = [var.sales_contact]
+}
+
+run "a_sales_contact_that_is_no_link_refused" {
+  command = plan
+
+  variables {
+    sales_contact = "sales@example.com"
+  }
+
+  expect_failures = [var.sales_contact]
+}
+
 run "worker_alone_takes_the_security_alert_email" {
   command = plan
 

@@ -81,8 +81,9 @@ class AwsKeyManagementService(
             null
         }
 
+    /** A key becomes multi-Region only at its creation, and without that no other region could ever open a copied backup. */
     private fun createWithAlias(name: String): String {
-        val arn = kms.createKey { it.policy(keyPolicy).description(name) }.keyMetadata().arn()
+        val arn = kms.createKey { it.policy(keyPolicy).description(name).multiRegion(true) }.keyMetadata().arn()
         kms.enableKeyRotation { it.keyId(arn).rotationPeriodInDays(ROTATION_DAYS) }
         return try {
             kms.createAlias { it.aliasName(name).targetKeyId(arn) }

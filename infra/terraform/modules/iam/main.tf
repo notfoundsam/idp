@@ -36,6 +36,13 @@ locals {
     app = []
     worker = [
       { sid = "CreateTenantKeks", actions = ["kms:CreateKey", "kms:ListAliases"], resources = ["*"] },
+      # KMS sets this role up again with every multi-Region key, on the rights of the caller.
+      {
+        sid       = "MultiRegionKeyRole"
+        actions   = ["iam:CreateServiceLinkedRole"]
+        resources = ["arn:${data.aws_partition.current.partition}:iam::${local.account}:role/aws-service-role/mrk.kms.amazonaws.com/AWSServiceRoleForKeyManagementServiceMultiRegionKeys"]
+        condition = { test = "StringEquals", variable = "iam:AWSServiceName", values = ["mrk.kms.amazonaws.com"] }
+      },
       { sid = "DescribeKeys", actions = ["kms:DescribeKey"], resources = ["${local.kms}:key/*"] },
       { sid = "TenantKekAliases", actions = ["kms:CreateAlias", "kms:DeleteAlias"], resources = [local.tenant_kek_aliases] },
       { sid = "PlatformKekDecrypt", actions = ["kms:Decrypt"], resources = [var.platform_kek_arn] },

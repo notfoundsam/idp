@@ -8,3 +8,4 @@ alarm_endpoints            = [{ protocol = "email", endpoint = "oncall@example.c
 ops_operator_email_domains = ["example.com"]
 ops_working_hours          = { zone = "Europe/Berlin" }
 ops_security_alert_email   = "security@example.com"
+sales_contact              = "mailto:sales@example.com"

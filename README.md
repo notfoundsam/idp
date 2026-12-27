@@ -68,7 +68,7 @@ Before the first customer:
 - **DNS host:** not decided, so Terraform creates no records. The validation records of the certificates, the DKIM records of SES and the record of `ops` are created there by hand, see [infra/terraform/README.md](infra/terraform/README.md).
 - **SES:** the domain identity is verified only once its DKIM records exist, and SES sends to unverified addresses only after AWS grants production access in the region. Until then no invitation reaches a customer.
 - **VPN:** `ops` answers only to the ranges of `ops_client_cidrs`, which is empty until a VPN to the VPC exists, so the operator UI and its API are unreachable before it, and so is the enrolment of the first operators.
-- **Sales contact:** `infra/terraform` does not set `SALES_CONTACT` yet, so the console of an environment names no contact for Hub until it does.
+- **Sales contact:** `sales_contact` of `infra/terraform` is a placeholder in the `*.example` files, and without it the console names no contact for Hub.
 - **Alarm thresholds:** the alarms on the metrics of the services use the thresholds of the local environment, and those on the ALB, ECS, Aurora and ElastiCache estimates, until a load test on staging measures normal traffic.
 - **Staging checks:** eight controls rest in part on AWS Emulator or a mocked AWS provider alone. Their rows in [asvs-l2.md](docs/security/asvs-l2.md) have the status `Staging` and name the check that remains on a staging environment.
 

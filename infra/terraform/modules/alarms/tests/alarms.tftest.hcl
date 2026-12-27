@@ -633,7 +633,7 @@ run "the_runbooks_alarm_on_keys_snapshots_the_root_user_iam_and_the_trail" {
     condition = {
       for key, filter in aws_cloudwatch_log_metric_filter.audit : key => filter.pattern if !contains(["kms-decrypt", "kms-key-deletion", "iam-changes"], key)
       } == {
-      "kms-key-policy"      = "{ ($.eventSource = \"kms.amazonaws.com\") && (($.eventName = \"DisableKey\") || ($.eventName = \"PutKeyPolicy\")) }"
+      "kms-key-policy"      = "{ ($.eventSource = \"kms.amazonaws.com\") && (($.eventName = \"DisableKey\") || ($.eventName = \"PutKeyPolicy\") || ($.eventName = \"ReplicateKey\") || ($.eventName = \"UpdatePrimaryRegion\")) }"
       "rds-snapshot-export" = "{ ($.eventSource = \"rds.amazonaws.com\") && (($.eventName = \"CopyDBClusterSnapshot\") || ($.eventName = \"CopyDBSnapshot\") || ($.eventName = \"ModifyDBClusterSnapshotAttribute\") || ($.eventName = \"ModifyDBSnapshotAttribute\") || ($.eventName = \"StartExportTask\")) }"
       "root-activity"       = "{ ($.userIdentity.type = \"Root\") && ($.userIdentity.invokedBy NOT EXISTS) && ($.eventType != \"AwsServiceEvent\") }"
       "monitoring-changes"  = "{ (($.eventSource = \"cloudtrail.amazonaws.com\") && (($.eventName = \"DeleteTrail\") || ($.eventName = \"PutEventSelectors\") || ($.eventName = \"StopLogging\") || ($.eventName = \"UpdateTrail\"))) || (($.eventSource = \"logs.amazonaws.com\") && (($.eventName = \"DeleteLogGroup\") || ($.eventName = \"DeleteLogStream\") || ($.eventName = \"DeleteMetricFilter\") || ($.eventName = \"DeleteRetentionPolicy\") || ($.eventName = \"PutLogGroupDeletionProtection\") || ($.eventName = \"PutRetentionPolicy\"))) || (($.eventSource = \"monitoring.amazonaws.com\") && (($.eventName = \"DeleteAlarms\") || ($.eventName = \"DisableAlarmActions\"))) }"

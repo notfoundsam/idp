@@ -11,7 +11,7 @@ locals {
   calls = {
     decrypt  = { "kms.amazonaws.com" = ["Decrypt"] }
     deletion = { "kms.amazonaws.com" = ["ScheduleKeyDeletion"] }
-    keys     = { "kms.amazonaws.com" = ["DisableKey", "PutKeyPolicy"] }
+    keys     = { "kms.amazonaws.com" = ["DisableKey", "PutKeyPolicy", "ReplicateKey", "UpdatePrimaryRegion"] }
     snapshots = {
       "rds.amazonaws.com" = ["CopyDBClusterSnapshot", "CopyDBSnapshot", "ModifyDBClusterSnapshotAttribute", "ModifyDBSnapshotAttribute", "StartExportTask"]
     }
@@ -51,7 +51,7 @@ locals {
       pattern     = "{ ${local.call_patterns.deletion} && ${local.outside.deletion} }"
     }
     "kms-key-policy" = {
-      description = "A key policy replaced or a key disabled. Put back the policy of infra/terraform and find who changed it."
+      description = "A key policy replaced, a key disabled or copied to another region. Put back the policy of infra/terraform, delete a replica and find who did it."
       pattern     = "{ ${local.call_patterns.keys} }"
     }
     "rds-snapshot-export" = {

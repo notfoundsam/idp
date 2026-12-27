@@ -67,6 +67,19 @@ data "aws_iam_policy_document" "platform_kek" {
     }
   }
 
+  # A replica would have a key policy of its own, without these denies.
+  statement {
+    sid       = "NoReplicas"
+    effect    = "Deny"
+    actions   = ["kms:ReplicateKey", "kms:UpdatePrimaryRegion"]
+    resources = ["*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+  }
+
   statement {
     sid       = "NoDeletionByServices"
     effect    = "Deny"
@@ -222,6 +235,20 @@ data "aws_iam_policy_document" "tenant_kek" {
     sid       = "NoReEncryptOrGrants"
     effect    = "Deny"
     actions   = ["kms:ReEncrypt*", "kms:CreateGrant"]
+    resources = ["*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+  }
+
+  # A replica has a key policy of its own, without the denies above, and KMS deletes no key that has one, so offboarding would
+  # erase nothing. A second region has to solve both before it lifts this.
+  statement {
+    sid       = "NoReplicas"
+    effect    = "Deny"
+    actions   = ["kms:ReplicateKey", "kms:UpdatePrimaryRegion"]
     resources = ["*"]
 
     principals {

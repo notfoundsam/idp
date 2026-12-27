@@ -221,6 +221,24 @@ run "worker_creates_tenant_keks_and_decrypts_the_platform_kek" {
     error_message = "worker has other rights on keys in IAM than creating tenant KEKs, their aliases and decrypting with the platform KEK."
   }
 
+  # KMS refuses worker a multi-Region key without it, and the condition keeps worker from every other service role.
+  assert {
+    condition = [
+      for statement in data.aws_iam_policy_document.task["worker"].statement :
+      "${join(",", statement.actions)} -> ${join(",", statement.resources)} if ${one(statement.condition).variable} ${join(",", one(statement.condition).values)}"
+      if anytrue([for action in statement.actions : startswith(action, "iam:")])
+    ] == ["iam:CreateServiceLinkedRole -> arn:aws:iam::111111111111:role/aws-service-role/mrk.kms.amazonaws.com/AWSServiceRoleForKeyManagementServiceMultiRegionKeys if iam:AWSServiceName mrk.kms.amazonaws.com"]
+    error_message = "worker cannot create a multi-Region key, or may set up another role than the one KMS needs for it."
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["app", "ops", "cli", "migrator", "recovery"] :
+      !anytrue([for statement in data.aws_iam_policy_document.task[name].statement : anytrue([for action in statement.actions : startswith(action, "iam:")])])
+    ])
+    error_message = "A task that creates no key has a right in IAM."
+  }
+
   assert {
     condition = alltrue([
       for name in ["app", "ops", "cli", "migrator", "recovery"] :
@@ -269,7 +287,7 @@ run "worker_alone_sends_mail_and_from_one_address" {
     condition = alltrue(flatten([
       for name in keys(aws_iam_role.task) : [
         for statement in data.aws_iam_policy_document.task[name].statement : length(statement.condition) == 0
-        if !anytrue([for action in statement.actions : startswith(action, "ses:")])
+        if !anytrue([for action in statement.actions : startswith(action, "ses:") || startswith(action, "iam:")])
       ]
     ]))
     error_message = "The condition on the sender reached another right."
@@ -373,6 +391,7 @@ run "the_tenant_kek_policy_is_exactly_the_rights_of_the_services" {
       "DecryptByServicesAlone: Deny kms:Decrypt by *=* if ArnNotEquals aws:PrincipalArn arn:aws:iam::111111111111:role/idp-test-app-task,arn:aws:iam::111111111111:role/idp-test-recovery-task,arn:aws:iam::111111111111:role/idp-test-worker-task",
       "DeletionByOffboardingAlone: Deny kms:ScheduleKeyDeletion by *=* if ArnNotEquals aws:PrincipalArn arn:aws:iam::111111111111:role/idp-test-recovery-task,arn:aws:iam::111111111111:role/idp-test-worker-task",
       "NoReEncryptOrGrants: Deny kms:CreateGrant,kms:ReEncrypt* by *=* if ",
+      "NoReplicas: Deny kms:ReplicateKey,kms:UpdatePrimaryRegion by *=* if ",
     ])
     error_message = "The policy of a tenant KEK grants or denies something else than the rights of app, worker and the recovery run."
   }
@@ -474,6 +493,7 @@ run "the_platform_kek_is_only_encrypted_by_the_operator_and_decrypted_by_worker"
       "OperatorEncryptsAlone: Deny  except kms:Encrypt by *=* if ArnEquals aws:PrincipalArn arn:aws:iam::111111111111:role/idp-test-cli-task,arn:aws:iam::111111111111:role/idp-test-ops-task",
       "DecryptByWorkerAlone: Deny kms:Decrypt by *=* if ArnNotEquals aws:PrincipalArn arn:aws:iam::111111111111:role/idp-test-worker-task",
       "NoReEncryptOrGrants: Deny kms:CreateGrant,kms:ReEncrypt* by *=* if ",
+      "NoReplicas: Deny kms:ReplicateKey,kms:UpdatePrimaryRegion by *=* if ",
       "NoDeletionByServices: Deny kms:ScheduleKeyDeletion by *=* if ArnEquals aws:PrincipalArn arn:aws:iam::111111111111:role/idp-test-app-task,arn:aws:iam::111111111111:role/idp-test-cli-task,arn:aws:iam::111111111111:role/idp-test-migrator-task,arn:aws:iam::111111111111:role/idp-test-ops-task,arn:aws:iam::111111111111:role/idp-test-recovery-task,arn:aws:iam::111111111111:role/idp-test-worker-task",
     ])
     error_message = "The policy of the platform KEK grants or denies something else than encrypting by ops and the CLI and decrypting by worker."
