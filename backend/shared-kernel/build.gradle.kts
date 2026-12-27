@@ -28,11 +28,18 @@ dependencies {
     compileOnly(libs.spring.context)
     compileOnly(libs.hikari)
     compileOnly(libs.jakarta.servlet.api)
+    // For ServerKey, which only app and ops use.
+    compileOnly(libs.spring.boot.autoconfigure)
+    compileOnly(libs.bouncycastle)
+    compileOnly(libs.bouncycastle.pkix)
 
     testImplementation(libs.logback.classic)
     testImplementation(libs.spring.web)
     testImplementation(libs.spring.context)
     testImplementation(libs.hikari)
+    testImplementation(libs.spring.boot.autoconfigure)
+    testImplementation(libs.bouncycastle)
+    testImplementation(libs.bouncycastle.pkix)
     testImplementation(libs.testcontainers)
     testImplementation(libs.webauthn4j.test)
 
@@ -49,6 +56,7 @@ dependencies {
     testFixturesApi(libs.opentelemetry.proto)
     // Compile only: on the runtime classpath of `worker` tests it would turn their application into a web one.
     testFixturesCompileOnly(libs.spring.jdbc)
+    testFixturesCompileOnly(libs.spring.boot.autoconfigure)
     testFixturesCompileOnly(libs.spring.webmvc)
     testFixturesCompileOnly(libs.spring.web)
     testFixturesCompileOnly(libs.spring.context)

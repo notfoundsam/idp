@@ -5,7 +5,7 @@ Every connection of the production environment, who opens it, how it is protecte
 ## Rules
 
 - The private subnets have no route to the internet. A task reaches only the security groups its rules name and AWS through the interface endpoints of `interface_endpoints` and the gateway endpoint of S3 (`modules/network`).
-- Every connection is TLS 1.2 or 1.3. A client of an internal host verifies the certificate and its name and trusts one issuer alone: the internal CA of `modules/pki`, the RDS roots of the region or the roots of Amazon Trust Services. The images carry no trust store of their own.
+- Every connection is TLS 1.2 or 1.3. Every client but the load balancers verifies the certificate and its name, and trusts for an internal host one issuer alone: the internal CA of `modules/pki`, the RDS roots of the region or the roots of Amazon Trust Services. The images carry no trust store of their own.
 - No user sets the address of a connection the services open, see [Addresses a user gives](#addresses-a-user-gives).
 
 ## Into the environment
@@ -16,9 +16,9 @@ Every connection of the production environment, who opens it, how it is protecte
 | Browsers and SPs | CloudFront at `*.<domain>` | HTTPS | ACM certificate of `us-east-1`, `TLSv1.2_2021`, the WAF with limits per viewer address, see [limits.md](limits.md) |
 | CloudFront | The static bucket | HTTPS | Origin access control, the bucket policy admits only the distribution |
 | CloudFront | Public ALB, `/api/*` and `/saml/*` | HTTPS with the `Host` of the viewer | The prefix list of CloudFront in the security group, the generated `X-Origin-Verify` on every rule, `CloudFront-Viewer-Address` as the one client address |
-| Public ALB | `app` on 8080, its health on 8081 | HTTPS | Certificate of the internal CA for `app.idp.internal`. The ALB checks the certificate of no target, an AWS limit, so only its security group reaches the ports |
+| Public ALB | `app` on 8080, its health on 8081 | HTTPS | A self-signed certificate whose key `app` makes at every start ([ADR-016](../adr/016-tls-behind-the-load-balancers.md)). The ALB checks the certificate of no target, an AWS limit, and only its security group reaches the ports |
 | VPN clients in `ops_client_cidrs` | Internal ALB at `ops.<domain>` on 443 | HTTPS | `ELBSecurityPolicy-TLS13-1-2-Res-2021-06`, the certificate of `*.<domain>`, no other ingress |
-| Internal ALB | `ops` on 8080, its health on 8081 | HTTPS | As for `app`, with the certificate for `ops.idp.internal` |
+| Internal ALB | `ops` on 8080, its health on 8081 | HTTPS | As for `app` |
 
 `ops` has no `CLIENT_IP_HEADER`. The internal ALB adds `X-Forwarded-For`, which keeps what the client sent, and no header that a client cannot forge, so `ops` and its audit record the address of the ALB. The operator is named by their passkey login to `ops` and, for the CLI, by IAM. `app` reads the client address from `CloudFront-Viewer-Address` alone, which CloudFront overwrites.
 

@@ -201,7 +201,7 @@ services:
     <<: *java-service
     environment:
       <<: *otel-environment
-      # Traefik terminates TLS locally. In AWS both ports serve the certificate of the internal CA.
+      # Traefik terminates TLS locally. In AWS both ports serve it with a key of their own.
       SERVER_TLS_ENABLED: "false"
       # Without server-side prepared statements: a connection serves every tenant, and a plan for one schema is of no use to the next.
       DB_URL: jdbc:postgresql://postgres:5432/idp?prepareThreshold=0
@@ -282,7 +282,7 @@ services:
       <<: *otel-environment
       # The CLI names its caller local-operator instead of asking IAM. The API needs a passkey login either way.
       SPRING_PROFILES_ACTIVE: local
-      # Traefik terminates TLS locally. In AWS both ports serve the certificate of the internal CA.
+      # Traefik terminates TLS locally. In AWS both ports serve it with a key of their own.
       SERVER_TLS_ENABLED: "false"
       DB_URL: jdbc:postgresql://postgres:5432/idp?prepareThreshold=0
       DB_USERNAME: ops_runtime

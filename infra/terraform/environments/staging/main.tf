@@ -55,10 +55,7 @@ module "pki" {
   source = "../../modules/pki"
 
   name = local.name
-  # The ALB reaches app and ops by address and checks no name, the services reach the collector by its name in the namespace.
   certificates = {
-    app              = ["app.${module.cluster.namespace}"]
-    ops              = ["ops.${module.cluster.namespace}"]
     "otel-collector" = ["otel-collector.${module.cluster.namespace}"]
   }
 }
@@ -97,6 +94,7 @@ module "alarms" {
   target_group_arn_suffixes = module.app.target_group_arn_suffixes
   valkey_node_ids           = module.valkey.node_ids
   notification_endpoints    = var.alarm_endpoints
+  collector_certificate_end = module.pki.certificates["otel-collector"].ends_at
 
   database_cluster_identifier    = module.data.database_cluster_identifier
   database_instance_identifiers  = module.data.database_instance_identifiers
@@ -257,7 +255,6 @@ module "app" {
   ops_working_hours           = var.ops_working_hours
   ops_security_alert_email    = var.ops_security_alert_email
   desired_counts              = var.desired_counts
-  server_tls                  = { for name in ["app", "ops"] : name => module.pki.certificates[name] }
   telemetry                   = { endpoint = module.telemetry.endpoint, ca_pem = module.pki.ca_cert_pem }
   log_tampering_actions       = module.telemetry.log_tampering_actions
 }

@@ -14,7 +14,6 @@ import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.MovableClock
-import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestDatabaseTokens
 import idp.sharedkernel.testing.TestOpenBao
@@ -191,14 +190,8 @@ class OpsEnvironment {
 
     val arguments = server + "--SERVER_TLS_ENABLED=false"
 
-    /** The CA of [tlsArguments], whose server certificate names `localhost`. */
-    val serverCa = TestCa("Test internal CA")
-
-    /** [arguments] with TLS on both ports, which the deployed profiles demand. */
-    val tlsArguments: Array<String> by lazy {
-        val (certificate, key) = serverCa.issue("localhost")
-        server + arrayOf("--SERVER_TLS_CERT=$certificate", "--SERVER_TLS_KEY=$key")
-    }
+    /** [arguments] with TLS on both ports, the default, which the deployed profiles demand. */
+    val tlsArguments: Array<String> = server
 
     /**
      * `ops` on [arguments] with [clock] in place of the system clock. A setting in [extra] replaces the one of [arguments], since

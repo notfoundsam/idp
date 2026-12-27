@@ -15,7 +15,7 @@ Terraform for staging and production. Each environment lives in an AWS account o
 | `modules/static` | The bucket of the frontend files, read only by CloudFront |
 | `modules/edge` | The distribution of the tenant domains `*.<domain>` with the function of `infra/web/spa-rewrite.js` for the routes of the apps, the headers of `infra/web/security-headers.json` and the cache policies of chunks and pages in front of the bucket, and `/api/*` and `/saml/*` uncached to the ALB. Its WAF, the certificates of both, the HTTPS listener of the ALB and the ingress of the ALB from CloudFront alone |
 | `modules/cluster` | The ECS cluster and the private DNS namespace `idp.internal` |
-| `modules/pki` | The internal CA and the server certificates it issues to `app`, `ops` and the collector, their keys in Secrets Manager |
+| `modules/pki` | The internal CA and the server certificate it issues to the collector, its key in Secrets Manager |
 | `modules/telemetry` | The OpenTelemetry Collector of `infra/otel-collector`, the log groups of OTLP and of spans with their retention, Transaction Search of X-Ray and the read policy of the on-call engineers |
 | `modules/alarms` | The CloudTrail trail of the account with its bucket and log group, the alarms on the metrics of the services and of AWS, on the trail and on the WAF, the events of RDS, ElastiCache and AWS Health, and the topics they notify |
 | `modules/data` | Aurora PostgreSQL, a writer and a reader in two zones, and its bootstrap task, see `infra/db-bootstrap` |
@@ -242,7 +242,7 @@ Terraform generates the credentials of the services into Secrets Manager, and no
 | AUTH token of Valkey, `VALKEY_PASSWORD` | `<env>/valkey/auth-token` | `credential_versions.valkey_auth_token` |
 | HMAC key of Throttle, `THROTTLE_IP_HMAC_KEY` | `<env>/app/throttle-ip-hmac-key` | `credential_versions.throttle_ip_hmac_key` |
 | Origin header of CloudFront, `X-Origin-Verify` | `<env>/edge/origin-header` | `credential_versions.origin_header` |
-| TLS keys of `app`, `ops` and the collector | `<env>/tls/<name>` | Nothing, a renewal of the certificate keeps the key, see below |
+| TLS key of the collector | `<env>/tls/otel-collector` | Nothing, a renewal of the certificate replaces it, see below |
 
 The token and the HMAC key are write-only values, so they reach neither the plan, the state nor the repository. The origin header is written the same way, but CloudFront and the ALB keep it in their configuration, so Terraform reads it back and it lives in the encrypted state, marked sensitive in the plan. Mail and the database need no credential: the task role of `worker` may send through SES from the one address of `modules/mail`, and every task role may log in to Postgres as its own roles, see [Logins to the database](#logins-to-the-database). `ProductionDatabaseTest` runs the bootstrap and the connection settings against a Postgres that behaves like RDS, `ValkeyTlsTest` the client of `app` against a Valkey that serves TLS alone.
 
@@ -254,7 +254,7 @@ To replace a credential, raise its version, apply and redeploy the service that 
 - **HMAC key:** the counters start over, nothing else depends on the key.
 - **Origin header:** the listener takes the new value at once, while CloudFront needs some minutes to deploy it to every edge, and the ALB refuses the API and SAML with `403` meanwhile. Nothing redeploys, but replace it only after a leak and outside working hours.
 
-The TLS keys and certificates have no version to raise. An apply in the last 60 days of a certificate issues it again for the same key. The alarm `internal-certificate-expiry` fires 30 days before the server certificate of `app` or `ops` ends. One apply issues all three, so the certificate of the collector ends with them, and every connection to it fails then. Apply the environment, which issues new certificates in their last 60 days and redeploys the collector, then run `Deploy` with `full`, since `app` and `ops` take theirs only with a release. The alarm returns to OK once the new tasks report.
+The TLS key of the collector has no version to raise. The first apply in the last 60 days of its certificate replaces the key, the certificate and the secret, and redeploys the collector. The alarm `collector-certificate-expiry` fires 30 days before the end, after which no telemetry arrives: apply the environment, and the alarm returns to OK. `app` and `ops` make their keys at every start ([ADR-016](../../docs/adr/016-tls-behind-the-load-balancers.md)).
 
 ## Platform KEK and erasure journal
 
@@ -268,7 +268,7 @@ A KEK that a move to another KMS replaced opens the backups taken before the mov
 
 Every client verifies the server certificate and its name, `sslmode=verify-full`, and trusts one CA alone, the RDS root of `ca_cert_identifier` and never the public ones. The programs and the bootstrap read it from `DB_TLS_CA`, which the JDBC URLs in the output `database` name. RDS refuses a connection without TLS through `rds.force_ssl`.
 
-The internal CA is a key in the Terraform state, which its own KMS key encrypts and only the `terraform` role reads. An apply in the last 60 days of a server certificate issues a new one, and the CA itself lives ten years.
+The internal CA is a key in the Terraform state, which its own KMS key encrypts and only the `terraform` role reads. The CA lives ten years.
 
 ## Timeouts to the database
 
@@ -292,9 +292,9 @@ Long work, such as an import, runs in `worker` in short transactions, and the AP
 
 ## TLS to the services and the collector
 
-`app` and `ops` serve both ports over TLS 1.2 or 1.3 with a certificate of the internal CA, `SERVER_TLS_CERT` with its key from the secret in `SERVER_TLS_KEY`, and the target groups and health checks of the ALBs speak HTTPS. The ALB checks the certificate of no target, which AWS does not offer, so the security groups keep everybody else off the ports. `prod` and `staging` refuse `SERVER_TLS_ENABLED=false`, which only the local environment and tests set.
+`app` and `ops` serve both ports over TLS 1.2 or 1.3 with a key and a self-signed certificate that they make at every start ([ADR-016](../../docs/adr/016-tls-behind-the-load-balancers.md)), and the target groups and health checks of the ALBs speak HTTPS. The ALB checks the certificate of no target, which AWS does not offer, so the security groups keep everybody else off the ports. `prod` and `staging` refuse `SERVER_TLS_ENABLED=false`, which only the local environment and tests set.
 
-The collector serves OTLP over HTTPS at `otel-collector.idp.internal:4318` with a certificate for that name. `app`, `worker`, `ops` and the CLI get it as `OTEL_EXPORTER_OTLP_ENDPOINT`, verify the name and trust only the internal CA in `OTLP_TLS_CA`, and their deployed profiles refuse an endpoint without either. A new certificate needs a redeploy of the service that serves it, the clients keep trusting the same CA. `docs/security/communications.md` lists every connection.
+The collector serves OTLP over HTTPS at `otel-collector.idp.internal:4318` with a certificate for that name. `app`, `worker`, `ops` and the CLI get it as `OTEL_EXPORTER_OTLP_ENDPOINT`, verify the name and trust only the internal CA in `OTLP_TLS_CA`, and their deployed profiles refuse an endpoint without either. A new certificate needs a redeploy of the collector, which the apply starts, and the clients keep trusting the same CA. `docs/security/communications.md` lists every connection.
 
 ## Telemetry
 
@@ -320,7 +320,8 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 
 | Alarm | Reads | Fires on |
 |---|---|---|
-| `unexpected-failures`, `backend-tls-failures`, `valkey-failures`, `failed-logins`, `login-budget-exhausted`, `outbox-lag`, `outbox-dead`, `certificate-expiry`, `internal-certificate-expiry` | The metrics `idp.*` of the namespace `<env>` | The alerts of `dev-tools/lgtm/alerts.yaml` with their thresholds, see `docs/security/logging.md` |
+| `unexpected-failures`, `backend-tls-failures`, `valkey-failures`, `failed-logins`, `login-budget-exhausted`, `outbox-lag`, `outbox-dead`, `certificate-expiry` | The metrics `idp.*` of the namespace `<env>` | The alerts of `dev-tools/lgtm/alerts.yaml` with their thresholds, see `docs/security/logging.md` |
+| `collector-certificate-expiry` | The end of the certificate of the collector from `modules/pki`, against the time of a metric of RDS | Less than 30 days left |
 | `throttle-refusals` | A metric filter on `event=throttle.rejected` in `/<env>/otlp/security` | More than 300 in 5 minutes |
 | `canary` | `Errors / Invocations` of the Lambda of the canary, only with `canary_enabled` | A failed run, or no run, in 2 of 3 periods of 5 minutes, critical |
 | `elb-5xx`, `target-5xx` | `HTTPCode_ELB_5XX_Count` and `HTTPCode_Target_5XX_Count` of the public ALB | More than 10 in 5 minutes, critical |

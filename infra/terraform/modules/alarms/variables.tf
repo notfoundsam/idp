@@ -131,6 +131,11 @@ variable "valkey_node_ids" {
   }
 }
 
+variable "collector_certificate_end" {
+  description = "End of the server certificate of the collector in seconds since the epoch, from modules/pki."
+  type        = number
+}
+
 variable "notification_endpoints" {
   description = "Who the alarms notify: e-mail addresses or HTTPS URLs of the on-call engineers. Each one confirms its subscription."
   type = list(object({

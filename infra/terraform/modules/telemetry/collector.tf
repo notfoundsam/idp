@@ -157,7 +157,8 @@ resource "aws_ecs_task_definition" "collector" {
       readonlyRootFilesystem = true
       portMappings           = [{ containerPort = local.port, protocol = "tcp" }]
       environment            = [for key, value in local.collector_environment : { name = key, value = value }]
-      secrets                = [{ name = "TLS_KEY", valueFrom = var.collector_tls.key_secret_arn }]
+      # The version pairs the key with TLS_CERT, also for a task of the previous revision that starts after a renewal.
+      secrets = [{ name = "TLS_KEY", valueFrom = "${var.collector_tls.key_secret_arn}:::${var.collector_tls.key_secret_version}" }]
       logConfiguration = {
         logDriver = "awslogs"
         options = {

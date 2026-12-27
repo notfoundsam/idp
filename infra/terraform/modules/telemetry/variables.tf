@@ -39,10 +39,11 @@ variable "collector_image" {
 }
 
 variable "collector_tls" {
-  description = "Server certificate of otel-collector.<namespace> from modules/pki and the secret that holds its key."
+  description = "Server certificate of otel-collector.<namespace> from modules/pki and the secret and version that hold its key."
   type = object({
-    cert_pem       = string
-    key_secret_arn = string
+    cert_pem           = string
+    key_secret_arn     = string
+    key_secret_version = string
   })
 
   validation {

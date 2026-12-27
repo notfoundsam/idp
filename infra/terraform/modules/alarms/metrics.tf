@@ -175,11 +175,10 @@ resource "aws_cloudwatch_metric_alarm" "certificate_expiry" {
   }
 }
 
-# app and ops report the end of their own server certificate, which stands in for that of the collector: one apply
-# issues all three.
-resource "aws_cloudwatch_metric_alarm" "internal_certificate_expiry" {
-  alarm_name          = "${var.name}-internal-certificate-expiry"
-  alarm_description   = "Internal TLS certificates end within 30 days, and every connection to the collector fails when they do. Apply the environment, then release: run Deploy with full, which app and ops need to take theirs."
+# Terraform knows the end, and a metric that AWS always reports gives the alarm the current time.
+resource "aws_cloudwatch_metric_alarm" "collector_certificate_expiry" {
+  alarm_name          = "${var.name}-collector-certificate-expiry"
+  alarm_description   = "The TLS certificate of the collector ends within 30 days, and all telemetry stops when it does. Apply the environment, which replaces the certificate and its key and redeploys the collector."
   evaluation_periods  = 1
   comparison_operator = "LessThanThreshold"
   threshold           = 30
@@ -187,25 +186,21 @@ resource "aws_cloudwatch_metric_alarm" "internal_certificate_expiry" {
   alarm_actions       = [aws_sns_topic.alarms.arn]
   ok_actions          = [aws_sns_topic.alarms.arn]
 
-  dynamic "metric_query" {
-    for_each = toset(["app", "ops"])
+  metric_query {
+    id = "clock"
 
-    content {
-      id = metric_query.value
-
-      metric {
-        namespace   = var.metrics_namespace
-        metric_name = "idp.tls.certificate.expiry"
-        dimensions  = { "service.name" = metric_query.value }
-        stat        = "Minimum"
-        period      = 3600
-      }
+    metric {
+      namespace   = "AWS/RDS"
+      metric_name = "CPUUtilization"
+      dimensions  = { DBClusterIdentifier = var.database_cluster_identifier }
+      stat        = "Average"
+      period      = 3600
     }
   }
 
   metric_query {
     id          = "days"
-    expression  = "(MIN([app, ops]) - EPOCH(app)) / 86400"
+    expression  = "(${var.collector_certificate_end} - EPOCH(clock)) / 86400"
     label       = "Days left"
     return_data = true
   }

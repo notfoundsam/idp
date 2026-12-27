@@ -12,6 +12,7 @@ import idp.sharedkernel.testing.OtlpMetricsReceiver
 import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.shutdownBudget
+import idp.sharedkernel.testing.trustServer
 import idp.sharedkernel.web.TlsGuard
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
@@ -28,14 +29,12 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
-import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.registry.otlp.OtlpMeterRegistry
 import io.opentelemetry.proto.metrics.v1.Metric
 import io.opentelemetry.sdk.logs.export.LogRecordExporter
 import io.opentelemetry.sdk.trace.export.SpanExporter
 import org.springframework.boot.runApplication
 import org.springframework.boot.ssl.SslBundles
-import org.springframework.context.ConfigurableApplicationContext
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -81,19 +80,15 @@ class AppApplicationTest :
                     HttpResponse.BodyHandlers.ofString(),
                 )
 
-        val serverCa = TestCa("Test internal CA")
-        val (certificate, key) = serverCa.issue("localhost")
-        val tls =
-            arguments.filterNot { it == "--SERVER_TLS_ENABLED=false" }.toTypedArray() +
-                arrayOf("--SERVER_TLS_CERT=$certificate", "--SERVER_TLS_KEY=$key")
+        val tls = arguments.filterNot { it == "--SERVER_TLS_ENABLED=false" }.toTypedArray()
 
-        "with a certificate both ports answer over TLS alone, so the ALB checks health over TLS too" {
+        "by default both ports answer over TLS alone with the key of this start, so the ALB checks health over TLS too" {
             runApplication<AppApplication>(*tls).use { context ->
                 val main = context.environment.getProperty("local.server.port")
                 val management = context.environment.getProperty("local.management.port")
 
-                get(management, "/actuator/health", "https", serverCa.trust()).statusCode() shouldBe 200
-                get(main, "/actuator/health", "https", serverCa.trust()).statusCode() shouldBe 404
+                get(management, "/actuator/health", "https", context.trustServer()).statusCode() shouldBe 200
+                get(main, "/actuator/health", "https", context.trustServer()).statusCode() shouldBe 404
 
                 listOf(main, management).forEach { port ->
                     runCatching { get(port, "/actuator/health").statusCode() }.getOrNull() shouldNotBe 200
@@ -108,41 +103,14 @@ class AppApplicationTest :
 
                 ports.forEach { port ->
                     listOf("TLSv1.3", "TLSv1.2").forEach { protocol ->
-                        (serverCa.trust().socketFactory.createSocket("localhost", port) as SSLSocket).use { socket ->
+                        (context.trustServer().socketFactory.createSocket("localhost", port) as SSLSocket).use { socket ->
                             socket.enabledProtocols = arrayOf(protocol)
                             socket.startHandshake()
                             socket.session.protocol shouldBe protocol
                         }
                     }
                 }
-                context.environment.getProperty("server.ssl.enabled-protocols") shouldBe "TLSv1.3,TLSv1.2"
-                context.environment.getProperty("management.server.ssl.enabled-protocols") shouldBe "TLSv1.3,TLSv1.2"
             }
-        }
-
-        "the certificate gauge reports the end of the certificate both ports serve, and NaN without TLS" {
-            fun ConfigurableApplicationContext.certificateEnd() =
-                getBean(MeterRegistry::class.java).get("idp.tls.certificate.expiry").gauge().value()
-
-            runApplication<AppApplication>(*tls).use { context ->
-                val port = context.environment.getProperty("local.server.port")!!.toInt()
-                val served =
-                    (serverCa.trust().socketFactory.createSocket("localhost", port) as SSLSocket).use { socket ->
-                        socket.startHandshake()
-                        socket.session.peerCertificates.first() as X509Certificate
-                    }
-
-                context.certificateEnd() shouldBe
-                    served.notAfter
-                        .toInstant()
-                        .epochSecond
-                        .toDouble()
-            }
-            runApplication<AppApplication>(*arguments).use { it.certificateEnd().isNaN() shouldBe true }
-        }
-
-        "TLS without a certificate does not start" {
-            shouldThrowAny { runApplication<AppApplication>(*tls.filterNot { it.startsWith("--SERVER_TLS_") }.toTypedArray()) }
         }
 
         "app guards TLS in the deployed profiles" {

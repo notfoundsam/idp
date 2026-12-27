@@ -9,6 +9,7 @@ import idp.sharedkernel.testing.OTLP_SSL_BUNDLES
 import idp.sharedkernel.testing.OtlpMetricsReceiver
 import idp.sharedkernel.testing.TestCa
 import idp.sharedkernel.testing.shutdownBudget
+import idp.sharedkernel.testing.trustServer
 import idp.sharedkernel.throttle.RateLimiter
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldThrow
@@ -23,13 +24,11 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
-import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.registry.otlp.OtlpMeterRegistry
 import io.opentelemetry.proto.metrics.v1.Metric
 import io.opentelemetry.sdk.trace.export.SpanExporter
 import org.springframework.boot.runApplication
 import org.springframework.boot.ssl.SslBundles
-import org.springframework.context.ConfigurableApplicationContext
 import org.springframework.core.NestedExceptionUtils
 import java.net.URI
 import java.net.http.HttpClient
@@ -38,7 +37,6 @@ import java.net.http.HttpResponse
 import java.security.cert.X509Certificate
 import java.time.Duration
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLSocket
 import javax.sql.DataSource
 import kotlin.time.Duration.Companion.seconds
 
@@ -104,11 +102,11 @@ class OpsApplicationTest :
             }
         }
 
-        "with a certificate both ports answer over TLS alone, so the ALB checks health over TLS too" {
+        "by default both ports answer over TLS alone with the key of this start, so the ALB checks health over TLS too" {
             environment.runDeployed("prod", *environment.tlsArguments).use { context ->
                 val main = context.environment.getProperty("local.server.port")
                 val management = context.environment.getProperty("local.management.port")
-                val trust = environment.serverCa.trust()
+                val trust = context.trustServer()
 
                 get(management, "/actuator/health", "https", trust).statusCode() shouldBe 200
                 get(main, "/actuator/health", "https", trust).statusCode() shouldBe 404
@@ -116,38 +114,6 @@ class OpsApplicationTest :
                 listOf(main, management).forEach { port ->
                     runCatching { get(port, "/actuator/health").statusCode() }.getOrNull() shouldNotBe 200
                 }
-            }
-        }
-
-        "the certificate gauge reports the end of the certificate both ports serve, and NaN without TLS" {
-            fun ConfigurableApplicationContext.certificateEnd() =
-                getBean(MeterRegistry::class.java).get("idp.tls.certificate.expiry").gauge().value()
-
-            runApplication<OpsApplication>(*environment.tlsArguments).use { context ->
-                val port = context.environment.getProperty("local.server.port")!!.toInt()
-                val served =
-                    (
-                        environment.serverCa
-                            .trust()
-                            .socketFactory
-                            .createSocket("localhost", port) as SSLSocket
-                    ).use { socket ->
-                        socket.startHandshake()
-                        socket.session.peerCertificates.first() as X509Certificate
-                    }
-
-                context.certificateEnd() shouldBe
-                    served.notAfter
-                        .toInstant()
-                        .epochSecond
-                        .toDouble()
-            }
-            runApplication<OpsApplication>(*arguments).use { it.certificateEnd().isNaN() shouldBe true }
-        }
-
-        "TLS without a certificate does not start" {
-            shouldThrow<Exception> {
-                runApplication<OpsApplication>(*arguments.filterNot { it == "--SERVER_TLS_ENABLED=false" }.toTypedArray())
             }
         }
 

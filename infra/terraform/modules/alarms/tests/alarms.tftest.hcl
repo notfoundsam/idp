@@ -138,6 +138,7 @@ variables {
   database_cluster_identifier   = "idp-test"
   database_instance_identifiers = ["idp-test-1", "idp-test-2"]
   valkey_node_ids               = ["idp-test-001", "idp-test-002"]
+  collector_certificate_end     = 1830297600
   notification_endpoints        = [{ protocol = "email", endpoint = "oncall@example.com" }]
 }
 
@@ -153,7 +154,7 @@ run "every_alarm_notifies_the_encrypted_topic_of_its_region" {
         [
           aws_cloudwatch_metric_alarm.throttle_refusals,
           aws_cloudwatch_metric_alarm.certificate_expiry,
-          aws_cloudwatch_metric_alarm.internal_certificate_expiry,
+          aws_cloudwatch_metric_alarm.collector_certificate_expiry,
         ],
       ) : alarm.alarm_actions == toset([aws_sns_topic.alarms.arn]) && alarm.ok_actions == toset([aws_sns_topic.alarms.arn])
     ])
@@ -568,38 +569,34 @@ run "the_local_alerts_hold_in_aws_with_their_thresholds" {
   }
 }
 
-run "the_internal_certificates_alarm_30_days_before_they_end" {
+run "the_certificate_of_the_collector_alarms_30_days_before_it_ends" {
   command = plan
 
   assert {
     condition = (
-      aws_cloudwatch_metric_alarm.internal_certificate_expiry.alarm_name == "idp-test-internal-certificate-expiry" &&
-      aws_cloudwatch_metric_alarm.internal_certificate_expiry.comparison_operator == "LessThanThreshold" &&
-      aws_cloudwatch_metric_alarm.internal_certificate_expiry.threshold == 30 &&
-      aws_cloudwatch_metric_alarm.internal_certificate_expiry.treat_missing_data == "notBreaching" &&
-      toset([for query in aws_cloudwatch_metric_alarm.internal_certificate_expiry.metric_query : query.expression if query.return_data == true]) == toset(["(MIN([app, ops]) - EPOCH(app)) / 86400"])
+      aws_cloudwatch_metric_alarm.collector_certificate_expiry.alarm_name == "idp-test-collector-certificate-expiry" &&
+      aws_cloudwatch_metric_alarm.collector_certificate_expiry.comparison_operator == "LessThanThreshold" &&
+      aws_cloudwatch_metric_alarm.collector_certificate_expiry.threshold == 30 &&
+      toset([for query in aws_cloudwatch_metric_alarm.collector_certificate_expiry.metric_query : query.expression if query.return_data == true]) == toset(["(1830297600 - EPOCH(clock)) / 86400"])
     )
-    error_message = "The alarm of the internal certificates does not count the days left until the earlier end of app and ops, or not at 30."
+    error_message = "The alarm does not count the days left until the end that modules/pki names, or not at 30."
   }
 
+  # A metric of the services would stop with the collector, and the alarm would stay OK.
   assert {
-    condition = {
-      for query in aws_cloudwatch_metric_alarm.internal_certificate_expiry.metric_query :
-      query.id => "${one(query.metric).namespace} ${one(query.metric).metric_name} ${one(query.metric).dimensions["service.name"]} ${one(query.metric).stat}"
-      if length(query.metric) > 0
-      } == {
-      "app" = "idp-test idp.tls.certificate.expiry app Minimum"
-      "ops" = "idp-test idp.tls.certificate.expiry ops Minimum"
-    }
-    error_message = "The alarm of the internal certificates does not read the gauges of app and ops."
+    condition = (
+      one(flatten([for query in aws_cloudwatch_metric_alarm.collector_certificate_expiry.metric_query : query.metric])).namespace == "AWS/RDS" &&
+      one(flatten([for query in aws_cloudwatch_metric_alarm.collector_certificate_expiry.metric_query : query.metric])).dimensions == tomap({ DBClusterIdentifier = "idp-test" })
+    )
+    error_message = "The alarm takes the time from a metric that passes through the collector."
   }
 
   assert {
     condition = (
-      aws_cloudwatch_metric_alarm.internal_certificate_expiry.tags["Severity"] == "warning" &&
-      !contains(output.release_alarms, aws_cloudwatch_metric_alarm.internal_certificate_expiry.alarm_name)
+      aws_cloudwatch_metric_alarm.collector_certificate_expiry.tags["Severity"] == "warning" &&
+      !contains(output.release_alarms, aws_cloudwatch_metric_alarm.collector_certificate_expiry.alarm_name)
     )
-    error_message = "A release would roll back on the certificate alarm, although a release is what rolls the new certificate out."
+    error_message = "A release would roll back on the certificate alarm, which only an apply answers."
   }
 }
 

@@ -27,6 +27,7 @@ import idp.sharedkernel.testing.TestDatabaseTokens
 import idp.sharedkernel.testing.TestOpenBao
 import idp.sharedkernel.testing.TestValkey
 import idp.sharedkernel.testing.deployed
+import idp.sharedkernel.testing.trustServer
 import idp.sharedkernel.throttle.RateLimiter
 import idp.sharedkernel.web.ClientIp
 import io.kotest.assertions.throwables.shouldThrow
@@ -117,9 +118,6 @@ class ThrottleApplicationTest :
         val database = TestDatabase.migrated()
         val owner = database.owner()
         val valkeyCa = TestCa("Test ElastiCache CA").pem
-        // The deployed profiles refuse a server without TLS.
-        val serverCa = TestCa("Test internal CA")
-        val (serverCertificate, serverKey) = serverCa.issue("localhost")
 
         // Not from the pool: limits are counted per tenant in a Valkey that outlives this spec.
         val tenant: UUID = UUID.randomUUID()
@@ -152,8 +150,6 @@ class ThrottleApplicationTest :
             ).run(
                 "--server.port=0",
                 "--management.server.port=0",
-                "--SERVER_TLS_CERT=$serverCertificate",
-                "--SERVER_TLS_KEY=$serverKey",
                 "--spring.datasource.username=app_runtime",
                 *if (PROD in overrides || STAGING in overrides) database.deployed() else local,
                 "--VALKEY_URL=$valkey",
@@ -176,7 +172,7 @@ class ThrottleApplicationTest :
             headers.toList().chunked(2).forEach { (name, value) -> request.header(name, value) }
             return HttpClient
                 .newBuilder()
-                .sslContext(serverCa.trust())
+                .sslContext(trustServer())
                 .build()
                 .send(request.build(), HttpResponse.BodyHandlers.ofString())
         }

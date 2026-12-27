@@ -63,11 +63,8 @@ locals {
         DB_USERNAME        = "app_runtime"
         APP_VERSION        = var.release
         MIN_CLIENT_VERSION = var.min_client_version
-        SERVER_TLS_CERT    = var.server_tls.app.cert_pem
       })
-      secrets = merge(var.services.app.secrets, {
-        SERVER_TLS_KEY = var.server_tls.app.key_secret_arn
-      })
+      secrets = var.services.app.secrets
       command = null
     }
     worker = {
@@ -97,11 +94,9 @@ locals {
       image       = "ops"
       cpu         = 512
       memory      = 1024
-      environment = merge(local.ops_environment, { OPS_ENVIRONMENT_LABEL = var.environment, SERVER_TLS_CERT = var.server_tls.ops.cert_pem })
-      secrets = merge(var.services.ops.secrets, {
-        SERVER_TLS_KEY = var.server_tls.ops.key_secret_arn
-      })
-      command = null
+      environment = merge(local.ops_environment, { OPS_ENVIRONMENT_LABEL = var.environment })
+      secrets     = var.services.ops.secrets
+      command     = null
     }
     cli = {
       image       = "ops"

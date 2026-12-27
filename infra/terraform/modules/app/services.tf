@@ -80,7 +80,7 @@ resource "aws_ecs_task_definition" "this" {
     }
 
     precondition {
-      condition     = lookup(each.value.environment, "SERVER_TLS_ENABLED", "true") == "true" && (!contains(local.balanced, each.key) || contains(keys(each.value.environment), "SERVER_TLS_CERT"))
+      condition     = lookup(each.value.environment, "SERVER_TLS_ENABLED", "true") == "true"
       error_message = "${each.key} answers its load balancer without TLS."
     }
   }
