@@ -233,6 +233,7 @@ test.describe('a new tenant', () => {
         'offboardingAfter',
         'overrides',
         'plan',
+        'products',
         'provisioningStep',
         'status',
       ])
