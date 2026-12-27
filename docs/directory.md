@@ -1,0 +1,55 @@
+# Connecting the directory of a customer
+
+For the admin of a tenant whose organisation keeps its people in Microsoft Entra ID, Okta or another directory that speaks SCIM 2.0. It needs the plan Hub. The contract is `contracts/openapi/scim.yaml`, the decisions are in [ADR-018](adr/018-groups-and-directories.md).
+
+## What it does
+
+| In the directory | In the IdP |
+|---|---|
+| A user is assigned to the app | The user is created and gets a mail with an invitation. One who is there already is taken over |
+| Name or mailbox changes | The same here. The old mailbox gets a notice |
+| The user is disabled or no longer assigned | The user is blocked, and their sessions end |
+| The user is active again | The block by the directory ends. One by an admin of the tenant stays |
+| The user is deleted | The user is blocked and no longer managed. Only an admin erases |
+| A group is assigned | The group with its members. An admin decides in the console which services it opens |
+
+Users still sign in to the IdP itself, with their password and second factor. The directory only says who is there.
+
+It never makes an admin, never changes the address of one, and never blocks the last one.
+
+## Before you start
+
+- **The user name has to be the mailbox.** Users sign in with it, and the invitation goes there. Entra ID sends the user principal name by default, which is not always a mailbox: map `userName` to `mail`. Other addresses are ignored.
+- **Groups with a name that exists here** are refused. Rename one of the two, or delete the group in the IdP after noting its services.
+- **Create the token** in the console under Directory, for at most a year, and enter it at once: it is shown only once. Every admin gets a mail 14 days before it ends.
+
+## Entra ID
+
+1. Under Enterprise applications create an application of your own, one that is not in the gallery.
+2. Under Provisioning choose Automatic, enter the SCIM address of the console as the tenant URL and the token as the secret token, and test the connection.
+3. In the mapping of users set the source of `userName` to `mail`.
+4. Assign users and groups to the application and start provisioning. Entra ID syncs about every 40 minutes.
+
+## Okta
+
+1. Create an app integration and enable SCIM provisioning in its settings.
+2. Enter the SCIM address of the console as the base URL, `userName` as the unique identifier and HTTP Header with the token as the authentication.
+3. Allow it to create, update and deactivate users.
+4. Assign people under Assignments and push groups under Push Groups.
+
+## When something is refused
+
+The directory shows the answer in its log. A refused token says nothing more than `401`.
+
+| Answer | Meaning |
+|---|---|
+| `401` | The token is wrong, revoked or ended |
+| `403` | The plan does not include a directory, or it holds no more users |
+| `409` | The address, the external ID or the group name is there already |
+| `400` with `mutability` | The change would touch the address of an admin, who changes it in the IdP |
+| `400` with `invalidValue` | The user name is no address, a member is no user, or the last admin would be blocked |
+| `413`, `429` | A body over 1 MiB, or more than 3,000 calls of one kind a minute |
+
+## Leaving a directory
+
+Disconnect it in the console, on every plan. Every token ends, and you manage users and groups here again. Whom the directory blocked stays blocked until you unblock them.
