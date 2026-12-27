@@ -15,6 +15,7 @@ dependencies {
     implementation(project(":modules:tenancy"))
     implementation(project(":modules:audit"))
     implementation(project(":modules:operators"))
+    implementation(project(":modules:catalog"))
     implementation(project(":audience:operator"))
     runtimeOnly(libs.postgresql)
     // For ServerKey of shared-kernel.

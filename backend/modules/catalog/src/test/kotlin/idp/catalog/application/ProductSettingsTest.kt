@@ -68,19 +68,19 @@ class ProductSettingsTest :
 
             ProductSettings("Wiki", ACS, listOf(wrapped, plain), authnRequestsSigned = true).checked().signingCertificates shouldBe
                 listOf(plain)
+            val ca = TestCa("wiki")
             val elliptic =
-                TestCa("wiki")
-                    .pem
+                ca.pem
                     .lines()
                     .filterNot { it.startsWith("-") }
                     .joinToString("")
-            ProductSettings("Wiki", ACS, listOf(elliptic)).checked().signingCertificates shouldBe listOf(elliptic)
+            ProductSettings("Wiki", ACS, listOf(elliptic, "\n${ca.pem}")).checked().signingCertificates shouldBe listOf(elliptic)
         }
 
         test("a weak, a broken and a third certificate are refused") {
             val weak = certificate("RSA", 1024, "SHA256withRSA")
             shouldThrow<InvalidProduct> { ProductSettings("Wiki", ACS, listOf(weak)).checked() }.message!! shouldContain "2048"
-            listOf("", "AAAA", "not base64 !").forEach {
+            listOf("", "AAAA", "not base64 !", "-----BEGIN CERTIFICATE-----").forEach {
                 shouldThrow<InvalidProduct> { ProductSettings("Wiki", ACS, listOf(it)).checked() }.message!! shouldContain "X.509"
             }
             shouldThrow<InvalidProduct> { ProductSettings("Wiki", ACS, List(3) { "x" }).checked() }.message!! shouldContain "at most 2"

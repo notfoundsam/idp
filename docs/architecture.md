@@ -9,7 +9,7 @@ A map of the code: where things live and how a request moves through them. Decis
 | `backend/shared-kernel` | Tenant context and transactions, bus, outbox, scheduling, crypto and KMS adapters, erasure journal, `AuditLog` port, test fixtures |
 | `backend/db` | Migrations in `db/platform` and `db/tenant`, generated jOOQ code |
 | `backend/healthcheck` | One Java class in the root of each service jar, which the containers run as their health check |
-| `backend/modules/<context>` | `tenancy`, `identity`, `authentication`, `federation`, `audit`, `operators`. Each has `domain`, `application/*Service` and `adapters/persistence`. `federation` also has the SAML endpoints in `adapters/saml` |
+| `backend/modules/<context>` | `tenancy`, `identity`, `authentication`, `federation`, `audit`, `operators`, `catalog`. Each has `domain`, `application/*Service` and `adapters/persistence`. `federation` also has the SAML endpoints in `adapters/saml` |
 | `backend/audience/<audience>` | `login`, `account`, `admin`, `operator`: commands, queries, controllers, `*SecurityConfig`, `*ThrottleConfig`, responses |
 | `backend/{app,ops,worker,migrator}` | Deployables, see below |
 | `backend/architecture-tests` | ArchUnit rules, the build graph and `tableOwners` |
@@ -70,6 +70,10 @@ No tenant request skips the approvals. Locally `approve-local`, a one-off run of
 
 The CLI never submits an operator change. Its break-glass, `break-glass-add`, `break-glass-reenrol` and `break-glass-grant-approver`, adds an operator without approvals while fewer than N+1 operators are active or invited, re-enrols one while fewer than N+1 others are active, and makes one an approver while fewer than N+1 approvers are active or invited, at once and with an alert. Locally `local-operators`, a one-off run of the `worker` image, invites operators through the same break-glass, and their links land in Mailpit. [ADR-013](adr/013-operator-accounts.md) and [ADR-014](adr/014-hardened-operator-approvals.md) give the rules and the reasons.
 
+## The product catalog in `ops`
+
+`CatalogService` keeps the products of the platform. A change of one goes the way of an operator change, `PENDING`, `SCHEDULED`, then applied by `CatalogChangeDueHandler` in `worker`, through the same `DelayedChange` of the shared kernel. `catalog` does not know who is an operator: the handlers in `audience/operator` hold the session and check the approver, and pass `OperatorsService.countsApproval`, `worker` `holdsApproval`, to count the approvals. `SuspendProduct` and `RevokeProductKey` act at once. [ADR-017](adr/017-product-catalog.md) gives the rules and the reasons.
+
 ## Frontend
 
 - **Apps:** `login` shows the sign-in and the pages of mail links in `AuthCard`, on the `CardPage` of `@idp/ui` that the signed-out page of the console shares. `console` shows the account and admin pages in `AppShell`, with a sidebar from 1024px and a drawer below. Each imports `@idp/ui/styles` and its own `layout.css`, the classes its pages lay out with, once in `main.ts`, and a layout lives in the app that uses it. `ops` is the operator UI, English only, which imports `@idp/ui/styles` with its own `theme.css`, values of its own for the tokens and a denser layout, and shows an `EnvironmentBanner` on every page. Gradle packs its build into `ops.jar`, and it never goes to S3.
@@ -96,7 +100,7 @@ A `Principal` pairs an `Actor` with a role. Service methods that write audit rec
 
 ## Other documents
 
-- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n, 012 operator requests and approvals, 013 operator accounts, 014 hardened operator approvals, 015 trusted devices and login budgets, 016 TLS behind the load balancers
+- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n, 012 operator requests and approvals, 013 operator accounts, 014 hardened operator approvals, 015 trusted devices and login budgets, 016 TLS behind the load balancers, 017 product catalog
 - `docs/security/`: ASVS map, authorization, authentication, sessions, limits, input validation, data protection, crypto inventory, logging, communications, dependencies and runbooks
 - `docs/testing.md`: test layers, tools and fixtures
 - `docs/release.md`: releases and rollbacks of an environment

@@ -170,12 +170,19 @@ object ArchitectureRules {
             "audience.operator.application.command.ApproveRequest",
             "audience.operator.application.command.SubmitOperatorChange",
             "audience.operator.application.command.ApproveOperatorChange",
+            "audience.operator.application.command.SubmitCatalogChange",
+            "audience.operator.application.command.ApproveCatalogChange",
         )
 
     /** Names below the root package of the other commands of `operator`, which work at any hour, and why. */
     val anyHourOperatorCommands =
         mapOf(
             "audience.operator.application.command.RejectRequest" to "stops a request",
+            "audience.operator.application.command.RejectCatalogChange" to "stops a change",
+            "audience.operator.application.command.CancelCatalogChange" to "stops a change",
+            "audience.operator.application.command.VetoCatalogChange" to "stops a change",
+            "audience.operator.application.command.SuspendProduct" to "protective: stops a product at once",
+            "audience.operator.application.command.RevokeProductKey" to "protective: takes a key away at once",
             "audience.operator.application.command.CancelRequest" to "stops a request",
             "audience.operator.application.command.RejectOperatorChange" to "stops a change",
             "audience.operator.application.command.CancelOperatorChange" to "stops a change",

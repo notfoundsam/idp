@@ -3,6 +3,7 @@ package idp.worker
 import com.zaxxer.hikari.HikariDataSource
 import idp.audit.application.AuditService
 import idp.audit.application.OperatorAuditService
+import idp.catalog.application.CatalogEvents
 import idp.identity.application.IdentityEvents
 import idp.operators.application.OperatorEvents
 import idp.sharedkernel.audit.Actor
@@ -290,6 +291,7 @@ class WorkerApplicationTest :
                     .map { it.eventType to it.name } shouldContainExactlyInAnyOrder
                     listOf(
                         OperatorEvents.ALERT to "operator-alert-mail",
+                        CatalogEvents.ALERT to "catalog-alert-mail",
                         TenancyEvents.REQUEST_ALERT to "tenant-request-alert-mail",
                     )
             }

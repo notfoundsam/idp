@@ -4,6 +4,8 @@ import idp.audit.application.AuditService
 import idp.audit.application.OperatorAuditService
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.TrustedDeviceService
+import idp.catalog.application.CatalogEvents
+import idp.catalog.application.CatalogService
 import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
@@ -35,6 +37,7 @@ import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
 import idp.worker.crypto.KekMoveJob
 import idp.worker.crypto.PreviousKekJob
+import idp.worker.handlers.CatalogChangeDueHandler
 import idp.worker.handlers.EmailChangeMailHandler
 import idp.worker.handlers.EmailChangedMailHandler
 import idp.worker.handlers.ErasureJournalHandler
@@ -47,6 +50,7 @@ import idp.worker.handlers.PasswordResetMailHandler
 import idp.worker.handlers.ReinviteAdminHandler
 import idp.worker.handlers.TenantRequestDueHandler
 import idp.worker.handlers.TenantSuspendedHandler
+import idp.worker.handlers.catalogAlert
 import idp.worker.handlers.operatorAlert
 import idp.worker.handlers.tenantRequestAlert
 import idp.worker.mail.MailAddress
@@ -299,6 +303,19 @@ class WorkerConfiguration(
         return TenantRequestDueHandler(tenancy, rules.requiredApprovals, counts)
     }
 
+    /** Applies the changes of the catalog `ops` scheduled, recording in the operator journal as `ops` does. */
+    @Bean
+    fun catalogService(
+        platform: PlatformTransaction,
+        rules: ApprovalRules,
+    ) = CatalogService(platform, OperatorAuditService(platform), OutboxPublisher(), rules.requiredApprovals, changeDelay)
+
+    @Bean
+    fun catalogChangeDueHandler(
+        catalog: CatalogService,
+        operators: OperatorsService,
+    ) = CatalogChangeDueHandler(catalog, operators::holdsApproval)
+
     @Bean
     fun operatorEnrolmentMailHandler(
         operators: OperatorsService,
@@ -336,6 +353,24 @@ class WorkerConfiguration(
         "tenant-request-alert-mail",
         TenancyEvents.REQUEST_ALERT,
         ::tenantRequestAlert,
+        operators,
+        mail,
+        OpsHost.of(baseDomain),
+        securityAddress,
+        zone,
+    )
+
+    @Bean
+    fun catalogAlertMailHandler(
+        operators: OperatorsService,
+        mail: MailDispatcher,
+        @Value("\${idp.tenants.base-domain}") baseDomain: String,
+        @Value("\${idp.ops.security-alert-email}") securityAddress: String,
+        @Value("\${idp.ops.working-hours.zone}") zone: String,
+    ) = OperatorAlertMailHandler(
+        "catalog-alert-mail",
+        CatalogEvents.ALERT,
+        ::catalogAlert,
         operators,
         mail,
         OpsHost.of(baseDomain),

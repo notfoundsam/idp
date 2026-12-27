@@ -1,6 +1,14 @@
 package idp.ops
 
+import idp.audience.operator.application.command.CatalogChangeKind
 import idp.audience.operator.application.command.OperatorChangeKind
+import idp.audience.operator.web.ProductAttribute
+import idp.audience.operator.web.ProductSignatureAlgorithm
+import idp.audience.operator.web.ProductSignedPart
+import idp.catalog.application.ReleasedAttribute
+import idp.catalog.application.SignatureAlgorithm
+import idp.catalog.application.SignedPart
+import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
@@ -205,6 +213,103 @@ class OpsContractTest :
             other.post("$changes/$reenrol/cancel").conforms("POST", "$change/cancel").status shouldBe 204
             other.post("$changes/$reenrol/cancel").conforms("POST", "$change/cancel").status shouldBe 422
             other.post("$changes/${UUID.randomUUID()}/cancel").conforms("POST", "$change/cancel").status shouldBe 404
+        }
+
+        test("the bodies and names of the catalog are those of the code") {
+            val settings = contract.schema("ProductSettings")["properties"].asMap()
+            contract.requestSchema("POST", "/api/catalog-changes")["properties"].asMap().keys shouldBe
+                setOf("kind", "productId", "entityId", "settings", "publicKey", "resume")
+            contract.queryParameters("GET", "/api/catalog-changes") shouldBe setOf("status")
+            contract.schema("CatalogChangeKind")["enum"] shouldBe CatalogChangeKind.entries.map { it.name }
+            settings["attributes"].asMap()["items"].asMap()["enum"] shouldBe ReleasedAttribute.entries.map { it.name }
+            settings["signedPart"].asMap()["enum"] shouldBe SignedPart.entries.map { it.name }
+            settings["signatureAlgorithm"].asMap()["enum"] shouldBe SignatureAlgorithm.entries.map { it.name }
+            ProductAttribute.entries.map { it.name } shouldBe ReleasedAttribute.entries.map { it.name }
+            ProductSignedPart.entries.map { it.name } shouldBe SignedPart.entries.map { it.name }
+            ProductSignatureAlgorithm.entries.map { it.name } shouldBe SignatureAlgorithm.entries.map { it.name }
+        }
+
+        test("the products and the whole path of a catalog change conform") {
+            val changes = "/api/catalog-changes"
+            val change = "$changes/{id}"
+            val product = "/api/products/{id}"
+            val unknown = UUID.randomUUID()
+
+            fun submit(
+                body: String,
+                status: Int = 201,
+            ): OpsResponse = api.post(changes, body).conforms("POST", changes).also { it.status shouldBe status }
+
+            fun OpsResponse.id() = json().get("id").asString()
+
+            fun carryOut(id: String) {
+                approver.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 204
+                environment.applyDueCatalogChange(UUID.fromString(id)) shouldBe ScheduledOutcome.APPLIED
+            }
+
+            api.get("/api/products").conforms("GET", "/api/products").status shouldBe 200
+            val register = catalogRegistration("Contract")
+            val id = submit(register).id()
+            submit(register, 409)
+            submit("""{"kind":"REGISTER"}""", 422)
+            submit("""{"kind":"REPLACE"}""", 400)
+            submit("""{"kind":"ADD_KEY","productId":"$unknown","publicKey":"x"}""", 404)
+            api.get("$changes/$id").conforms("GET", change).status shouldBe 200
+            api.get("$changes/$unknown").conforms("GET", change).status shouldBe 404
+            api.get("$changes/nonsense").conforms("GET", change).status shouldBe 400
+            api.get(changes).conforms("GET", changes).status shouldBe 200
+            api.get("$changes?status=PENDING").conforms("GET", changes).status shouldBe 200
+            api.get("$changes?status=WAITING").conforms("GET", changes).status shouldBe 422
+            api.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 422
+            bystander.post("$changes/$id/approve").conforms("POST", "$change/approve").status shouldBe 403
+            approver.post("$changes/$unknown/approve").conforms("POST", "$change/approve").status shouldBe 404
+            carryOut(id)
+            api.get("$changes/$id").conforms("GET", change).status shouldBe 200
+
+            val registered =
+                api
+                    .get("/api/products")
+                    .conforms("GET", "/api/products")
+                    .json()
+                    .get("products")
+                    .single { it.get("settings").get("name").asString() == "Contract" }
+            val productId = registered.get("id").asString()
+            val kid =
+                registered
+                    .get("keys")
+                    .single()
+                    .get("kid")
+                    .asString()
+            api.get("/api/products/$productId").conforms("GET", product).status shouldBe 200
+            api.get("/api/products/$unknown").conforms("GET", product).status shouldBe 404
+            api.get("/api/products/nonsense").conforms("GET", product).status shouldBe 400
+
+            val update = submit("""{"kind":"UPDATE","productId":"$productId","settings":${catalogSettings("Moved")}}""").id()
+            submit("""{"kind":"UPDATE","productId":"$productId","settings":${catalogSettings("Again")}}""", 409)
+            approver.post("$changes/$update/approve").status shouldBe 204
+            val veto = "$change/veto"
+            bystander.post("$changes/$update/veto", "{}").conforms("POST", veto).status shouldBe 400
+            bystander.post("$changes/$update/veto", """{"reason":" "}""").conforms("POST", veto).status shouldBe 422
+            bystander.post("$changes/$update/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 204
+            bystander.post("$changes/$update/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 409
+            bystander.post("$changes/$unknown/veto", """{"reason":"no"}""").conforms("POST", veto).status shouldBe 404
+
+            val added = """{"kind":"ADD_KEY","productId":"$productId","publicKey":"${catalogKey()}"}"""
+            val rejected = submit(added).id()
+            approver.post("$changes/$rejected/reject", "{}").conforms("POST", "$change/reject").status shouldBe 400
+            approver.post("$changes/$rejected/reject", """{"reason":"no"}""").conforms("POST", "$change/reject").status shouldBe 204
+            approver.post("$changes/$rejected/reject", """{"reason":"no"}""").conforms("POST", "$change/reject").status shouldBe 422
+            val cancelled = submit(added).id()
+            approver.post("$changes/$cancelled/cancel").conforms("POST", "$change/cancel").status shouldBe 422
+            api.post("$changes/$cancelled/cancel").conforms("POST", "$change/cancel").status shouldBe 204
+            api.post("$changes/$unknown/cancel").conforms("POST", "$change/cancel").status shouldBe 404
+
+            val key = "$product/keys/{kid}"
+            bystander.delete("/api/products/$productId/keys/$kid").conforms("DELETE", key).status shouldBe 204
+            bystander.delete("/api/products/$productId/keys/$kid").conforms("DELETE", key).status shouldBe 404
+            bystander.post("/api/products/$productId/suspend").conforms("POST", "$product/suspend").status shouldBe 204
+            bystander.post("/api/products/$unknown/suspend").conforms("POST", "$product/suspend").status shouldBe 404
+            api.get("/api/products/$productId").conforms("GET", product).status shouldBe 200
         }
 
         test("an enrolment, a login, a step-up and a logout conform") {

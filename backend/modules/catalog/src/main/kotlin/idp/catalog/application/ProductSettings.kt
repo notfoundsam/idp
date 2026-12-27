@@ -84,10 +84,13 @@ data class ProductSettings(
             uri.rawFragment == null
     }
 
+    /** PEM, as an operator pastes it, or the Base64 of the DER, as metadata and a stored setting hold it. */
     private fun checkedCertificate(encoded: String): String {
+        val trimmed = encoded.trim()
         val certificate =
             try {
-                CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(Base64.getMimeDecoder().decode(encoded)))
+                val bytes = if (trimmed.startsWith("-----")) trimmed.toByteArray() else Base64.getMimeDecoder().decode(trimmed)
+                CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(bytes))
             } catch (_: GeneralSecurityException) {
                 null
             } catch (_: IllegalArgumentException) {

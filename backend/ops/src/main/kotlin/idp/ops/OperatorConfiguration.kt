@@ -3,6 +3,7 @@ package idp.ops
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.WorkingHours
 import idp.audience.operator.application.command.AddPasskeyHandler
+import idp.audience.operator.application.command.ApproveCatalogChangeHandler
 import idp.audience.operator.application.command.ApproveOperatorChangeHandler
 import idp.audience.operator.application.command.ApproveRequestHandler
 import idp.audience.operator.application.command.BeginOperatorEnrolmentHandler
@@ -11,37 +12,49 @@ import idp.audience.operator.application.command.BeginPasskeyAdditionHandler
 import idp.audience.operator.application.command.BreakGlassAddOperatorHandler
 import idp.audience.operator.application.command.BreakGlassGrantApproverHandler
 import idp.audience.operator.application.command.BreakGlassReenrolOperatorHandler
+import idp.audience.operator.application.command.CancelCatalogChangeHandler
 import idp.audience.operator.application.command.CancelOffboardingHandler
 import idp.audience.operator.application.command.CancelOperatorChangeHandler
 import idp.audience.operator.application.command.CancelRequestHandler
 import idp.audience.operator.application.command.FinishOperatorEnrolmentHandler
 import idp.audience.operator.application.command.FinishOperatorLoginHandler
 import idp.audience.operator.application.command.OffboardTenantHandler
+import idp.audience.operator.application.command.RejectCatalogChangeHandler
 import idp.audience.operator.application.command.RejectOperatorChangeHandler
 import idp.audience.operator.application.command.RejectRequestHandler
 import idp.audience.operator.application.command.RemovePasskeyHandler
 import idp.audience.operator.application.command.RequestAdminReinviteHandler
 import idp.audience.operator.application.command.RequestEntitlementsHandler
 import idp.audience.operator.application.command.ResumeTenantHandler
+import idp.audience.operator.application.command.RevokeProductKeyHandler
+import idp.audience.operator.application.command.SubmitCatalogChangeHandler
 import idp.audience.operator.application.command.SubmitOperatorChangeHandler
 import idp.audience.operator.application.command.SubmitTenantRequestHandler
+import idp.audience.operator.application.command.SuspendProductHandler
 import idp.audience.operator.application.command.SuspendTenantHandler
+import idp.audience.operator.application.command.VetoCatalogChangeHandler
 import idp.audience.operator.application.command.VetoOperatorChangeHandler
 import idp.audience.operator.application.command.VetoRequestHandler
+import idp.audience.operator.application.query.GetCatalogChangeHandler
 import idp.audience.operator.application.query.GetOperatorChangeHandler
+import idp.audience.operator.application.query.GetProductHandler
 import idp.audience.operator.application.query.GetRequestHandler
 import idp.audience.operator.application.query.GetTenantHandler
+import idp.audience.operator.application.query.ListCatalogChangesHandler
 import idp.audience.operator.application.query.ListOperatorChangesHandler
 import idp.audience.operator.application.query.ListOperatorsHandler
 import idp.audience.operator.application.query.ListPasskeysHandler
+import idp.audience.operator.application.query.ListProductsHandler
 import idp.audience.operator.application.query.ListRequestsHandler
 import idp.audience.operator.web.EnvironmentOpsController
 import idp.audience.operator.web.OperatorFailureAdvice
 import idp.audience.operator.web.OperatorOpsController
 import idp.audience.operator.web.OperatorSessions
+import idp.audience.operator.web.ProductOpsController
 import idp.audience.operator.web.RequestOpsController
 import idp.audience.operator.web.SessionOpsController
 import idp.audience.operator.web.TenantOpsController
+import idp.catalog.application.CatalogService
 import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
@@ -291,6 +304,81 @@ class OperatorConfiguration(
         changes: OperatorChangesService,
         operators: OperatorsService,
     ) = CancelOperatorChangeHandler(changes, operators)
+
+    @Bean
+    fun catalogService(
+        platform: PlatformTransaction,
+        audit: AuditLog,
+        clock: Clock,
+    ) = CatalogService(platform, audit, OutboxPublisher(clock), requiredApprovals, changeDelay, clock)
+
+    @Bean
+    fun submitCatalogChangeHandler(
+        catalog: CatalogService,
+        operators: OperatorsService,
+        hours: WorkingHours,
+    ) = SubmitCatalogChangeHandler(catalog, operators, hours)
+
+    @Bean
+    fun approveCatalogChangeHandler(
+        catalog: CatalogService,
+        operators: OperatorsService,
+        hours: WorkingHours,
+    ) = ApproveCatalogChangeHandler(catalog, operators, hours)
+
+    @Bean
+    fun rejectCatalogChangeHandler(
+        catalog: CatalogService,
+        operators: OperatorsService,
+    ) = RejectCatalogChangeHandler(catalog, operators)
+
+    @Bean
+    fun vetoCatalogChangeHandler(
+        catalog: CatalogService,
+        operators: OperatorsService,
+    ) = VetoCatalogChangeHandler(catalog, operators)
+
+    @Bean
+    fun cancelCatalogChangeHandler(
+        catalog: CatalogService,
+        operators: OperatorsService,
+    ) = CancelCatalogChangeHandler(catalog, operators)
+
+    @Bean
+    fun suspendProductHandler(
+        catalog: CatalogService,
+        operators: OperatorsService,
+    ) = SuspendProductHandler(catalog, operators)
+
+    @Bean
+    fun revokeProductKeyHandler(
+        catalog: CatalogService,
+        operators: OperatorsService,
+    ) = RevokeProductKeyHandler(catalog, operators)
+
+    @Bean
+    fun listProductsHandler(catalog: CatalogService) = ListProductsHandler(catalog)
+
+    @Bean
+    fun getProductHandler(catalog: CatalogService) = GetProductHandler(catalog)
+
+    @Bean
+    fun listCatalogChangesHandler(
+        catalog: CatalogService,
+        operators: OperatorsService,
+    ) = ListCatalogChangesHandler(catalog, operators, requiredApprovals)
+
+    @Bean
+    fun getCatalogChangeHandler(
+        catalog: CatalogService,
+        operators: OperatorsService,
+    ) = GetCatalogChangeHandler(catalog, operators, requiredApprovals)
+
+    @Bean
+    fun productOpsController(
+        commands: CommandBus,
+        queries: QueryBus,
+    ) = ProductOpsController(commands, queries)
 
     @Bean
     fun breakGlassAddOperatorHandler(changes: OperatorChangesService) = BreakGlassAddOperatorHandler(changes)
