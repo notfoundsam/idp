@@ -7,10 +7,14 @@ import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserStatus
 import org.jooq.DSLContext
+import java.nio.ByteBuffer
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 /** Advisory locks are shared by every schema of the database: this class keeps the key apart from those of other uses. */
 private const val USER_LIMIT_LOCK = 1_746_220_115
+private const val EMAIL_LOCK = 1_746_220_116
 
 internal class Users {
     private val versioned = VersionedUpdate(USERS, USERS.ID, USERS.VERSION)
@@ -19,6 +23,7 @@ internal class Users {
     fun add(
         dsl: DSLContext,
         user: User,
+        now: Instant,
     ): Boolean =
         dsl
             .insertInto(USERS)
@@ -27,6 +32,7 @@ internal class Users {
             .set(USERS.EMAIL_CIPHERTEXT, user.emailCiphertext)
             .set(USERS.ROLE, user.role.name)
             .set(USERS.STATUS, user.status.name)
+            .set(USERS.INVITED_AT, now.atOffset(ZoneOffset.UTC))
             .onConflict(USERS.EMAIL_INDEX)
             .doNothing()
             .execute() == 1
@@ -52,6 +58,33 @@ internal class Users {
         dsl: DSLContext,
         index: ByteArray,
     ): User? = dsl.selectFrom(USERS).where(USERS.EMAIL_INDEX.eq(index)).fetchOne(::toUser)
+
+    /**
+     * Held until the transaction ends, so of two callers that miss the same address the second finds the user of the first. Addresses
+     * whose keys collide only wait for each other.
+     */
+    fun lockEmail(
+        dsl: DSLContext,
+        index: ByteArray,
+    ) {
+        dsl.fetch("SELECT pg_advisory_xact_lock(?, ?)", EMAIL_LOCK, ByteBuffer.wrap(index).int)
+    }
+
+    /** False when the user waits for no invitation, or one was asked for after [unlessSince]. */
+    fun markInvited(
+        dsl: DSLContext,
+        id: UUID,
+        now: Instant,
+        unlessSince: Instant = now,
+    ): Boolean =
+        dsl
+            .update(USERS)
+            .set(USERS.INVITED_AT, now.atOffset(ZoneOffset.UTC))
+            .where(
+                USERS.ID.eq(id),
+                USERS.STATUS.eq(UserStatus.INVITED.name),
+                USERS.INVITED_AT.le(unlessSince.atOffset(ZoneOffset.UTC)),
+            ).execute() == 1
 
     fun firstAdmin(dsl: DSLContext): UUID? =
         dsl

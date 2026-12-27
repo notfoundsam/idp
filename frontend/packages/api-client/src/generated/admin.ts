@@ -457,12 +457,14 @@ export interface components {
             occurredAt: string;
             action: string;
             /** @enum {string} */
-            actorType: "USER" | "SYSTEM" | "ANONYMOUS";
+            actorType: "USER" | "PRODUCT" | "SYSTEM" | "ANONYMOUS";
             /**
              * Format: uuid
-             * @description The user who acted, null unless `actorType` is `USER`
+             * @description The user or product who acted, null for `SYSTEM` and `ANONYMOUS`
              */
             actorId: string | null;
+            /** @description The name of the product who acted, null for any other actor */
+            actorName: string | null;
         };
         Policy: {
             /** @description Whether the `USER` role logs in with a second factor. An admin always does */
@@ -600,12 +602,14 @@ export interface components {
             occurredAt: string;
             action: string;
             /** @enum {string} */
-            actorType: "USER" | "SYSTEM" | "ANONYMOUS";
+            actorType: "USER" | "PRODUCT" | "SYSTEM" | "ANONYMOUS";
             /**
              * Format: uuid
-             * @description The user who acted, null unless `actorType` is `USER`
+             * @description The user or product who acted, null for `SYSTEM` and `ANONYMOUS`
              */
             actorId: string | null;
+            /** @description The name of the product who acted, null for any other actor */
+            actorName: string | null;
             targetType: components["schemas"]["AuditTargetType"] | null;
             /** Format: uuid */
             targetId: string | null;

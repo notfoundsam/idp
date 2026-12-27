@@ -62,6 +62,12 @@ internal class TenantProducts {
             .execute()
     }
 
+    fun holds(
+        dsl: DSLContext,
+        tenantId: UUID,
+        productId: UUID,
+    ): Boolean = dsl.fetchExists(TENANT_PRODUCTS, TENANT_PRODUCTS.TENANT_ID.eq(tenantId), TENANT_PRODUCTS.PRODUCT_ID.eq(productId))
+
     fun holders(productId: UUID): Select<Record1<UUID?>> =
         DSL.select(TENANT_PRODUCTS.TENANT_ID).from(TENANT_PRODUCTS).where(TENANT_PRODUCTS.PRODUCT_ID.eq(productId))
 }

@@ -1,6 +1,7 @@
 package idp.federation.application
 
 import idp.sharedkernel.domain.Conflict
+import idp.sharedkernel.domain.NotFound
 import java.util.UUID
 
 object FederationEvents {
@@ -9,6 +10,11 @@ object FederationEvents {
     /** Its entity ID is free again, so a product that waited for it can come. */
     const val SP_REMOVED = "service_provider.removed"
 }
+
+/** The same answer for a subject of another Service Provider, so a product learns of nobody it was not told of. */
+class SubjectNotFound(
+    spId: UUID,
+) : NotFound("Service Provider $spId knows nobody by this subject")
 
 /** The Service Provider of a product changes with the catalog alone, never by an admin of the tenant. */
 class ManagedByProduct(

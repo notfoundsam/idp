@@ -1,0 +1,165 @@
+openapi: 3.1.0
+info:
+  title: IdP product API
+  version: 1.0.0
+  description: >-
+    How the backend of one of our products brings its users to a tenant and lets them go. It lives on the domain of the tenant, so the
+    same call to another domain is about another tenant. Every call carries a JWT that the product signs with its own private key, see
+    `docs/product-api.md`. No cookie counts here and no session opens these paths. A body needs a `Content-Length`: a chunked one gets
+    411. A tenant that is not active answers 403 or 404 without a body.
+security:
+  - productToken: []
+paths:
+  /api/product/users:
+    put:
+      operationId: ensureUser
+      summary: Give a person access to the product, and create the user when the tenant has none with this address
+      description: >-
+        Safe to repeat. A new user gets the role `USER` and a mail with an invitation. A user who is there keeps the name, the role and
+        the status, also when blocked, and gets another invitation only once the last one ran out.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserRequest"
+      responses:
+        "200":
+          description: The tenant had the user already, who now has access to the product
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "201":
+          description: The user is created and invited, and has access to the product
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/TokenRefused"
+        "403":
+          $ref: "#/components/responses/NotEnabled"
+        "409":
+          description: >-
+            With `user_limit_reached` the plan of the tenant holds no more users, and only the tenant changes that. Without a body two
+            changes of the same user met, and the call can be repeated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserLimitReached"
+        "411":
+          description: The body came without a length
+        "413":
+          description: The body is larger than the limit
+        "422":
+          description: The address is none, or the name is empty, too long or holds control characters
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/NotReady"
+  /api/product/users/{subject}:
+    delete:
+      operationId: removeUser
+      summary: Take the access to this product away
+      description: >-
+        Safe to repeat. The user stays in the tenant and keeps the other services and the subject, so one who gets access again is known
+        by the same one.
+      parameters:
+        - name: subject
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The user has no access to the product
+        "401":
+          $ref: "#/components/responses/TokenRefused"
+        "403":
+          $ref: "#/components/responses/NotEnabled"
+        "404":
+          description: The product knows nobody by this subject in this tenant
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/NotReady"
+components:
+  securitySchemes:
+    productToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        `ES256` with `kid`, the thumbprint of the key that `ops` shows. `iss` is the ID of the product, `aud` the origin of the tenant
+        alone, such as `https://acme.example.com`, and `exp` at most 5 minutes after `iat`
+  schemas:
+    UserRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          description: At most 254 characters
+        name:
+          type: [string, "null"]
+          description: 1 to 200 characters. Counts only for a user who is created
+    User:
+      type: object
+      additionalProperties: false
+      required: [subject, status]
+      properties:
+        subject:
+          type: string
+          description: The NameID of the user in every SAML response to this product. Another product gets another one
+        status:
+          type: string
+          enum: [INVITED, ACTIVE, BLOCKED]
+    UserLimitReached:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [user_limit_reached]
+    ProductNotEnabled:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [product_not_enabled]
+  responses:
+    BadRequest:
+      description: The body is malformed
+    TokenRefused:
+      description: No token, or one that does not hold. The answer does not say why
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+    NotEnabled:
+      description: The tenant does not hold the product, or the product is suspended. Without a body the tenant itself is not active
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProductNotEnabled"
+    TooManyRequests:
+      description: Over a limit
+      headers:
+        Retry-After:
+          description: Seconds to wait
+          schema:
+            type: integer
+    NotReady:
+      description: The tenant holds the product, and its service is not set up yet
+      headers:
+        Retry-After:
+          description: Seconds to wait
+          schema:
+            type: integer

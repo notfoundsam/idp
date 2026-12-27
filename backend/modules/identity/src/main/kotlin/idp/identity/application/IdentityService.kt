@@ -61,6 +61,8 @@ internal const val NEW_EMAIL_FIELD = "email_changes.new_email_ciphertext"
 internal const val NAME_FIELD = "user_profiles.name_ciphertext"
 internal const val PHONE_FIELD = "user_profiles.phone_ciphertext"
 
+private const val MAX_NAME_LENGTH = 200
+
 /** Long enough for an outage of the mail server, and no longer: the row holds an address the user has given up. */
 private val EMAIL_NOTICE_TTL: Duration = Duration.ofDays(7)
 
@@ -80,6 +82,15 @@ class PasswordResetNotValid : DomainRuleViolation("The password reset is not val
 
 /** The same answer for an unknown, spent and expired token and for a taken address, so an address cannot be probed. */
 class EmailChangeNotValid : DomainRuleViolation("The email change is not valid")
+
+class InvalidUserName : DomainRuleViolation("A name has 1 to $MAX_NAME_LENGTH characters and no control characters")
+
+/** [created] is false for a user the tenant already had. */
+class EnsuredUser(
+    val id: UUID,
+    val status: UserStatus,
+    val created: Boolean,
+)
 
 data class UserView(
     val id: UUID,
@@ -155,6 +166,35 @@ class IdentityService(
         }
     }
 
+    /**
+     * The user behind [email], invited with the role `USER` when there is none. One that is there keeps the name, the role and the
+     * status, and gets another invitation only once the last one ran out, so a caller may repeat this as often as it likes.
+     */
+    fun ensureUser(
+        email: String,
+        name: String?,
+        actor: Actor,
+        ip: String? = null,
+    ): EnsuredUser {
+        val address = Email.of(email)
+        val shown = name?.let(::checkedName)
+        return transaction.execute { dsl ->
+            val index = emailIndex(address.value)
+            val user =
+                users.findByEmailIndex(dsl, index) ?: run {
+                    users.lockEmail(dsl, index)
+                    users.findByEmailIndex(dsl, index)
+                }
+            if (user == null) {
+                ensureRoomForUser(dsl)
+                return@execute EnsuredUser(create(dsl, address, UserRole.USER, shown, actor, ip), UserStatus.INVITED, created = true)
+            }
+            val now = clock.instant()
+            if (users.markInvited(dsl, user.id, now, unlessSince = now.minus(invitationTtl))) inviteAgain(dsl, user, actor, ip)
+            EnsuredUser(user.id, user.status, created = false)
+        }
+    }
+
     /** Safe to repeat: a provisioning step can die after this commits and before the step is recorded. Exempt from the user limit. */
     fun inviteFirstAdmin(email: String): UUID {
         val address = Email.of(email)
@@ -180,6 +220,7 @@ class IdentityService(
             passwordResets.delete(dsl, user.id)
             emailChanges.delete(dsl, user.id)
             outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, user.id, users.save(dsl, user), IdentityEvents.INVITED))
+            users.markInvited(dsl, user.id, clock.instant())
             audit.recordChange(AuditRecord(Actor.System, REINVITED, AuditTarget.user(user.id)))
             user.id
         }
@@ -208,9 +249,19 @@ class IdentityService(
         transaction.execute { dsl ->
             val user = load(dsl, userId)
             if (user.status != UserStatus.INVITED) throw NotInvited(userId)
-            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, user.version, IdentityEvents.INVITED))
-            audit.recordChange(AuditRecord(actor, INVITATION_RESENT, AuditTarget.user(userId), ip))
+            users.markInvited(dsl, userId, clock.instant())
+            inviteAgain(dsl, user, actor, ip)
         }
+    }
+
+    private fun inviteAgain(
+        dsl: DSLContext,
+        user: User,
+        actor: Actor,
+        ip: String?,
+    ) {
+        outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, user.id, user.version, IdentityEvents.INVITED))
+        audit.recordChange(AuditRecord(actor, INVITATION_RESENT, AuditTarget.user(user.id), ip))
     }
 
     /** Spends nothing, so a refused password can be typed again. */
@@ -534,7 +585,7 @@ class IdentityService(
         val cipher = keys.userCipher(id)
         val ciphertext = cipher.encrypt(address.value.toByteArray(), FieldContext(EMAIL_FIELD, id))
         val user = User.invited(id, emailIndex(address.value), ciphertext, role)
-        if (!users.add(dsl, user)) throw EmailTaken()
+        if (!users.add(dsl, user, clock.instant())) throw EmailTaken()
         val nameCiphertext = name?.let { cipher.encrypt(it.toByteArray(), FieldContext(NAME_FIELD, id)) }
         profiles.add(dsl, UserProfile.created(id, nameCiphertext))
         outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, id, user.version, IdentityEvents.INVITED))
@@ -552,6 +603,12 @@ class IdentityService(
         val limit = context.entitlements?.limit(Limit.MAX_USERS) ?: return
         users.lockLimit(dsl, context.tenantId)
         if (users.countInvitedOrActive(dsl) >= limit) throw UserLimitReached()
+    }
+
+    private fun checkedName(raw: String): String {
+        val name = raw.trim()
+        if (name.isEmpty() || name.length > MAX_NAME_LENGTH || name.any(Char::isISOControl)) throw InvalidUserName()
+        return name
     }
 
     private fun emailIndex(email: String): ByteArray = keys.blindIndex().email(email)

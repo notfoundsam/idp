@@ -1,6 +1,10 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
+import { host } from './support/domain'
+import { ACME, acceptInvitation, atConsole, enrollTotp } from './support/login'
 import { approveInUi, OPS, opsApi, signedInOperator } from './support/ops'
+import { callAsProduct } from './support/product'
+import { authnRequest, samlResponseOf, serveAcs } from './support/saml'
 import { expect, test } from './support/test'
 
 /** Operators of `ops`, put back to invited before every run by `dev-tools/e2e-invitation.sh`. */
@@ -17,9 +21,12 @@ async function newPage(browser: Browser): Promise<Page> {
 
 /**
  * A product is registered in the UI, approved by another operator and vetoed in its delay. No product comes of it, since one is never
- * removed and each run would leave another. That a change takes effect is proven by the tests of `worker`.
+ * removed and each run would leave another. That a change takes effect is proven by the tests of `worker`. The backend of the seeded
+ * product then calls the API, and leaves one user in `acme` on every run, since a product removes nobody from a tenant.
  */
 test.describe('the products of ops', () => {
+  test.describe.configure({ mode: 'serial' })
+
   let author: Page
   let approver: Page
   let submitted = ''
@@ -71,5 +78,42 @@ test.describe('the products of ops', () => {
     await author.goto(`${OPS}/products`)
     await expect(author.getByTestId('product-link').filter({ hasText: 'Handbook' })).toHaveCount(1)
     await expect(author.getByTestId('product-link').filter({ hasText: name })).toHaveCount(0)
+  })
+
+  test('the backend of a product creates a user, who accepts the invitation and signs in to it until it lets them go', async ({
+    page,
+    request,
+  }) => {
+    await author.getByTestId('product-link').filter({ hasText: 'Handbook' }).click()
+    await expect(author.getByTestId('product-key')).toHaveCount(1)
+    const product = (await author.getByTestId('product-id').textContent()) ?? ''
+    const email = `reader-${randomBytes(4).toString('hex')}@acme.test`
+
+    expect((await callAsProduct(request, product, 'PUT', '/users', { email }, `https://${host('globex')}`)).status()).toBe(401)
+    const created = await callAsProduct(request, product, 'PUT', '/users', { email, name: 'Rita Reader' })
+    expect(created.status()).toBe(201)
+    const { subject, status } = (await created.json()) as { subject: string; status: string }
+    expect(status).toBe('INVITED')
+
+    await acceptInvitation(page, request, email)
+    await enrollTotp(page)
+    await atConsole(page, email)
+    const again = await callAsProduct(request, product, 'PUT', '/users', { email })
+    expect(again.status()).toBe(200)
+    expect(await again.json()).toEqual({ subject, status: 'ACTIVE' })
+
+    const handbook = { entityId: `https://${host('handbook')}/saml`, acs: `https://${host('handbook')}/acs` }
+    await serveAcs(page, handbook)
+    const [posted] = await Promise.all([page.waitForRequest(handbook.acs), page.goto(authnRequest(ACME, handbook).url)])
+    const xml = samlResponseOf(posted)
+    expect(xml).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
+    expect(xml).toContain(`>${subject}<`)
+
+    expect((await callAsProduct(request, product, 'DELETE', `/users/${subject}`)).status()).toBe(204)
+    const [refused] = await Promise.all([
+      page.waitForResponse((it) => it.url().startsWith(`${ACME}/saml/resume/`)),
+      page.goto(authnRequest(ACME, handbook).url),
+    ])
+    expect(refused.status()).toBe(403)
   })
 })

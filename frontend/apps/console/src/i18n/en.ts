@@ -127,6 +127,8 @@ export const en = {
   'status.BLOCKED': 'Blocked',
   'actor.SYSTEM': 'the system',
   'actor.ANONYMOUS': 'someone not signed in',
+  'actor.product': 'the product {name}',
+  'actor.unknownProduct': 'a product of the platform',
   'actor.self': 'the user',
   'actor.user': 'the user {id}',
   'actor.unknownUser': 'a user no longer known',

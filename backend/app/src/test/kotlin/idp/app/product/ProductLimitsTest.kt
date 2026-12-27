@@ -1,0 +1,57 @@
+package idp.app.product
+
+import idp.app.login.Browser
+import idp.app.login.LoginEnvironment
+import idp.sharedkernel.testing.TestValkey
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import java.util.UUID
+
+private const val REFUSED_A_MINUTE = 30
+private const val CALLS_A_MINUTE = 600
+
+/** A tenant and products of its own, since the pooled tenants of every clone share their ids and so their buckets. */
+class ProductLimitsTest :
+    FunSpec({
+        val environment = LoginEnvironment()
+        val application =
+            environment.start(
+                "--VALKEY_URL=${TestValkey.shared.url}",
+                "--THROTTLE_IP_HMAC_KEY=${UUID.randomUUID()}",
+                "--idp.throttle.valkey.timeout=5s",
+                "--idp.throttle.valkey.connect-timeout=10s",
+                "--idp.tenants.cache-ttl=0s",
+                "--idp.products.cache-ttl=0s",
+                throttled = true,
+            )
+        val tenant = environment.ownTenant("limited.idp.test")
+        val products = Products(environment, application)
+
+        afterSpec { application.close() }
+
+        test("refused tokens of one address are limited, and a product behind it is not") {
+            val product = products.ready("Behind", tenant)
+            val stranger = Browser(application, tenant.host)
+            repeat(REFUSED_A_MINUTE) { stranger.send("PUT", PRODUCT_USERS).status shouldBe 401 }
+
+            stranger.send("PUT", PRODUCT_USERS).run {
+                status shouldBe 429
+                header("Retry-After").shouldNotBeNull()
+            }
+            ProductBackend(application, product, tenant).ensure("ada@${tenant.host}").status shouldBe 201
+        }
+
+        test("a product is limited in one tenant and call, and another product is not") {
+            val busy = ProductBackend(application, products.ready("Busy", tenant), tenant)
+            val calm = ProductBackend(application, products.ready("Calm", tenant), tenant)
+            val refused = generateSequence { busy.remove("nobody") }.take(2 * CALLS_A_MINUTE).withIndex().first { it.value.status == 429 }
+
+            // The bucket fills up again while the calls are made, so somewhat more of them get through.
+            refused.index shouldBeGreaterThanOrEqual CALLS_A_MINUTE
+            refused.value.header("Retry-After").shouldNotBeNull()
+            calm.remove("nobody").status shouldBe 404
+            busy.ensure("busy@${tenant.host}").status shouldBe 201
+        }
+    })

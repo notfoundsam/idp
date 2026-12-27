@@ -126,6 +126,8 @@ export const ja: Messages<typeof en> = {
   'status.BLOCKED': 'ブロック中',
   'actor.SYSTEM': 'システム',
   'actor.ANONYMOUS': 'サインインしていない人',
+  'actor.product': '製品「{name}」',
+  'actor.unknownProduct': 'プラットフォームの製品',
   'actor.self': 'ユーザー本人',
   'actor.user': 'ユーザー {id}',
   'actor.unknownUser': '存在しなくなったユーザー',

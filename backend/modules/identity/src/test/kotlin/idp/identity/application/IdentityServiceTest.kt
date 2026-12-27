@@ -54,9 +54,11 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -231,6 +233,153 @@ class IdentityServiceTest :
                     tenant.rows("users").shouldBeEmpty()
                     tenant.rows("user_keys").shouldBeEmpty()
                     tenant.events().shouldBeEmpty()
+                }
+            }
+        }
+
+        context("ensuring a user") {
+            val product = Actor.Product(UUID.randomUUID())
+
+            test("creates a user with the role USER and the given name, and one invitation") {
+                Identity().run {
+                    val tenant = tenant()
+
+                    val user = tenant.acting { ensureUser(EMAIL, "  $NAME ", product, IP) }
+
+                    user.created shouldBe true
+                    user.status shouldBe UserStatus.INVITED
+                    tenant.acting { user(user.id) }?.role shouldBe USER
+                    tenant.acting { profile(user.id) }?.name shouldBe NAME
+                    tenant.events().single()["event_type"] shouldBe IdentityEvents.INVITED
+                    audit.changes.single().run {
+                        action shouldBe "user.created"
+                        actor shouldBe product
+                        ip shouldBe IP
+                    }
+                }
+            }
+
+            test("finds the user of the address however it is written, and changes nothing about them") {
+                Identity().run {
+                    val tenant = tenant()
+                    val admin = tenant.active(role = TENANT_ADMIN)
+                    tenant.acting { updateProfile(admin, ProfileChange(NAME, null), ADMIN) }
+                    val events = tenant.events()
+                    audit.changes.clear()
+
+                    val user = tenant.acting { ensureUser(" ${EMAIL.uppercase()}", "Somebody Else", product) }
+
+                    user.id shouldBe admin
+                    user.created shouldBe false
+                    user.status shouldBe UserStatus.ACTIVE
+                    tenant.acting { user(admin) }?.role shouldBe TENANT_ADMIN
+                    tenant.acting { profile(admin) }?.name shouldBe NAME
+                    tenant.events() shouldBe events
+                    audit.changes.shouldBeEmpty()
+                }
+            }
+
+            test("leaves a blocked user blocked") {
+                Identity().run {
+                    val tenant = tenant()
+                    val blocked = tenant.active()
+                    tenant.acting { block(blocked, ADMIN) }
+
+                    tenant.acting { ensureUser(EMAIL, null, product) }.status shouldBe UserStatus.BLOCKED
+
+                    tenant.acting { user(blocked) }?.status shouldBe UserStatus.BLOCKED
+                }
+            }
+
+            test("invites again once the last invitation ran out, and once only") {
+                Identity().run {
+                    val tenant = tenant()
+                    val user = tenant.acting { ensureUser(EMAIL, null, product) }
+
+                    clock.offset = TTL.minusMinutes(1)
+                    tenant.acting { ensureUser(EMAIL, null, product) }
+                    tenant.events() shouldHaveSize 1
+
+                    clock.offset = TTL.plusMinutes(1)
+                    repeat(3) { tenant.acting { ensureUser(EMAIL, null, product) }.id shouldBe user.id }
+                    tenant.events().map { it["event_type"] } shouldBe List(2) { IdentityEvents.INVITED }
+                    audit.changes.last().run {
+                        action shouldBe "user.invitation_resent"
+                        actor shouldBe product
+                    }
+                }
+            }
+
+            test("counts from the last invitation an admin asked for") {
+                Identity().run {
+                    val tenant = tenant()
+                    val user = tenant.acting { ensureUser(EMAIL, null, product) }
+                    clock.offset = TTL.plusMinutes(1)
+                    tenant.acting { resendInvitation(user.id, ADMIN) }
+
+                    tenant.acting { ensureUser(EMAIL, null, product) }
+
+                    tenant.events() shouldHaveSize 2
+                }
+            }
+
+            test("invites nobody again who has accepted") {
+                Identity().run {
+                    val tenant = tenant()
+                    tenant.active()
+                    clock.offset = TTL.plusMinutes(1)
+
+                    tenant.acting { ensureUser(EMAIL, null, product) }.status shouldBe UserStatus.ACTIVE
+
+                    tenant.events() shouldHaveSize 1
+                }
+            }
+
+            test("callers at the same time end in one user and one invitation") {
+                Identity().run {
+                    val tenant = tenant()
+                    val callers = Executors.newFixedThreadPool(8)
+
+                    val found =
+                        try {
+                            callers
+                                .invokeAll(List(8) { Callable { tenant.acting { ensureUser(EMAIL, null, product) } } })
+                                .map { it.get(WAIT_SECONDS, TimeUnit.SECONDS) }
+                        } finally {
+                            callers.shutdownNow()
+                        }
+
+                    found.map { it.id }.toSet() shouldHaveSize 1
+                    found.count { it.created } shouldBe 1
+                    tenant.rows("users") shouldHaveSize 1
+                    tenant.rows("user_keys") shouldHaveSize 1
+                    tenant.events() shouldHaveSize 1
+                }
+            }
+
+            test("counts a new user against the limit and never one who is there") {
+                Identity().run {
+                    val tenant = tenant().on(Plan.FREE)
+                    val there = tenant.acting { ensureUser(EMAIL, null, product) }
+                    tenant.seed(FREE_LIMIT - 1)
+
+                    shouldThrow<UserLimitReached> { tenant.acting { ensureUser("grace@acme.test", null, product) } }
+
+                    tenant.acting { ensureUser(EMAIL, null, product) }.id shouldBe there.id
+                    tenant.rows("user_keys") shouldHaveSize 1
+                }
+            }
+
+            test("refuses an address that is none and a name nobody has") {
+                Identity().run {
+                    val tenant = tenant()
+
+                    shouldThrow<InvalidEmail> { tenant.acting { ensureUser("ada", null, product) } }
+                    listOf("", "   ", "a".repeat(201), "Ada\nLovelace", "Ada\u0000").forEach { name ->
+                        shouldThrow<InvalidUserName> { tenant.acting { ensureUser(EMAIL, name, product) } }
+                    }
+
+                    tenant.rows("users").shouldBeEmpty()
                 }
             }
         }

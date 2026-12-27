@@ -39,6 +39,15 @@ private val POLL_INTERVAL: Duration = Duration.ofMillis(100)
 
 /** A product of the platform with nothing behind its addresses: the e2e tests answer there themselves. `acme` holds it, `globex` does not. */
 private const val PRODUCT = "Handbook"
+
+/** The private half is in `frontend/e2e/support/product.ts`, which calls the API as the backend of the product. */
+private val PRODUCT_KEY =
+    """
+    -----BEGIN PUBLIC KEY-----
+    MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEicBp149QODvMkTbrxTuagXBz7eXE
+    YcedTd9pYDQI4Vwc0upGhEWvKGnAn2Uwy0/L7vh4YwS5tpQ3fcVaMZ9tlA==
+    -----END PUBLIC KEY-----
+    """.trimIndent()
 private val PRODUCT_AUTHOR = Actor.Operator("00000000-0000-4000-8000-000000000001")
 private val PRODUCT_APPROVER = Actor.Operator("00000000-0000-4000-8000-000000000002")
 
@@ -83,7 +92,7 @@ class LocalSeed(
         registered()?.let { return it }
         val settings = ProductSettings(PRODUCT, "https://handbook.$baseDomain/acs", attributes = setOf(ReleasedAttribute.EMAIL))
         platform.execute {
-            val change = catalog.submitRegister("https://handbook.$baseDomain/saml", settings, publicKey = null, PRODUCT_AUTHOR)
+            val change = catalog.submitRegister("https://handbook.$baseDomain/saml", settings, PRODUCT_KEY, PRODUCT_AUTHOR)
             catalog.approveChange(change, PRODUCT_APPROVER, counts = EVERY_APPROVAL_COUNTS)
             catalog.applyScheduled(change, version = 1, EVERY_APPROVAL_COUNTS)
         }
