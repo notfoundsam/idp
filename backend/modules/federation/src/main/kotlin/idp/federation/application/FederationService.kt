@@ -30,8 +30,11 @@ import idp.sharedkernel.crypto.FieldContext
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.domain.Conflict
 import idp.sharedkernel.domain.NotFound
+import idp.sharedkernel.outbox.NewEvent
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.persistence.VersionConflictException
 import idp.sharedkernel.scheduling.TenantCleanup
+import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.throttle.TooManyRequestsException
 import org.jooq.DSLContext
@@ -49,6 +52,8 @@ import java.util.UUID
 private const val SP_REGISTERED = "sp.registered"
 private const val SP_SETTINGS_CHANGED = "sp.settings_changed"
 private const val SP_REMOVED = "sp.removed"
+private const val SP_PRODUCT_CHANGED = "sp.product_changed"
+private const val SP_PRODUCT_DISABLED = "sp.product_disabled"
 private const val SP_USER_ASSIGNED = "sp.user_assigned"
 private const val SP_USER_UNASSIGNED = "sp.user_unassigned"
 private const val SP_LOGIN = "sp.login"
@@ -121,6 +126,8 @@ class ServiceProviderView(
     val authnRequestsSigned: Boolean,
     val settings: SpSettings,
     val version: Long,
+    val productId: UUID? = null,
+    val enabled: Boolean = true,
 )
 
 /** A published key. A [next] one is in metadata beside the active one, and signs only once the rotation completes. */
@@ -147,6 +154,7 @@ class FederationService(
     private val clock: Clock = Clock.systemUTC(),
     private val requestTtl: Duration = Duration.ofMinutes(15),
     private val maxOpenRequests: Int = 100_000,
+    private val outbox: OutboxPublisher = OutboxPublisher(clock),
 ) {
     private val identities = SamlIdentities()
     private val signingKeys = SigningKeys()
@@ -253,7 +261,7 @@ class FederationService(
         version: Long? = null,
     ): Long =
         transaction.execute { dsl ->
-            val sp = load(dsl, spId)
+            val sp = loadOwn(dsl, spId)
             if (version != null && version != sp.version) throw VersionConflictException(SERVICE_PROVIDERS_TABLE, spId, version)
             if (sp.settings == settings) return@execute sp.version
             sp.changeSettings(settings)
@@ -286,11 +294,34 @@ class FederationService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            val sp = load(dsl, spId)
+            val sp = loadOwn(dsl, spId)
             serviceProviders.delete(dsl, spId)
+            outbox.publish(dsl, NewEvent(FederationEvents.SP_AGGREGATE, spId, sp.version, FederationEvents.SP_REMOVED))
             audit.recordChange(
                 AuditRecord(actor, SP_REMOVED, AuditTarget.serviceProvider(spId), ip, mapOf("entity_id" to sp.entityId)),
             )
+        }
+    }
+
+    /**
+     * Brings the Service Providers of products to [wanted], in one transaction that holds a lock of the tenant while it asks for them.
+     * One that is no longer wanted is disabled and keeps its assignments and NameIDs, so a product that returns finds everyone under the
+     * name it knew. [settled] hears of each wanted one before the lock goes: false when the tenant has a Service Provider of its own
+     * under the same entity ID, which stays as it is.
+     */
+    fun syncProducts(
+        wanted: () -> List<ProductSp>,
+        settled: (UUID, Boolean) -> Unit,
+    ) {
+        transaction.execute { dsl ->
+            serviceProviders.lockProducts(dsl, TenantContext.current().tenantId)
+            val products = wanted()
+            val present = serviceProviders.ofProducts(dsl).associateBy { checkNotNull(it.productId) }
+            products.forEach { product -> settled(product.productId, bring(dsl, product, present[product.productId])) }
+            (present - products.map { it.productId }.toSet()).values.filter { it.enabled }.forEach { sp ->
+                serviceProviders.disable(dsl, sp)
+                recordProduct(SP_PRODUCT_DISABLED, sp)
+            }
         }
     }
 
@@ -395,8 +426,8 @@ class FederationService(
 
     /**
      * Checked on every Response, after the login, so a live session gets no further than a fresh one and an anonymous caller learns
-     * nothing. Null when [userId] is not assigned to the SP, which the journal records apart from the rollback. Reads only the fields
-     * the SP is given, and fixes the persistent NameID the first time this pair meets.
+     * nothing. Null when [userId] is not assigned to the SP or its product is stopped, which the journal records apart from the
+     * rollback. Reads only the fields the SP is given, and fixes the persistent NameID the first time this pair meets.
      */
     fun signIn(
         spId: UUID,
@@ -407,7 +438,7 @@ class FederationService(
         val details = mapOf("sp_id" to spId.toString())
         return transaction.execute { dsl ->
             val sp = load(dsl, spId)
-            if (!assignments.exists(dsl, spId, userId)) {
+            if (!sp.enabled || !assignments.exists(dsl, spId, userId)) {
                 audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_DENIED, target, ip, details))
                 return@execute null
             }
@@ -464,6 +495,38 @@ class FederationService(
         return SigningKey(id, status, material.certificate, ciphertext, now)
     }
 
+    /** False when an SP of the tenant's own holds the entity ID. */
+    private fun bring(
+        dsl: DSLContext,
+        product: ProductSp,
+        present: ServiceProvider?,
+    ): Boolean {
+        if (present == null) {
+            val sp = ServiceProvider.ofProduct(UUID.randomUUID(), product)
+            return serviceProviders.add(dsl, sp, clock.instant()).also { added -> if (added) recordProduct(SP_REGISTERED, sp) }
+        }
+        if (!present.matches(product)) {
+            val sp = ServiceProvider.ofProduct(present.id, product, present.version)
+            serviceProviders.saveProduct(dsl, sp)
+            recordProduct(if (sp.enabled) SP_PRODUCT_CHANGED else SP_PRODUCT_DISABLED, sp)
+        }
+        return true
+    }
+
+    private fun recordProduct(
+        action: String,
+        sp: ServiceProvider,
+    ) {
+        val details = mapOf("entity_id" to sp.entityId, "product_id" to sp.productId.toString())
+        audit.recordChange(AuditRecord(Actor.System, action, AuditTarget.serviceProvider(sp.id), details = details))
+    }
+
+    /** One the tenant connected itself, which its admin may change. */
+    private fun loadOwn(
+        dsl: DSLContext,
+        id: UUID,
+    ): ServiceProvider = load(dsl, id).also { if (it.productId != null) throw ManagedByProduct(id) }
+
     private fun load(
         dsl: DSLContext,
         id: UUID,
@@ -481,5 +544,7 @@ class FederationService(
             authnRequestsSigned,
             settings,
             version,
+            productId,
+            enabled,
         )
 }

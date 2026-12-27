@@ -83,6 +83,7 @@ private val NOTHING_TO_FIND =
         "operator_change_approvals" to "ids of the operators who approved a change",
         "operator_passkeys" to "public keys of operator passkeys and their counters",
         "operator_enrolments" to "hashes of enrolment tokens, which only the mailed link holds in clear",
+        "tenant_products" to "ids of products a tenant holds",
         "catalog_products" to "names, addresses and certificates of our products",
         "catalog_product_keys" to "public keys of our products",
         "catalog_changes" to "settings and public keys of our products asked for, and ids of operators",

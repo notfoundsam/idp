@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PRECONDITION_FAILED, type Role, type SpSettings, type UserStatus, type VersionedServiceProvider } from '@idp/api-client'
-import { Banner, Button, ConfirmDialog, DescriptionList, Field, PageHeader, Section, useI18n } from '@idp/ui'
+import { Badge, Banner, Button, ConfirmDialog, DescriptionList, Field, PageHeader, Section, useI18n } from '@idp/ui'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, reactive, ref, toRef } from 'vue'
 import { useRouter } from 'vue-router'
@@ -49,6 +49,8 @@ const notice = ref<AdminNotice | null>(store.take())
 const current = computed(() => provider.data.value?.serviceProvider)
 const entitlements = useEntitlements()
 const configurable = useFeature('CUSTOM_APPS')
+/** The platform changes and removes a product, on every plan. */
+const product = computed(() => current.value?.product === true)
 const assignable = useFeature('CONSOLE_USERS')
 
 const form = reactive<SpSettings>({ nameIdFormat: 'PERSISTENT', signedPart: 'ASSERTION', signatureAlgorithm: 'RSA_PSS_SHA256', attributes: [] })
@@ -168,11 +170,16 @@ function confirmRemoval() {
   <Banner v-if="hasStatus(provider.error.value, 404)" variant="danger" data-testid="no-such-service-provider">{{ t('service.missing') }}</Banner>
   <ProblemMessage v-else :error="provider.error.value" />
   <template v-if="current">
-    <PageHeader :title="current.name" data-testid="sp-name" />
+    <PageHeader :title="current.name" data-testid="sp-name">
+      <template v-if="product" #meta>
+        <Badge data-testid="product-badge">{{ t('services.product') }}</Badge>
+      </template>
+    </PageHeader>
     <div class="console-stack">
       <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
+      <Banner v-if="!current.enabled" variant="warning" data-testid="product-stopped">{{ t('service.stopped') }}</Banner>
 
-      <Section :title="t('service.details')">
+      <Section :title="t(product ? 'service.productDetails' : 'service.details')">
         <DescriptionList>
           <div>
             <dt>{{ t('services.entityId') }}</dt>
@@ -209,7 +216,16 @@ function confirmRemoval() {
       </Section>
 
       <Section :title="t('service.settings')" :description="t('service.settingsDescription')">
-        <form v-if="configurable && version !== null" class="console-form service-settings" data-testid="settings-form" @submit.prevent="submitSettings">
+        <template v-if="product">
+          <p class="console-muted" data-testid="product-note">{{ t('service.productNote') }}</p>
+          <DescriptionList data-testid="product-settings">
+            <div v-for="setting in savedSettings" :key="setting.label">
+              <dt>{{ setting.label }}</dt>
+              <dd>{{ setting.value }}</dd>
+            </div>
+          </DescriptionList>
+        </template>
+        <form v-else-if="configurable && version !== null" class="console-form service-settings" data-testid="settings-form" @submit.prevent="submitSettings">
           <Field id="sp-name-id" :label="t('service.nameId')">
             <template #default="{ control }">
               <select v-bind="control" v-model="form.nameIdFormat" name="name-id">
@@ -313,7 +329,7 @@ function confirmRemoval() {
         </div>
       </Section>
 
-      <Section :title="t('page.dangerZone')" danger>
+      <Section v-if="!product" :title="t('page.dangerZone')" danger>
         <DangerRow :description="t('service.removeDescription')">
           <ConfirmDialog
             :title="t('services.removeTitle', { name: current.name })"

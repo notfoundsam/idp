@@ -6,6 +6,7 @@ import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.StoredEntitlements
 import idp.sharedkernel.tenant.TenantStatus
+import idp.tenancy.domain.ProductState
 import idp.tenancy.domain.Tenant
 import org.jooq.Condition
 import org.jooq.DSLContext
@@ -17,6 +18,7 @@ internal class Tenants {
     private val versioned = VersionedUpdate(TENANTS, TENANTS.ID, TENANTS.VERSION)
     private val entitlements = TenantEntitlements()
     private val storedEntitlements = StoredEntitlements(TENANTS.ID)
+    private val products = TenantProducts()
 
     fun add(
         dsl: DSLContext,
@@ -31,6 +33,7 @@ internal class Tenants {
             .set(TENANTS.PLAN, plan.name)
             .execute()
         entitlements.save(dsl, tenant.id, Entitlements(plan), tenant.entitlements)
+        products.save(dsl, tenant.id, emptySet(), tenant.products.keys)
     }
 
     fun find(
@@ -48,7 +51,7 @@ internal class Tenants {
         vararg conditions: Condition,
     ): List<Tenant> =
         dsl
-            .select(listOf(TENANTS.asterisk()) + storedEntitlements.fields)
+            .select(listOf(TENANTS.asterisk()) + storedEntitlements.fields + HELD_PRODUCTS)
             .from(TENANTS)
             .where(*conditions)
             .orderBy(TENANTS.ID)
@@ -67,6 +70,7 @@ internal class Tenants {
             row.previousKekUri,
             row.previousKekDestroyAfter?.toInstant(),
             storedEntitlements.of(record, row.id!!, row.plan!!),
+            products.of(record),
         )
     }
 
@@ -93,13 +97,33 @@ internal class Tenants {
         dsl: DSLContext,
         tenant: Tenant,
         before: Entitlements,
+        heldBefore: Set<UUID> = tenant.products.keys,
     ): Long {
         val plan = tenant.entitlements.plan
         val changes = if (plan == before.plan) emptyMap() else mapOf(TENANTS.PLAN to plan.name)
         val version = versioned.execute(dsl, tenant.id, tenant.version, changes)
         entitlements.save(dsl, tenant.id, before, tenant.entitlements)
+        products.save(dsl, tenant.id, heldBefore, tenant.products.keys)
         return version
     }
+
+    /** The tenants that hold the product and whose schema exists, for a change that reaches all of them. */
+    fun holding(
+        dsl: DSLContext,
+        productId: UUID,
+    ): List<Tenant> =
+        select(
+            dsl,
+            TENANTS.STATUS.`in`(TenantStatus.ACTIVE.name, TenantStatus.SUSPENDED.name, TenantStatus.OFFBOARDING.name),
+            TENANTS.ID.`in`(products.holders(productId)),
+        )
+
+    fun saveProductState(
+        dsl: DSLContext,
+        tenantId: UUID,
+        productId: UUID,
+        state: ProductState,
+    ) = products.saveState(dsl, tenantId, productId, state)
 
     fun domainExists(
         dsl: DSLContext,

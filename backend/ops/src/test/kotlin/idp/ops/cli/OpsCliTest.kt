@@ -170,7 +170,7 @@ class OpsCliTest :
                 cli.run(listOf("request", id.toString())) shouldBe 0
                 printed() shouldContain "id=$id kind=CREATE status=PENDING author=$IAM_ACTOR tenantId=null company=Acme customerRef=CRM-7"
                 printed() shouldContain "contact=$REQUEST_MASK"
-                printed() shouldContain "to={plan=FREE grants=[] overrides={}}"
+                printed() shouldContain "to={plan=FREE grants=[] overrides={} products=[]}"
                 printed() shouldContain "approvals=[]/1"
                 printed() shouldNotContain CONTACT
                 out.reset()

@@ -156,9 +156,11 @@ CREATE TABLE tenant_requests (
     plan               text,
     grants             text[],
     overrides          jsonb,
+    products           uuid[],
     from_plan          text,
     from_grants        text[],
     from_overrides     jsonb,
+    from_products      uuid[],
     contact_ciphertext bytea,
     contact_domain     text,
     decided_by         text,
@@ -217,8 +219,8 @@ CREATE TABLE tenant_request_approvals (
 
 GRANT INSERT ON tenant_requests, tenant_request_approvals TO ops_runtime;
 GRANT SELECT (
-    id, kind, status, author, tenant_id, company_name, customer_ref, subdomain, plan, grants, overrides, from_plan, from_grants,
-    from_overrides, contact_domain, decided_by, decided_at, reason, version, created_at, via_cli, effective_at, vetoed_by, vetoed_at,
+    id, kind, status, author, tenant_id, company_name, customer_ref, subdomain, plan, grants, overrides, products, from_plan,
+    from_grants, from_overrides, from_products, contact_domain, decided_by, decided_at, reason, version, created_at, via_cli, effective_at, vetoed_by, vetoed_at,
     veto_reason, failure
 ) ON tenant_requests TO ops_runtime;
 GRANT UPDATE (
@@ -229,8 +231,8 @@ GRANT SELECT, UPDATE (approved_at) ON tenant_request_approvals TO ops_runtime;
 
 -- `worker` applies a scheduled re-invite under the rules `ops` follows, and never decides a request.
 GRANT SELECT (
-    id, kind, status, author, tenant_id, company_name, customer_ref, subdomain, plan, grants, overrides, from_plan, from_grants,
-    from_overrides, contact_ciphertext, contact_domain, decided_by, decided_at, reason, version, created_at, via_cli, effective_at,
+    id, kind, status, author, tenant_id, company_name, customer_ref, subdomain, plan, grants, overrides, products, from_plan,
+    from_grants, from_overrides, from_products, contact_ciphertext, contact_domain, decided_by, decided_at, reason, version, created_at, via_cli, effective_at,
     vetoed_by, vetoed_at, veto_reason, failure
 ) ON tenant_requests TO worker_runtime;
 GRANT UPDATE (status, failure, version, contact_ciphertext, contact_domain) ON tenant_requests TO worker_runtime;
@@ -452,3 +454,18 @@ GRANT SELECT ON catalog_changes, catalog_change_approvals TO worker_runtime;
 GRANT UPDATE (status, failure, version) ON catalog_changes TO worker_runtime;
 
 GRANT SELECT ON catalog_products, catalog_product_keys TO app_runtime;
+
+-- What a tenant holds beside its plan. An approved request adds and removes rows, and `worker` tells whether the Service Provider of
+-- the product is there: `CONFLICT` while the tenant has one of its own under the same entity ID.
+CREATE TABLE tenant_products (
+    tenant_id  uuid NOT NULL REFERENCES tenants (id),
+    product_id uuid NOT NULL REFERENCES catalog_products (id),
+    state      text NOT NULL DEFAULT 'PENDING' CHECK (state IN ('PENDING', 'READY', 'CONFLICT')),
+    PRIMARY KEY (tenant_id, product_id)
+);
+
+CREATE INDEX tenant_products_product ON tenant_products (product_id);
+
+GRANT SELECT, INSERT, DELETE ON tenant_products TO ops_runtime;
+GRANT SELECT, UPDATE (state) ON tenant_products TO worker_runtime;
+GRANT SELECT ON tenant_products TO app_runtime;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { OpsTenant } from '@idp/api-client'
-import { Badge, Banner, Button, ConfirmDialog, DescriptionList, PageHeader, Section } from '@idp/ui'
+import { Badge, Banner, Button, ConfirmDialog, DescriptionList, PageHeader, Section, type BadgeVariant } from '@idp/ui'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { problemOf } from '../api'
@@ -14,9 +14,15 @@ const { ops, open } = useOps()
 const tenant = ref<OpsTenant | null>(null)
 const problem = ref<string | null>(null)
 
+const PRODUCT_VARIANTS = new Map<OpsTenant['products'][number]['state'], BadgeVariant>([
+  ['PENDING', 'warning'],
+  ['READY', 'success'],
+  ['CONFLICT', 'danger'],
+])
+
 const status = computed(() => tenant.value?.status)
 const held = computed(() =>
-  tenant.value === null ? [] : [{ label: 'Set by operators', entitlements: { plan: tenant.value.plan, grants: tenant.value.grants, overrides: tenant.value.overrides } }],
+  tenant.value === null ? [] : [{ label: 'Set by operators', entitlements: { plan: tenant.value.plan, grants: tenant.value.grants, overrides: tenant.value.overrides, products: tenant.value.products } }],
 )
 
 async function load() {
@@ -74,6 +80,19 @@ onMounted(load)
         </Button>
       </template>
     </Section>
+    <Section title="Products" description="It gets and loses them by an entitlement request.">
+      <p v-if="tenant.products.length === 0" class="muted" data-testid="no-products">None</p>
+      <ul v-else class="products">
+        <li v-for="product in tenant.products" :key="product.id" class="products__product" data-testid="tenant-product">
+          <RouterLink :to="{ name: 'product', params: { id: product.id } }">{{ product.name }}</RouterLink>
+          <Badge v-if="product.suspended" variant="danger">SUSPENDED</Badge>
+          <Badge v-else :variant="PRODUCT_VARIANTS.get(product.state) ?? 'neutral'">{{ product.state }}</Badge>
+          <span v-if="product.state === 'CONFLICT'" class="muted">
+            The tenant has a service provider of its own under this entity ID. The product comes once its admin removes that one.
+          </span>
+        </li>
+      </ul>
+    </Section>
     <Section title="Lifecycle" danger>
       <div class="actions">
         <ConfirmDialog v-if="status === 'ACTIVE'" title="Suspend this tenant?" confirm-label="Suspend" :action="() => act(ops.client.suspendTenant)" danger>
@@ -111,3 +130,21 @@ onMounted(load)
 </template>
 
 <style scoped src="./page.css"></style>
+
+<style scoped>
+.products {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.products__product {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+</style>

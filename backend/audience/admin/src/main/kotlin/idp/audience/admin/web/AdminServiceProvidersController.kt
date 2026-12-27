@@ -102,6 +102,8 @@ data class ServiceProviderSummaryResponse(
     val id: UUID,
     val entityId: String,
     val name: String,
+    val product: Boolean,
+    val enabled: Boolean,
 )
 
 data class ServiceProviderListResponse(
@@ -127,6 +129,8 @@ data class ServiceProviderResponse(
     val authnRequestsSigned: Boolean,
     val signingCertificates: List<CertificateResponse>,
     val settings: SpSettingsResponse,
+    val product: Boolean,
+    val enabled: Boolean,
 )
 
 data class AssignedUserResponse(
@@ -233,6 +237,8 @@ private fun ServiceProviderView.response() =
         authnRequestsSigned,
         signingCertificates.map { it.response() },
         settings.response(),
+        productId != null,
+        enabled,
     )
 
 private fun UserListRequest.ids(): List<UUID> {
@@ -248,7 +254,11 @@ class AdminServiceProvidersController(
 ) {
     @GetMapping("/service-providers")
     fun serviceProviders() =
-        ServiceProviderListResponse(queries.ask(ListServiceProviders()).map { ServiceProviderSummaryResponse(it.id, it.entityId, it.name) })
+        ServiceProviderListResponse(
+            queries.ask(ListServiceProviders()).map {
+                ServiceProviderSummaryResponse(it.id, it.entityId, it.name, it.productId != null, it.enabled)
+            },
+        )
 
     /** The metadata comes as a file of a form. Its file name is never read, so it reaches neither the SP nor the journal. */
     @PostMapping("/service-providers", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])

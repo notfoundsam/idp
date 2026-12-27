@@ -23,6 +23,7 @@ provide(OPS_CONTEXT, { ops: props.ops, session: toRef(props, 'session'), open })
 <template>
   <nav class="tabs" aria-label="Sections of ops">
     <RouterLink class="tabs__link" :to="{ name: 'requests' }" data-testid="nav-requests">Tenant requests</RouterLink>
+    <RouterLink class="tabs__link" :to="{ name: 'products' }" data-testid="nav-products">Products</RouterLink>
     <RouterLink class="tabs__link" :to="{ name: 'operators' }" data-testid="nav-operators">Operators</RouterLink>
     <RouterLink class="tabs__link" :to="{ name: 'my-passkeys' }" data-testid="nav-passkeys">My passkeys</RouterLink>
   </nav>

@@ -501,6 +501,10 @@ export interface components {
             id: string;
             entityId: string;
             name: string;
+            /** @description Whether it belongs to a product of the platform, whose settings no admin changes and which no admin removes */
+            product: boolean;
+            /** @description False while the product is stopped or the tenant no longer holds it, so nobody signs in to it */
+            enabled: boolean;
         };
         ServiceProvider: {
             /** Format: uuid */
@@ -514,6 +518,10 @@ export interface components {
             /** @description The certificates the requests of the SP are checked with */
             signingCertificates: components["schemas"]["Certificate"][];
             settings: components["schemas"]["SpSettings"];
+            /** @description Whether it belongs to a product of the platform, whose settings no admin changes and which no admin removes */
+            product: boolean;
+            /** @description False while the product is stopped or the tenant no longer holds it, so nobody signs in to it */
+            enabled: boolean;
         };
         AcsEndpoint: {
             index: number;
@@ -1366,6 +1374,13 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["Refused"];
             404: components["responses"]["ServiceProviderNotFound"];
+            /** @description It belongs to a product, which only the platform changes */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
         };
@@ -1399,6 +1414,13 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["PaidRefused"];
             404: components["responses"]["ServiceProviderNotFound"];
+            /** @description It belongs to a product, which only the platform changes */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The settings changed since the client read them, or `If-Match` names no version of them */
             412: {
                 headers: {

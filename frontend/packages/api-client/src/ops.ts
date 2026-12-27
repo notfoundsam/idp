@@ -19,6 +19,10 @@ export type OpsOperatorChangeBody = Schemas['OperatorChangeBody']
 export type OpsOperatorChangeKind = Schemas['OperatorChangeKind']
 export type OpsOperatorChangeStatus = Schemas['OperatorChangeStatus']
 export type OpsOperatorChangeCreated = Schemas['OperatorChangeCreated']
+export type OpsProduct = Schemas['Product']
+export type OpsProductSettings = Schemas['ProductSettings']
+export type OpsCatalogChange = Schemas['CatalogChange']
+export type OpsCatalogChangeBody = Schemas['CatalogChangeBody']
 export type OpsRequest = Schemas['Request']
 export type OpsRequestStatus = Schemas['RequestStatus']
 export type OpsRequestedEntitlements = Schemas['RequestedEntitlements']
@@ -38,6 +42,8 @@ export function createOpsClient(options: ClientOptions) {
   const call = createTransport(options)
   const request = (id: string, action = '') => `/api/requests/${encodeURIComponent(id)}${action}`
   const tenant = (id: string, action = '') => `/api/tenants/${encodeURIComponent(id)}${action}`
+  const product = (id: string, action = '') => `/api/products/${encodeURIComponent(id)}${action}`
+  const catalogChange = (id: string, action = '') => `/api/catalog-changes/${encodeURIComponent(id)}${action}`
   const change = (id: string, action = '') => `/api/operator-changes/${encodeURIComponent(id)}${action}`
 
   return {
@@ -63,6 +69,19 @@ export function createOpsClient(options: ClientOptions) {
     rejectOperatorChange: (id: string, reason: string) => call<undefined>('POST', change(id, '/reject'), { reason }),
     vetoOperatorChange: (id: string, reason: string) => call<undefined>('POST', change(id, '/veto'), { reason }),
     cancelOperatorChange: (id: string) => call<undefined>('POST', change(id, '/cancel')),
+
+    listProducts: () => call<{ products: OpsProduct[] }>('GET', '/api/products'),
+    getProduct: (id: string) => call<OpsProduct>('GET', product(id)),
+    suspendProduct: (id: string) => call<undefined>('POST', product(id, '/suspend')),
+    revokeProductKey: (id: string, kid: string) => call<undefined>('DELETE', product(id, `/keys/${encodeURIComponent(kid)}`)),
+    listCatalogChanges: (status?: OpsOperatorChangeStatus) =>
+      call<{ changes: OpsCatalogChange[] }>('GET', `/api/catalog-changes${statusQuery(status)}`),
+    submitCatalogChange: (body: OpsCatalogChangeBody) => call<OpsOperatorChangeCreated>('POST', '/api/catalog-changes', body),
+    getCatalogChange: (id: string) => call<OpsCatalogChange>('GET', catalogChange(id)),
+    approveCatalogChange: (id: string) => call<undefined>('POST', catalogChange(id, '/approve')),
+    rejectCatalogChange: (id: string, reason: string) => call<undefined>('POST', catalogChange(id, '/reject'), { reason }),
+    vetoCatalogChange: (id: string, reason: string) => call<undefined>('POST', catalogChange(id, '/veto'), { reason }),
+    cancelCatalogChange: (id: string) => call<undefined>('POST', catalogChange(id, '/cancel')),
 
     requestTenant: (body: OpsTenantRequestBody) => call<OpsCreated>('POST', '/api/requests/tenants', body),
     requestTenantEntitlements: (id: string, body: OpsEntitlementsRequestBody) =>

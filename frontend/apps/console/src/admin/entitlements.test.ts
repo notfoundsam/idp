@@ -74,6 +74,8 @@ const provider: ServiceProvider = {
   authnRequestsSigned: false,
   signingCertificates: [],
   settings: { nameIdFormat: 'EMAIL', signedPart: 'ASSERTION', signatureAlgorithm: 'RSA_PSS_SHA256', attributes: ['EMAIL'] },
+  product: false,
+  enabled: true,
 }
 
 const banners = (wrapper: VueWrapper) => wrapper.findAll('[data-testid="hub-banner"]')

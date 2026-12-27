@@ -1140,11 +1140,15 @@ export interface components {
             plan: components["schemas"]["Plan"];
             grants?: components["schemas"]["Grants"];
             overrides?: components["schemas"]["Overrides"];
+            /** @description The products the tenant starts with, by id */
+            products?: string[];
         };
         EntitlementsRequestBody: {
             plan: components["schemas"]["Plan"];
             grants?: components["schemas"]["Grants"];
             overrides?: components["schemas"]["Overrides"];
+            /** @description Every product the tenant holds afterwards, by id. Left out, it keeps those it holds */
+            products?: string[] | null;
         };
         ReinviteAdminRequest: {
             /** Format: email */
@@ -1224,6 +1228,12 @@ export interface components {
             plan: components["schemas"]["Plan"];
             grants: components["schemas"]["Grants"];
             overrides: components["schemas"]["Overrides"];
+            /** @description The products the tenant holds, by their names of now */
+            products: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
         };
         Approval: {
             /** @description The id of the operator */
@@ -1259,6 +1269,18 @@ export interface components {
                 [key: string]: number;
             };
             entitlements: components["schemas"]["Entitlements"];
+            products: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /**
+                 * @description `PENDING` until `worker` brought the Service Provider of the product to the tenant, `CONFLICT` while the tenant has one of its own under the same entity ID
+                 * @enum {string}
+                 */
+                state: "PENDING" | "READY" | "CONFLICT";
+                /** @description Whether the product is stopped for every tenant */
+                suspended: boolean;
+            }[];
         };
         Offboarding: {
             /** Format: date-time */

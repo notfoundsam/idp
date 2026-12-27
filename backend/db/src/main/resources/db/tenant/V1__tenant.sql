@@ -257,7 +257,10 @@ CREATE TABLE service_providers (
     signature_algorithm    text    NOT NULL CHECK (signature_algorithm IN ('RSA_PSS_SHA256', 'RSA_SHA256')),
     version                bigint  NOT NULL DEFAULT 0,
     created_at             timestamptz NOT NULL,
-    released_attributes    text[]  NOT NULL DEFAULT '{}'
+    released_attributes    text[]  NOT NULL DEFAULT '{}',
+    -- The product of `platform.catalog_products` it belongs to, null for one the tenant connected itself. `worker` alone changes it.
+    product_id             uuid UNIQUE,
+    enabled                boolean NOT NULL DEFAULT true
 );
 
 CREATE TABLE sp_acs_endpoints (

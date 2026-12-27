@@ -6,6 +6,7 @@ import idp.authentication.application.AuthenticationService
 import idp.authentication.application.TrustedDeviceService
 import idp.catalog.application.CatalogEvents
 import idp.catalog.application.CatalogService
+import idp.federation.application.FederationEvents
 import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
@@ -47,7 +48,9 @@ import idp.worker.handlers.OperatorAlertMailHandler
 import idp.worker.handlers.OperatorChangeDueHandler
 import idp.worker.handlers.OperatorEnrolmentMailHandler
 import idp.worker.handlers.PasswordResetMailHandler
+import idp.worker.handlers.ProductChangedHandler
 import idp.worker.handlers.ReinviteAdminHandler
+import idp.worker.handlers.TenantProductsHandler
 import idp.worker.handlers.TenantRequestDueHandler
 import idp.worker.handlers.TenantSuspendedHandler
 import idp.worker.handlers.catalogAlert
@@ -315,6 +318,31 @@ class WorkerConfiguration(
         catalog: CatalogService,
         operators: OperatorsService,
     ) = CatalogChangeDueHandler(catalog, operators::holdsApproval)
+
+    @Bean
+    fun productChangedHandler(tenancy: TenancyService) = ProductChangedHandler(tenancy)
+
+    @Bean
+    fun heldProductsHandler(
+        tenancy: TenancyService,
+        catalog: CatalogService,
+        federation: FederationService,
+    ) = TenantProductsHandler("held-products", TenancyEvents.ENTITLEMENTS_CHANGED, tenancy, catalog, federation)
+
+    @Bean
+    fun changedProductsHandler(
+        tenancy: TenancyService,
+        catalog: CatalogService,
+        federation: FederationService,
+    ) = TenantProductsHandler("changed-products", TenancyEvents.PRODUCTS_CHANGED, tenancy, catalog, federation)
+
+    /** The tenant removed an SP of its own, whose entity ID a product may have waited for. */
+    @Bean
+    fun freedProductsHandler(
+        tenancy: TenancyService,
+        catalog: CatalogService,
+        federation: FederationService,
+    ) = TenantProductsHandler("freed-products", FederationEvents.SP_REMOVED, tenancy, catalog, federation)
 
     @Bean
     fun operatorEnrolmentMailHandler(

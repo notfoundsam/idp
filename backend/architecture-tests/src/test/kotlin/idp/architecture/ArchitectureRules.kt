@@ -47,6 +47,7 @@ object ArchitectureRules {
             "TenantLimitOverrides" to listOf("tenancy", "sharedkernel"),
             "TenantApplications" to listOf("tenancy"),
             "AdminReinvites" to listOf("tenancy"),
+            "TenantProducts" to listOf("tenancy"),
             "TenantRequests" to listOf("tenancy"),
             "TenantRequestApprovals" to listOf("tenancy"),
             "OperatorAudit" to listOf("audit"),

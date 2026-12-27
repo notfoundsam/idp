@@ -1,4 +1,4 @@
-import type { OpsFeature, OpsOperatorChange, OpsOperatorChangeStatus, OpsPlan, OpsRequest, OpsRequestStatus, OpsSession } from '@idp/api-client'
+import type { OpsCatalogChange, OpsFeature, OpsOperatorChange, OpsOperatorChangeStatus, OpsPlan, OpsRequest, OpsRequestStatus, OpsSession } from '@idp/api-client'
 import type { BadgeVariant } from '@idp/ui'
 
 /** Operators work across time zones, so every time reads in UTC and says so. */
@@ -97,6 +97,18 @@ const CHANGE_KINDS = new Map<OpsOperatorChange['kind'], string>([
 ])
 
 export const changeKindOf = (kind: OpsOperatorChange['kind']) => CHANGE_KINDS.get(kind) ?? kind
+
+const CATALOG_KINDS = new Map<OpsCatalogChange['kind'], string>([
+  ['REGISTER', 'Register product'],
+  ['UPDATE', 'Change product'],
+  ['ADD_KEY', 'Add key'],
+])
+
+export const catalogKindOf = (change: Pick<OpsCatalogChange, 'kind' | 'resume'>) =>
+  change.resume ? 'Resume product' : (CATALOG_KINDS.get(change.kind) ?? change.kind)
+
+/** The product by the name it had when the change was submitted, or the one a registration asks for. */
+export const catalogSubjectOf = (change: Pick<OpsCatalogChange, 'from' | 'to'>) => (change.from ?? change.to)?.name ?? '—'
 
 /** Whom a request is about: the tenant it creates or changes. */
 export const requestSubjectOf = (request: OpsRequest) => request.companyName ?? request.subdomain ?? request.tenantId ?? '—'

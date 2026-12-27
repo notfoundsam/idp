@@ -18,7 +18,7 @@ const tenant = ref<OpsTenant | null>(null)
 const problem = ref<string | null>(null)
 
 const now = computed<OpsRequestedEntitlements | null>(() =>
-  tenant.value === null ? null : { plan: tenant.value.plan, grants: tenant.value.grants, overrides: tenant.value.overrides },
+  tenant.value === null ? null : { plan: tenant.value.plan, grants: tenant.value.grants, overrides: tenant.value.overrides, products: tenant.value.products },
 )
 
 /** What a tenant or entitlement request asks for against the tenant now, and against the tenant when the request was submitted. */

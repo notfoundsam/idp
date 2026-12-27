@@ -1,10 +1,14 @@
 import { createRouter, type RouteRecordRaw, type RouterHistory } from 'vue-router'
 import { ENROL_PATH } from './address'
+import CatalogChangePage from './pages/CatalogChangePage.vue'
 import EnrolPage from './pages/EnrolPage.vue'
 import MyPasskeysPage from './pages/MyPasskeysPage.vue'
+import NewProductChangePage from './pages/NewProductChangePage.vue'
 import NewTenantRequestPage from './pages/NewTenantRequestPage.vue'
 import OperatorChangePage from './pages/OperatorChangePage.vue'
 import OperatorsPage from './pages/OperatorsPage.vue'
+import ProductPage from './pages/ProductPage.vue'
+import ProductsPage from './pages/ProductsPage.vue'
 import RequestPage from './pages/RequestPage.vue'
 import RequestsPage from './pages/RequestsPage.vue'
 import TenantPage from './pages/TenantPage.vue'
@@ -31,6 +35,11 @@ export const routes: RouteRecordRaw[] = [
     component: NewTenantRequestPage,
     props: (route) => ({ kind: 'REINVITE', tenantId: route.params.tenantId }),
   },
+  { path: '/products', name: 'products', component: ProductsPage },
+  { path: '/products/new', name: 'new-product', component: NewProductChangePage },
+  { path: '/products/:id', name: 'product', component: ProductPage, props: true },
+  { path: '/products/:productId/settings', name: 'change-product', component: NewProductChangePage, props: true },
+  { path: '/catalog-changes/:id', name: 'catalog-change', component: CatalogChangePage, props: true },
   { path: '/operators', name: 'operators', component: OperatorsPage },
   { path: '/operator-changes/:id', name: 'operator-change', component: OperatorChangePage, props: true },
   { path: '/me/passkeys', name: 'my-passkeys', component: MyPasskeysPage },

@@ -13,9 +13,13 @@ import idp.federation.domain.AcsUrl
 import idp.federation.domain.ServiceProvider
 import idp.sharedkernel.persistence.VersionedUpdate
 import org.jooq.DSLContext
+import org.jooq.Field
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
+
+/** Any number, as long as it is the same everywhere: it only keeps this lock apart from others of the tenant. */
+private const val PRODUCTS_LOCK = 0x50524f44
 
 internal class ServiceProviders {
     private val versioned = VersionedUpdate(SERVICE_PROVIDERS, SERVICE_PROVIDERS.ID, SERVICE_PROVIDERS.VERSION)
@@ -38,11 +42,21 @@ internal class ServiceProviders {
                 .set(SERVICE_PROVIDERS.SIGNED_PART, sp.settings.signedPart.name)
                 .set(SERVICE_PROVIDERS.SIGNATURE_ALGORITHM, sp.settings.signatureAlgorithm.name)
                 .set(SERVICE_PROVIDERS.RELEASED_ATTRIBUTES, sp.settings.attributes.names())
+                .set(SERVICE_PROVIDERS.PRODUCT_ID, sp.productId)
+                .set(SERVICE_PROVIDERS.ENABLED, sp.enabled)
                 .set(SERVICE_PROVIDERS.CREATED_AT, now.atOffset(ZoneOffset.UTC))
                 .onConflict(SERVICE_PROVIDERS.ENTITY_ID)
                 .doNothing()
                 .execute() == 1
         if (!inserted) return false
+        addEndpoints(dsl, sp)
+        return true
+    }
+
+    private fun addEndpoints(
+        dsl: DSLContext,
+        sp: ServiceProvider,
+    ) {
         sp.acs.forEach { endpoint ->
             dsl
                 .insertInto(SP_ACS_ENDPOINTS)
@@ -52,7 +66,50 @@ internal class ServiceProviders {
                 .set(SP_ACS_ENDPOINTS.IS_DEFAULT, endpoint.isDefault)
                 .execute()
         }
-        return true
+    }
+
+    /** Held until the transaction ends, so of two events about the products of a tenant the second reads what the first left. */
+    fun lockProducts(
+        dsl: DSLContext,
+        tenantId: UUID,
+    ) {
+        dsl.fetch("SELECT pg_advisory_xact_lock(?, ?)", PRODUCTS_LOCK, tenantId.hashCode())
+    }
+
+    fun ofProducts(dsl: DSLContext): List<ServiceProvider> =
+        dsl
+            .selectFrom(SERVICE_PROVIDERS)
+            .where(SERVICE_PROVIDERS.PRODUCT_ID.isNotNull)
+            .orderBy(SERVICE_PROVIDERS.ID)
+            .fetch()
+            .map { toSp(dsl, it) }
+
+    /** Everything a product decides. The assignments and NameIDs hang on the id, which stays. */
+    fun saveProduct(
+        dsl: DSLContext,
+        sp: ServiceProvider,
+    ) {
+        versioned.execute(
+            dsl,
+            sp.id,
+            sp.version,
+            settingsOf(sp) +
+                mapOf(
+                    SERVICE_PROVIDERS.NAME to sp.name,
+                    SERVICE_PROVIDERS.SIGNING_CERTIFICATES to sp.signingCertificates.toTypedArray(),
+                    SERVICE_PROVIDERS.AUTHN_REQUESTS_SIGNED to sp.authnRequestsSigned,
+                    SERVICE_PROVIDERS.ENABLED to sp.enabled,
+                ),
+        )
+        dsl.deleteFrom(SP_ACS_ENDPOINTS).where(SP_ACS_ENDPOINTS.SP_ID.eq(sp.id)).execute()
+        addEndpoints(dsl, sp)
+    }
+
+    fun disable(
+        dsl: DSLContext,
+        sp: ServiceProvider,
+    ) {
+        versioned.execute(dsl, sp.id, sp.version, mapOf(SERVICE_PROVIDERS.ENABLED to false))
     }
 
     fun find(
@@ -90,12 +147,15 @@ internal class ServiceProviders {
             dsl,
             sp.id,
             sp.version,
-            mapOf(
-                SERVICE_PROVIDERS.NAME_ID_FORMAT to sp.settings.nameIdFormat.name,
-                SERVICE_PROVIDERS.SIGNED_PART to sp.settings.signedPart.name,
-                SERVICE_PROVIDERS.SIGNATURE_ALGORITHM to sp.settings.signatureAlgorithm.name,
-                SERVICE_PROVIDERS.RELEASED_ATTRIBUTES to sp.settings.attributes.names(),
-            ),
+            settingsOf(sp),
+        )
+
+    private fun settingsOf(sp: ServiceProvider): Map<Field<*>, Any?> =
+        mapOf(
+            SERVICE_PROVIDERS.NAME_ID_FORMAT to sp.settings.nameIdFormat.name,
+            SERVICE_PROVIDERS.SIGNED_PART to sp.settings.signedPart.name,
+            SERVICE_PROVIDERS.SIGNATURE_ALGORITHM to sp.settings.signatureAlgorithm.name,
+            SERVICE_PROVIDERS.RELEASED_ATTRIBUTES to sp.settings.attributes.names(),
         )
 
     private fun Set<SamlAttribute>.names(): Array<String> = map { it.name }.sorted().toTypedArray()
@@ -130,6 +190,8 @@ internal class ServiceProviders {
                 row.releasedAttributes!!.map { SamlAttribute.valueOf(it!!) }.toSet(),
             ),
             row.version!!,
+            row.productId,
+            row.enabled!!,
         )
     }
 }

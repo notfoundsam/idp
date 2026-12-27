@@ -86,7 +86,7 @@ export class AnotherOperator extends Error {
   }
 }
 
-export type Action = 'load' | 'login' | 'enrol' | 'passkey' | 'decide' | 'veto-request' | 'veto-change' | 'submit' | 'tenant'
+export type Action = 'load' | 'login' | 'enrol' | 'passkey' | 'decide' | 'veto-request' | 'veto-change' | 'submit' | 'tenant' | 'product'
 
 /** What a refusal of 422 means for each action, the rules of `contracts/openapi/ops.yaml`. */
 const BROKEN_RULE = new Map<Action, string>([
@@ -97,6 +97,7 @@ const BROKEN_RULE = new Map<Action, string>([
   ['veto-request', 'ops refused the veto: its reason must have 1 to 500 characters.'],
   ['veto-change', 'ops refused the veto: its reason must have 1 to 500 characters, and the operator a change is about cannot veto it.'],
   ['submit', 'ops refused this request. Check the fields: a value is invalid, taken or not allowed for this plan.'],
+  ['product', 'ops refused this. Reload the page and look again.'],
   ['tenant', 'ops refused this: the tenant is not in a state that allows it.'],
 ])
 

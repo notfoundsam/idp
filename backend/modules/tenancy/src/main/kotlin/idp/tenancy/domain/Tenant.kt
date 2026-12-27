@@ -16,6 +16,15 @@ class ForbiddenTenantChange(
     message: String,
 ) : DomainRuleViolation(message)
 
+enum class ProductState {
+    /** The Service Provider of the product is on its way. */
+    PENDING,
+    READY,
+
+    /** The tenant has a Service Provider of its own under the entity ID of the product. */
+    CONFLICT,
+}
+
 internal class Tenant(
     val id: UUID,
     val name: String,
@@ -27,6 +36,7 @@ internal class Tenant(
     previousKekUri: String? = null,
     previousKekDestroyAfter: Instant? = null,
     entitlements: Entitlements = Entitlements.DEFAULT,
+    products: Map<UUID, ProductState> = emptyMap(),
 ) {
     var status = status
         private set
@@ -41,6 +51,10 @@ internal class Tenant(
     var previousKekDestroyAfter = previousKekDestroyAfter
         private set
     var entitlements = entitlements
+        private set
+
+    /** The products the tenant holds, by id, and how far each is. */
+    var products = products
         private set
 
     fun startProvisioning() = move(APPROVED, to = PROVISIONING)
@@ -120,10 +134,14 @@ internal class Tenant(
         previousKekDestroyAfter = null
     }
 
-    /** Plan, grants and overrides at once, as an approved request decided them. */
-    fun replaceEntitlements(target: Entitlements) {
+    /** Plan, grants, overrides and products at once, as an approved request decided them. A product that stays keeps its state. */
+    fun replaceEntitlements(
+        target: Entitlements,
+        held: Set<UUID> = products.keys,
+    ) {
         ensureEntitlementsChangeable()
         entitlements = target
+        products = held.associateWith { products[it] ?: ProductState.PENDING }
     }
 
     fun ensureEntitlementsChangeable() {
@@ -150,6 +168,7 @@ internal class Tenant(
             id: UUID,
             name: String,
             entitlements: Entitlements,
+            products: Set<UUID> = emptySet(),
         ): Tenant {
             if (name.isBlank()) throw InvalidRequest("A tenant needs a name")
             return Tenant(
@@ -161,6 +180,7 @@ internal class Tenant(
                 kekUri = null,
                 offboardingAfter = null,
                 entitlements = entitlements,
+                products = products.associateWith { ProductState.PENDING },
             )
         }
     }

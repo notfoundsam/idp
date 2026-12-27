@@ -198,21 +198,26 @@ class OperatorConfiguration(
     ) = CancelOffboardingHandler(tenancy, operators)
 
     @Bean
-    fun getTenantHandler(tenancy: TenancyService) = GetTenantHandler(tenancy)
+    fun getTenantHandler(
+        tenancy: TenancyService,
+        catalog: CatalogService,
+    ) = GetTenantHandler(tenancy, catalog)
 
     @Bean
     fun submitTenantRequestHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
         hours: WorkingHours,
-    ) = SubmitTenantRequestHandler(tenancy, operators, hours)
+        catalog: CatalogService,
+    ) = SubmitTenantRequestHandler(tenancy, operators, hours, catalog)
 
     @Bean
     fun requestEntitlementsHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
         hours: WorkingHours,
-    ) = RequestEntitlementsHandler(tenancy, operators, hours)
+        catalog: CatalogService,
+    ) = RequestEntitlementsHandler(tenancy, operators, hours, catalog)
 
     @Bean
     fun requestAdminReinviteHandler(
@@ -250,13 +255,15 @@ class OperatorConfiguration(
     fun getRequestHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
-    ) = GetRequestHandler(tenancy, operators, requiredApprovals)
+        catalog: CatalogService,
+    ) = GetRequestHandler(tenancy, operators, requiredApprovals, catalog)
 
     @Bean
     fun listRequestsHandler(
         tenancy: TenancyService,
         operators: OperatorsService,
-    ) = ListRequestsHandler(tenancy, operators, requiredApprovals)
+        catalog: CatalogService,
+    ) = ListRequestsHandler(tenancy, operators, requiredApprovals, catalog)
 
     @Bean
     fun listOperatorsHandler(operators: OperatorsService) = ListOperatorsHandler(operators)

@@ -515,6 +515,8 @@ paths:
           $ref: "#/components/responses/Refused"
         "404":
           $ref: "#/components/responses/ServiceProviderNotFound"
+        "409":
+          description: It belongs to a product, which only the platform changes
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
@@ -553,6 +555,8 @@ paths:
           $ref: "#/components/responses/PaidRefused"
         "404":
           $ref: "#/components/responses/ServiceProviderNotFound"
+        "409":
+          description: It belongs to a product, which only the platform changes
         "412":
           description: The settings changed since the client read them, or `If-Match` names no version of them
         "413":
@@ -1007,7 +1011,7 @@ components:
     ServiceProviderSummary:
       type: object
       additionalProperties: false
-      required: [id, entityId, name]
+      required: [id, entityId, name, product, enabled]
       properties:
         id:
           type: string
@@ -1016,10 +1020,16 @@ components:
           type: string
         name:
           type: string
+        product:
+          type: boolean
+          description: Whether it belongs to a product of the platform, whose settings no admin changes and which no admin removes
+        enabled:
+          type: boolean
+          description: False while the product is stopped or the tenant no longer holds it, so nobody signs in to it
     ServiceProvider:
       type: object
       additionalProperties: false
-      required: [id, entityId, name, acs, authnRequestsSigned, signingCertificates, settings]
+      required: [id, entityId, name, acs, authnRequestsSigned, signingCertificates, settings, product, enabled]
       properties:
         id:
           type: string
@@ -1043,6 +1053,12 @@ components:
             $ref: "#/components/schemas/Certificate"
         settings:
           $ref: "#/components/schemas/SpSettings"
+        product:
+          type: boolean
+          description: Whether it belongs to a product of the platform, whose settings no admin changes and which no admin removes
+        enabled:
+          type: boolean
+          description: False while the product is stopped or the tenant no longer holds it, so nobody signs in to it
     AcsEndpoint:
       type: object
       additionalProperties: false

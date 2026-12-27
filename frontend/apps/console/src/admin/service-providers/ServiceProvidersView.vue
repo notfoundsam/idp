@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { lacksFeature, type ServiceProviderSummary } from '@idp/api-client'
-import { Banner, Button, ConfirmDialog, DataList, Dialog, Field, PageHeader, Section, useI18n, type DataColumn, type MenuItem } from '@idp/ui'
+import { Badge, Banner, Button, ConfirmDialog, DataList, Dialog, Field, PageHeader, Section, useI18n, type DataColumn, type MenuItem } from '@idp/ui'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
@@ -96,16 +96,20 @@ const columns = computed<DataColumn<ServiceProviderSummary>[]>(() => [
   { key: 'entityId', label: t('services.entityId'), value: (it) => it.entityId },
 ])
 
-/** Removing stays open on every plan, so a service connected under a former plan can always go. */
+/** Removing stays open on every plan, so a service connected under a former plan can always go. A product goes with the platform alone. */
 const actionsOf = (provider: ServiceProviderSummary): MenuItem[] => [
   { label: t('services.journal'), select: () => void router.push(journalOf({ type: 'SERVICE_PROVIDER', id: provider.id })) },
-  {
-    label: t('services.remove'),
-    danger: true,
-    select: () => {
-      removing.value = provider
-    },
-  },
+  ...(provider.product
+    ? []
+    : [
+        {
+          label: t('services.remove'),
+          danger: true,
+          select: () => {
+            removing.value = provider
+          },
+        },
+      ]),
 ]
 </script>
 
@@ -167,7 +171,11 @@ const actionsOf = (provider: ServiceProviderSummary): MenuItem[] => [
           empty-test-id="no-service-providers"
         >
           <template #cell-name="{ row }">
-            <RouterLink :to="{ name: 'service-provider', params: { id: row.id } }">{{ row.name }}</RouterLink>
+            <span class="service-name">
+              <RouterLink :to="{ name: 'service-provider', params: { id: row.id } }">{{ row.name }}</RouterLink>
+              <Badge v-if="row.product" data-testid="product-badge">{{ t('services.product') }}</Badge>
+              <Badge v-if="!row.enabled" variant="warning" data-testid="stopped-badge">{{ t('services.stopped') }}</Badge>
+            </span>
           </template>
         </DataList>
       </template>
@@ -187,3 +195,12 @@ const actionsOf = (provider: ServiceProviderSummary): MenuItem[] => [
     </template>
   </ConfirmDialog>
 </template>
+
+<style scoped>
+.service-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+</style>

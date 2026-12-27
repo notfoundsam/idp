@@ -218,6 +218,8 @@ export const ru: Messages<typeof en> = {
   'services.name': 'Название',
   'services.entityId': 'EntityID',
   'services.none': 'Ни один сервис ещё не подключён.',
+  'services.product': 'Продукт',
+  'services.stopped': 'Остановлен',
   'services.connect': 'Подключить сервис',
   'services.connectDescription':
     'Загрузите файл SAML-метаданных, который даёт сервис, не больше {kib} КиБ. Читается только его содержимое. Сервис начинает с постоянного NameID, без атрибутов и без назначенных пользователей.',
@@ -230,6 +232,9 @@ export const ru: Messages<typeof en> = {
   'services.removeConfirm': 'Удалить навсегда',
   'service.back': 'К сервисам',
   'service.missing': 'Такого сервиса нет. Возможно, его удалили.',
+  'service.productDetails': 'Как он подключён',
+  'service.productNote': 'Это продукт платформы. Его настраивает поставщик, поэтому здесь ничего нельзя изменить или удалить. Кто в него входит, решаете вы.',
+  'service.stopped': 'Сейчас в этот продукт никто не может войти. Назначения сохраняются и снова начнут действовать, когда он вернётся.',
   'service.details': 'Из его метаданных',
   'service.requestsSigned': 'Подписывает свои запросы',
   'service.requestsSignedYes': 'Да, поэтому неподписанный запрос отклоняется',

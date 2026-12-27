@@ -147,6 +147,28 @@ class CatalogTablesMigrationTest :
             }
         }
 
+        test("ops_runtime gives a product to a tenant, worker_runtime tells its state alone, and app_runtime reads") {
+            Tables().run {
+                val product = stored()
+                val tenant = UUID.randomUUID()
+                owner.update("INSERT INTO platform.tenants (id, name, status) VALUES ('$tenant', 'acme', 'ACTIVE')")
+                val give = "INSERT INTO platform.tenant_products (tenant_id, product_id) VALUES ('$tenant', '$product')"
+
+                ops.update(give)
+                worker.update("UPDATE platform.tenant_products SET state = 'READY'")
+                app.query("SELECT state FROM platform.tenant_products") shouldBe "READY"
+
+                denied { ops.update("UPDATE platform.tenant_products SET state = 'READY'") }
+                denied { worker.update(give) }
+                denied { worker.update("DELETE FROM platform.tenant_products") }
+                denied { worker.update("UPDATE platform.tenant_products SET product_id = '$product'") }
+                denied { app.update(give) }
+                violates("tenant_products_pkey") { owner.update(give) }
+                ops.update("DELETE FROM platform.tenant_products")
+                violates("tenant_products_product_id_fkey") { ops.update(give.replace("$product", "${UUID.randomUUID()}")) }
+            }
+        }
+
         test("names, entity IDs and keys are held once") {
             Tables().run {
                 val id = stored()

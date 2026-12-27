@@ -275,6 +275,7 @@ internal class TenantRequests {
                     TENANT_REQUESTS.PLAN to payload.target.plan.name,
                     TENANT_REQUESTS.GRANTS to grants(payload.target),
                     TENANT_REQUESTS.OVERRIDES to overrides(payload.target),
+                    TENANT_REQUESTS.PRODUCTS to payload.products.sorted().toTypedArray(),
                 ) + contactColumns(payload.contact)
             is EntitlementChange ->
                 mapOf(
@@ -284,6 +285,8 @@ internal class TenantRequests {
                     TENANT_REQUESTS.FROM_PLAN to payload.from.plan.name,
                     TENANT_REQUESTS.FROM_GRANTS to grants(payload.from),
                     TENANT_REQUESTS.FROM_OVERRIDES to overrides(payload.from),
+                    TENANT_REQUESTS.PRODUCTS to payload.products.sorted().toTypedArray(),
+                    TENANT_REQUESTS.FROM_PRODUCTS to payload.fromProducts.sorted().toTypedArray(),
                 )
             is Reinvite -> contactColumns(payload.contact)
         }
@@ -337,14 +340,19 @@ internal class TenantRequests {
                     Subdomain.stored(row.subdomain!!),
                     SealedContact(null, row.contactDomain),
                     entitlements(id, row.plan!!, row.grants, row.overrides),
+                    products(row.products),
                 )
             RequestKind.ENTITLEMENTS ->
                 EntitlementChange(
                     entitlements(id, row.fromPlan!!, row.fromGrants, row.fromOverrides),
                     entitlements(id, row.plan!!, row.grants, row.overrides),
+                    products(row.fromProducts),
+                    products(row.products),
                 )
             RequestKind.REINVITE -> Reinvite(SealedContact(null, row.contactDomain))
         }
+
+    private fun products(ids: Array<UUID?>?): Set<UUID> = ids.orEmpty().filterNotNull().toSet()
 
     private fun entitlements(
         id: UUID,
