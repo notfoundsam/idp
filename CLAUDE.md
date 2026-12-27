@@ -25,6 +25,8 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 
 - Tests: write them in whatever order suits the task. Every change ships with tests, including failure cases. Approach, tools and fixtures are in `docs/testing.md`.
 - Accepted migrations are never edited. Add a new `V<n>__*.sql`. A migration that removes what an earlier release reads starts with `-- contract of V<n>: <what goes>`, naming the migration that added the replacement, and its reason follows.
+- Every table has a primary key (`PrimaryKeysTest`): a Blue/Green upgrade of Postgres replicates no update or delete without one.
+- `statement_timeout` lives on each runtime role, 5 s for `app`, 10 s for `ops`, 60 s for `worker`, and `socketTimeout` of its JDBC settings stays above it. Never raise either for one slow query: long work goes to `worker` in short transactions, and the API only registers the job. See "Timeouts to the database" in `infra/terraform/README.md`.
 - Every sensitive action writes through `AuditLog` and has a test for it.
 - A new command of `admin` or `account` implements `RequiresFreshAuthentication`, or goes into `withoutFreshAuthentication` of `ArchitectureRules` with its reason.
 - A new message of `admin` carries `@RequiresFeature(Feature.X)`, or goes into `freeAdminMessages` of `ArchitectureRules` with its reason.
@@ -53,6 +55,7 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 
 - Never run `terraform plan` or `apply`, the `aws` CLI or the workflows `Deploy` and `Rollback`. People apply environments as `infra/terraform/README.md` says. Check Terraform only with `make lint-infra` and `make test-infra`, which read no state and call no AWS API.
 - A module with tests goes into `TERRAFORM_TESTED_MODULES` of the `Makefile`. Its tests plan against `mock_provider "aws"`, which has no ephemeral resources, so generated secrets live in untested modules such as `modules/keys`.
+- An alarm in `release_alarms` of `modules/alarms` rolls a release back. A `critical` one in `metric_alarms` joins by itself, one of `availability` only when `outputs.tf` names it. Let in only what a release can cause, and update the list in `alarms.tftest.hcl`.
 - `infra/deploy` is a pnpm project of its own, tested with `node:test` against the fakes of S3, ECS and the IdP. No test calls AWS.
 - A new route of the apps goes into `infra/web/spa-routes.json`, `spa-rewrite.js` and `nginx.conf.template` together. The pages of
   `frontend/apps/ops` go into `ops.jar` instead (`make ops-web`), which serves them with the headers of `infra/web`.
