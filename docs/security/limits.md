@@ -68,6 +68,7 @@ Postgres counts these, so they hold without Valkey and with `THROTTLE_ENABLED=fa
 | Open flows | 100,000 | `429` |
 | Accepted SAML requests waiting for the browser | 100,000 | `429` |
 | Users, invited and active | `MAX_USERS` of the plan: 100 on `FREE`, none on `HUB`. An approved entitlement request can override it either way | `409 user_limit_reached` |
+| Groups | 1,000 | `422` |
 
 A flow lives for 15 minutes and is one of the few rows an anonymous caller can add. The others are the challenge of a passkey, which needs a flow and expires in 5 minutes, and the event and the audit row of a reset request, which only the limits by caller bound. The tenant limit on starting flows lets in 90,000 in that time, so with Valkey up this limit cannot be reached, and nobody can shut logins out by filling it. It exists for the time Valkey is down, when it bounds the rows. Then a botnet can fill it, and every login of that tenant waits until flows expire. Other tenants do not notice, since each counts its own schema.
 
@@ -82,7 +83,8 @@ After a downgrade or a lowered override a tenant may hold more users than its li
 | Body of an API or SAML request | 32 KiB, the same on every tenant | `413` |
 | Time of the database for a request | A statement runs 5 s and a transaction idles 10 s in `app`, 10 s and 30 s in `ops`. A connection of the pool is waited for 5 s, see [Timeouts to the database](../../infra/terraform/README.md#timeouts-to-the-database) | `500` |
 | Upload of SP metadata, `POST /api/admin/service-providers` | 160 KiB for the form, kept in memory. The importer refuses a file over 128 KiB | `413`, then `422` |
-| Users in one assignment or revocation | 500 | `400` |
+| Users or groups in one assignment or revocation, users added to or taken out of a group | 500 | `400` |
+| Members in one page of `GET /api/admin/groups/{id}/members` | 100 | The next page after the last one shown |
 | Records in one page of the journal, `GET /api/admin/audit` | 100, 50 when not asked | `400` |
 | Requests in one answer of `GET /api/requests` of `ops` and `cli requests`, operator changes in one answer of `GET /api/operator-changes`, changes in one of `GET /api/catalog-changes` | 100, newest first, besides every pending or scheduled operator change and every scheduled request, which stay listed while they can be decided or vetoed | Older ones are not listed |
 | Reason of a rejected or vetoed request or of a rejected or vetoed operator change | 500 characters | `422` |

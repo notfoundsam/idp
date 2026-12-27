@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { PRECONDITION_FAILED, type Role, type SpSettings, type UserStatus, type VersionedServiceProvider } from '@idp/api-client'
+import { PRECONDITION_FAILED, type SpSettings, type VersionedServiceProvider } from '@idp/api-client'
 import { Badge, Banner, Button, ConfirmDialog, DescriptionList, Field, PageHeader, Section, useI18n } from '@idp/ui'
-import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { useQueryClient } from '@tanstack/vue-query'
 import { computed, reactive, ref, toRef } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
@@ -9,14 +9,15 @@ import DangerRow from '../../components/DangerRow.vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
-import { useChange } from '../../queries'
+import { useChange, type QueryKeys } from '../../queries'
 import {
+  assignedGroupsKey,
   assignedUsersKey,
   ATTRIBUTES,
   attributeOf,
+  GROUPS,
   hasStatus,
   journalOf,
-  MAX_USERS_PER_CALL,
   NAME_ID_FORMATS,
   nameIdFormatOf,
   SERVICE_PROVIDERS,
@@ -24,16 +25,20 @@ import {
   signatureAlgorithmOf,
   SIGNED_PARTS,
   signedPartOf,
+  useAssignedGroups,
   useAssignedUsers,
+  useGroups,
   USERS,
   useServiceProvider,
   useVersionedForm,
 } from '../admin'
 import { useEntitlements, useFeature } from '../entitlements'
+import GroupLinks from '../groups/GroupLinks.vue'
 import HubAction from '../hub/HubAction.vue'
 import ReadOnlySettings, { type ReadOnlySetting } from '../hub/ReadOnlySettings.vue'
 import { noticeText, useAdminStore, type AdminNotice } from '../store'
-import UserMarks from '../users/UserMarks.vue'
+import UserChecklist from '../users/UserChecklist.vue'
+import UserPicker from '../users/UserPicker.vue'
 
 const props = defineProps<{ id: string }>()
 const { t, d } = useI18n(CONSOLE_TEXTS)
@@ -45,6 +50,8 @@ const queries = useQueryClient()
 const id = toRef(props, 'id')
 const provider = useServiceProvider(id)
 const assigned = useAssignedUsers(id)
+const assignedGroups = useAssignedGroups(id)
+const groups = useGroups()
 const notice = ref<AdminNotice | null>(store.take())
 const current = computed(() => provider.data.value?.serviceProvider)
 const entitlements = useEntitlements()
@@ -94,61 +101,14 @@ const savedSettings = computed<ReadOnlySetting[]>(() => {
 
 const usersOfProvider = () => [assignedUsersKey(props.id), USERS]
 
-const revoking = ref<string[]>([])
-const revoke = useChange(
-  (ids: string[]) => admin.unassignUsers(props.id, ids),
-  usersOfProvider,
-  () => {
-    notice.value = { key: 'notice.revoked', count: revoking.value.length }
-    revoking.value = []
-  },
-)
-
-interface Picked {
-  id: string
-  email: string
-  role: Role
-  status: UserStatus
+async function changing(change: Promise<unknown>, stale: QueryKeys, done?: AdminNotice) {
+  await change
+  if (done !== undefined) notice.value = done
+  await Promise.all(stale.map((queryKey) => queries.invalidateQueries({ queryKey })))
 }
 
-const wanted = ref('')
-const picked = ref<Picked[]>([])
-const notFound = ref<string | null>(null)
-const search = useMutation({
-  mutationFn: (email: string) => admin.searchUsers(email),
-  onSuccess: (users, email) => {
-    const user = users[0]
-    if (user === undefined) {
-      notFound.value = email
-      return
-    }
-    if (!picked.value.some((it) => it.id === user.id)) picked.value.push({ ...user, email })
-    wanted.value = ''
-  },
-})
-
-function find() {
-  notFound.value = null
-  search.mutate(wanted.value.trim())
-}
-
-function leaveOut(user: string) {
-  picked.value = picked.value.filter((it) => it.id !== user)
-}
-
-const assign = useChange(
-  (ids: string[]) => admin.assignUsers(props.id, ids),
-  usersOfProvider,
-  () => {
-    notice.value = { key: 'notice.assigned', count: picked.value.length }
-    picked.value = []
-  },
-)
-
-function act<V>(action: { mutate: (variables: V) => void }, variables: V) {
-  notice.value = null
-  action.mutate(variables)
-}
+/** The groups of a service also show on their own pages, and as a way in on the cards of users. */
+const groupsOfProvider = () => [assignedGroupsKey(props.id), GROUPS, USERS]
 
 /** The card leaves the cache, so going back to it shows that the service is gone rather than what it was. */
 const remove = useChange(() => admin.removeServiceProvider(props.id), [], async () => {
@@ -274,59 +234,42 @@ function confirmRemoval() {
       <Section :title="t('service.users')" :description="t('service.usersDescription')">
         <ProblemMessage :error="assigned.error.value" />
         <template v-if="assigned.data.value">
-          <form v-if="assigned.data.value.length > 0" class="console-form" data-testid="revoke-form" @submit.prevent="act(revoke, revoking)">
-            <ul class="service-users">
-              <li v-for="user in assigned.data.value" :key="user.id" class="service-user" data-testid="assigned-user">
-                <input :id="`revoke-${user.id}`" v-model="revoking" type="checkbox" name="revoke" :value="user.id" />
-                <span class="service-user__text">
-                  <label :for="`revoke-${user.id}`" class="service-user__id">{{ t('service.user', { id: user.id }) }}</label>
-                  <UserMarks :role="user.role" :status="user.status">
-                    <RouterLink :to="{ name: 'user', params: { id: user.id } }">{{ t('service.card') }}</RouterLink>
-                  </UserMarks>
-                </span>
-              </li>
-            </ul>
-            <ProblemMessage :error="revoke.error.value" />
-            <div class="console-actions">
-              <Button type="submit" :loading="revoke.isPending.value" :disabled="revoking.length === 0">{{ t('service.revoke') }}</Button>
-            </div>
-          </form>
+          <UserChecklist
+            v-if="assigned.data.value.length > 0"
+            :users="assigned.data.value"
+            :submit-label="t('service.revoke')"
+            :save="(ids) => changing(admin.unassignUsers(id, ids), usersOfProvider(), { key: 'notice.revoked', count: ids.length })"
+            @started="notice = null"
+          />
           <p v-else class="console-muted" data-testid="no-assigned-users">{{ t('service.nobody') }}</p>
         </template>
       </Section>
 
       <Section v-if="entitlements.data.value" :title="t('service.assign')" :description="t('service.assignDescription')">
-        <template v-if="assignable">
-          <form class="console-form service-pick" data-testid="pick-form" @submit.prevent="find">
-            <Field id="pick-email" v-model="wanted" :label="t('service.pickEmail')" name="pick-email" type="email" autocomplete="off" required />
-            <div class="console-actions">
-              <Button type="submit" :loading="search.isPending.value" :disabled="picked.length >= MAX_USERS_PER_CALL">{{ t('service.add') }}</Button>
-            </div>
-          </form>
-          <ProblemMessage :error="search.error.value" />
-          <p v-if="notFound !== null" class="console-muted" data-testid="pick-no-user">{{ t('users.noUser', { email: notFound }) }}</p>
-          <template v-if="picked.length > 0">
-            <ul class="service-users">
-              <li v-for="user in picked" :key="user.id" class="service-user" data-testid="picked-user">
-                <span class="service-user__text">
-                  <span class="service-user__id">{{ user.email }}</span>
-                  <UserMarks :role="user.role" :status="user.status" />
-                </span>
-                <Button @click="leaveOut(user.id)">{{ t('service.leaveOut') }}</Button>
-              </li>
-            </ul>
-            <Banner v-if="hasStatus(assign.error.value, 404)" variant="danger">{{ t('refused.userGone') }}</Banner>
-            <ProblemMessage v-else :error="assign.error.value" />
-            <div class="console-actions">
-              <Button variant="primary" :loading="assign.isPending.value" @click="act(assign, picked.map((it) => it.id))">
-                {{ t('service.assignSelected') }}
-              </Button>
-            </div>
-          </template>
-        </template>
+        <UserPicker
+          v-if="assignable"
+          :submit-label="t('service.assignSelected')"
+          :save="(ids) => changing(admin.assignUsers(id, ids), usersOfProvider(), { key: 'notice.assigned', count: ids.length })"
+          @started="notice = null"
+        />
         <div v-else class="console-actions">
           <HubAction :label="t('service.assign')" reason="CONSOLE_USERS" />
         </div>
+      </Section>
+
+      <Section :title="t('nav.groups')" :description="t('service.groupsDescription')">
+        <ProblemMessage :error="assignedGroups.error.value ?? groups.error.value" />
+        <GroupLinks
+          v-if="assignedGroups.data.value"
+          :items="assignedGroups.data.value"
+          :options="groups.data.value ?? []"
+          :pick-label="t('service.pickGroup')"
+          :add-label="t('service.letGroupIn')"
+          :empty="t('service.noGroups')"
+          :to="(group) => ({ name: 'group', params: { id: group } })"
+          :add="(group) => changing(admin.assignGroups(id, [group]), groupsOfProvider())"
+          :remove="(group) => changing(admin.unassignGroups(id, [group]), groupsOfProvider())"
+        />
       </Section>
 
       <Section v-if="!product" :title="t('page.dangerZone')" danger>
@@ -366,8 +309,7 @@ function confirmRemoval() {
   gap: var(--space-1) var(--space-2);
 }
 
-.service-settings,
-.service-pick {
+.service-settings {
   max-width: 32rem;
 }
 
@@ -389,35 +331,5 @@ function confirmRemoval() {
   align-items: center;
   gap: var(--space-2);
   min-height: var(--target-min);
-}
-
-.service-users {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: 0;
-  list-style: none;
-}
-
-.service-user {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-}
-
-.service-user__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.service-user__id {
-  font-weight: var(--weight-medium);
-  overflow-wrap: anywhere;
 }
 </style>

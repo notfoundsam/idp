@@ -101,6 +101,8 @@ describe('a product of the platform', () => {
     const page = await adminAt(`/admin/service-providers/${SP}`)
     page.answer('getServiceProvider', versioned('"1"', { ...BOARD, enabled: false }))
     page.answer('listAssignedUsers', [])
+    page.answer('listAssignedGroups', [])
+    page.answer('listGroups', [])
     const wrapper = await start(page)
     expect(has(wrapper, '[data-testid="settings-form"]')).toBe(false)
     expect(wrapper.get('[data-testid="product-settings"]').text()).toContain(en('service.signedPart'))
@@ -114,6 +116,8 @@ describe('a product of the platform', () => {
     const page = await adminAt(`/admin/service-providers/${SP}`, FREE)
     page.answer('getServiceProvider', versioned('"1"', BOARD))
     page.answer('listAssignedUsers', [])
+    page.answer('listAssignedGroups', [])
+    page.answer('listGroups', [])
     const wrapper = await start(page)
     expect(has(wrapper, '[data-testid="product-note"]')).toBe(true)
     expect(has(wrapper, '[data-testid="product-stopped"]')).toBe(false)
@@ -250,6 +254,8 @@ describe('connecting a service', () => {
     page.answer('registerServiceProvider', ...answers)
     page.answer('getServiceProvider', versioned('"1"'))
     page.answer('listAssignedUsers', [])
+    page.answer('listAssignedGroups', [])
+    page.answer('listGroups', [])
     const wrapper = await start(page)
     await click(wrapper, 'Connect a service')
     await bodyGet('#sp-name').setValue('  Wiki ')
@@ -353,6 +359,8 @@ describe('the card of a service', () => {
     const page = await adminAt(`/admin/service-providers/${SP}`, ...entitlements)
     page.answer('getServiceProvider', ...providers)
     page.answer('listAssignedUsers', ...assigned)
+    page.answer('listAssignedGroups', [])
+    page.answer('listGroups', [])
     return page
   }
 
@@ -376,6 +384,40 @@ describe('the card of a service', () => {
     expect(wrapper.get('[data-testid="no-assigned-users"]').text()).toBe(en('service.nobody'))
   })
 
+  test('says that access was revoked also when nobody is left assigned', async () => {
+    const page = await card({ assigned: [[{ id: CAROL, role: 'USER', status: 'ACTIVE' }], []] })
+    page.answer('unassignUsers', undefined)
+    const wrapper = await start(page)
+    await wrapper.get(`#revoke-${CAROL}`).setValue(true)
+    await submit(wrapper, 'revoke-form')
+    expect(notice(wrapper)).toContain('1 user can no longer sign in to it')
+    expect(has(wrapper, '[data-testid="no-assigned-users"]')).toBe(true)
+  })
+
+  test('lets a group in, links to it and takes it away', async () => {
+    const group = { id: 'g1', name: 'Sales', description: null, members: 3 }
+    const page = await adminAt(`/admin/service-providers/${SP}`)
+    page.answer('getServiceProvider', versioned('"1"'))
+    page.answer('listAssignedUsers', [])
+    page.answer('listAssignedGroups', [], [group], [])
+    page.answer('listGroups', [group])
+    page.answer('assignGroups', undefined)
+    page.answer('unassignGroups', undefined)
+    const wrapper = await start(page)
+    expect(wrapper.get('[data-testid="no-links"]').text()).toBe(en('service.noGroups'))
+
+    await wrapper.get('#link-pick').setValue('g1')
+    await submit(wrapper, 'link-form')
+    expect(page.called('assignGroups')[0]?.args).toEqual([SP, ['g1']])
+    expect(wrapper.get('[data-testid="linked"] a').attributes('href')).toBe('/console/admin/groups/g1')
+    expect(has(wrapper, '[data-testid="link-form"]')).toBe(false)
+
+    await wrapper.get(`[aria-label="${en('group.unlinkNamed', { name: 'Sales' })}"]`).trigger('click')
+    await settle()
+    expect(page.called('unassignGroups')[0]?.args).toEqual([SP, ['g1']])
+    expect(has(wrapper, '[data-testid="no-links"]')).toBe(true)
+  })
+
   test('of a service that signs nothing and has no certificates says so', async () => {
     const page = await card({ providers: [versioned('"1"', { authnRequestsSigned: false, signingCertificates: [] })] })
     const wrapper = await start(page)
@@ -387,6 +429,8 @@ describe('the card of a service', () => {
     const page = await adminAt(`/admin/service-providers/${SP}`)
     page.answer('getServiceProvider', refused(404))
     page.answer('listAssignedUsers', refused(404))
+    page.answer('listAssignedGroups', [])
+    page.answer('listGroups', [])
     const wrapper = await start(page)
     expect(wrapper.get('[data-testid="no-such-service-provider"]').text()).toBe(en('service.missing'))
   })
@@ -482,7 +526,7 @@ describe('the card of a service', () => {
       'dave@acme.test',
       'Carol@acme.test',
     ])
-    expect(wrapper.findAll('[data-testid="picked-user"] .service-user__id').map((it) => it.text())).toEqual([
+    expect(wrapper.findAll('[data-testid="picked-user"] .picked-user__email').map((it) => it.text())).toEqual([
       'carol@acme.test',
       'dave@acme.test',
     ])
@@ -640,7 +684,7 @@ describe('the card of a service', () => {
     expect(settings.findAll('button')).toHaveLength(0)
     expect(has(wrapper, '[data-testid="settings-form"]')).toBe(false)
     expect(has(wrapper, '[data-testid="pick-form"]')).toBe(false)
-    expect(hubActions(wrapper)).toEqual(['Assign users Hub'])
+    expect(hubActions(wrapper)).toEqual(['Assign users Hub', 'Let the group in Hub'])
 
     await click(wrapper, 'Assign users Hub')
     expect(explanation()?.textContent).toContain(en('hub.feature.CONSOLE_USERS'))
@@ -669,7 +713,7 @@ describe('the card of a service', () => {
     expect(banners(wrapper)).toHaveLength(1)
     expect(has(wrapper, '[data-testid="read-only-settings"]')).toBe(true)
     expect(has(wrapper, '[data-testid="pick-form"]')).toBe(true)
-    expect(hubActions(wrapper)).toEqual([])
+    expect(hubActions(wrapper)).toEqual(['Let the group in Hub'])
     expect(hasButton(wrapper, 'Revoke selected')).toBe(true)
     expect(hasButton(wrapper, 'Save settings')).toBe(false)
   })
@@ -680,7 +724,7 @@ describe('the card of a service', () => {
     expect(banners(wrapper)).toHaveLength(0)
     expect(hasButton(wrapper, 'Save settings')).toBe(true)
     expect(has(wrapper, '[data-testid="pick-form"]')).toBe(false)
-    expect(hubActions(wrapper)).toEqual(['Assign users Hub'])
+    expect(hubActions(wrapper)).toEqual(['Assign users Hub', 'Let the group in Hub'])
     expect(hasButton(wrapper, 'Revoke selected')).toBe(true)
     expect(hasButton(wrapper, 'Remove service')).toBe(true)
   })
@@ -706,6 +750,8 @@ describe('the card of a service', () => {
     const page = await adminIn('ja', `/admin/service-providers/${SP}`, FREE)
     page.answer('getServiceProvider', versioned('"1"'))
     page.answer('listAssignedUsers', [])
+    page.answer('listAssignedGroups', [])
+    page.answer('listGroups', [])
     const ja = textsIn('ja')
     const wrapper = await start(page)
     expect(wrapper.text()).toContain(ja('service.details'))

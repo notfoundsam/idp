@@ -32,7 +32,7 @@ const SHOWN = {
   CONSOLE_USERS: true,
   CUSTOM_POLICY: true,
   CUSTOM_APPS: true,
-  GROUPS: false,
+  GROUPS: true,
   OUTBOUND_SCIM: false,
   DIRECTORY_IMPORT: false,
   CUSTOM_SUBDOMAIN: true,

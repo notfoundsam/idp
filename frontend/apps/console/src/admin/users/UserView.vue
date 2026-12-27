@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Role } from '@idp/api-client'
+import type { Role, UserCard } from '@idp/api-client'
 import { Badge, Banner, Button, ConfirmDialog, DescriptionList, PageHeader, Section, useI18n } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, toRef } from 'vue'
@@ -50,6 +50,12 @@ const erase = useChange(() => admin.eraseUser(props.id), [ENTITLEMENTS], async (
   await router.push({ name: 'users' })
   queries.removeQueries({ queryKey: [...USERS, props.id] })
 })
+
+function wayIn({ direct, groups }: UserCard['serviceProviders'][number]) {
+  const names = groups.join(', ')
+  if (groups.length === 0) return t('user.direct')
+  return direct ? t('user.directAndGroups', { groups: names }) : t('user.throughGroups', { groups: names })
+}
 
 function act(action: { mutate: (variables: undefined) => void }) {
   notice.value = null
@@ -148,10 +154,20 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         <ul v-if="card.data.value.serviceProviders.length > 0" class="user-list">
           <li v-for="provider in card.data.value.serviceProviders" :key="provider.id" class="user-list__item" data-testid="service-provider">
             <RouterLink :to="{ name: 'service-provider', params: { id: provider.id } }">{{ provider.name }}</RouterLink>
+            <small class="console-muted user-list__detail" data-testid="way-in">{{ wayIn(provider) }}</small>
             <small class="console-muted user-list__detail">{{ provider.entityId }}</small>
           </li>
         </ul>
         <p v-else class="console-muted" data-testid="no-service-providers">{{ t('user.noServices') }}</p>
+      </Section>
+
+      <Section :title="t('nav.groups')">
+        <ul v-if="card.data.value.groups.length > 0" class="user-list">
+          <li v-for="group in card.data.value.groups" :key="group.id" class="user-list__item" data-testid="group-of-user">
+            <RouterLink :to="{ name: 'group', params: { id: group.id } }">{{ group.name }}</RouterLink>
+          </li>
+        </ul>
+        <p v-else class="console-muted" data-testid="no-groups-of-user">{{ t('user.noGroups') }}</p>
       </Section>
 
       <Section :title="t('user.events')">

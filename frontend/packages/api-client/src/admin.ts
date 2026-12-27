@@ -17,6 +17,10 @@ export type ServiceProvider = Schemas['ServiceProvider']
 export type SpSettings = Schemas['SpSettings']
 export type SamlAttribute = SpSettings['attributes'][number]
 export type AssignedUser = Schemas['AssignedUser']
+export type GroupSummary = Schemas['GroupSummary']
+export type Group = Schemas['Group']
+export type GroupMembers = Schemas['GroupMembers']
+export type GroupRequest = Schemas['GroupRequest']
 export type SigningKey = Schemas['SigningKey']
 export type AuditTargetType = Schemas['AuditTargetType']
 export type AuditEntry = Schemas['AuditEntry']
@@ -50,6 +54,12 @@ export interface VersionedServiceProvider {
   version: string
 }
 
+/** A group as read, with the version a change sends back in `If-Match`. */
+export interface VersionedGroup {
+  group: Group
+  version: string
+}
+
 export interface AuditTarget {
   type: AuditTargetType
   id: string
@@ -79,6 +89,8 @@ export function createAdminClient(options: ClientOptions) {
   const call = createTransport(options)
   const user = (id: string, action = '') => `/api/admin/users/${encodeURIComponent(id)}${action}`
   const sp = (id: string, action = '') => `/api/admin/service-providers/${encodeURIComponent(id)}${action}`
+
+  const group = (id: string, action = '') => `/api/admin/groups/${encodeURIComponent(id)}${action}`
 
   return {
     searchUsers: async (email: string) => (await call<Schemas['UserSearch']>('POST', '/api/admin/users/search', { email })).users,
@@ -134,6 +146,28 @@ export function createAdminClient(options: ClientOptions) {
     listAssignedUsers: async (id: string) => (await call<Schemas['AssignedUsers']>('GET', sp(id, '/users'))).users,
     assignUsers: (id: string, userIds: string[]) => call<undefined>('POST', sp(id, '/users'), { userIds }),
     unassignUsers: (id: string, userIds: string[]) => call<undefined>('POST', sp(id, '/users/removal'), { userIds }),
+    listGroups: async () => (await call<Schemas['Groups']>('GET', '/api/admin/groups')).groups,
+    createGroup: async (request: GroupRequest) => (await call<Schemas['Created']>('POST', '/api/admin/groups', request)).id,
+    getGroup: async (id: string): Promise<VersionedGroup> => {
+      const { body, etag } = await call.exchange<Group>('GET', group(id))
+      if (etag === null) throw new Error('The group came without its version')
+      return { group: body, version: etag }
+    },
+    /** Answers the new version, or `412` when someone changed the group since [version] was read. */
+    changeGroup: async (id: string, request: GroupRequest, version: string): Promise<string> => {
+      const { etag } = await call.exchange<undefined>('PUT', group(id), request, { 'If-Match': version })
+      if (etag === null) throw new Error('The changed group came without its version')
+      return etag
+    },
+    deleteGroup: (id: string) => call<undefined>('DELETE', group(id)),
+    /** The first page without [after], the next one from the `next` of the page before. */
+    listGroupMembers: (id: string, after?: string) =>
+      call<GroupMembers>('GET', group(id, after === undefined ? '/members' : `/members?after=${encodeURIComponent(after)}`)),
+    addGroupMembers: (id: string, userIds: string[]) => call<undefined>('POST', group(id, '/members'), { userIds }),
+    removeGroupMembers: (id: string, userIds: string[]) => call<undefined>('POST', group(id, '/members/removal'), { userIds }),
+    listAssignedGroups: async (id: string) => (await call<Schemas['Groups']>('GET', sp(id, '/groups'))).groups,
+    assignGroups: (id: string, groupIds: string[]) => call<undefined>('POST', sp(id, '/groups'), { groupIds }),
+    unassignGroups: (id: string, groupIds: string[]) => call<undefined>('POST', sp(id, '/groups/removal'), { groupIds }),
     listSigningKeys: async () => (await call<Schemas['SigningKeys']>('GET', '/api/admin/signing-keys')).keys,
     startKeyRotation: async () => (await call<Schemas['Created']>('POST', '/api/admin/signing-keys/rotation')).id,
     completeKeyRotation: () => call<undefined>('POST', '/api/admin/signing-keys/rotation/completion'),

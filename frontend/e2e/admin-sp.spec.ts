@@ -261,6 +261,51 @@ test.describe.serial('an admin of the tenant', () => {
     expect(xml).toContain(SP_ADMIN)
   })
 
+  test('lets the members of a group into a service, and only while they are in it', async ({ page, context }) => {
+    await signInWithCode(page, password, codes[6] ?? '')
+    const sp = uniqueSp()
+    const service: TestSp = { entityId: sp.entityId, acs: `${sp.entityId}/acs` }
+    const id = await registerSp(page, sp.name, sp.entityId)
+    undo.push(() => removeSp(context, id))
+    let group = ''
+    undo.push(async () => {
+      if (group !== '') expect([204, 404]).toContain((await contextApi(context, 'DELETE', `/api/admin/groups/${group}`)).status)
+    })
+
+    await page.goto(`${CONSOLE}admin/groups`)
+    await page.getByRole('button', { name: 'Create a group' }).click()
+    const creating = page.getByRole('dialog', { name: 'Create a group' })
+    await creating.getByLabel('Name').fill(`Sales ${sp.name}`)
+    await creating.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(page.getByTestId('admin-notice')).toHaveText(`The group Sales ${sp.name} is created. Add its members and services.`)
+    group = new URL(page.url()).pathname.split('/').at(-1) ?? ''
+
+    await page.getByLabel('Service', { exact: true }).selectOption(sp.name)
+    await page.getByRole('button', { name: 'Let the group in' }).click()
+    await expect(page.getByTestId('linked')).toHaveText(new RegExp(sp.name))
+    await page.getByLabel('Email address of a user').fill(SP_ADMIN)
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('button', { name: 'Add selected to the group' }).click()
+    await expect(page.getByTestId('admin-notice')).toHaveText('1 user is in the group now.')
+    const me = (await userIdOf(page, SP_ADMIN)) ?? ''
+    await page.goto(`${CONSOLE}admin/users/${me}`)
+    await expect(page.getByTestId('service-provider').filter({ hasText: sp.name })).toContainText(`Through Sales ${sp.name}`)
+
+    await serveAcs(page, service)
+    const [posted] = await Promise.all([page.waitForRequest(service.acs), page.goto(authnRequest(ACME, service).url)])
+    expect(samlResponseOf(posted)).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
+
+    await page.goto(`${CONSOLE}admin/groups/${group}`)
+    await page.getByLabel(`User ${me}`).check()
+    await page.getByRole('button', { name: 'Take the selected out' }).click()
+    await expect(page.getByTestId('no-members')).toBeVisible()
+    const [refused] = await Promise.all([
+      page.waitForResponse((it) => it.url().startsWith(`${ACME}/saml/resume/`)),
+      page.goto(authnRequest(ACME, service).url),
+    ])
+    expect(refused.status()).toBe(403)
+  })
+
   test('lets a new user sign in to the test SP only while they are assigned to it', async ({ page, request, browser, context }) => {
     await signInWithCode(page, password, codes[1] ?? '')
     const invitee = `e2e-${randomBytes(6).toString('hex')}@acme.test`

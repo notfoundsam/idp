@@ -57,6 +57,7 @@ const cardWith = (overrides: Partial<UserCard> = {}): UserCard => ({
   role: 'USER',
   status: 'ACTIVE',
   serviceProviders: [],
+  groups: [],
   events: [],
   ...overrides,
 })
@@ -206,6 +207,8 @@ describe('the admin pages', () => {
     const page = await adminAt(`/admin/service-providers/${SP}`, HUB, { ...HUB, features: ['CUSTOM_APPS'] })
     page.answer('getServiceProvider', { serviceProvider: provider, version: '"1"' })
     page.answer('listAssignedUsers', [])
+    page.answer('listAssignedGroups', [])
+    page.answer('listGroups', [])
     page.answer('saveServiceProviderSettings', refused(403, 'feature_required'))
     const wrapper = await start(page)
 
@@ -255,7 +258,7 @@ describe('the admin pages', () => {
 
 describe('the features', () => {
   test('of the console are those it has pages for, out of every feature of the API', () => {
-    expect(SHOWN_FEATURES).toEqual(['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', 'CUSTOM_SUBDOMAIN'])
+    expect(SHOWN_FEATURES).toEqual(['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', 'GROUPS', 'CUSTOM_SUBDOMAIN'])
     expect(HUB.features).toEqual(expect.arrayContaining([...SHOWN_FEATURES]))
   })
 
