@@ -2,10 +2,11 @@ package idp.operators.adapters.persistence
 
 import idp.db.jooq.platform.tables.OperatorChangeApprovals.OPERATOR_CHANGE_APPROVALS
 import idp.db.jooq.platform.tables.OperatorChanges.OPERATOR_CHANGES
-import idp.operators.domain.ChangeApproval
 import idp.operators.domain.OperatorChange
 import idp.operators.domain.OperatorChangeKind
-import idp.operators.domain.OperatorChangeStatus
+import idp.sharedkernel.approval.ChangeApproval
+import idp.sharedkernel.approval.ChangeProgress
+import idp.sharedkernel.approval.ChangeStatus
 import idp.sharedkernel.persistence.VersionedUpdate
 import org.jooq.Condition
 import org.jooq.DSLContext
@@ -17,7 +18,7 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 private const val MAX_LISTED = 100
-private val WAITING = listOf(OperatorChangeStatus.PENDING.name, OperatorChangeStatus.SCHEDULED.name)
+private val WAITING = listOf(ChangeStatus.PENDING.name, ChangeStatus.SCHEDULED.name)
 
 private val APPROVALS =
     DSL
@@ -77,7 +78,7 @@ internal class OperatorChanges {
      */
     fun list(
         dsl: DSLContext,
-        status: OperatorChangeStatus?,
+        status: ChangeStatus?,
     ): List<OperatorChange> {
         val waiting = OPERATOR_CHANGES.STATUS.`in`(WAITING)
         val decided =
@@ -88,7 +89,7 @@ internal class OperatorChanges {
                 .orderBy(OPERATOR_CHANGES.CREATED_AT.desc(), OPERATOR_CHANGES.ID.desc())
                 .limit(MAX_LISTED)
         return when (status) {
-            OperatorChangeStatus.PENDING, OperatorChangeStatus.SCHEDULED -> select(dsl, OPERATOR_CHANGES.STATUS.eq(status.name))
+            ChangeStatus.PENDING, ChangeStatus.SCHEDULED -> select(dsl, OPERATOR_CHANGES.STATUS.eq(status.name))
             null -> select(dsl, waiting.or(OPERATOR_CHANGES.ID.`in`(decided)))
             else -> select(dsl, OPERATOR_CHANGES.ID.`in`(decided))
         }
@@ -127,7 +128,7 @@ internal class OperatorChanges {
             .from(OPERATOR_CHANGES)
             .where(
                 OPERATOR_CHANGES.KIND.eq(OperatorChangeKind.GRANT_APPROVER.name),
-                OPERATOR_CHANGES.STATUS.eq(OperatorChangeStatus.APPROVED.name),
+                OPERATOR_CHANGES.STATUS.eq(ChangeStatus.APPROVED.name),
                 except?.let { OPERATOR_CHANGES.ID.ne(it) } ?: DSL.noCondition(),
             ).fetchOne(0, OffsetDateTime::class.java)
             ?.toInstant()
@@ -222,18 +223,20 @@ internal class OperatorChanges {
             row.displayName,
             row.email,
             UUID.fromString(row.submittedBy!!),
-            OperatorChangeStatus.valueOf(row.status!!),
-            row.decidedBy?.let(UUID::fromString),
-            row.decidedAt?.toInstant(),
-            row.reason,
-            record.get(APPROVALS).map { ChangeApproval(UUID.fromString(it.value1()!!), it.value2()!!.toInstant()) },
             row.createdAt!!.toInstant(),
             row.version!!,
-            row.effectiveAt?.toInstant(),
-            row.failure,
-            row.vetoedBy?.let(UUID::fromString),
-            row.vetoedAt?.toInstant(),
-            row.vetoReason,
+            ChangeProgress(
+                ChangeStatus.valueOf(row.status!!),
+                record.get(APPROVALS).map { ChangeApproval(UUID.fromString(it.value1()!!), it.value2()!!.toInstant()) },
+                row.decidedBy?.let(UUID::fromString),
+                row.decidedAt?.toInstant(),
+                row.reason,
+                row.effectiveAt?.toInstant(),
+                row.failure,
+                row.vetoedBy?.let(UUID::fromString),
+                row.vetoedAt?.toInstant(),
+                row.vetoReason,
+            ),
         )
     }
 }
