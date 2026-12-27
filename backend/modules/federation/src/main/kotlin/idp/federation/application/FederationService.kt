@@ -9,6 +9,7 @@ import idp.federation.adapters.persistence.SamlRequests
 import idp.federation.adapters.persistence.ServiceProviders
 import idp.federation.adapters.persistence.SigningKeys
 import idp.federation.adapters.persistence.SpAssignments
+import idp.federation.adapters.persistence.SpGroupAssignments
 import idp.federation.adapters.persistence.SubjectIdentifiers
 import idp.federation.adapters.saml.IdpMetadata
 import idp.federation.adapters.saml.MetadataImporter
@@ -18,6 +19,8 @@ import idp.federation.domain.SigningKeyStatus
 import idp.federation.domain.SpAssignment
 import idp.federation.domain.SubjectIdentifier
 import idp.federation.domain.x509
+import idp.identity.application.GroupNotFound
+import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.identity.application.UserClaim
 import idp.identity.application.UserNotFound
@@ -56,6 +59,8 @@ private const val SP_PRODUCT_CHANGED = "sp.product_changed"
 private const val SP_PRODUCT_DISABLED = "sp.product_disabled"
 private const val SP_USER_ASSIGNED = "sp.user_assigned"
 private const val SP_USER_UNASSIGNED = "sp.user_unassigned"
+private const val SP_GROUP_ASSIGNED = "sp.group_assigned"
+private const val SP_GROUP_UNASSIGNED = "sp.group_unassigned"
 private const val SP_LOGIN = "sp.login"
 private const val SP_LOGIN_DENIED = "sp.login_denied"
 private const val KEY_CREATED = "saml.signing_key_created"
@@ -77,6 +82,13 @@ class ServiceProviderNotFound(
 class EntityIdTaken : Conflict("The tenant already has a Service Provider with this EntityID")
 
 class RequestReplayed : Conflict("The Service Provider sent a request with this ID before")
+
+/** How a user gets into a Service Provider: assigned themselves, through groups, or both. [groups] holds the names. */
+class SpAccess(
+    val serviceProvider: ServiceProviderView,
+    val direct: Boolean,
+    val groups: List<String>,
+)
 
 /** An AuthnRequest whose signature, sender and ACS were checked. [idValidUntil] is how long its ID must not come again. */
 class VerifiedRequest(
@@ -155,11 +167,13 @@ class FederationService(
     private val requestTtl: Duration = Duration.ofMinutes(15),
     private val maxOpenRequests: Int = 100_000,
     private val outbox: OutboxPublisher = OutboxPublisher(clock),
+    private val groups: GroupService = GroupService(transaction, audit, clock),
 ) {
     private val identities = SamlIdentities()
     private val signingKeys = SigningKeys()
     private val serviceProviders = ServiceProviders()
     private val assignments = SpAssignments()
+    private val groupAssignments = SpGroupAssignments()
     private val requests = SamlRequests()
     private val subjects = SubjectIdentifiers()
     private val random = SecureRandom()
@@ -386,7 +400,7 @@ class FederationService(
             subjects.valueOf(dsl, spId, userId, SubjectIdentifier.generate(random), clock.instant())
         }
 
-    /** Takes the assignment away. The user keeps the [subject], so one admitted again is known by the same. */
+    /** Takes the assignment away. A group of the admin may still let the user in. The user keeps the [subject], so one admitted again is known by the same. */
     fun dismiss(
         spId: UUID,
         subject: String,
@@ -399,10 +413,77 @@ class FederationService(
         }
     }
 
+    /** All or none: a group that is not there leaves every group of the list out. */
+    fun assignGroups(
+        spId: UUID,
+        groupIds: Collection<UUID>,
+        actor: Actor,
+        ip: String? = null,
+    ) {
+        transaction.execute { dsl ->
+            load(dsl, spId)
+            groupIds.distinct().forEach { groupId ->
+                groups.group(groupId) ?: throw GroupNotFound(groupId)
+                if (groupAssignments.add(dsl, spId, groupId, clock.instant())) {
+                    audit.recordChange(groupRecord(actor, SP_GROUP_ASSIGNED, spId, groupId, ip))
+                }
+            }
+        }
+    }
+
+    fun unassignGroups(
+        spId: UUID,
+        groupIds: Collection<UUID>,
+        actor: Actor,
+        ip: String? = null,
+    ) {
+        transaction.execute { dsl ->
+            load(dsl, spId)
+            groupIds.distinct().forEach { groupId ->
+                if (groupAssignments.delete(dsl, spId, groupId)) {
+                    audit.recordChange(groupRecord(actor, SP_GROUP_UNASSIGNED, spId, groupId, ip))
+                }
+            }
+        }
+    }
+
+    fun assignedGroups(spId: UUID): Set<UUID> = transaction.execute { dsl -> groupAssignments.groupsOf(dsl, spId) }
+
+    /** What the members of the group reach through it, by name. */
+    fun servicesOfGroup(groupId: UUID): List<ServiceProviderView> =
+        transaction.execute { dsl ->
+            val opened = groupAssignments.spsOf(dsl, setOf(groupId)).keys
+            serviceProviders
+                .all(dsl)
+                .filter { it.id in opened }
+                .map { it.view() }
+                .sortedBy { it.name }
+        }
+
+    /** Every Service Provider the user gets into and how, by name. */
+    fun accessOf(userId: UUID): List<SpAccess> =
+        transaction.execute { dsl ->
+            val direct = assignments.spsOf(dsl, userId).toSet()
+            val names = groups.groupsOf(userId)
+            val through = groupAssignments.spsOf(dsl, names.keys)
+            serviceProviders
+                .all(dsl)
+                .filter { it.id in direct || it.id in through }
+                .map { sp -> SpAccess(sp.view(), sp.id in direct, through[sp.id].orEmpty().map(names::getValue).sorted()) }
+                .sortedBy { it.serviceProvider.name }
+        }
+
+    /** Directly or through a group. */
     fun isAssigned(
         spId: UUID,
         userId: UUID,
-    ): Boolean = transaction.execute { dsl -> assignments.exists(dsl, spId, userId) }
+    ): Boolean = transaction.execute { dsl -> hasAccess(dsl, spId, userId) }
+
+    private fun hasAccess(
+        dsl: DSLContext,
+        spId: UUID,
+        userId: UUID,
+    ): Boolean = assignments.exists(dsl, spId, userId) || spId in groupAssignments.spsOf(dsl, groups.groupsOf(userId).keys)
 
     fun assignedUsers(spId: UUID): List<UUID> = transaction.execute { dsl -> assignments.usersOf(dsl, spId) }
 
@@ -459,7 +540,7 @@ class FederationService(
 
     /**
      * Checked on every Response, after the login, so a live session gets no further than a fresh one and an anonymous caller learns
-     * nothing. Null when [userId] is not assigned to the SP or its product is stopped, which the journal records apart from the
+     * nothing. Null when nothing lets [userId] into the SP or its product is stopped, which the journal records apart from the
      * rollback. Reads only the fields the SP is given, and fixes the persistent NameID the first time this pair meets.
      */
     fun signIn(
@@ -471,7 +552,7 @@ class FederationService(
         val details = mapOf("sp_id" to spId.toString())
         return transaction.execute { dsl ->
             val sp = load(dsl, spId)
-            if (!sp.enabled || !assignments.exists(dsl, spId, userId)) {
+            if (!sp.enabled || !hasAccess(dsl, spId, userId)) {
                 audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_DENIED, target, ip, details))
                 return@execute null
             }
@@ -514,6 +595,14 @@ class FederationService(
         userId: UUID,
         ip: String?,
     ) = AuditRecord(actor, action, AuditTarget.user(userId), ip, mapOf("sp_id" to spId.toString()))
+
+    private fun groupRecord(
+        actor: Actor,
+        action: String,
+        spId: UUID,
+        groupId: UUID,
+        ip: String?,
+    ) = AuditRecord(actor, action, AuditTarget.group(groupId), ip, mapOf("sp_id" to spId.toString()))
 
     /** Generated and encrypted outside the transaction: an RSA key takes long enough to matter to a held connection. */
     private fun newKey(

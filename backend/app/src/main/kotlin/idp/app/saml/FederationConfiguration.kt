@@ -6,6 +6,7 @@ import idp.federation.adapters.saml.MetadataEndpoint
 import idp.federation.adapters.saml.ResumeEndpoint
 import idp.federation.adapters.saml.SsoEndpoint
 import idp.federation.application.FederationService
+import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.crypto.KeyHierarchy
@@ -25,7 +26,8 @@ class FederationConfiguration {
         keys: KeyHierarchy,
         audit: AuditLog,
         identity: IdentityService,
-    ) = FederationService(transaction, keys, audit, identity)
+        groups: GroupService,
+    ) = FederationService(transaction, keys, audit, identity, groups = groups)
 
     @Bean
     fun metadataEndpoint(federation: FederationService) = MetadataEndpoint(federation)

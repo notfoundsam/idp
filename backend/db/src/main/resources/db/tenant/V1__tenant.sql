@@ -69,6 +69,26 @@ CREATE TABLE user_profiles (
     version           bigint NOT NULL DEFAULT 0
 );
 
+-- Members and services hang on the id, so a renamed group keeps both. version counts changes of the name and description alone.
+CREATE TABLE groups (
+    id          uuid PRIMARY KEY,
+    name        text        NOT NULL,
+    description text,
+    version     bigint      NOT NULL DEFAULT 0,
+    created_at  timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX groups_name ON groups (lower(name));
+
+CREATE TABLE group_members (
+    group_id uuid        NOT NULL REFERENCES groups (id) ON DELETE CASCADE,
+    user_id  uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    added_at timestamptz NOT NULL,
+    PRIMARY KEY (group_id, user_id)
+);
+
+CREATE INDEX group_members_user_id ON group_members (user_id);
+
 -- One row per user: a new invitation replaces the old one, and accepting deletes it.
 CREATE TABLE invitations (
     user_id    uuid PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
@@ -282,6 +302,16 @@ CREATE TABLE sp_assignments (
 );
 
 CREATE INDEX sp_assignments_user_id ON sp_assignments (user_id);
+
+-- Every member of the group gets in, beside the users assigned directly.
+CREATE TABLE sp_group_assignments (
+    sp_id       uuid        NOT NULL REFERENCES service_providers (id) ON DELETE CASCADE,
+    group_id    uuid        NOT NULL REFERENCES groups (id) ON DELETE CASCADE,
+    assigned_at timestamptz NOT NULL,
+    PRIMARY KEY (sp_id, group_id)
+);
+
+CREATE INDEX sp_group_assignments_group_id ON sp_group_assignments (group_id);
 
 -- An accepted AuthnRequest waits here for the login it started. browser_hash stays empty until the browser comes back to its own
 -- origin, because a cross-site arrival carries none of the cookies that bind a flow. ForceAuthn needs a login after accepted_at.

@@ -45,6 +45,12 @@ private const val SP = "/api/admin/service-providers/{id}"
 private const val SP_SETTINGS = "/api/admin/service-providers/{id}/settings"
 private const val SP_USERS = "/api/admin/service-providers/{id}/users"
 private const val SP_REMOVAL = "/api/admin/service-providers/{id}/users/removal"
+private const val GROUPS = "/api/admin/groups"
+private const val GROUP = "/api/admin/groups/{id}"
+private const val MEMBERS = "/api/admin/groups/{id}/members"
+private const val LEAVING = "/api/admin/groups/{id}/members/removal"
+private const val SP_GROUPS = "/api/admin/service-providers/{id}/groups"
+private const val SP_GROUP_REMOVAL = "/api/admin/service-providers/{id}/groups/removal"
 private const val KEYS = "/api/admin/signing-keys"
 private const val ROTATION = "/api/admin/signing-keys/rotation"
 private const val COMPLETION = "/api/admin/signing-keys/rotation/completion"
@@ -100,10 +106,15 @@ class AdminContractTest :
             requestFields(PUT, SP_SETTINGS) shouldBe setOf("nameIdFormat", "signedPart", "signatureAlgorithm", "attributes")
             requestFields(POST, SP_USERS) shouldBe setOf("userIds")
             requestFields(POST, SP_REMOVAL) shouldBe setOf("userIds")
+            requestFields(POST, GROUPS) shouldBe setOf("name", "description")
+            requestFields(PUT, GROUP) shouldBe setOf("name", "description")
+            listOf(MEMBERS, LEAVING).forEach { requestFields(POST, it) shouldBe setOf("userIds") }
+            listOf(SP_GROUPS, SP_GROUP_REMOVAL).forEach { requestFields(POST, it) shouldBe setOf("groupIds") }
         }
 
         test("the query of the journal names what the controller reads") {
             contract.queryParameters(GET, AUDIT) shouldBe setOf("limit", "before", "beforeId", "targetType", "targetId")
+            contract.queryParameters(GET, MEMBERS) shouldBe setOf("after")
         }
 
         test("the journal conforms with every record inside, also when refused") {
@@ -168,6 +179,48 @@ class AdminContractTest :
             browser.get(SP.of(UUID.randomUUID())).conforms(GET, SP).status shouldBe 404
             environment.age(admin)
             browser.delete(SP.of(id)).conforms(DELETE, SP).status shouldBe 403
+        }
+
+        test("the groups conform, also when refused") {
+            val (browser, admin) = admin("contract-grouper")
+            val (ordinary, user) = member("contract-grouped")
+            val content = TestSp("https://contract-groups-${UUID.randomUUID()}.example/saml").metadata().toByteArray()
+            val sp = browser.multipart(SPS, metadataForm("Grouped", content)).json().text("id")
+
+            val id =
+                browser
+                    .post(GROUPS, groupBody("Contract"))
+                    .conforms(POST, GROUPS)
+                    .json()
+                    .text("id")
+            browser.post(GROUPS, groupBody("contract")).conforms(POST, GROUPS).status shouldBe 409
+            browser.post(GROUPS, groupBody("")).conforms(POST, GROUPS).status shouldBe 422
+            browser.post(GROUPS, "{}").conforms(POST, GROUPS).status shouldBe 400
+            browser.post(MEMBERS.of(id), usersBody(user)).conforms(POST, MEMBERS).status shouldBe 204
+            browser.post(MEMBERS.of(id), usersBody(UUID.randomUUID())).conforms(POST, MEMBERS).status shouldBe 404
+            browser.post(SP_GROUPS.of(sp), groupsBody(id)).conforms(POST, SP_GROUPS).status shouldBe 204
+            browser.post(SP_GROUPS.of(sp), groupsBody(UUID.randomUUID())).conforms(POST, SP_GROUPS).status shouldBe 404
+            browser.get(GROUPS).conforms(GET, GROUPS).status shouldBe 200
+            browser.get(SP_GROUPS.of(sp)).conforms(GET, SP_GROUPS).status shouldBe 200
+            browser.get(MEMBERS.of(id)).conforms(GET, MEMBERS).status shouldBe 200
+            browser.get(MEMBERS.of(id) + "?after=x").conforms(GET, MEMBERS).status shouldBe 400
+            browser.get(USER.of(user)).conforms(GET, USER).status shouldBe 200
+            val read = browser.get(GROUP.of(id)).conforms(GET, GROUP)
+            contract.responseHeaders(GET, GROUP, 200).forEach { read.header(it).shouldNotBeNull() }
+            val etag = read.header(ETAG).shouldNotBeNull()
+            val saved = browser.put(GROUP.of(id), groupBody("Contract", "Signed"), IF_MATCH, etag).conforms(PUT, GROUP)
+            saved.status shouldBe 204
+            saved.header(ETAG).shouldNotBeNull()
+            browser.put(GROUP.of(id), groupBody("Other"), IF_MATCH, etag).conforms(PUT, GROUP).status shouldBe 412
+            browser.put(GROUP.of(id), groupBody("Other")).conforms(PUT, GROUP).status shouldBe 428
+            ordinary.get(GROUPS).conforms(GET, GROUPS).status shouldBe 403
+            Browser(application).get(GROUP.of(id)).conforms(GET, GROUP).status shouldBe 401
+            browser.post(LEAVING.of(id), usersBody(user)).conforms(POST, LEAVING).status shouldBe 204
+            browser.post(SP_GROUP_REMOVAL.of(sp), groupsBody(id)).conforms(POST, SP_GROUP_REMOVAL).status shouldBe 204
+            browser.delete(GROUP.of(id)).conforms(DELETE, GROUP).status shouldBe 204
+            browser.delete(GROUP.of(id)).conforms(DELETE, GROUP).status shouldBe 404
+            environment.age(admin)
+            browser.delete(GROUP.of(id)).conforms(DELETE, GROUP).status shouldBe 403
         }
 
         test("removing a Service Provider conforms") {
@@ -325,6 +378,10 @@ class AdminContractTest :
                     Triple(POST, SPS, Feature.CUSTOM_APPS) to { browser.multipart(SPS, metadataForm("Free", content)) },
                     Triple(PUT, SP_SETTINGS, Feature.CUSTOM_APPS) to
                         { browser.put(SP_SETTINGS.of(id), spSettingsBody(), IF_MATCH, version) },
+                    Triple(POST, GROUPS, Feature.GROUPS) to { browser.post(GROUPS, groupBody("Free")) },
+                    Triple(PUT, GROUP, Feature.GROUPS) to { browser.put(GROUP.of(id), groupBody("Free"), IF_MATCH, version) },
+                    Triple(POST, MEMBERS, Feature.GROUPS) to { browser.post(MEMBERS.of(id), usersBody(id)) },
+                    Triple(POST, SP_GROUPS, Feature.GROUPS) to { browser.post(SP_GROUPS.of(id), groupsBody(id)) },
                     Triple(PUT, POLICY, Feature.CUSTOM_POLICY) to { browser.put(POLICY, policyBody(), IF_MATCH, version) },
                 ).forEach { (operation, call) ->
                     val (method, template, feature) = operation

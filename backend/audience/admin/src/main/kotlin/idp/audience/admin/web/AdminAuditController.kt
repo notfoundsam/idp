@@ -24,6 +24,7 @@ enum class AuditTargetType(
     TENANT(AuditTarget.TENANT),
     SERVICE_PROVIDER(AuditTarget.SERVICE_PROVIDER),
     SIGNING_KEY(AuditTarget.SIGNING_KEY),
+    GROUP(AuditTarget.GROUP),
 }
 
 /** `ip` and `details` are null once the key of the actor is destroyed, and the fact stays. */

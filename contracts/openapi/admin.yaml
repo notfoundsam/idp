@@ -651,6 +651,322 @@ paths:
           $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/admin/groups:
+    get:
+      operationId: listGroups
+      summary: >-
+        The groups of users of the tenant, by name, each with the number of its members
+      responses:
+        "200":
+          description: The groups
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Groups"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      operationId: createGroup
+      summary: >-
+        Create a group. It opens nothing until it has members and a Service Provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupRequest"
+      responses:
+        "201":
+          description: The group is created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Created"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "409":
+          description: The tenant already has a group with this name, whatever its case
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          description: The name or the description is not valid, or the tenant has 1,000 groups
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/groups/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getGroup
+      summary: >-
+        A group with the Service Providers its members get into
+      responses:
+        "200":
+          description: The group. The `ETag` is the version a change sends back
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Group"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/GroupNotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    put:
+      operationId: changeGroup
+      summary: >-
+        Change the name and the description. No access changes with them
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupRequest"
+      responses:
+        "204":
+          description: The group is changed, and the `ETag` is its new version
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "404":
+          $ref: "#/components/responses/GroupNotFound"
+        "409":
+          description: The tenant already has a group with this name, whatever its case
+        "412":
+          description: Someone changed the group since it was read
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          description: The name or the description is not valid
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "428":
+          description: The request has no `If-Match`
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      operationId: deleteGroup
+      summary: >-
+        Delete the group. Its members stay users of the tenant and lose what only the group gave them
+      responses:
+        "204":
+          description: The group is deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          $ref: "#/components/responses/GroupNotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/groups/{id}/members:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listGroupMembers
+      summary: >-
+        The members of a group, 100 at a time and by ID. The card of a user tells who they are
+      parameters:
+        - name: after
+          in: query
+          description: The `next` of the page before
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: A page of members
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroupMembers"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/GroupNotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      operationId: addGroupMembers
+      summary: >-
+        Add users to the group, which lets them into its Service Providers. A member already stays one. A user the tenant does not have leaves everyone of the list out
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserList"
+      responses:
+        "204":
+          description: The users are members
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "404":
+          description: The tenant has no such group or no such user
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/groups/{id}/members/removal:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: removeGroupMembers
+      summary: >-
+        Take users out of the group. Who was no member changes nothing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserList"
+      responses:
+        "204":
+          description: The users are no members
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/GroupNotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/service-providers/{id}/groups:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listAssignedGroups
+      summary: >-
+        The groups whose members get into a Service Provider
+      responses:
+        "200":
+          description: The assigned groups
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Groups"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ServiceProviderNotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      operationId: assignGroups
+      summary: >-
+        Let every member of the groups log in to the Service Provider, those who join later too. A group the tenant does not have leaves every group of the list out
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupList"
+      responses:
+        "204":
+          description: The groups are assigned
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "404":
+          description: The tenant has no such Service Provider or no such group
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/service-providers/{id}/groups/removal:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: unassignGroups
+      summary: >-
+        Stop the groups from opening the Service Provider. A user assigned directly or through another group still gets in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroupList"
+      responses:
+        "204":
+          description: The groups are no longer assigned
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ServiceProviderNotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/admin/signing-keys:
     get:
       operationId: listSigningKeys
@@ -816,6 +1132,8 @@ components:
               - $ref: "#/components/schemas/ReauthenticationRequired"
     UserNotFound:
       description: The tenant has no such user
+    GroupNotFound:
+      description: The tenant has no such group
     ServiceProviderNotFound:
       description: The tenant has no such Service Provider
     LastAdmin:
@@ -894,7 +1212,7 @@ components:
     UserCard:
       type: object
       additionalProperties: false
-      required: [id, email, name, role, status, serviceProviders, events]
+      required: [id, email, name, role, status, serviceProviders, groups, events]
       properties:
         id:
           type: string
@@ -909,9 +1227,13 @@ components:
           $ref: "#/components/schemas/UserStatus"
         serviceProviders:
           type: array
-          description: The Service Providers the user is assigned to, by name
+          description: The Service Providers the user gets into, by name
           items:
-            $ref: "#/components/schemas/AssignedServiceProvider"
+            $ref: "#/components/schemas/ReachedServiceProvider"
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupOfUser"
         events:
           type: array
           maxItems: 20
@@ -1011,6 +1333,113 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ServiceProviderSummary"
+    GroupRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: 1 to 200 characters after trimming, unique in the tenant whatever its case
+        description:
+          type: [string, "null"]
+          description: At most 500 characters
+    GroupList:
+      type: object
+      additionalProperties: false
+      required: [groupIds]
+      properties:
+        groupIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: string
+            format: uuid
+    GroupSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, members]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: [string, "null"]
+        members:
+          type: integer
+    Groups:
+      type: object
+      additionalProperties: false
+      required: [groups]
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/GroupSummary"
+    Group:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, members, serviceProviders]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: [string, "null"]
+        members:
+          type: integer
+        serviceProviders:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssignedServiceProvider"
+    GroupMembers:
+      type: object
+      additionalProperties: false
+      required: [users, next]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssignedUser"
+        next:
+          type: [string, "null"]
+          format: uuid
+          description: Asks for the next page as `after`, null on the last
+    ReachedServiceProvider:
+      type: object
+      additionalProperties: false
+      required: [id, entityId, name, direct, groups]
+      properties:
+        id:
+          type: string
+          format: uuid
+        entityId:
+          type: string
+        name:
+          type: string
+        direct:
+          type: boolean
+          description: Whether the user is assigned themselves
+        groups:
+          type: array
+          description: The names of the groups that let the user in
+          items:
+            type: string
+    GroupOfUser:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
     ServiceProviderSummary:
       type: object
       additionalProperties: false
@@ -1173,7 +1602,7 @@ components:
           format: date-time
     AuditTargetType:
       type: string
-      enum: [USER, TENANT, SERVICE_PROVIDER, SIGNING_KEY]
+      enum: [USER, TENANT, SERVICE_PROVIDER, SIGNING_KEY, GROUP]
     AuditJournal:
       type: object
       additionalProperties: false
