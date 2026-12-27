@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { OpsFeature, OpsOverrides, OpsPlan, OpsTenant } from '@idp/api-client'
+import type { OpsFeature, OpsOverrides, OpsPlan, OpsProduct, OpsTenant } from '@idp/api-client'
 import { Banner, Button, Field, PageHeader } from '@idp/ui'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
@@ -28,6 +28,9 @@ const contact = ref('')
 const plan = ref<OpsPlan>('FREE')
 const grants = ref<OpsFeature[]>([])
 const maxUsers = ref('')
+/** Those to choose from. Null when they could not be read: the request then names none, and a tenant keeps those it holds. */
+const offered = ref<OpsProduct[] | null>(null)
+const products = ref<string[]>([])
 
 const tenant = ref<OpsTenant | null>(null)
 const busy = ref(false)
@@ -48,7 +51,7 @@ async function submit() {
   busy.value = true
   problem.value = null
   try {
-    const target = { plan: plan.value, grants: [...grants.value], overrides: overrides() }
+    const target = { plan: plan.value, grants: [...grants.value], overrides: overrides(), ...(offered.value === null ? {} : { products: [...products.value] }) }
     const created =
       props.kind === 'CREATE'
         ? await ops.client.requestTenant({
@@ -69,12 +72,22 @@ async function submit() {
   }
 }
 
+/** A stopped product is offered only to a tenant that holds it, so that it can stay or go. */
+const held = computed(() => new Set(tenant.value?.products.map((it) => it.id)))
+
 onMounted(async () => {
+  if (entitlements.value) {
+    offered.value = await ops.client
+      .listProducts()
+      .then((it) => it.products)
+      .catch(() => null)
+  }
   if (props.tenantId === undefined) return
   try {
     tenant.value = await ops.client.getTenant(props.tenantId)
     plan.value = tenant.value.plan
     grants.value = [...tenant.value.grants]
+    products.value = tenant.value.products.map((it) => it.id)
     const limit = new Map(Object.entries(tenant.value.overrides)).get('MAX_USERS')
     maxUsers.value = limit === undefined ? '' : String(limit)
   } catch (error) {
@@ -134,6 +147,22 @@ onMounted(async () => {
         <label v-for="feature in FEATURES" :key="feature" class="choice">
           <input v-model="grants" type="checkbox" :value="feature" :data-testid="`grant-${feature}`" />
           <span class="mono">{{ feature }}</span>
+        </label>
+      </fieldset>
+      <p v-if="offered === null" class="muted" data-testid="products-unknown">
+        The products could not be read. {{ kind === 'CREATE' ? 'The tenant starts without any.' : 'The tenant keeps those it holds.' }}
+      </p>
+      <fieldset v-else-if="offered.length > 0" class="choices">
+        <legend>Products</legend>
+        <label v-for="product in offered" :key="product.id" class="choice">
+          <input
+            v-model="products"
+            type="checkbox"
+            :value="product.id"
+            :disabled="product.suspendedAt !== null && !held.has(product.id)"
+            :data-testid="`product-${product.settings.name}`"
+          />
+          {{ product.settings.name }}<template v-if="product.suspendedAt !== null"> (suspended)</template>
         </label>
       </fieldset>
       <Field

@@ -182,7 +182,7 @@ describe('a tenant request', () => {
     const page = await signedInAt('/requests/r1')
     page.answer(
       'getRequest',
-      requestOf({ kind: 'ENTITLEMENTS', tenantId: TENANT_ID, companyName: null, subdomain: null, contactMask: null, from: { plan: 'FREE', grants: ['GROUPS'], overrides: { MAX_USERS: 50 } }, to: { plan: 'HUB', grants: [], overrides: {} } }),
+      requestOf({ kind: 'ENTITLEMENTS', tenantId: TENANT_ID, companyName: null, subdomain: null, contactMask: null, from: { plan: 'FREE', grants: ['GROUPS'], overrides: { MAX_USERS: 50 }, products: [] }, to: { plan: 'HUB', grants: [], overrides: {}, products: [] } }),
     )
     page.answer('getTenant', tenantOf())
     await page.start()
@@ -190,7 +190,7 @@ describe('a tenant request', () => {
     expect(head).toEqual(['Entitlement', 'When submitted', 'Now', 'Requested'])
     const plan = testIds('entitlements-plan')[0]
     expect(plan?.textContent).toContain('FREE')
-    expect(plan?.classList).toContain('entitlements__row--differs')
+    expect(plan?.classList).toContain('comparison__row--differs')
     expect(testIds('entitlements-overrides')[0]?.textContent).toContain('MAX_USERS = 50')
   })
 

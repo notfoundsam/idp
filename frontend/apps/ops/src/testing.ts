@@ -2,8 +2,10 @@ import {
   ApiError,
   type ClientOptions,
   type OpsClient,
+  type OpsCatalogChange,
   type OpsOperator,
   type OpsOperatorChange,
+  type OpsProduct,
   type OpsRequest,
   type OpsSession,
   type OpsTenant,
@@ -141,7 +143,7 @@ export function requestOf(overrides: Partial<OpsRequest> = {}): OpsRequest {
     subdomain: 'acme',
     contactMask: '***@acme.test',
     from: null,
-    to: { plan: 'HUB', grants: [], overrides: {} },
+    to: { plan: 'HUB', grants: [], overrides: {}, products: [] },
     approvals: [],
     requiredApprovals: 1,
     decidedBy: null,
@@ -170,6 +172,7 @@ export function tenantOf(overrides: Partial<OpsTenant> = {}): OpsTenant {
     grants: ['GROUPS'],
     overrides: { MAX_USERS: 50 },
     entitlements: { features: ['GROUPS'], limits: { MAX_USERS: 50 } },
+    products: [],
     ...overrides,
   }
 }
@@ -200,6 +203,60 @@ export function changeOf(overrides: Partial<OpsOperatorChange> = {}): OpsOperato
     operatorName: null,
     displayName: 'Nina New',
     email: 'nina@ops.test',
+    approvals: [],
+    requiredApprovals: 1,
+    decidedBy: null,
+    decidedByName: null,
+    decidedAt: null,
+    reason: null,
+    createdAt: '2026-12-21T10:00:00Z',
+    effectiveAt: null,
+    failure: null,
+    vetoedBy: null,
+    vetoedByName: null,
+    vetoedAt: null,
+    vetoReason: null,
+    ...overrides,
+  }
+}
+
+export const PRODUCT_ID = '3c4d5e6f-7081-4c2d-8e1f-2a3b4c5d6e7f'
+
+export const SETTINGS: OpsProduct['settings'] = {
+  name: 'Wiki',
+  acsUrl: 'https://wiki.test/acs',
+  signingCertificates: [],
+  authnRequestsSigned: false,
+  attributes: ['EMAIL'],
+  signedPart: 'ASSERTION',
+  signatureAlgorithm: 'RSA_PSS_SHA256',
+}
+
+export function productOf(overrides: Partial<OpsProduct> = {}): OpsProduct {
+  return {
+    id: PRODUCT_ID,
+    entityId: 'https://wiki.test/saml',
+    settings: SETTINGS,
+    keys: [{ kid: 'first-key', addedAt: '2026-12-20T08:00:00Z' }],
+    suspendedAt: null,
+    createdAt: '2026-12-20T08:00:00Z',
+    ...overrides,
+  }
+}
+
+export function catalogChangeOf(overrides: Partial<OpsCatalogChange> = {}): OpsCatalogChange {
+  return {
+    id: '4d5e6f70-8192-4d3e-9f20-3b4c5d6e7f80',
+    kind: 'UPDATE',
+    status: 'PENDING',
+    author: OTHER.id,
+    authorName: OTHER.displayName,
+    productId: PRODUCT_ID,
+    entityId: null,
+    from: SETTINGS,
+    to: { ...SETTINGS, acsUrl: 'https://wiki.test/v2/acs' },
+    kid: null,
+    resume: false,
     approvals: [],
     requiredApprovals: 1,
     decidedBy: null,

@@ -27,6 +27,20 @@ const header = (sent: Sent | undefined, name: string) => new Headers(sent?.init.
 const SESSION = { id: '0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41', displayName: 'Olga Operator' }
 
 describe('the client of ops', () => {
+  test('the catalog escapes ids and keys in its paths', async () => {
+    const { client, sent } = recording(() => new Response(null, { status: 204 }))
+    await client.suspendProduct('a/b')
+    await client.revokeProductKey('a/b', 'k/../x')
+    await client.listCatalogChanges('SCHEDULED')
+    await client.vetoCatalogChange('c/d', 'no')
+    expect(sent.map((it) => `${it.init.method} ${it.path}`)).toEqual([
+      'POST /api/products/a%2Fb/suspend',
+      'DELETE /api/products/a%2Fb/keys/k%2F..%2Fx',
+      'GET /api/catalog-changes?status=SCHEDULED',
+      'POST /api/catalog-changes/c%2Fd/veto',
+    ])
+  })
+
   test('a call that changes something echoes the CSRF cookie in its header', async () => {
     const { client, sent } = recording(() => new Response(null, { status: 204 }))
     await client.logout()
