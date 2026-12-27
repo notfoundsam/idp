@@ -50,6 +50,23 @@ The directory shows the answer in its log. A refused token says nothing more tha
 | `400` with `invalidValue` | The user name is no address, a member is no user, or the last admin would be blocked |
 | `413`, `429` | A body over 1 MiB, or more than 3,000 calls of one kind a minute |
 
+## Without a directory
+
+Bring many users in once from a file, in the console under Users. It has to be CSV in UTF-8, at most 2 MiB and 10,000 rows, with commas or semicolons between the columns:
+
+```csv
+email,name,groups
+ada@example.com,Ada Lovelace,Sales;Staff
+grace@example.com,Grace Hopper,
+```
+
+- Only `email` is required. Groups are separated by `;`, so put them in quotes when the columns are separated by `;` too. Spreadsheets do that by themselves.
+- The file is checked first, and you see what it would do. Nobody is invited before you start it, and an import nobody starts is given up after a day.
+- Whoever is new gets an invitation by mail. Who is there gets the name and joins the groups of the file. An empty name changes nothing.
+- A group that does not exist is created. It opens no service until you say so, but an existing group opens its services to everybody the file adds.
+- It never blocks or erases anybody, makes no admin and takes nobody out of a group. The same file can be imported again.
+- Up to 100 users are invited every 10 seconds. You can close the page and stop the import at any time.
+
 ## Leaving a directory
 
 Disconnect it in the console, on every plan. Every token ends, and you manage users and groups here again. Whom the directory blocked stays blocked until you unblock them.

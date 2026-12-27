@@ -35,7 +35,7 @@ const GROUPS: readonly Group[] = [
     label: 'shell.administration',
     admin: true,
     items: [
-      { name: 'users', label: 'nav.users', icon: Users, within: ['user'] },
+      { name: 'users', label: 'nav.users', icon: Users, within: ['user', 'import'] },
       { name: 'groups', label: 'nav.groups', icon: UsersRound, within: ['group'] },
       { name: 'directory', label: 'nav.directory', icon: FolderSync },
       { name: 'service-providers', label: 'nav.serviceProviders', icon: AppWindow, within: ['service-provider'] },

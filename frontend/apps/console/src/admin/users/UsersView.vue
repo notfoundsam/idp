@@ -155,6 +155,10 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
       </template>
     </Section>
 
+    <Section :title="t('import.title')" :description="t('import.description')">
+      <RouterLink :to="{ name: 'import' }" class="users-import">{{ t('users.import') }}</RouterLink>
+    </Section>
+
     <Section :title="t('page.dangerZone')" danger>
       <p class="console-muted">{{ t('users.endAllDescription') }}</p>
       <div class="console-actions">
@@ -191,6 +195,10 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
 
 .users-search {
   max-width: 28rem;
+}
+
+.users-import {
+  align-self: flex-start;
 }
 
 .users-found {

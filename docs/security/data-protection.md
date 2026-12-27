@@ -10,7 +10,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 |---|---|---|
 | Key material | Keys that open other data | KEKs in KMS, the tenant key, user keys (`user_keys`), SAML signing keys, the platform KEK |
 | Credentials | What proves a person or a browser | Password hashes, TOTP secrets, recovery codes, passkey public keys, session and device tokens, invitation, reset and email change tokens, operator passkeys and enrolment tokens |
-| Personal data | What names or reaches a person of a customer | Email, name, phone, SP attributes, IP and User-Agent of a session, the login typed into a flow, IP and details of an audit record |
+| Personal data | What names or reaches a person of a customer | Email, name, phone, SP attributes, IP and User-Agent of a session, the login typed into a flow, the file of a user import, IP and details of an audit record |
 | Customer configuration | What a tenant admin sets | Policies, SP registrations and their metadata, groups of users with their names and descriptions, names of directory tokens, assignments to SPs |
 | Platform records | What the operator works with | Tenant names and subdomains, statuses, plans, feature grants and limit overrides, tenant requests with their contacts, operators with their display names and emails, operator changes, the operator journal |
 | Identifiers | Random IDs that name nothing by themselves | Tenant, user and SP IDs, outbox events, the erasure journal |
@@ -38,6 +38,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 - Email lookup goes through a blind index, an HMAC under a key derived from the tenant key.
 - An audit record keeps the IP and details under the key of the actor, so erasing a user also erases what they left in the journal, but not what others did to them.
 - Erasing a user deletes the row and the user key at once. Copies in backups become unreadable with the key and expire with the backups after 30 days. The erasure journal brings the erasure back after a restore, see [restore-runbook.md](restore-runbook.md).
+- The file of a user import names many people who have no key yet, so it is sealed under a key derived from the tenant key. It goes when the import ends, or a day after its last step. Its report holds rows, counts and names of groups, and goes after 30 days. A user erased while an import is open stays in its file until then.
 - Never in logs, events, exception messages, metrics or traces. Logs, events and traces carry IDs only.
 - Reached only inside the transaction of its tenant, under the role of that tenant. `ops` cannot reach it.
 

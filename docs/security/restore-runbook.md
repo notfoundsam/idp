@@ -42,6 +42,8 @@ These commands follow the reference of the AWS CLI and have not run against AWS.
 
 ## 3. Apply the erasures again
 
+In a tenant with a user to erase, this also ends an import of users the backup left open, since its file may name them. The admin uploads it again.
+
 Run `migrator` once with `REAPPLY_ERASURES=true`. In AWS that is the one-off task `recovery` from the output `one_off_tasks` of `infra/terraform`, which runs the image of `migrator` with these settings and a task role of its own: only that role may list the journal and destroy KEKs, and a release of `migrator` cannot. Elsewhere it needs, beside its usual settings:
 
 | Setting | Value |

@@ -91,6 +91,7 @@ async function everyPageFits(page: Page, origin: string, admin: string, service?
   }
   await opened(page, origin, 'admin/groups', page.getByTestId(/^(group-item|no-groups)$/))
   if (group !== undefined) await opened(page, origin, `admin/groups/${group}`, page.getByTestId('assigned-user'))
+  await opened(page, origin, 'admin/users/import', page.getByRole('heading', { level: 1, name: 'Many users at once' }))
   await opened(page, origin, 'admin/directory', page.getByTestId(/^(directory-token|no-directory-tokens)$/))
   await opened(page, origin, 'admin/signing-keys', page.getByTestId('signing-key'))
   await opened(page, origin, 'admin/policy', page.getByRole('heading', { level: 2 }))

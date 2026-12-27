@@ -30,7 +30,7 @@ class ImportFileTest :
         }
 
         test("what spreadsheets write is read: a byte order mark, any line ending, semicolons, quotes and columns in any order") {
-            rows("﻿Email;Groups;Name\r\nada@acme.test;\"Sales;Staff\";\"Lovelace; \"\"Ada\"\"\r\nKing\"\r\n").single().run {
+            rows("\uFEFFEmail;Groups;Name\r\nada@acme.test;\"Sales;Staff\";\"Lovelace; \"\"Ada\"\"\r\nKing\"\r\n").single().run {
                 listOf(email?.value, name, groups) shouldBe listOf("ada@acme.test", "Lovelace; \"Ada\"\r\nKing", listOf("Sales", "Staff"))
             }
             rows("email\rada@acme.test\rbob@acme.test").map { it.email?.value } shouldBe listOf("ada@acme.test", "bob@acme.test")

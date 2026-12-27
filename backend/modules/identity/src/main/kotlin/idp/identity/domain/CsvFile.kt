@@ -3,7 +3,7 @@ package idp.identity.domain
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
-private const val BYTE_ORDER_MARK = ''
+private const val BYTE_ORDER_MARK = '\uFEFF'
 private const val QUOTE = '"'
 private const val COMMA = ','
 

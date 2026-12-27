@@ -16,6 +16,8 @@ Accepted.
 - **A deletion never erases:** a user the directory deletes is blocked, reads as gone over SCIM and comes back by being created again. Only an admin erases.
 - **A managed group belongs to the directory** with its name and members, and an admin decides which services it opens. The directory never takes over a group an admin made, also not by its name.
 - **Leaving a directory:** an admin disconnects it on every plan. Every token ends, users and groups are free to change, and whoever was blocked stays blocked until an admin says otherwise.
+- **A CSV file for a customer without a directory:** an admin uploads it, sees what it would do and starts it. `worker` does the work in batches of 100 rows every 10 seconds, and the API only registers it. One import of a tenant is open at a time.
+- **An import only adds:** it creates users with the role `USER`, gives names, creates groups and adds members. It blocks and erases nobody, changes no role, takes nobody out of a group, and leaves alone what a directory manages. The same file again changes nothing.
 
 ## Rationale
 
@@ -26,3 +28,7 @@ Entra ID and Okta authenticate to a customer-made app with a token typed into a 
 A group made by hand may open services that its members were chosen for one by one. If a directory could claim it by using its name, whoever fills that group in the directory would hand those services out without the admin of the IdP seeing it.
 
 The refusal for the plan stays out of the journal, because a directory goes on after a downgrade and repeats itself for each user of each sync.
+
+A file is read by a person who may have picked the wrong one, so nothing happens before they saw the counts, the groups to be created and the rows left out. It says who should be there and nothing about who should not: a list exported last week, or half of one, must not lock out everybody it does not name. Unknown columns are refused, because whoever sends a column `role` expects it to do something.
+
+Ten thousand invitations at once would exceed the rate of the mail service and hold a transaction for minutes. Batches with a pause take about 17 minutes for the largest file, a crash repeats at most one of them, and an admin can stop it in between.

@@ -23,6 +23,7 @@ export const POLICY = ['admin', 'policy'] as const
 export const SERVICE_PROVIDERS = ['admin', 'service-providers'] as const
 export const GROUPS = ['admin', 'groups'] as const
 export const DIRECTORY = ['admin', 'directory'] as const
+export const USER_IMPORT = ['admin', 'user-import'] as const
 export const SIGNING_KEYS = ['admin', 'signing-keys'] as const
 export const AUDIT = ['admin', 'audit'] as const
 
@@ -32,6 +33,9 @@ export const MAX_USERS_PER_CALL = 500
 /** The importer refuses a larger file, so the page refuses it before sending it. */
 export const MAX_METADATA_KIB = 128
 export const MAX_METADATA_BYTES = MAX_METADATA_KIB * 1024
+
+/** The API refuses a larger file of users, so the page refuses it before sending it. */
+export const MAX_IMPORT_BYTES = 2 * 1024 * 1024
 
 /** The bounds of the timeouts that the API holds the policy to. */
 export const IDLE_MINUTES = { min: 5, max: 60 } as const
@@ -72,7 +76,7 @@ export const NAME_ID_FORMATS: readonly SpSettings['nameIdFormat'][] = ['PERSISTE
 export const SIGNED_PARTS: readonly SpSettings['signedPart'][] = ['ASSERTION', 'RESPONSE', 'BOTH']
 export const SIGNATURE_ALGORITHMS: readonly SpSettings['signatureAlgorithm'][] = ['RSA_PSS_SHA256', 'RSA_SHA256']
 export const ATTRIBUTES: readonly SamlAttribute[] = ['EMAIL', 'DISPLAY_NAME', 'PHONE']
-export const TARGET_TYPES: readonly AuditTargetType[] = ['USER', 'GROUP', 'SERVICE_PROVIDER', 'SIGNING_KEY', 'DIRECTORY_TOKEN', 'TENANT']
+export const TARGET_TYPES: readonly AuditTargetType[] = ['USER', 'GROUP', 'SERVICE_PROVIDER', 'SIGNING_KEY', 'DIRECTORY_TOKEN', 'USER_IMPORT', 'TENANT']
 
 export const nameIdFormatOf = (t: ConsoleTranslate, format: SpSettings['nameIdFormat']) => t(`nameId.${format}` as const)
 
@@ -229,6 +233,28 @@ export function useGroupMembers(id: Ref<string>) {
 export function useDirectory() {
   const { admin } = useConsole()
   return useQuery({ queryKey: DIRECTORY, queryFn: () => admin.getDirectory() })
+}
+
+const CHECKING_MS = 2_000
+const APPLYING_MS = 5_000
+
+/** Read again and again only while `worker` has something to do. A page left in the background waits until it is seen again. */
+export function useUserImport() {
+  const { admin } = useConsole()
+  return useQuery({
+    queryKey: USER_IMPORT,
+    queryFn: () => admin.getLatestUserImport(),
+    refetchInterval: ({ state }) => {
+      switch (state.data?.status) {
+        case 'CHECKING':
+          return CHECKING_MS
+        case 'APPLYING':
+          return APPLYING_MS
+        default:
+          return false
+      }
+    },
+  })
 }
 
 export function useSigningKeys() {

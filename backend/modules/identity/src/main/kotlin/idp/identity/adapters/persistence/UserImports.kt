@@ -7,6 +7,7 @@ import idp.identity.application.UserImportStatus
 import idp.identity.domain.UserImport
 import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.scheduling.TenantCleanup
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import java.time.Duration
@@ -94,6 +95,24 @@ internal class UserImports {
         return versioned.execute(dsl, import.id, import.version, changes + closed)
     }
 
+    /** Ends whatever is open and meets [which], and takes its file away. */
+    fun giveUp(
+        dsl: DSLContext,
+        now: OffsetDateTime,
+        which: Condition,
+    ) {
+        dsl
+            .update(USER_IMPORTS)
+            .set(USER_IMPORTS.STATUS, UserImportStatus.CANCELLED.name)
+            .set(USER_IMPORTS.REASON, UserImportReason.EXPIRED.name)
+            .setNull(USER_IMPORTS.CONTENT_CIPHERTEXT)
+            .set(USER_IMPORTS.VERSION, USER_IMPORTS.VERSION.plus(1))
+            .set(USER_IMPORTS.EXPIRES_AT, now.plus(IMPORT_KEPT))
+            .where(OPEN)
+            .and(which)
+            .execute()
+    }
+
     private fun <T : Any> read(
         dsl: DSLContext,
         id: UUID,
@@ -129,15 +148,6 @@ internal class UserImportCleanup : TenantCleanup {
             .where(USER_IMPORTS.EXPIRES_AT.le(now))
             .and(OPEN.not())
             .execute()
-        dsl
-            .update(USER_IMPORTS)
-            .set(USER_IMPORTS.STATUS, UserImportStatus.CANCELLED.name)
-            .set(USER_IMPORTS.REASON, UserImportReason.EXPIRED.name)
-            .setNull(USER_IMPORTS.CONTENT_CIPHERTEXT)
-            .set(USER_IMPORTS.VERSION, USER_IMPORTS.VERSION.plus(1))
-            .set(USER_IMPORTS.EXPIRES_AT, now.plus(IMPORT_KEPT))
-            .where(USER_IMPORTS.EXPIRES_AT.le(now))
-            .and(OPEN)
-            .execute()
+        UserImports().giveUp(dsl, now, USER_IMPORTS.EXPIRES_AT.le(now))
     }
 }

@@ -27,6 +27,8 @@ Valkey counts these in `app`, one bucket per message, and every key holds the te
 | In the account: the current password, confirming a TOTP or a passkey | 10 a minute, per user | None, only a session gets here |
 | In the admin area: inviting a user | 100 an hour, per admin | None, only an admin session gets here |
 | In the admin area: resending an invitation | 10 an hour, per admin | None, only an admin session gets here |
+| In the admin area: uploading a file of users | 20 an hour, per admin | None, only an admin session gets here |
+| In the admin area: starting an import of users | 5 an hour, per admin | None, only an admin session gets here |
 | Any other message | 300 a minute, per user with a session, per address without | None |
 | SAML SSO, `/saml/sso` | 30 a minute | 6,000 a minute | The same bucket |
 | SAML SSO, `/saml/sso/{id}` and `/saml/resume/{id}` | 30 a minute, per device for a known one, in the bucket of `/saml/sso` | 6,000 a minute | The same bucket |
@@ -71,10 +73,12 @@ Postgres counts these, so they hold without Valkey and with `THROTTLE_ENABLED=fa
 | Users, invited and active | `MAX_USERS` of the plan: 100 on `FREE`, none on `HUB`. An approved entitlement request can override it either way | `409 user_limit_reached` |
 | Groups | 1,000 | `422` |
 | Tokens for the directory | 5, each for at most 365 days | `422` |
+| Imports of users that did not end | 1, given up a day after its last step | `409` |
+| Users an import brings in | 100 every 10 seconds, so the invitations stay within the rate of the mail service | The rest waits for the next batch |
 
 A flow lives for 15 minutes and is one of the few rows an anonymous caller can add. The others are the challenge of a passkey, which needs a flow and expires in 5 minutes, and the event and the audit row of a reset request, which only the limits by caller bound. The tenant limit on starting flows lets in 90,000 in that time, so with Valkey up this limit cannot be reached, and nobody can shut logins out by filling it. It exists for the time Valkey is down, when it bounds the rows. Then a botnet can fill it, and every login of that tenant waits until flows expire. Other tenants do not notice, since each counts its own schema.
 
-The user limit counts invited and active users. Blocked users do not count, so blocking one makes room, and unblocking one needs room as much as creating one does. Every way of creating a user that the limit covers goes through `IdentityService.invite` or `ensureUser`, which takes a transaction-scoped advisory lock keyed by the tenant, counts, and creates in the same transaction, so two parallel creations at the last free place let one through. Unblocking takes the same lock. The check runs only where `app` bound the entitlements of the request: `worker`, `ops` and the migrator do not check it. The system paths are exempt by name as well, so the first admin of provisioning and the re-invited admin of a recovery are created in a full tenant.
+The user limit counts invited and active users. Blocked users do not count, so blocking one makes room, and unblocking one needs room as much as creating one does. Every way of creating a user that the limit covers goes through `IdentityService.invite` or `ensureUser`, which takes a transaction-scoped advisory lock keyed by the tenant, counts, and creates in the same transaction, so two parallel creations at the last free place let one through. Unblocking takes the same lock. An import of users counts under the same lock, and leaves out the rows that find no place. The check runs only where the entitlements of the tenant are bound: by `app` for a request, and by `worker` for an import. Other work of `worker`, `ops` and the migrator do not check it. The system paths are exempt by name as well, so the first admin of provisioning and the re-invited admin of a recovery are created in a full tenant.
 
 After a downgrade or a lowered override a tenant may hold more users than its limit. Nobody is blocked or removed, but no user is created or unblocked until the count drops below the limit. A plan change reaches `app` within the TTL of the tenant cache.
 
@@ -85,6 +89,7 @@ After a downgrade or a lowered override a tenant may hold more users than its li
 | Body of an API or SAML request | 32 KiB, the same on every tenant | `413` |
 | Time of the database for a request | A statement runs 5 s and a transaction idles 10 s in `app`, 10 s and 30 s in `ops`. A connection of the pool is waited for 5 s, see [Timeouts to the database](../../infra/terraform/README.md#timeouts-to-the-database) | `500` |
 | Upload of SP metadata, `POST /api/admin/service-providers` | 160 KiB for the form, kept in memory. The importer refuses a file over 128 KiB | `413`, then `422` |
+| Upload of a file of users, `POST /api/admin/user-imports` | 2 MiB and 16 KiB for the form, kept in memory, and 2 MiB for the file with at most 10,000 rows | `413`, `422`, then a refused import |
 | Users or groups in one assignment or revocation, users added to or taken out of a group | 500 | `400` |
 | Members in one page of `GET /api/admin/groups/{id}/members` | 100 | The next page after the last one shown |
 | Records in one page of the journal, `GET /api/admin/audit` | 100, 50 when not asked | `400` |

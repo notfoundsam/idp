@@ -365,6 +365,22 @@ class UserImportServiceTest :
             }
         }
 
+        test("an erasure repeated after a restore ends an open import, which would bring the user back") {
+            Imports().run {
+                val tenant = tenant()
+                val ada = tenant.active(ADA)
+                val id = tenant.started("email\n$ADA\n$BOB\n")
+                val due = tenant.version(id)
+
+                tenant.acting { identity.eraseAgain(ada) } shouldBe true
+                tenant.acting { service.applyNext(id, due) }
+
+                tenant.latest().run { status to reason } shouldBe (UserImportStatus.CANCELLED to UserImportReason.EXPIRED)
+                tenant.holdsFile(id) shouldBe false
+                tenant.users() shouldBe 0
+            }
+        }
+
         test("the report names the first thousand issues and counts all of them") {
             Imports(batchSize = 1_000).run {
                 val tenant = tenant()
