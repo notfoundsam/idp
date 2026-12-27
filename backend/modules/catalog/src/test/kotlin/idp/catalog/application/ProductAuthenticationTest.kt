@@ -177,7 +177,8 @@ class ProductAuthenticationTest :
         }
 
         test("garbage and a token of 100 KB are refused without a look into them") {
-            listOf("", "a", "a.b.c", "..", "\u0000", "{}").forEach { login(it) shouldBe refused("not_a_token") }
+            login("") shouldBe refused("no_token")
+            listOf("a", "a.b.c", "..", "\u0000", "{}").forEach { login(it) shouldBe refused("not_a_token") }
             login("a".repeat(100 * 1024)) shouldBe refused("too_long")
         }
 

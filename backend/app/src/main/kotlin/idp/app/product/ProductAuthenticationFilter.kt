@@ -25,7 +25,6 @@ import org.springframework.web.filter.OncePerRequestFilter
 import java.time.Duration
 
 private const val SCHEME = "Bearer "
-private const val NO_TOKEN = "no_token"
 private const val REFUSED_SCOPE = "product.token_refused"
 private const val MILLIS_PER_SECOND = 1000L
 
@@ -49,7 +48,7 @@ class ProductAuthenticationFilter(
         response: HttpServletResponse,
         chain: FilterChain,
     ) {
-        when (val login = login(request)) {
+        when (val login = products.authenticate(tokenOf(request), "https://${request.serverName.lowercase()}")) {
             is ProductLogin.Refused -> refuse(response, login.fault)
             is ProductLogin.Accepted ->
                 if (login.suspended) {
@@ -63,11 +62,14 @@ class ProductAuthenticationFilter(
         }
     }
 
-    private fun login(request: HttpServletRequest): ProductLogin {
-        val header = request.getHeader(HttpHeaders.AUTHORIZATION)
-        if (header == null || !header.startsWith(SCHEME, ignoreCase = true)) return ProductLogin.Refused(NO_TOKEN)
-        return products.authenticate(header.substring(SCHEME.length).trim(), "https://${request.serverName.lowercase()}")
-    }
+    /** Another scheme or no header is an empty token, which the check refuses like any other that does not hold. */
+    private fun tokenOf(request: HttpServletRequest): String =
+        request
+            .getHeader(HttpHeaders.AUTHORIZATION)
+            ?.takeIf { it.startsWith(SCHEME, ignoreCase = true) }
+            ?.substring(SCHEME.length)
+            ?.trim()
+            .orEmpty()
 
     private fun refuse(
         response: HttpServletResponse,

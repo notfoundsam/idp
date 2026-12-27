@@ -21,6 +21,7 @@ private val SKEW: Duration = Duration.ofSeconds(30)
 
 /** Why a token was refused, for the log alone: the caller learns only that it was. */
 internal enum class TokenFault {
+    NO_TOKEN,
     TOO_LONG,
     NOT_A_TOKEN,
     ALGORITHM,
@@ -49,6 +50,7 @@ internal class ProductTokens(
         audience: String,
         productOf: (UUID) -> Product?,
     ): Product {
+        if (token.isEmpty()) refuse(TokenFault.NO_TOKEN)
         if (token.length > MAX_TOKEN_LENGTH) refuse(TokenFault.TOO_LONG)
         val jwt = parsed(token) { SignedJWT.parse(it) }
         if (jwt.header.algorithm != JWSAlgorithm.ES256) refuse(TokenFault.ALGORITHM)
