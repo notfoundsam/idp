@@ -57,6 +57,7 @@ class ThrottleKeys(
             is Actor.User -> actor.id.toString()
             is Actor.Operator -> actor.name
             is Actor.Product -> actor.id.toString()
+            is Actor.Directory -> actor.tokenId.toString()
             Actor.System, Actor.Anonymous -> error("A principal is somebody who proved who they are")
         }
 

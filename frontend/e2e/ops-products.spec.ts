@@ -4,7 +4,7 @@ import { host } from './support/domain'
 import { ACME, acceptInvitation, atConsole, enrollTotp } from './support/login'
 import { approveInUi, OPS, opsApi, signedInOperator } from './support/ops'
 import { callAsProduct } from './support/product'
-import { authnRequest, samlResponseOf, serveAcs } from './support/saml'
+import { authnRequest, responseTo, serveAcs } from './support/saml'
 import { expect, test } from './support/test'
 
 /** Operators of `ops`, put back to invited before every run by `dev-tools/e2e-invitation.sh`. */
@@ -104,8 +104,7 @@ test.describe('the products of ops', () => {
 
     const handbook = { entityId: `https://${host('handbook')}/saml`, acs: `https://${host('handbook')}/acs` }
     await serveAcs(page, handbook)
-    const [posted] = await Promise.all([page.waitForRequest(handbook.acs), page.goto(authnRequest(ACME, handbook).url)])
-    const xml = samlResponseOf(posted)
+    const xml = await responseTo(page, ACME, handbook)
     expect(xml).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
     expect(xml).toContain(`>${subject}<`)
 

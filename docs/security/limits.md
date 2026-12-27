@@ -32,7 +32,8 @@ Valkey counts these in `app`, one bucket per message, and every key holds the te
 | SAML SSO, `/saml/sso/{id}` and `/saml/resume/{id}` | 30 a minute, per device for a known one, in the bucket of `/saml/sso` | 6,000 a minute | The same bucket |
 | SAML metadata | 120 a minute | None, so nobody can keep the SPs of a tenant from it | None |
 | A product giving or taking access, `/api/product/users` | 600 a minute for each of the two, per product | None, only a product gets here |
-| Refused tokens on `/api/product/*` | 30 a minute | None |
+| The directory of a customer, `/api/scim/*` | 3,000 a minute for each kind of call, per token | None, only a directory gets here |
+| Refused tokens on `/api/product/*`, and apart from them on `/api/scim/*` | 30 a minute | None |
 
 The other rows above have no budgets: one bucket per tenant, or none, serves every device.
 
@@ -44,7 +45,7 @@ The device is looked up before the first rule can refuse, so a made-up cookie wo
 
 SAML does not pass the bus, so `SamlThrottleFilter` counts its requests on the same port, after the tenant, the session and the device are known. The entry `/saml/sso` stays per address, and its tenant rule has no budget: an SP sends the browser there cross-site, and such a request carries no `Strict` cookie, so no device is known. The two requests after it are navigations of the same site and carry the cookie.
 
-`ProductAuthenticationFilter` counts the refused tokens on the same port. Nobody guesses a signature, so the limit keeps a flood out of the log of security events, and a product behind the same address goes on. Every user a product creates gets one mail, so a stolen key of a product can send 600 invitations a minute in each tenant that holds it, up to the user limit of a FREE one, until an operator revokes it. A product that brings the users of several tenants at once can reach the limit of the edge for its address, see [Pace](../product-api.md#pace).
+`BearerRefusals` counts the refused tokens on the same port. Nobody guesses a signature, so the limit keeps a flood out of the log of security events, and a product behind the same address goes on. Every user a product creates gets one mail, so a stolen key of a product can send 600 invitations a minute in each tenant that holds it, up to the user limit of a FREE one, until an operator revokes it. A product that brings the users of several tenants at once can reach the limit of the edge for its address, see [Pace](../product-api.md#pace).
 
 `THROTTLE_ENABLED=false` removes these for load tests, and `THROTTLE_MULTIPLIER` multiplies every capacity in this table and keeps its period. The local environment sets the multiplier to 100, because every local request comes from one address. `app` refuses to start in the `prod` profile with either setting changed, and a multiplier below 1 is refused everywhere. Staging runs the `staging` profile, which checks everything that `prod` does and lets a load test set `THROTTLE_ENABLED=false`, never the multiplier. `ops` and the operator CLI have no such limits: VPN and IAM stand in front of them. That covers the writes of `ops` without a session too, the options and the answer of a login and of an enrolment: the internal ALB admits only the VPN, a passkey has no secret to guess and every assertion answers a challenge spent before its check, an enrolment needs a token of 256 bits, and a refused login or enrolment is a record of the operator journal. Each request for options keeps one challenge in an HTTP session in memory, which replaces the one before and ends after 30 idle minutes, so a client on the VPN that asks again and again holds at most one small session for each cookie it drops. The rule `throttleOnlyInApp` of `ArchitectureRules` keeps Throttle out of `ops`, `worker`, `migrator` and the audience `operator`.
 
@@ -69,6 +70,7 @@ Postgres counts these, so they hold without Valkey and with `THROTTLE_ENABLED=fa
 | Accepted SAML requests waiting for the browser | 100,000 | `429` |
 | Users, invited and active | `MAX_USERS` of the plan: 100 on `FREE`, none on `HUB`. An approved entitlement request can override it either way | `409 user_limit_reached` |
 | Groups | 1,000 | `422` |
+| Tokens for the directory | 5, each for at most 365 days | `422` |
 
 A flow lives for 15 minutes and is one of the few rows an anonymous caller can add. The others are the challenge of a passkey, which needs a flow and expires in 5 minutes, and the event and the audit row of a reset request, which only the limits by caller bound. The tenant limit on starting flows lets in 90,000 in that time, so with Valkey up this limit cannot be reached, and nobody can shut logins out by filling it. It exists for the time Valkey is down, when it bounds the rows. Then a botnet can fill it, and every login of that tenant waits until flows expire. Other tenants do not notice, since each counts its own schema.
 
@@ -88,7 +90,10 @@ After a downgrade or a lowered override a tenant may hold more users than its li
 | Records in one page of the journal, `GET /api/admin/audit` | 100, 50 when not asked | `400` |
 | Requests in one answer of `GET /api/requests` of `ops` and `cli requests`, operator changes in one answer of `GET /api/operator-changes`, changes in one of `GET /api/catalog-changes` | 100, newest first, besides every pending or scheduled operator change and every scheduled request, which stay listed while they can be decided or vetoed | Older ones are not listed |
 | Reason of a rejected or vetoed request or of a rejected or vetoed operator change | 500 characters | `422` |
-| Body without a length | Refused, a browser always sends one | `411` |
+| Body without a length | Refused, a browser always sends one. A directory with a token may send chunks | `411` |
+| Body of a SCIM request | 1 MiB, read only after the token was checked | `413` |
+| Users who join a group in one SCIM request | 5,000 | `400` |
+| Page of a SCIM list | 100, also when more are asked | A shorter page |
 | Client version | At least `MIN_CLIENT_VERSION`, when set | `426` |
 | AuthnRequest, decoded and inflated | 32 KiB, counted while inflating | Error page |
 | RelayState | 1 KiB | Error page |

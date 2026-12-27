@@ -14,6 +14,8 @@ import idp.audience.admin.application.query.FindUserByEmail
 import idp.audience.admin.application.query.GetUserCard
 import idp.audience.admin.application.query.UserCard
 import idp.audit.application.AuditEntryView
+import idp.identity.application.DirectoryState
+import idp.identity.application.UserView
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
 import idp.sharedkernel.security.UserRole
@@ -90,6 +92,20 @@ data class UserEventResponse(
     val actorName: String?,
 )
 
+/** What the directory of the tenant says of a user it manages. */
+enum class DirectoryStatus {
+    ACTIVE,
+    INACTIVE,
+}
+
+/** Null for a user no directory manages, those it deleted included. */
+private fun UserView.directoryStatus(): DirectoryStatus? =
+    when (directory) {
+        DirectoryState.ACTIVE -> DirectoryStatus.ACTIVE
+        DirectoryState.INACTIVE -> DirectoryStatus.INACTIVE
+        DirectoryState.RELEASED, null -> null
+    }
+
 /** Not a data class: `toString` must not print the email or the name. */
 class UserCardResponse(
     val id: UUID,
@@ -99,12 +115,13 @@ class UserCardResponse(
     val status: UserStatus,
     val serviceProviders: List<ReachedServiceProviderResponse>,
     val groups: List<GroupOfUserResponse>,
+    val directory: DirectoryStatus?,
     val events: List<UserEventResponse>,
 )
 
-private fun AuditEntryView.response(products: Map<UUID, String>): UserEventResponse {
+private fun AuditEntryView.response(names: Map<UUID, String>): UserEventResponse {
     val (type, actorId) = actor.typeAndId()
-    return UserEventResponse(id, occurredAt, action, type, actorId, actor.nameIn(products))
+    return UserEventResponse(id, occurredAt, action, type, actorId, actor.nameIn(names))
 }
 
 private fun UserCard.response() =
@@ -124,7 +141,8 @@ private fun UserCard.response() =
             )
         },
         groups.map { (id, name) -> GroupOfUserResponse(id, name) },
-        events.map { it.response(products) },
+        user.directoryStatus(),
+        events.map { it.response(names) },
     )
 
 @RestController

@@ -9,15 +9,15 @@ import UserMarks from './UserMarks.vue'
 
 /**
  * Users by ID, since no list shows an address. The checked ones go to [save] at once, which tells the outcome: this list
- * is gone once nobody is left in it.
+ * is gone once nobody is left in it. Without [save] it only shows them.
  */
-const props = defineProps<{ users: readonly AssignedUser[]; submitLabel: string; save: (ids: string[]) => Promise<unknown> }>()
+const props = defineProps<{ users: readonly AssignedUser[]; submitLabel?: string; save?: (ids: string[]) => Promise<unknown> }>()
 const emit = defineEmits<{ started: [] }>()
 const { t } = useI18n(CONSOLE_TEXTS)
 
 const checked = ref<string[]>([])
 const saving = useMutation({
-  mutationFn: (ids: string[]) => props.save(ids),
+  mutationFn: (ids: string[]) => props.save?.(ids) ?? Promise.resolve(),
   onSuccess: () => {
     checked.value = []
   },
@@ -33,9 +33,10 @@ function submit() {
   <form class="console-form" data-testid="revoke-form" @submit.prevent="submit">
     <ul class="listed-users">
       <li v-for="user in users" :key="user.id" class="listed-user" data-testid="assigned-user">
-        <input :id="`revoke-${user.id}`" v-model="checked" type="checkbox" name="revoke" :value="user.id" />
+        <input v-if="save" :id="`revoke-${user.id}`" v-model="checked" type="checkbox" name="revoke" :value="user.id" />
         <span class="listed-user__text">
-          <label :for="`revoke-${user.id}`" class="listed-user__id">{{ t('service.user', { id: user.id }) }}</label>
+          <label v-if="save" :for="`revoke-${user.id}`" class="listed-user__id">{{ t('service.user', { id: user.id }) }}</label>
+          <span v-else class="listed-user__id">{{ t('service.user', { id: user.id }) }}</span>
           <UserMarks :role="user.role" :status="user.status">
             <RouterLink :to="{ name: 'user', params: { id: user.id } }">{{ t('service.card') }}</RouterLink>
           </UserMarks>
@@ -43,7 +44,7 @@ function submit() {
       </li>
     </ul>
     <ProblemMessage :error="saving.error.value" />
-    <div class="console-actions">
+    <div v-if="save" class="console-actions">
       <Button type="submit" :loading="saving.isPending.value" :disabled="checked.length === 0">{{ submitLabel }}</Button>
     </div>
   </form>

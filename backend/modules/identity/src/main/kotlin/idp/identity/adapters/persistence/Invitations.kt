@@ -28,6 +28,13 @@ internal class Invitations {
             .execute()
     }
 
+    fun delete(
+        dsl: DSLContext,
+        userId: UUID,
+    ) {
+        dsl.deleteFrom(INVITATIONS).where(INVITATIONS.USER_ID.eq(userId)).execute()
+    }
+
     fun ownerOf(
         dsl: DSLContext,
         tokenHash: ByteArray,

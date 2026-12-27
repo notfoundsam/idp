@@ -64,6 +64,7 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
     /Your own policy.*In Hub/,
     /Your own services.*In Hub/,
     /Groups.*In Hub/,
+    /Your directory.*In Hub/,
     /Own address.*Included/,
   ])
   await expect(page.getByTestId('plan-users')).toContainText(`${read.usage.MAX_USERS} of 1`)

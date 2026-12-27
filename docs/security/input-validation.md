@@ -8,13 +8,13 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 - **Size first**, see [limits.md](limits.md): a body over 32 KiB, an upload over 160 KiB and a list of more than 500 users are refused before anything reads them.
 - **Binding**, in the audience: a body is JSON bound to a fixed type and decoded once. An unknown field, a missing required one, a value of the wrong type, and a malformed UUID, time or enum value answer `400` with no body, in a body, a path or a query alike. A number that does not fit its type is malformed too, so no input wraps around. A query parameter the contract does not list is ignored.
 - **Domain:** a value type checks itself when it is built, and a broken rule is a `DomainRuleViolation` that answers `422` with no body, because its message may quote the input.
-- **Contracts:** `auth.yaml` for the login, `account.yaml`, `admin.yaml`, `product.yaml` and `ops.yaml`. The contract tests check that the controllers and the contract name the same operations, request fields and query parameters, and that every response carries exactly the fields of its schema (`FlowContractTest`, `AccountContractTest`, `AdminContractTest`, `OpsContractTest`).
+- **Contracts:** `auth.yaml` for the login, `account.yaml`, `admin.yaml`, `product.yaml`, `scim.yaml` and `ops.yaml`. The contract tests check that the controllers and the contract name the same operations, request fields and query parameters, and that every response carries exactly the fields of its schema (`FlowContractTest`, `AccountContractTest`, `AdminContractTest`, `OpsContractTest`).
 
 ## Values
 
 | Input | Where | Rule | Otherwise |
 |---|---|---|---|
-| Email | Invitation, `PUT /api/product/users`, change of the own email, contact of a tenant request or a re-invite request | At most 254 characters, one `@` with no whitespace. Trimmed for a user (`Email`), not for the contact of a request (`SealedContact`) | `422` |
+| Email | Invitation, `PUT /api/product/users`, `userName` of SCIM, change of the own email, contact of a tenant request or a re-invite request | At most 254 characters, one `@` with no whitespace. Trimmed for a user (`Email`), not for the contact of a request (`SealedContact`) | `422` |
 | Login, searched email | Login flow, user search | Any string, looked up by its blind index, so it matches a whole address or nobody | An unknown login walks the same steps as a real one, see [authentication.md](authentication.md). A search finds nobody |
 | Password | Invitation, reset, change | 8 to 128 code points, not on the banned list, no word of the user's context or the product (`PasswordPolicy`) | `422`. A login with a longer one is a wrong password and is never hashed |
 | TOTP code, recovery code, mail token | Login, account, recovery | Any string, compared with what is stored | A wrong credential, `422`, or `410` for an expired token |
@@ -29,8 +29,13 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Name of an SP | Upload | 1 to 200 characters after trimming | `422` |
 | Name and description of a group | `POST`, `PUT /api/admin/groups` | A name of 1 to 200 characters after trimming, unique in the tenant whatever its case. A description of at most 500. No control characters (`Group`) | `422`, `409` for a taken name |
 | Groups of an assignment | `POST .../groups`, `.../groups/removal` | 1 to 500 UUIDs, none null | `400` |
-| Name of a user | `PUT /api/product/users` | 1 to 200 characters after trimming, no control characters (`IdentityService.ensureUser`) | `422` |
+| Name of a user | `PUT /api/product/users`, SCIM | 1 to 200 characters after trimming, no control characters (`IdentityService.ensureUser`) | `422` |
 | Token of a product | `Authorization` on `/api/product/*` | At most 4,096 characters, a JWT with `ES256`, a `kid` of its issuer, the origin of the tenant as the only audience, `iat` and `exp` at most 5 minutes apart (`ProductTokens`) | `401` without a reason |
+| Token of a directory | `Authorization` on `/api/scim/*` | Any string, its SHA-256 compared with the stored ones | `401` without a reason |
+| SCIM body | `/api/scim/v2` | JSON of any shape: attributes the IdP keeps are read by name in any case, and the others are ignored, so binding refuses no unknown field here (`ScimInput`) | `400` with `scimType` |
+| SCIM filter | `filter` | One `eq` on `userName`, `emails.value`, `externalId` or `displayName`, the value in quotes or without (`ScimFilter`) | `400` with `invalidFilter` |
+| External ID | SCIM | 1 to 256 characters, no control characters | `400` with `invalidValue` |
+| Name and life of a directory token | `POST /api/admin/directory/tokens` | 1 to 100 characters, 1 to 365 days | `422` |
 | Subject of a user | `DELETE /api/product/users/{subject}` | Any string, compared with the subjects of the calling product | `404` |
 | Subdomain | Tenant request | 3 to 30 characters of `a-z`, `0-9` and `-`, a letter first, a letter or a digit last, no `--`, no `t-` prefix, not reserved, and only with `CUSTOM_SUBDOMAIN` in the target entitlements, which then requires it (`Subdomain.chosen`) | `422` |
 | Company name, customer reference, reason of a rejection or a veto | Tenant request, `POST /api/requests/{id}/reject`, `POST /api/requests/{id}/veto` | Trimmed, at most 200, 100 and 500 characters. A company name and a reason not blank (`TenantRequest`) | `422` |

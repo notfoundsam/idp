@@ -92,7 +92,7 @@ approve_local || true
 
 since="$(sql "select now()")"
 reinvite_all acme.$IDP_DOMAIN invitee@acme.test passkey@acme.test account@acme.test admin@acme.test
-reinvite_all acme.$IDP_DOMAIN services@acme.test mobile@acme.test axe@acme.test
+reinvite_all acme.$IDP_DOMAIN services@acme.test mobile@acme.test axe@acme.test directory@acme.test
 reinvite_all globex.$IDP_DOMAIN admin@globex.test deputy@globex.test mobile@globex.test
 
 # The target of an entitlement request is the whole state, so it names the grants globex keeps besides its own address.

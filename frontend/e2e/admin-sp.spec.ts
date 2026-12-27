@@ -24,7 +24,7 @@ import {
   SP_WHOAMI,
 } from './support/login'
 import { linkFromMail } from './support/mail'
-import { authnRequest, samlResponseOf, serveAcs, type TestSp } from './support/saml'
+import { authnRequest, responseTo, serveAcs, type TestSp } from './support/saml'
 import { expect, test } from './support/test'
 
 const SP_CARD = /\/console\/admin\/service-providers\/([0-9a-f-]{36})$/
@@ -255,8 +255,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('admin-notice')).toHaveText('1 user can sign in to it now.')
 
     await serveAcs(page, product)
-    const [posted] = await Promise.all([page.waitForRequest(product.acs), page.goto(authnRequest(ACME, product).url)])
-    const xml = samlResponseOf(posted)
+    const xml = await responseTo(page, ACME, product)
     expect(xml).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
     expect(xml).toContain(SP_ADMIN)
   })
@@ -292,8 +291,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('service-provider').filter({ hasText: sp.name })).toContainText(`Through Sales ${sp.name}`)
 
     await serveAcs(page, service)
-    const [posted] = await Promise.all([page.waitForRequest(service.acs), page.goto(authnRequest(ACME, service).url)])
-    expect(samlResponseOf(posted)).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
+    expect(await responseTo(page, ACME, service)).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
 
     await page.goto(`${CONSOLE}admin/groups/${group}`)
     await page.getByLabel(`User ${me}`).check()

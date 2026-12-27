@@ -83,6 +83,7 @@ private val NOTHING_TO_FIND =
         "operator_change_approvals" to "ids of the operators who approved a change",
         "operator_passkeys" to "public keys of operator passkeys and their counters",
         "operator_enrolments" to "hashes of enrolment tokens, which only the mailed link holds in clear",
+        "directory_tokens" to "names an admin gives to tokens and their hashes, which only the directory holds in clear",
         "groups" to "names and descriptions an admin gives to groups of users",
         "group_members" to "ids of groups and users",
         "sp_group_assignments" to "ids of Service Providers and groups",

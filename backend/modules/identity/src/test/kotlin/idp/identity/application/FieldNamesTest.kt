@@ -11,6 +11,7 @@ class FieldNamesTest :
                 NEW_EMAIL_FIELD to "email_changes.new_email_ciphertext",
                 NAME_FIELD to "user_profiles.name_ciphertext",
                 PHONE_FIELD to "user_profiles.phone_ciphertext",
+                EXTERNAL_ID_FIELD to "users.external_id_ciphertext",
                 SECRET_FIELD to "totp_credentials.secret_ciphertext",
             ).forEach { (name, sealed) -> name shouldBe sealed }
         }

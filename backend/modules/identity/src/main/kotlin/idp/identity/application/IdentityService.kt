@@ -12,6 +12,7 @@ import idp.identity.adapters.persistence.RecoveryCodes
 import idp.identity.adapters.persistence.Totps
 import idp.identity.adapters.persistence.UserProfiles
 import idp.identity.adapters.persistence.Users
+import idp.identity.domain.DirectoryDecides
 import idp.identity.domain.Email
 import idp.identity.domain.EmailTaken
 import idp.identity.domain.Invitation
@@ -43,8 +44,8 @@ import java.time.Duration
 import java.util.UUID
 
 private const val CREATED = "user.created"
-private const val BLOCKED = "user.blocked"
-private const val UNBLOCKED = "user.unblocked"
+internal const val BLOCKED = "user.blocked"
+internal const val UNBLOCKED = "user.unblocked"
 private const val ROLE_CHANGED = "user.role_changed"
 private const val PROFILE_UPDATED = "user.profile_updated"
 private const val INVITATION_ISSUED = "user.invitation_issued"
@@ -54,6 +55,7 @@ private const val REINVITED = "user.reinvited"
 private const val PASSWORD_RESET_ACTION = "user.password_reset"
 private const val PASSWORD_RESET_ISSUED = "user.password_reset_issued"
 private const val MFA_RESET = "user.mfa_reset"
+internal const val EXTERNAL_ID_FIELD = "users.external_id_ciphertext"
 private const val EMAIL_CHANGE_ISSUED = "user.email_change_issued"
 
 internal const val EMAIL_FIELD = "users.email_ciphertext"
@@ -64,7 +66,7 @@ internal const val PHONE_FIELD = "user_profiles.phone_ciphertext"
 private const val MAX_NAME_LENGTH = 200
 
 /** Long enough for an outage of the mail server, and no longer: the row holds an address the user has given up. */
-private val EMAIL_NOTICE_TTL: Duration = Duration.ofDays(7)
+internal val EMAIL_NOTICE_TTL: Duration = Duration.ofDays(7)
 
 class UserNotFound(
     id: UUID,
@@ -92,11 +94,19 @@ class EnsuredUser(
     val created: Boolean,
 )
 
+/** What the directory of the customer said last about a user it manages. [RELEASED] when it deleted them, and manages them no more. */
+enum class DirectoryState {
+    ACTIVE,
+    INACTIVE,
+    RELEASED,
+}
+
 data class UserView(
     val id: UUID,
     val role: UserRole,
     val status: UserStatus,
     val version: Long,
+    val directory: DirectoryState? = null,
 )
 
 /** Not a data class: `toString` must not print the name or the phone. */
@@ -359,6 +369,7 @@ class IdentityService(
         val address = Email.of(newEmail)
         transaction.execute { dsl ->
             val user = load(dsl, userId)
+            if (user.managed) throw DirectoryDecides("The directory gives user $userId their address")
             val ciphertext = keys.userCipher(userId).encrypt(address.value.toByteArray(), FieldContext(NEW_EMAIL_FIELD, userId))
             emailChanges.replace(dsl, userId, ciphertext, clock.instant().plus(recoveryTtl))
             outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, user.version, IdentityEvents.EMAIL_CHANGE_REQUESTED))
@@ -442,6 +453,7 @@ class IdentityService(
             ensureRoomForUser(dsl)
             users.save(dsl, user)
             audit.recordChange(AuditRecord(actor, UNBLOCKED, AuditTarget.user(userId), ip))
+            if (user.status == UserStatus.INVITED) resendInvitation(userId, actor, ip)
         }
     }
 
@@ -572,7 +584,7 @@ class IdentityService(
         userId: UUID,
     ): String? = ciphertext?.let { decrypt(it, FieldContext(field, userId)).decodeToString() }
 
-    private fun create(
+    internal fun create(
         dsl: DSLContext,
         address: Email,
         role: UserRole,
@@ -598,20 +610,20 @@ class IdentityService(
      * entitlements, as in `worker`, `ops` and the migrator, there is no limit to check: a job that creates users for a customer binds
      * them from `TenancyService.entitlements` first.
      */
-    private fun ensureRoomForUser(dsl: DSLContext) {
+    internal fun ensureRoomForUser(dsl: DSLContext) {
         val context = TenantContext.current()
         val limit = context.entitlements?.limit(Limit.MAX_USERS) ?: return
         users.lockLimit(dsl, context.tenantId)
         if (users.countInvitedOrActive(dsl) >= limit) throw UserLimitReached()
     }
 
-    private fun checkedName(raw: String): String {
+    internal fun checkedName(raw: String): String {
         val name = raw.trim()
         if (name.isEmpty() || name.length > MAX_NAME_LENGTH || name.any(Char::isISOControl)) throw InvalidUserName()
         return name
     }
 
-    private fun emailIndex(email: String): ByteArray = keys.blindIndex().email(email)
+    internal fun emailIndex(email: String): ByteArray = keys.blindIndex().email(email)
 
     private fun isActive(
         dsl: DSLContext,
@@ -633,10 +645,10 @@ class IdentityService(
     ): User = users.find(dsl, id) ?: throw UserNotFound(id)
 
     /** Locks them, so two admins removing each other at once cannot both count on the other. Load the user after this. */
-    private fun otherActiveAdmins(
+    internal fun otherActiveAdmins(
         dsl: DSLContext,
         userId: UUID,
     ): Int = (users.lockActiveAdmins(dsl) - userId).size
 
-    private fun User.view() = UserView(id, role, status, version)
+    private fun User.view() = UserView(id, role, status, version, directoryState)
 }

@@ -49,7 +49,7 @@ class WebConfiguration {
     fun requestSizeFilter(
         @Value("\${idp.login.max-request-size}") maxSize: DataSize,
         @Value("\${idp.admin.max-upload-size}") maxUpload: DataSize,
-    ) = FilterRegistrationBean(RequestSizeFilter(maxSize.toBytes(), mapOf(METADATA_UPLOAD to maxUpload.toBytes()))).apply {
+    ) = FilterRegistrationBean(RequestSizeFilter(maxSize.toBytes(), mapOf(METADATA_UPLOAD to maxUpload.toBytes()), setOf(SCIM_API))).apply {
         order = REQUEST_SIZE_ORDER
         addUrlPatterns(API, "/saml/*")
     }

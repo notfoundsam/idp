@@ -50,6 +50,7 @@ data class GroupSummaryResponse(
     val name: String,
     val description: String?,
     val members: Int,
+    val managed: Boolean,
 )
 
 data class GroupsResponse(
@@ -61,6 +62,7 @@ data class GroupResponse(
     val name: String,
     val description: String?,
     val members: Int,
+    val managed: Boolean,
     val serviceProviders: List<AssignedServiceProviderResponse>,
 )
 
@@ -70,7 +72,7 @@ data class GroupMembersResponse(
     val next: UUID?,
 )
 
-private fun GroupView.summary() = GroupSummaryResponse(id, name, description, members)
+private fun GroupView.summary() = GroupSummaryResponse(id, name, description, members, managed)
 
 private fun GroupListRequest.ids(): List<UUID> {
     if (groupIds.isEmpty() || groupIds.size > MAX_GROUPS_PER_CALL) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
@@ -99,7 +101,7 @@ class AdminGroupsController(
     ): ResponseEntity<GroupResponse> {
         val card = queries.ask(GetGroup(id))
         val services = card.serviceProviders.map { AssignedServiceProviderResponse(it.id, it.entityId, it.name) }
-        val body = card.group.run { GroupResponse(this.id, name, description, members, services) }
+        val body = card.group.run { GroupResponse(this.id, name, description, members, managed, services) }
         return ResponseEntity.ok().eTag(etag(card.group.version)).body(body)
     }
 

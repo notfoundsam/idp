@@ -27,13 +27,13 @@ CREATE TABLE audit_entries (
     id                 uuid PRIMARY KEY,
     occurred_at        timestamptz NOT NULL,
     action             text        NOT NULL,
-    actor_type         text        NOT NULL CHECK (actor_type IN ('USER', 'PRODUCT', 'SYSTEM', 'ANONYMOUS')),
+    actor_type         text        NOT NULL CHECK (actor_type IN ('USER', 'PRODUCT', 'DIRECTORY', 'SYSTEM', 'ANONYMOUS')),
     actor_id           uuid,
     target_type        text,
     target_id          uuid,
     ip_ciphertext      bytea,
     details_ciphertext bytea,
-    CHECK ((actor_type IN ('USER', 'PRODUCT')) = (actor_id IS NOT NULL)),
+    CHECK ((actor_type IN ('USER', 'PRODUCT', 'DIRECTORY')) = (actor_id IS NOT NULL)),
     CHECK ((target_type IS NULL) = (target_id IS NULL))
 );
 
@@ -45,6 +45,8 @@ CREATE INDEX audit_entries_target ON audit_entries (target_type, target_id, occu
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_entries FROM ${flyway:defaultSchema};
 
 -- invited_at is the last time an invitation was asked for, and stays outside version: asking again changes nothing about the user.
+-- accepted tells where a blocked user returns to. directory_state is what the directory of the customer said last, null for a user no
+-- directory manages, and RELEASED once it deleted the user. blocked_by_directory tells its block from one by an admin.
 CREATE TABLE users (
     id               uuid PRIMARY KEY,
     email_index      bytea       NOT NULL UNIQUE,
@@ -52,9 +54,16 @@ CREATE TABLE users (
     role             text        NOT NULL CHECK (role IN ('TENANT_ADMIN', 'USER')),
     status           text        NOT NULL CHECK (status IN ('INVITED', 'ACTIVE', 'BLOCKED')),
     invited_at       timestamptz NOT NULL DEFAULT now(),
+    accepted         boolean     NOT NULL DEFAULT false,
+    directory_state  text CHECK (directory_state IN ('ACTIVE', 'INACTIVE', 'RELEASED')),
+    blocked_by_directory   boolean NOT NULL DEFAULT false,
+    external_id_index      bytea UNIQUE,
+    external_id_ciphertext bytea,
     version          bigint      NOT NULL DEFAULT 0,
     created_at       timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE INDEX users_directory ON users (created_at, id) WHERE directory_state IS NOT NULL;
 
 CREATE INDEX users_active_admins ON users (id) WHERE role = 'TENANT_ADMIN' AND status = 'ACTIVE';
 
@@ -70,10 +79,13 @@ CREATE TABLE user_profiles (
 );
 
 -- Members and services hang on the id, so a renamed group keeps both. version counts changes of the name and description alone.
+-- external_id is what the directory that manages the group knows it by.
 CREATE TABLE groups (
     id          uuid PRIMARY KEY,
     name        text        NOT NULL,
     description text,
+    external_id text,
+    directory_managed boolean NOT NULL DEFAULT false,
     version     bigint      NOT NULL DEFAULT 0,
     created_at  timestamptz NOT NULL
 );
@@ -88,6 +100,18 @@ CREATE TABLE group_members (
 );
 
 CREATE INDEX group_members_user_id ON group_members (user_id);
+
+-- What the directory of the customer calls the SCIM API with. A revoked row stays, so the journal can name who acted.
+CREATE TABLE directory_tokens (
+    id           uuid PRIMARY KEY,
+    name         text        NOT NULL,
+    token_hash   bytea       NOT NULL UNIQUE,
+    created_at   timestamptz NOT NULL,
+    expires_at   timestamptz NOT NULL,
+    last_used_at timestamptz,
+    warned_at    timestamptz,
+    revoked_at   timestamptz
+);
 
 -- One row per user: a new invitation replaces the old one, and accepting deletes it.
 CREATE TABLE invitations (

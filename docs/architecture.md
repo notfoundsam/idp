@@ -10,10 +10,10 @@ A map of the code: where things live and how a request moves through them. Decis
 | `backend/db` | Migrations in `db/platform` and `db/tenant`, generated jOOQ code |
 | `backend/healthcheck` | One Java class in the root of each service jar, which the containers run as their health check |
 | `backend/modules/<context>` | `tenancy`, `identity`, `authentication`, `federation`, `audit`, `operators`, `catalog`. Each has `domain`, `application/*Service` and `adapters/persistence`. `federation` also has the SAML endpoints in `adapters/saml` |
-| `backend/audience/<audience>` | `login`, `account`, `admin`, `product`, `operator`: commands, queries, controllers, `*SecurityConfig`, `*ThrottleConfig`, responses |
+| `backend/audience/<audience>` | `login`, `account`, `admin`, `product`, `scim`, `operator`: commands, queries, controllers, `*SecurityConfig`, `*ThrottleConfig`, responses |
 | `backend/{app,ops,worker,migrator}` | Deployables, see below |
 | `backend/architecture-tests` | ArchUnit rules, the build graph and `tableOwners` |
-| `contracts/openapi` | `auth.yaml`, `account.yaml`, `admin.yaml` and `product.yaml` for `app`, `ops.yaml` for `ops` |
+| `contracts/openapi` | `auth.yaml`, `account.yaml`, `admin.yaml`, `product.yaml` and `scim.yaml` for `app`, `ops.yaml` for `ops` |
 | `frontend` | Apps `login`, `console` and `ops`, packages `api-client` with types generated from `contracts/openapi` and `ui` with the design system and the i18n, end-to-end tests in `e2e`, see [Frontend](#frontend) |
 | `infra/web` | Security headers of the static files in `security-headers.json`, their types in `content-types.mjs`, the local nginx config rendered from both, the CloudFront Function `spa-rewrite.js` and the routes it shares with nginx in `spa-routes.json` |
 | `infra/deploy` | Release scripts that `.github/workflows/deploy.yml` and `rollback.yml` call: the frontend files into S3 with their manifests in `release-assets.mjs`, their pruning in `prune-assets.mjs`, what goes out in `plan-release.mjs` and `changes.mjs`, images in `images.mjs`, revisions in `task-definitions.mjs`, one-off runs and rollouts in `release-tasks.mjs`, the rollback in `rollback.mjs`, the smoke test in `smoke-sso.mjs` and `saml.mjs`, the alarms after it in `alarms.mjs`, the login canary that runs as a Lambda in `canary.mjs` and the release of its code in `release-canary.mjs`, the checks of `docs/security/dependencies.md` in `registries.mjs`, `vulnerabilities.mjs` and `updates.mjs`, the jobs a pull request runs in `ci-jobs.mjs`, and the CodeQL gate of pull requests in `code-scanning.mjs`. A pnpm project of its own, see `docs/release.md` |
@@ -26,16 +26,16 @@ A map of the code: where things live and how a request moves through them. Decis
 
 | Deployable | Runs | Database role |
 |---|---|---|
-| `app` | Audiences `login`, `account`, `admin`, `product`, the web filters, the bus with Throttle, SAML endpoints | `app_runtime` |
+| `app` | Audiences `login`, `account`, `admin`, `product`, `scim`, the web filters, the bus with Throttle, SAML endpoints | `app_runtime` |
 | `ops` | Audience `operator`, the bus without Throttle, the passkey login of operators, the operator UI packed into `ops.jar`, the operator CLI | `ops_runtime`, `platform` only |
 | `worker` | `OutboxDispatcher`, scheduled jobs, tenant provisioning and offboarding, mail, key rotation | `worker_runtime`, provisioning as `idp_owner` |
 | `migrator` | Migrations, then `ReapplyErasuresJob` after a restore | `idp_owner` |
 
 ## A request in `app`
 
-1. **Filters**, in order: `ClientVersionFilter` (`426` for an outdated frontend), `RequestSizeFilter`, `TenantFilter`, `SessionFilter`, `DeviceFilter`, then `CsrfFilter` and `SamlThrottleFilter`, and `ProductAuthenticationFilter` on `/api/product/*`.
+1. **Filters**, in order: `ClientVersionFilter` (`426` for an outdated frontend), `RequestSizeFilter`, `TenantFilter`, `SessionFilter`, `DeviceFilter`, then `CsrfFilter` and `SamlThrottleFilter`, `ProductAuthenticationFilter` on `/api/product/*` and `ScimAuthenticationFilter` on `/api/scim/*`.
 2. **Tenant:** `TenantFilter` looks up the full `Host` in `platform.tenant_domains` through a cache. Only an `ACTIVE` tenant passes, and its id and entitlements (plan, grants, limit overrides) are bound to `TenantContext` for the rest of the request. In AWS that `Host` is the one of the viewer, which CloudFront passes on to the ALB (`modules/edge`).
-3. **Session:** `SessionFilter` reads the session cookie and calls `AuthenticationService.resolveSession` in the tenant's schema. A found session puts a `Principal` into the security context. Without a cookie the database is not touched. It leaves out `/api/product/*`, where `ProductAuthenticationFilter` hands the token to `ProductAuthentication` of `catalog` and makes the product the `Principal`.
+3. **Session:** `SessionFilter` reads the session cookie and calls `AuthenticationService.resolveSession` in the tenant's schema. A found session puts a `Principal` into the security context. Without a cookie the database is not touched. It leaves out `/api/scim/*`, where `ScimAuthenticationFilter` asks `DirectoryTokenService` for the token, checks the plan and reads the body of up to 1 MiB, and `/api/product/*`, where `ProductAuthenticationFilter` hands the token to `ProductAuthentication` of `catalog` and makes the product the `Principal`.
 4. **Device:** `DeviceFilter` binds the `__Host-device` token and its hash to `DeviceContext`, and lookups use only the hash. A missing cookie or a value the IdP never issued makes an unknown device. The trusted devices of the token are read in one query on the first question, by a login step or a limit, and kept for the request, so console and account requests never read them. A token of another tenant finds no row in this tenant's schema. `DeviceLookups` remembers tokens without a row for a minute and stops looking up an address that sent many, see [limits.md](security/limits.md).
 5. **Controller and bus:** a controller in an audience dispatches one message. The bus runs Throttle, Security, Logger, Transaction and the handler, in that order. Security checks the role, then the feature a `@RequiresFeature` message needs, then the age of the login.
 6. **Transaction:** `TenantTransaction` takes the schema name from the tenant UUID and runs `SET LOCAL ROLE` and `SET LOCAL search_path`. jOOQ queries carry no schema, so they hit that tenant's tables.
@@ -88,6 +88,10 @@ The backend of a product calls the audience `product`, whose handlers find its S
 
 `GroupService` of `identity` owns the groups and their members, and knows nothing of services. `federation` owns `sp_group_assignments` and lets a user into a Service Provider who is assigned to it directly or belongs to a group that is, asking `GroupService.groupsOf` in the same transaction. The check runs at every login, so a change counts from the next one. A Service Provider lists its direct users and its groups, and `FederationService.accessOf` tells for one user how they get into each.
 
+## The directory of a customer
+
+The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` for `DirectoryService` or a list of `MemberEdit` for `GroupService`, both of `identity`. `ScimInput` holds the quirks of the vendors, so nothing behind it knows them. `User` tells the block of the directory from one by an admin. The handlers end the sessions of a user the directory stopped in the same transaction. `DirectoryTokenJob` in `worker` finds the tokens that end soon and publishes an event for each, which `DirectoryTokenMailHandler` mails to the admins. [ADR-018](adr/018-groups-and-directories.md) gives the rules and the reasons, and [directory.md](directory.md) is for the admins of customers.
+
 ## Frontend
 
 - **Apps:** `login` shows the sign-in and the pages of mail links in `AuthCard`, on the `CardPage` of `@idp/ui` that the signed-out page of the console shares. `console` shows the account and admin pages in `AppShell`, with a sidebar from 1024px and a drawer below. Each imports `@idp/ui/styles` and its own `layout.css`, the classes its pages lay out with, once in `main.ts`, and a layout lives in the app that uses it. `ops` is the operator UI, English only, which imports `@idp/ui/styles` with its own `theme.css`, values of its own for the tokens and a denser layout, and shows an `EnvironmentBanner` on every page. Gradle packs its build into `ops.jar`, and it never goes to S3.
@@ -100,7 +104,7 @@ The backend of a product calls the audience `product`, whose handlers find its S
 
 ## Actors
 
-A `Principal` pairs an `Actor` with a role. Service methods that write audit records take the `Actor` explicitly: `User`, `Product` for the backend of a product, `Operator`, `System` for `worker`, `migrator` and the login pressure alert of `app`, or `Anonymous` for a failed login. In `ops` the API takes the operator from a passkey login, named by the ID of its row in `platform.operators`, and the operator CLI builds the principal from its caller's identity.
+A `Principal` pairs an `Actor` with a role. Service methods that write audit records take the `Actor` explicitly: `User`, `Product` for the backend of a product, `Directory` for the directory of a customer, `Operator`, `System` for `worker`, `migrator` and the login pressure alert of `app`, or `Anonymous` for a failed login. In `ops` the API takes the operator from a passkey login, named by the ID of its row in `platform.operators`, and the operator CLI builds the principal from its caller's identity.
 
 ## Where things go
 
@@ -114,7 +118,7 @@ A `Principal` pairs an `Actor` with a role. Service methods that write audit rec
 
 ## Other documents
 
-- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n, 012 operator requests and approvals, 013 operator accounts, 014 hardened operator approvals, 015 trusted devices and login budgets, 016 TLS behind the load balancers, 017 product catalog
+- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n, 012 operator requests and approvals, 013 operator accounts, 014 hardened operator approvals, 015 trusted devices and login budgets, 016 TLS behind the load balancers, 017 product catalog, 018 groups and directories
 - `docs/security/`: ASVS map, authorization, authentication, sessions, limits, input validation, data protection, crypto inventory, logging, communications, dependencies and runbooks
 - `docs/testing.md`: test layers, tools and fixtures
 - `docs/release.md`: releases and rollbacks of an environment

@@ -32,7 +32,7 @@ internal class OperatorAuditEntries {
         when (actor) {
             is Actor.Operator -> actor.name
             Actor.Anonymous -> ANONYMOUS
-            is Actor.User, is Actor.Product, Actor.System -> throw IllegalArgumentException(
+            is Actor.User, is Actor.Product, is Actor.Directory, Actor.System -> throw IllegalArgumentException(
                 "Only operators are recorded in platform.operator_audit",
             )
         }

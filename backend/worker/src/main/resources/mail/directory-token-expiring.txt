@@ -1,0 +1,7 @@
+The token "{{token}}", with which the directory of {{tenant}} keeps your users and groups up to date, ends on {{day}}.
+
+After that day nobody new comes in from the directory, and whoever leaves your organisation is no longer blocked here.
+
+Create a new token in the console, put it into your directory, then revoke the old one: {{link}}
+
+Every active admin of {{tenant}} gets this mail.

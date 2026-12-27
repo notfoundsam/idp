@@ -22,6 +22,7 @@ export const USERS = ['admin', 'users'] as const
 export const POLICY = ['admin', 'policy'] as const
 export const SERVICE_PROVIDERS = ['admin', 'service-providers'] as const
 export const GROUPS = ['admin', 'groups'] as const
+export const DIRECTORY = ['admin', 'directory'] as const
 export const SIGNING_KEYS = ['admin', 'signing-keys'] as const
 export const AUDIT = ['admin', 'audit'] as const
 
@@ -59,6 +60,8 @@ export function actorOf(t: ConsoleTranslate, event: Pick<UserEvent, 'actorType' 
       return t(`actor.${event.actorType}` as const)
     case 'PRODUCT':
       return event.actorName === null ? t('actor.unknownProduct') : t('actor.product', { name: event.actorName })
+    case 'DIRECTORY':
+      return event.actorName === null ? t('actor.unknownDirectory') : t('actor.directory', { name: event.actorName })
     case 'USER':
       if (event.actorId === null) return t('actor.unknownUser')
       return event.actorId === user ? t('actor.self') : t('actor.user', { id: event.actorId })
@@ -69,7 +72,7 @@ export const NAME_ID_FORMATS: readonly SpSettings['nameIdFormat'][] = ['PERSISTE
 export const SIGNED_PARTS: readonly SpSettings['signedPart'][] = ['ASSERTION', 'RESPONSE', 'BOTH']
 export const SIGNATURE_ALGORITHMS: readonly SpSettings['signatureAlgorithm'][] = ['RSA_PSS_SHA256', 'RSA_SHA256']
 export const ATTRIBUTES: readonly SamlAttribute[] = ['EMAIL', 'DISPLAY_NAME', 'PHONE']
-export const TARGET_TYPES: readonly AuditTargetType[] = ['USER', 'GROUP', 'SERVICE_PROVIDER', 'SIGNING_KEY', 'TENANT']
+export const TARGET_TYPES: readonly AuditTargetType[] = ['USER', 'GROUP', 'SERVICE_PROVIDER', 'SIGNING_KEY', 'DIRECTORY_TOKEN', 'TENANT']
 
 export const nameIdFormatOf = (t: ConsoleTranslate, format: SpSettings['nameIdFormat']) => t(`nameId.${format}` as const)
 
@@ -221,6 +224,11 @@ export function useGroupMembers(id: Ref<string>) {
     getNextPageParam: (page) => page.next ?? undefined,
     refetchOnWindowFocus: false,
   })
+}
+
+export function useDirectory() {
+  const { admin } = useConsole()
+  return useQuery({ queryKey: DIRECTORY, queryFn: () => admin.getDirectory() })
 }
 
 export function useSigningKeys() {

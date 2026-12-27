@@ -25,7 +25,7 @@ import idp.sharedkernel.security.SecurityConfig
 /** Every rule takes the root package, so the same rule runs on the code and on its fixture. */
 object ArchitectureRules {
     val contexts = listOf("tenancy", "identity", "authentication", "federation", "audit", "operators", "catalog")
-    val audiences = listOf("login", "account", "admin", "operator", "product")
+    val audiences = listOf("login", "account", "admin", "operator", "product", "scim")
 
     val contextGraph =
         mapOf(
@@ -68,6 +68,7 @@ object ArchitectureRules {
             "ScheduledLocks" to listOf("sharedkernel"),
             "Users" to listOf("identity"),
             "UserProfiles" to listOf("identity"),
+            "DirectoryTokens" to listOf("identity"),
             "Groups" to listOf("identity"),
             "GroupMembers" to listOf("identity"),
             "Invitations" to listOf("identity"),
@@ -133,6 +134,7 @@ object ArchitectureRules {
             "audience.admin.application.command.ResendInvitation" to "gives no access the invitation did not give",
             "audience.admin.application.command.UnassignUsers" to "takes access away",
             "audience.admin.application.command.StartKeyRotation" to "publishes the next key, which signs nothing until completed",
+            "audience.admin.application.command.RevokeDirectoryToken" to "takes access away",
             "audience.admin.application.command.CreateGroup" to
                 "opens nothing until it has members and services, and each of those needs a fresh login",
             "audience.admin.application.command.ChangeGroup" to "changes a name, and no access",
@@ -153,6 +155,9 @@ object ArchitectureRules {
             "audience.admin.application.command.EraseUser" to "the right to erasure holds on every plan",
             "audience.admin.application.command.RemoveServiceProvider" to "protective: an SP no longer trusted gets no more assertions",
             "audience.admin.application.command.UnassignUsers" to "protective: takes access away",
+            "audience.admin.application.command.RevokeDirectoryToken" to "protective: stops the directory at once",
+            "audience.admin.application.command.DisconnectDirectory" to
+                "frees users and groups that a directory the tenant left would keep fixed",
             "audience.admin.application.command.DeleteGroup" to "protective: takes the access of its members away",
             "audience.admin.application.command.RemoveGroupMembers" to "protective: takes access away",
             "audience.admin.application.command.UnassignGroups" to "protective: takes access away",
@@ -167,6 +172,7 @@ object ArchitectureRules {
             "audience.admin.application.query.GetAssignedUsers" to "reads only",
             "audience.admin.application.query.ListSigningKeys" to "reads only",
             "audience.admin.application.query.ListGroups" to "reads only",
+            "audience.admin.application.query.GetDirectory" to "reads only",
             "audience.admin.application.query.GetGroup" to "reads only",
             "audience.admin.application.query.ListGroupMembers" to "reads only",
             "audience.admin.application.query.GetAssignedGroups" to "reads only",
@@ -338,6 +344,7 @@ object ArchitectureRules {
                         "$root.audience.account..",
                         "$root.audience.admin..",
                         "$root.audience.product..",
+                        "$root.audience.scim..",
                     ),
             ),
         )

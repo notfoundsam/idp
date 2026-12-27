@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from '@idp/ui'
-import { AppWindow, FileKey, KeyRound, Layers, MonitorSmartphone, ScrollText, ShieldCheck, Users, UsersRound } from '@lucide/vue'
+import { AppWindow, FileKey, FolderSync, KeyRound, Layers, MonitorSmartphone, ScrollText, ShieldCheck, Users, UsersRound } from '@lucide/vue'
 import { useId, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { CONSOLE_TEXTS, type ConsoleTexts } from './i18n'
@@ -37,6 +37,7 @@ const GROUPS: readonly Group[] = [
     items: [
       { name: 'users', label: 'nav.users', icon: Users, within: ['user'] },
       { name: 'groups', label: 'nav.groups', icon: UsersRound, within: ['group'] },
+      { name: 'directory', label: 'nav.directory', icon: FolderSync },
       { name: 'service-providers', label: 'nav.serviceProviders', icon: AppWindow, within: ['service-provider'] },
       { name: 'signing-keys', label: 'nav.signingKeys', icon: FileKey },
       { name: 'policy', label: 'nav.policy', icon: ShieldCheck },

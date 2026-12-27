@@ -42,6 +42,9 @@ idp:
     iam-region: ${DB_IAM_REGION:}
   tenants:
     cache-ttl: 30s
+  scim:
+    # A group with thousands of members comes in one body.
+    max-request-size: 1MB
   products:
     # The longest a revoked key of a product keeps working.
     cache-ttl: 30s

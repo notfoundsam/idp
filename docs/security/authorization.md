@@ -20,6 +20,7 @@ Who may call which function, reach which data and read which field. A new messag
 | `USER` | A live session in the tenant's schema. The role is read from the user on every request | `app` |
 | `TENANT_ADMIN` | The same, with the admin role | `app` |
 | `PRODUCT` | A JWT that the backend of one of our products signed for this tenant with its own key, on `/api/product/*` alone | `app` |
+| `DIRECTORY` | A token that an admin of the tenant created, not revoked and not ended, on `/api/scim/*` alone | `app` |
 | `Operator` | A live session of `ops`, opened with a passkey of an `ACTIVE` operator. The row is read on every request | `ops` |
 | `OperatorCli` | The caller IAM lets start the one-off container | `ops` CLI |
 | System | `worker` and `migrator`, which call services without the bus | `worker`, `migrator` |
@@ -35,11 +36,13 @@ Who may call which function, reach which data and read which field. A new messag
 | `admin` | `admin.users` | `TENANT_ADMIN` | Search by the whole email, the user card, invite, resend the invitation, change the role, block, unblock, erase, reset MFA, end the sessions of a user or of the whole tenant | Inviting, changing a role, erasing and resetting MFA need a login at most 10 minutes old. Inviting and making a user an admin need `CONSOLE_USERS`, taking the admin role away is free. Inviting and unblocking stop at the user limit with `409 user_limit_reached`, see `limits.md` |
 | `admin` | `admin.policy` | `TENANT_ADMIN` | Read, save and reset the policy to the defaults | Saving and resetting need a login at most 10 minutes old and the current `If-Match`. Saving needs `CUSTOM_POLICY`, resetting is free |
 | `admin` | `admin.service_providers` | `TENANT_ADMIN` | List, read, register from a metadata file and remove SPs, save their settings, list, assign and revoke their users | Registering an SP, assigning users and removing an SP need a login at most 10 minutes old, saving settings that and the current `If-Match`. Registering and configuring an SP need `CUSTOM_APPS`, assigning users `CONSOLE_USERS`. Revoking users and removing an SP are free, so a tenant on any plan takes access away from an SP it no longer trusts. The SP of a product takes users like any other, and its settings and removal answer `409` |
-| `admin` | `admin.groups` | `TENANT_ADMIN` | List, read, create, rename and delete groups of users, add and remove members, let groups into an SP and out | Adding members and letting a group in give access, so they need `GROUPS` and a login at most 10 minutes old. Creating and renaming need `GROUPS`. Reading, removing members, unassigning and deleting are free, and deleting needs a login at most 10 minutes old |
+| `admin` | `admin.groups` | `TENANT_ADMIN` | List, read, create, rename and delete groups of users, add and remove members, let groups into an SP and out | Adding members and letting a group in give access, so they need `GROUPS` and a login at most 10 minutes old. Creating and renaming need `GROUPS`. Reading, removing members, unassigning and deleting are free, and deleting needs a login at most 10 minutes old. A group the directory manages refuses all but letting it in and out with `409` |
+| `admin` | `admin.directory` | `TENANT_ADMIN` | Read the tokens of the directory and how many users and groups it manages, create and revoke tokens, disconnect the directory | Creating needs `DIRECTORY_IMPORT` and a login at most 10 minutes old. Reading, revoking and disconnecting are free, and disconnecting needs such a login too |
 | `admin` | `admin.signing_keys` | `TENANT_ADMIN` | List the SAML signing keys, start and complete a rotation | Completing needs a login at most 10 minutes old |
 | `admin` | `admin.audit` | `TENANT_ADMIN` | Read the journal of the tenant, whole or about one target | |
 | `admin` | `admin.entitlements` | `TENANT_ADMIN` | Read the plan, features and limits of the tenant with the count of its invited and active users, and the sales contact of the platform | Free, so the console hides what the plan lacks. It hides only: every paid message is checked on the bus |
 | `product` | `product.users` | `PRODUCT` | Give a person access to the calling product, creating the user when there is none, and take it away | The tenant holds the product and it runs, otherwise `403 product_not_enabled`. No feature of the plan is needed, the user limit holds. A user who is there keeps name, role and status |
+| `scim` | `scim.provision` | `DIRECTORY` | Find, create, change and delete users and groups over SCIM | `DIRECTORY_IMPORT`, asked before the bus. Creates only the role `USER`. Changes no role, not the address of an admin, and never blocks the last one. Undoes no block by an admin. Groups an admin made are not reached |
 | `operator` | `tenants.read` | `Operator`, `OperatorCli` | Read a tenant, list and read requests | Newest first, at most 100 besides every scheduled one, which stays listed while it can be vetoed |
 | `operator` | `tenants.manage` | `Operator`, `OperatorCli` | Request a new tenant and the re-invite of an admin, cancel a request, suspend, resume, offboard, cancel offboarding | Requesting only inside the working hours. Only the author cancels, while the request is pending, and any run of the CLI cancels a request that the CLI submitted. A re-invite only for an active tenant. No fresh login, like every operator action: the CLI has none |
 | `operator` | `tenants.entitlements` | `Operator`, `OperatorCli` | Request a plan, grants, limit overrides and, over the API, products for a tenant, the whole target state | Only inside the working hours, only an active or suspended tenant, one pending request per tenant |
@@ -73,6 +76,7 @@ A tenant comes into being, changes its entitlements and gets a new first admin o
 | `Operator`, `OperatorCli` | `platform` only, under `ops_runtime`, with the plan, grants and limit overrides of each tenant, the requests with their approvals, the operators with their emails and the operator changes. An operator reaches only their own passkeys | Tenant schemas, customer data and the ciphertext of a contact |
 | An SP | The NameID and the attributes released to it, for its assigned users | Everyone else and every attribute not released |
 | `PRODUCT` | Its own Service Provider in the tenant its token names, the subject and status of the users it names | Users it does not know the address of, other services, other tenants |
+| `DIRECTORY` | The users of its tenant by address, external ID or ID, the list of those it manages, and the groups it manages | Services, sessions, factors, roles, the journal, users it deleted, other tenants |
 | System | One tenant per transaction, under the role of its job | |
 
 ## Fields
@@ -87,10 +91,11 @@ A tenant comes into being, changes its entitlements and gets a new first admin o
 | Sessions: IP, User-Agent, times | Their own | Never listed, only ended | Never |
 | SP assignments | No | On the card, with the SP name and EntityID and the way in, directly or through which groups. The users of an SP by ID, role and status, never by email | Never |
 | Groups of users | No | Name, description, SPs and the members by ID, role and status, never by email. On the card of a user the names | Never |
+| Token of a directory | No | Its name, dates and last use. The value once, when created | Never |
 | SP: EntityID, name, endpoints, certificate fingerprints, settings | No | Yes, with whether it is a product and whether it is stopped. The file name of the uploaded metadata is never read | Never |
 | SAML signing keys | No | Status, certificate fingerprint and dates. The private key never | Never |
-| Audit records about a user | No | On the card the newest 20: time, action, actor type and ID, and the name of a product. The IP and the details stay out | The operator journal only |
-| Audit journal of the tenant | No | Every record: time, action, actor type and ID, the name of a product, target, IP and details. A record whose actor was erased keeps the fact without the IP and the details | Never. The operator journal only |
+| Audit records about a user | No | On the card the newest 20: time, action, actor type and ID, and the name of a product or directory token. The IP and the details stay out | The operator journal only |
+| Audit journal of the tenant | No | Every record: time, action, actor type and ID, the name of a product or directory token, target, IP and details. A record whose actor was erased keeps the fact without the IP and the details | Never. The operator journal only |
 | Policy | No | Yes | Never |
 | Tenant | No | No | Name, status, provisioning step, offboarding date |
 | Tenant request | No | No | Kind, status, author, tenant, company name, customer reference, subdomain, the entitlements at the submit and the target, the domain of the contact, the approvals with N, the decision and the reason of a rejection, the time a scheduled re-invite takes effect, its veto with the reason and the reason it failed |

@@ -2,6 +2,7 @@ package idp.identity.adapters.persistence
 
 import idp.db.jooq.tenant.tables.GroupMembers.GROUP_MEMBERS
 import idp.db.jooq.tenant.tables.Groups.GROUPS
+import idp.db.jooq.tenant.tables.records.GroupsRecord
 import idp.identity.domain.Group
 import idp.sharedkernel.persistence.VersionedUpdate
 import org.jooq.DSLContext
@@ -24,6 +25,8 @@ internal class Groups {
             .set(GROUPS.ID, group.id)
             .set(GROUPS.NAME, group.name)
             .set(GROUPS.DESCRIPTION, group.description)
+            .set(GROUPS.EXTERNAL_ID, group.externalId)
+            .set(GROUPS.DIRECTORY_MANAGED, group.managed)
             .set(GROUPS.CREATED_AT, now.atOffset(ZoneOffset.UTC))
             .onConflictDoNothing()
             .execute() == 1
@@ -31,10 +34,46 @@ internal class Groups {
     fun find(
         dsl: DSLContext,
         id: UUID,
+    ): Group? = dsl.selectFrom(GROUPS).where(GROUPS.ID.eq(id)).fetchOne(::toGroup)
+
+    fun findManagedByName(
+        dsl: DSLContext,
+        name: String,
     ): Group? =
-        dsl.selectFrom(GROUPS).where(GROUPS.ID.eq(id)).fetchOne { row ->
-            Group.of(row.id!!, row.name!!, row.description, row.version!!)
-        }
+        dsl.selectFrom(GROUPS).where(GROUPS.DIRECTORY_MANAGED.isTrue, DSL.lower(GROUPS.NAME).eq(DSL.lower(name))).fetchOne(::toGroup)
+
+    fun findManagedByExternalId(
+        dsl: DSLContext,
+        externalId: String,
+    ): List<Group> = dsl.selectFrom(GROUPS).where(GROUPS.DIRECTORY_MANAGED.isTrue, GROUPS.EXTERNAL_ID.eq(externalId)).fetch(::toGroup)
+
+    fun managed(
+        dsl: DSLContext,
+        offset: Int,
+        limit: Int,
+    ): List<Group> =
+        dsl
+            .selectFrom(GROUPS)
+            .where(GROUPS.DIRECTORY_MANAGED.isTrue)
+            .orderBy(GROUPS.CREATED_AT, GROUPS.ID)
+            .limit(limit)
+            .offset(offset)
+            .fetch(::toGroup)
+
+    fun countManaged(dsl: DSLContext): Int = dsl.fetchCount(GROUPS, GROUPS.DIRECTORY_MANAGED.isTrue)
+
+    /** Every group is free to change again. Answers how many a directory managed. */
+    fun disconnectDirectory(dsl: DSLContext): Int =
+        dsl
+            .update(GROUPS)
+            .set(GROUPS.DIRECTORY_MANAGED, false)
+            .setNull(GROUPS.EXTERNAL_ID)
+            .set(GROUPS.VERSION, GROUPS.VERSION.plus(1))
+            .where(GROUPS.DIRECTORY_MANAGED.isTrue)
+            .execute()
+
+    private fun toGroup(row: GroupsRecord) =
+        Group.of(row.id!!, row.name!!, row.description, row.version!!, row.externalId, row.directoryManaged!!)
 
     fun holdsName(
         dsl: DSLContext,
@@ -49,16 +88,26 @@ internal class Groups {
         val members =
             DSL.field(DSL.selectCount().from(GROUP_MEMBERS).where(GROUP_MEMBERS.GROUP_ID.eq(GROUPS.ID)))
         return dsl
-            .select(GROUPS.ID, GROUPS.NAME, GROUPS.DESCRIPTION, GROUPS.VERSION, members)
+            .select(GROUPS.asterisk(), members)
             .from(GROUPS)
             .orderBy(DSL.lower(GROUPS.NAME))
-            .fetch { Group.of(it.value1()!!, it.value2()!!, it.value3(), it.value4()!!) to it.value5()!! }
+            .fetch { toGroup(it.into(GROUPS)) to it.get(members)!! }
     }
 
     fun save(
         dsl: DSLContext,
         group: Group,
-    ): Long = versioned.execute(dsl, group.id, group.version, mapOf(GROUPS.NAME to group.name, GROUPS.DESCRIPTION to group.description))
+    ): Long =
+        versioned.execute(
+            dsl,
+            group.id,
+            group.version,
+            mapOf(
+                GROUPS.NAME to group.name,
+                GROUPS.DESCRIPTION to group.description,
+                GROUPS.EXTERNAL_ID to group.externalId,
+            ),
+        )
 
     fun delete(
         dsl: DSLContext,
@@ -90,6 +139,18 @@ internal class GroupMembers {
         groupId: UUID,
         userId: UUID,
     ): Boolean = dsl.deleteFrom(GROUP_MEMBERS).where(GROUP_MEMBERS.GROUP_ID.eq(groupId), GROUP_MEMBERS.USER_ID.eq(userId)).execute() == 1
+
+    fun of(
+        dsl: DSLContext,
+        groupId: UUID,
+    ): Set<UUID> =
+        dsl
+            .select(GROUP_MEMBERS.USER_ID)
+            .from(GROUP_MEMBERS)
+            .where(GROUP_MEMBERS.GROUP_ID.eq(groupId))
+            .orderBy(GROUP_MEMBERS.USER_ID)
+            .fetch { it.value1()!! }
+            .toSet()
 
     fun count(
         dsl: DSLContext,

@@ -1,5 +1,6 @@
 package idp.identity.domain
 
+import idp.identity.application.DirectoryState
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserRole.TENANT_ADMIN
 import idp.sharedkernel.security.UserRole.USER
@@ -16,7 +17,8 @@ import java.util.UUID
 private fun user(
     status: UserStatus = ACTIVE,
     role: UserRole = USER,
-) = User(UUID.randomUUID(), byteArrayOf(1), byteArrayOf(2), role, status, version = 0)
+    accepted: Boolean = status != INVITED,
+) = User(UUID.randomUUID(), byteArrayOf(1), byteArrayOf(2), role, status, version = 0, accepted)
 
 class UserTest :
     FunSpec({
@@ -51,6 +53,66 @@ class UserTest :
 
                 user.emailIndex shouldBe byteArrayOf(3)
                 user.emailCiphertext shouldBe byteArrayOf(4)
+            }
+        }
+
+        context("a directory") {
+            test("blocks an active user and lets them back") {
+                val user = user(ACTIVE)
+
+                user.deactivateByDirectory(otherActiveAdmins = 0) shouldBe true
+                user.run { listOf(status, directoryState, blockedByDirectory) } shouldBe listOf(BLOCKED, DirectoryState.INACTIVE, true)
+                user.deactivateByDirectory(otherActiveAdmins = 0) shouldBe false
+
+                user.activateByDirectory() shouldBe true
+                user.run { listOf(status, directoryState, blockedByDirectory) } shouldBe listOf(ACTIVE, DirectoryState.ACTIVE, false)
+                user.activateByDirectory() shouldBe false
+            }
+
+            test("blocks an invited user, who returns to the invitation") {
+                val user = user(INVITED).apply { deactivateByDirectory(otherActiveAdmins = 0) }
+
+                user.status shouldBe BLOCKED
+                user.apply { activateByDirectory() }.status shouldBe INVITED
+            }
+
+            test("does not undo a block by an admin, whichever came first") {
+                val adminFirst = user(ACTIVE).apply { block(0) }
+                adminFirst.deactivateByDirectory(0) shouldBe false
+                adminFirst.activateByDirectory() shouldBe false
+                adminFirst.status shouldBe BLOCKED
+
+                val directoryFirst = user(ACTIVE).apply { deactivateByDirectory(0) }
+                directoryFirst.block(0)
+                directoryFirst.activateByDirectory() shouldBe false
+                directoryFirst.status shouldBe BLOCKED
+                directoryFirst.apply { unblock() }.status shouldBe ACTIVE
+            }
+
+            test("is not overruled by an admin while it says the user is gone, and is once it let go of them") {
+                val gone = user(ACTIVE).apply { deactivateByDirectory(0) }
+                shouldThrow<DirectoryDecides> { gone.unblock() }
+
+                gone.releaseByDirectory(0) shouldBe false
+                gone.managed shouldBe false
+                gone.unblock()
+                gone.run { listOf(status, directoryState, blockedByDirectory) } shouldBe listOf(ACTIVE, null, false)
+            }
+
+            test("cannot block the last admin, neither by deactivating nor by deleting") {
+                val admin = user(ACTIVE, TENANT_ADMIN)
+
+                shouldThrow<LastAdminRequired> { admin.deactivateByDirectory(otherActiveAdmins = 0) }
+                shouldThrow<LastAdminRequired> { admin.releaseByDirectory(otherActiveAdmins = 0) }
+
+                admin.run { listOf(status, directoryState) } shouldBe listOf(ACTIVE, null)
+                admin.deactivateByDirectory(otherActiveAdmins = 1) shouldBe true
+            }
+
+            test("manages nobody the operator invited again as an admin") {
+                val user = user(ACTIVE).apply { deactivateByDirectory(0) }.apply { reinvite() }
+
+                user.run { listOf(status, directoryState, blockedByDirectory, accepted) } shouldBe listOf(INVITED, null, false, false)
             }
         }
 

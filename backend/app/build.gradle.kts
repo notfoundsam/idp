@@ -22,6 +22,7 @@ dependencies {
     implementation(project(":audience:account"))
     implementation(project(":audience:admin"))
     implementation(project(":audience:product"))
+    implementation(project(":audience:scim"))
     runtimeOnly(libs.postgresql)
     // For ServerKey of shared-kernel.
     runtimeOnly(libs.bouncycastle.pkix)
@@ -49,6 +50,7 @@ tasks.test {
     inputs.file(rootProject.file("../contracts/openapi/account.yaml")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(rootProject.file("../contracts/openapi/admin.yaml")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(rootProject.file("../contracts/openapi/product.yaml")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.file("../contracts/openapi/scim.yaml")).withPathSensitivity(PathSensitivity.RELATIVE)
     // ProductionTelemetryTest builds the collector of the environments in AWS from this folder.
     val collector = rootDir.resolve("../infra/otel-collector").canonicalFile
     inputs.dir(collector).withPathSensitivity(PathSensitivity.RELATIVE)

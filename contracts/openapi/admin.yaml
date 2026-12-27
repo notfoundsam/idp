@@ -762,7 +762,7 @@ paths:
         "404":
           $ref: "#/components/responses/GroupNotFound"
         "409":
-          description: The tenant already has a group with this name, whatever its case
+          description: The tenant already has a group with this name, whatever its case, or the directory manages this one
         "412":
           description: Someone changed the group since it was read
         "413":
@@ -790,6 +790,8 @@ paths:
           $ref: "#/components/responses/Refused"
         "404":
           $ref: "#/components/responses/GroupNotFound"
+        "409":
+          description: The directory of the tenant manages the group
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
@@ -848,6 +850,8 @@ paths:
           $ref: "#/components/responses/PaidRefused"
         "404":
           description: The tenant has no such group or no such user
+        "409":
+          description: The directory of the tenant manages the group
         "413":
           $ref: "#/components/responses/TooLarge"
         "426":
@@ -878,6 +882,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/GroupNotFound"
+        "409":
+          description: The directory of the tenant manages the group
         "413":
           $ref: "#/components/responses/TooLarge"
         "426":
@@ -961,6 +967,96 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/ServiceProviderNotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/directory:
+    get:
+      operationId: getDirectory
+      summary: The tokens the directory of the tenant calls the SCIM API with, and how many users and groups it manages
+      responses:
+        "200":
+          description: The directory
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Directory"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/directory/tokens:
+    post:
+      operationId: createDirectoryToken
+      summary: Create a token for the directory. The answer alone holds its value
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DirectoryTokenRequest"
+      responses:
+        "201":
+          description: The token is created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedDirectoryToken"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          description: The name or the number of days is not valid, or the tenant has 5 tokens
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/directory/tokens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      operationId: revokeDirectoryToken
+      summary: Revoke a token. A directory that calls with it is refused at once
+      responses:
+        "204":
+          description: The token is revoked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: The tenant has no such token
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/directory/disconnection:
+    post:
+      operationId: disconnectDirectory
+      summary: >-
+        Leave the directory. Every token ends, and users and groups are free to change again. Whom the directory blocked stays blocked,
+        and an admin may bring them back
+      responses:
+        "204":
+          description: The directory is disconnected
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Refused"
         "413":
           $ref: "#/components/responses/TooLarge"
         "426":
@@ -1212,7 +1308,7 @@ components:
     UserCard:
       type: object
       additionalProperties: false
-      required: [id, email, name, role, status, serviceProviders, groups, events]
+      required: [id, email, name, role, status, serviceProviders, groups, directory, events]
       properties:
         id:
           type: string
@@ -1234,6 +1330,12 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/GroupOfUser"
+        directory:
+          description: What the directory of the tenant says of a user it manages, null for anybody else. An admin cannot unblock an `INACTIVE` one
+          oneOf:
+            - type: string
+              enum: [ACTIVE, INACTIVE]
+            - type: "null"
         events:
           type: array
           maxItems: 20
@@ -1267,14 +1369,14 @@ components:
           type: string
         actorType:
           type: string
-          enum: [USER, PRODUCT, SYSTEM, ANONYMOUS]
+          enum: [USER, PRODUCT, DIRECTORY, SYSTEM, ANONYMOUS]
         actorId:
           type: [string, "null"]
           format: uuid
-          description: The user or product who acted, null for `SYSTEM` and `ANONYMOUS`
+          description: The user, product or directory token that acted, null for `SYSTEM` and `ANONYMOUS`
         actorName:
           type: [string, "null"]
-          description: The name of the product who acted, null for any other actor
+          description: The name of the product or directory token that acted, null for any other actor
     Policy:
       type: object
       additionalProperties: false
@@ -1333,6 +1435,67 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ServiceProviderSummary"
+    DirectoryToken:
+      type: object
+      additionalProperties: false
+      required: [id, name, createdAt, expiresAt, lastUsedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Noted once in some minutes, null before the first call
+    Directory:
+      type: object
+      additionalProperties: false
+      required: [tokens, users, groups]
+      properties:
+        tokens:
+          type: array
+          description: Those not revoked, the newest first, those that ran out among them
+          items:
+            $ref: "#/components/schemas/DirectoryToken"
+        users:
+          type: integer
+          description: How many users the directory manages
+        groups:
+          type: integer
+          description: How many groups the directory manages
+    DirectoryTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [name, days]
+      properties:
+        name:
+          type: string
+          description: 1 to 100 characters after trimming
+        days:
+          type: integer
+          minimum: 1
+          maximum: 365
+    CreatedDirectoryToken:
+      type: object
+      additionalProperties: false
+      required: [id, token, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        token:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
     GroupRequest:
       type: object
       additionalProperties: false
@@ -1359,7 +1522,7 @@ components:
     GroupSummary:
       type: object
       additionalProperties: false
-      required: [id, name, description, members]
+      required: [id, name, description, members, managed]
       properties:
         id:
           type: string
@@ -1370,6 +1533,9 @@ components:
           type: [string, "null"]
         members:
           type: integer
+        managed:
+          type: boolean
+          description: Whether the directory of the tenant decides the name and the members
     Groups:
       type: object
       additionalProperties: false
@@ -1382,7 +1548,7 @@ components:
     Group:
       type: object
       additionalProperties: false
-      required: [id, name, description, members, serviceProviders]
+      required: [id, name, description, members, managed, serviceProviders]
       properties:
         id:
           type: string
@@ -1393,6 +1559,9 @@ components:
           type: [string, "null"]
         members:
           type: integer
+        managed:
+          type: boolean
+          description: Whether the directory of the tenant decides the name and the members
         serviceProviders:
           type: array
           items:
@@ -1602,7 +1771,7 @@ components:
           format: date-time
     AuditTargetType:
       type: string
-      enum: [USER, TENANT, SERVICE_PROVIDER, SIGNING_KEY, GROUP]
+      enum: [USER, TENANT, SERVICE_PROVIDER, SIGNING_KEY, GROUP, DIRECTORY_TOKEN]
     AuditJournal:
       type: object
       additionalProperties: false
@@ -1644,14 +1813,14 @@ components:
           type: string
         actorType:
           type: string
-          enum: [USER, PRODUCT, SYSTEM, ANONYMOUS]
+          enum: [USER, PRODUCT, DIRECTORY, SYSTEM, ANONYMOUS]
         actorId:
           type: [string, "null"]
           format: uuid
-          description: The user or product who acted, null for `SYSTEM` and `ANONYMOUS`
+          description: The user, product or directory token that acted, null for `SYSTEM` and `ANONYMOUS`
         actorName:
           type: [string, "null"]
-          description: The name of the product who acted, null for any other actor
+          description: The name of the product or directory token that acted, null for any other actor
         targetType:
           oneOf:
             - $ref: "#/components/schemas/AuditTargetType"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { lacksFeature, type GroupSummary } from '@idp/api-client'
-import { Banner, Button, DataList, Dialog, Field, PageHeader, Section, useI18n, type DataColumn } from '@idp/ui'
+import { Badge, Banner, Button, DataList, Dialog, Field, PageHeader, Section, useI18n, type DataColumn } from '@idp/ui'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
@@ -101,9 +101,21 @@ const columns = computed<DataColumn<GroupSummary>[]>(() => [
         empty-test-id="no-groups"
       >
         <template #cell-name="{ row }">
-          <RouterLink :to="{ name: 'group', params: { id: row.id } }">{{ row.name }}</RouterLink>
+          <span class="group-name">
+            <RouterLink :to="{ name: 'group', params: { id: row.id } }">{{ row.name }}</RouterLink>
+            <Badge v-if="row.managed" data-testid="managed-badge">{{ t('directory.badge') }}</Badge>
+          </span>
         </template>
       </DataList>
     </Section>
   </div>
 </template>
+
+<style scoped>
+.group-name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+</style>

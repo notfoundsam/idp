@@ -1011,6 +1011,13 @@ export interface operations {
                     "application/json": components["schemas"]["ReauthenticationRequired"];
                 };
             };
+            /** @description The directory of the tenant gives the user their address */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             413: components["responses"]["TooLarge"];
             /** @description The address is not valid */
             422: {

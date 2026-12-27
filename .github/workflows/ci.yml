@@ -228,6 +228,12 @@ jobs:
           base: .release/contracts/openapi/product.yaml
           revision: contracts/openapi/product.yaml
           fail-on: ERR
+      - if: steps.release.outputs.tag != '' && hashFiles('.release/contracts/openapi/scim.yaml') != ''
+        uses: oasdiff/oasdiff-action/breaking@3fe3c9d05cf99c7b9e85983096bba7cfada9d1d9 # v0.2.8
+        with:
+          base: .release/contracts/openapi/scim.yaml
+          revision: contracts/openapi/scim.yaml
+          fail-on: ERR
 
   dependency-review:
     if: github.event_name == 'pull_request'

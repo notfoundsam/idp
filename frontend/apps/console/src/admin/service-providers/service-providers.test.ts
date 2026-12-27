@@ -395,7 +395,7 @@ describe('the card of a service', () => {
   })
 
   test('lets a group in, links to it and takes it away', async () => {
-    const group = { id: 'g1', name: 'Sales', description: null, members: 3 }
+    const group = { id: 'g1', name: 'Sales', description: null, members: 3, managed: false }
     const page = await adminAt(`/admin/service-providers/${SP}`)
     page.answer('getServiceProvider', versioned('"1"'))
     page.answer('listAssignedUsers', [])
