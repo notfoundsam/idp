@@ -351,3 +351,104 @@ GRANT SELECT, DELETE ON operator_passkeys TO worker_runtime;
 GRANT SELECT, INSERT, DELETE ON operator_enrolments TO worker_runtime;
 GRANT SELECT ON operator_changes, operator_change_approvals TO worker_runtime;
 GRANT UPDATE (status, failure, version) ON operator_changes TO worker_runtime;
+
+-- Our products, registered once for every tenant. An entity ID never changes, and `version` counts changes of the settings alone, so
+-- stopping a product or revoking a key leaves a waiting correction standing.
+CREATE TABLE catalog_products (
+    id                    uuid PRIMARY KEY,
+    name                  text        NOT NULL,
+    entity_id             text        NOT NULL UNIQUE,
+    acs_url               text        NOT NULL,
+    signing_certificates  text[]      NOT NULL,
+    authn_requests_signed boolean     NOT NULL,
+    released_attributes   text[]      NOT NULL,
+    signed_part           text        NOT NULL CHECK (signed_part IN ('ASSERTION', 'RESPONSE', 'BOTH')),
+    signature_algorithm   text        NOT NULL CHECK (signature_algorithm IN ('RSA_PSS_SHA256', 'RSA_SHA256')),
+    suspended_at          timestamptz,
+    version               bigint      NOT NULL DEFAULT 0,
+    created_at            timestamptz NOT NULL
+);
+
+CREATE UNIQUE INDEX catalog_products_name ON catalog_products (lower(name));
+
+-- Public keys alone. A key names one product, so a token never fits two.
+CREATE TABLE catalog_product_keys (
+    kid        text PRIMARY KEY,
+    product_id uuid        NOT NULL REFERENCES catalog_products (id),
+    public_key bytea       NOT NULL,
+    added_at   timestamptz NOT NULL
+);
+
+CREATE INDEX catalog_product_keys_product ON catalog_product_keys (product_id);
+
+CREATE TABLE catalog_changes (
+    id           uuid PRIMARY KEY,
+    kind         text        NOT NULL CHECK (kind IN ('REGISTER', 'UPDATE', 'ADD_KEY')),
+    product_id   uuid REFERENCES catalog_products (id),
+    entity_id    text,
+    seen         jsonb,
+    seen_version bigint,
+    wanted       jsonb,
+    public_key   bytea,
+    resume       boolean     NOT NULL DEFAULT false,
+    status       text        NOT NULL CHECK (status IN (
+        'PENDING', 'SCHEDULED', 'APPROVED', 'REJECTED', 'CANCELLED', 'VETOED', 'FAILED'
+    )),
+    submitted_by text        NOT NULL,
+    decided_by   text,
+    decided_at   timestamptz,
+    reason       text,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    version      bigint      NOT NULL DEFAULT 0,
+    effective_at timestamptz,
+    vetoed_by    text,
+    vetoed_at    timestamptz,
+    veto_reason  text,
+    failure      text,
+    CONSTRAINT catalog_changes_register_fields
+        CHECK (kind <> 'REGISTER' OR (product_id IS NULL AND entity_id IS NOT NULL AND wanted IS NOT NULL)),
+    CONSTRAINT catalog_changes_product CHECK (kind = 'REGISTER' OR product_id IS NOT NULL),
+    CONSTRAINT catalog_changes_update_fields
+        CHECK (kind <> 'UPDATE' OR (wanted IS NOT NULL AND seen IS NOT NULL AND seen_version IS NOT NULL)),
+    CONSTRAINT catalog_changes_key CHECK (kind <> 'ADD_KEY' OR public_key IS NOT NULL),
+    CONSTRAINT catalog_changes_resume CHECK (NOT resume OR kind = 'UPDATE'),
+    CONSTRAINT catalog_changes_rejected_reason CHECK (status <> 'REJECTED' OR reason IS NOT NULL),
+    CONSTRAINT catalog_changes_scheduled_effective_at CHECK (status <> 'SCHEDULED' OR effective_at IS NOT NULL),
+    CONSTRAINT catalog_changes_vetoed_reason
+        CHECK (status <> 'VETOED' OR (vetoed_by IS NOT NULL AND vetoed_at IS NOT NULL AND veto_reason IS NOT NULL)),
+    CONSTRAINT catalog_changes_failed_failure CHECK (status <> 'FAILED' OR failure IS NOT NULL)
+);
+
+CREATE UNIQUE INDEX catalog_changes_waiting ON catalog_changes (product_id, kind)
+    WHERE status IN ('PENDING', 'SCHEDULED') AND product_id IS NOT NULL;
+CREATE UNIQUE INDEX catalog_changes_waiting_name ON catalog_changes (lower(wanted ->> 'name'))
+    WHERE kind = 'REGISTER' AND status IN ('PENDING', 'SCHEDULED');
+CREATE UNIQUE INDEX catalog_changes_waiting_entity_id ON catalog_changes (entity_id)
+    WHERE kind = 'REGISTER' AND status IN ('PENDING', 'SCHEDULED');
+
+CREATE TABLE catalog_change_approvals (
+    change_id   uuid        NOT NULL REFERENCES catalog_changes (id),
+    approved_by text        NOT NULL,
+    approved_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (change_id, approved_by)
+);
+
+-- `ops` decides changes and stops a product or a key at once. It never writes the settings of a product or a key: a change does,
+-- applied by `worker` after its delay.
+GRANT SELECT ON catalog_products, catalog_product_keys TO ops_runtime;
+GRANT UPDATE (suspended_at) ON catalog_products TO ops_runtime;
+GRANT DELETE ON catalog_product_keys TO ops_runtime;
+GRANT SELECT, INSERT ON catalog_changes, catalog_change_approvals TO ops_runtime;
+GRANT UPDATE (status, decided_by, decided_at, reason, version, effective_at, vetoed_by, vetoed_at, veto_reason)
+    ON catalog_changes TO ops_runtime;
+GRANT UPDATE (approved_at) ON catalog_change_approvals TO ops_runtime;
+
+GRANT SELECT, INSERT ON catalog_products, catalog_product_keys TO worker_runtime;
+GRANT UPDATE (
+    name, acs_url, signing_certificates, authn_requests_signed, released_attributes, signed_part, signature_algorithm, suspended_at,
+    version
+) ON catalog_products TO worker_runtime;
+GRANT SELECT ON catalog_changes, catalog_change_approvals TO worker_runtime;
+GRANT UPDATE (status, failure, version) ON catalog_changes TO worker_runtime;
+
+GRANT SELECT ON catalog_products, catalog_product_keys TO app_runtime;

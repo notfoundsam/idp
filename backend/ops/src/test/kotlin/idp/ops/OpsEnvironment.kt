@@ -2,6 +2,7 @@ package idp.ops
 
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audit.application.OperatorAuditService
+import idp.catalog.application.CatalogService
 import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
@@ -168,6 +169,17 @@ class OpsEnvironment {
             changeDelay = CHANGE_DELAY,
         )
 
+    /** The changes of the catalog `worker` applies, on its role. */
+    private val workerCatalog =
+        CatalogService(
+            workerPlatform,
+            OperatorAuditService(workerPlatform),
+            OutboxPublisher(clock),
+            requiredApprovals = 1,
+            CHANGE_DELAY,
+            clock,
+        )
+
     private val workerOperators = OperatorsService(workerPlatform, OperatorAuditService(workerPlatform), clock)
 
     val settings =
@@ -235,6 +247,20 @@ class OpsEnvironment {
         val ahead = Duration.between(clock.instant(), effectiveAt)
         if (!ahead.isNegative) clock.offset = clock.offset.plus(ahead).plusNanos(1_000)
         return worker(rules).applyScheduled(id, version)
+    }
+
+    /** As [applyDue], for a change of the catalog. */
+    fun applyDueCatalogChange(id: UUID): ScheduledOutcome {
+        val (version, effectiveAt) =
+            sql.queryForObject("SELECT version, effective_at FROM platform.catalog_changes WHERE id = ? AND status = 'SCHEDULED'", {
+                row,
+                _,
+                ->
+                row.getLong("version") to row.getTimestamp("effective_at").toInstant()
+            }, id)!!
+        val ahead = Duration.between(clock.instant(), effectiveAt)
+        if (!ahead.isNegative) clock.offset = clock.offset.plus(ahead).plusNanos(1_000)
+        return workerCatalog.applyScheduled(id, version, workerOperators::holdsApproval)
     }
 
     /** What `worker` does with an event that asks it to apply change [id] at [version], whatever became of the change since. */

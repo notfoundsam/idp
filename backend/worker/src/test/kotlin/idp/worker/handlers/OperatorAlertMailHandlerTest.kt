@@ -1,6 +1,9 @@
 package idp.worker.handlers
 
 import idp.audit.application.OperatorAuditService
+import idp.catalog.application.CatalogAlert
+import idp.catalog.application.CatalogAlertFact
+import idp.catalog.application.CatalogEvents
 import idp.operators.application.ApprovalRules
 import idp.operators.application.BreakGlassNotNeeded
 import idp.operators.application.OperatorAlert
@@ -126,6 +129,7 @@ private class Alerts(
                 SECURITY,
                 zone,
             ),
+            OperatorAlertMailHandler("catalog-alert-mail", CatalogEvents.ALERT, ::catalogAlert, operators, mail, OPS_HOST, SECURITY, zone),
         )
     private val outbox =
         OutboxDispatcher(workerPlatform, IdempotentHandler(TenantTransaction(worker)), handlers, retryDelay = Duration.ofSeconds(1))
@@ -319,6 +323,44 @@ class OperatorAlertMailHandlerTest :
                 requests.single { "vetoed" in it.subject }.text shouldContain "Vetoed by: bob"
                 requests.single { "took effect" in it.subject }.text shouldContain "Decided by: worker"
                 kinds.forEach { kind -> toSecurity.count { "What: $kind" in it.textLines } shouldBe 0 }
+            }
+        }
+
+        test("every fact of the catalog renders, names the product and links to the change or to the product") {
+            Alerts(mailpit).run {
+                val ada = operator("Ada")
+                val waiting = setOf(CatalogAlertFact.SCHEDULED, CatalogAlertFact.VETOED, CatalogAlertFact.APPLIED, CatalogAlertFact.FAILED)
+                val alerts =
+                    waiting.flatMap { fact ->
+                        listOf("REGISTER", "UPDATE", "ADD_KEY", "RESUME").map { kind ->
+                            CatalogAlert(fact, UUID.randomUUID(), kind, "Wiki", "$ada", "$ada", NOW.plus(DAY))
+                        }
+                    } +
+                        CatalogAlert(CatalogAlertFact.SUSPENDED, UUID.randomUUID(), "SUSPEND", "Wiki", "$ada", "$ada", null) +
+                        CatalogAlert(CatalogAlertFact.KEY_REVOKED, UUID.randomUUID(), "REVOKE_KEY", "Wiki", "$ada", "$ada", null)
+                alerts.map { it.fact }.toSet() shouldBe CatalogAlertFact.entries.toSet()
+                alerts.forEach { publish(CatalogEvents.ALERT, it.id, it) }
+
+                dispatch()
+
+                val toSecurity = mailpit.messages().filter { it.to.single() == SECURITY }
+                toSecurity shouldHaveSize alerts.size
+                toSecurity.forEach { mail ->
+                    mail.bodies().forEach { it shouldNotContain "{{" }
+                    mail.text shouldContain "Who it is about: Wiki"
+                    mail.text shouldContain "Submitted by: Ada"
+                }
+                alerts.forEach { alert ->
+                    val path = if (alert.fact in waiting) "/catalog-changes/${alert.id}" else "/products/${alert.id}"
+                    val mail = toSecurity.single { "https://$OPS_HOST$path" in it.textLines }
+                    mail.textLines.none { "What: ${alert.kind}" in it } shouldBe true
+                }
+                val stopped = toSecurity.single { it.subject == "A product was suspended on $OPS_HOST" }
+                stopped.text shouldContain "What: stop a product for every tenant"
+                stopped.text shouldContain "Done by: Ada"
+                stopped.text shouldContain "It took effect at once, without approvals."
+                toSecurity.single { it.subject == "A key of a product was revoked on $OPS_HOST" }.text shouldContain "Done by: Ada"
+                toSecurity.count { "Until then any active operator may veto it in ops." in it.text } shouldBe 4
             }
         }
 

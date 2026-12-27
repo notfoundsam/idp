@@ -5,18 +5,18 @@ import idp.operators.adapters.persistence.OperatorEnrolments
 import idp.operators.adapters.persistence.OperatorPasskeys
 import idp.operators.adapters.persistence.Operators
 import idp.operators.domain.AddedVia
-import idp.operators.domain.ChangeApproval
-import idp.operators.domain.ForbiddenOperatorChange
-import idp.operators.domain.InvalidOperatorChange
 import idp.operators.domain.Operator
 import idp.operators.domain.OperatorChange
 import idp.operators.domain.OperatorChangeKind
-import idp.operators.domain.OperatorChangeStatus
 import idp.operators.domain.OperatorNameTaken
 import idp.operators.domain.OperatorStatus
 import idp.operators.domain.PendingOperatorChangeExists
 import idp.operators.domain.StaleOperatorChange
-import idp.operators.domain.TooFewApprovals
+import idp.sharedkernel.approval.ChangeApproval
+import idp.sharedkernel.approval.ChangeStatus
+import idp.sharedkernel.approval.ForbiddenChange
+import idp.sharedkernel.approval.InvalidChange
+import idp.sharedkernel.approval.TooFewApprovals
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
@@ -174,8 +174,8 @@ class OperatorChangesService(
         transaction.execute { dsl ->
             val author = actingOperator(dsl, actor)
             val target = targetable(dsl, operatorId, lock = false)
-            if (target.status != OperatorStatus.ACTIVE) throw ForbiddenOperatorChange("Only an active operator becomes an approver")
-            if (target.approver) throw ForbiddenOperatorChange("Operator $operatorId is an approver already")
+            if (target.status != OperatorStatus.ACTIVE) throw ForbiddenChange("Only an active operator becomes an approver")
+            if (target.approver) throw ForbiddenChange("Operator $operatorId is an approver already")
             if (changes.hasWaiting(dsl, operatorId)) throw PendingOperatorChangeExists(operatorId)
             if (changes.countWaitingGrants(dsl, except = null) > 0) throw PendingApproverGrantExists()
             val now = clock.stored()
@@ -191,7 +191,7 @@ class OperatorChangesService(
     ): UUID =
         transaction.execute { dsl ->
             val author = actingOperator(dsl, actor)
-            if (!targetable(dsl, operatorId, lock = false).approver) throw ForbiddenOperatorChange("Operator $operatorId is no approver")
+            if (!targetable(dsl, operatorId, lock = false).approver) throw ForbiddenChange("Operator $operatorId is no approver")
             submit(dsl, OperatorChange.revokeApprover(author, operatorId, clock.stored()), ip)
         }
 
@@ -288,7 +288,7 @@ class OperatorChangesService(
     ) {
         transaction.execute { dsl ->
             val operatorId = actingOperator(dsl, actor)
-            if (findChange(dsl, id).targetOperatorId == operatorId) throw ForbiddenOperatorChange("The target of change $id cannot veto it")
+            if (findChange(dsl, id).targetOperatorId == operatorId) throw ForbiddenChange("The target of change $id cannot veto it")
             val change = changes.lock(dsl, id) ?: throw OperatorChangeNotFound(id)
             change.veto(operatorId, reason, clock.stored())
             changes.saveVeto(dsl, change)
@@ -310,7 +310,7 @@ class OperatorChangesService(
     fun changes(status: String?): List<OperatorChangeView> {
         val wanted =
             status?.let { name ->
-                OperatorChangeStatus.entries.find { it.name == name } ?: throw InvalidOperatorChange("No change status '$name'")
+                ChangeStatus.entries.find { it.name == name } ?: throw InvalidChange("No change status '$name'")
             }
         return transaction.execute { dsl ->
             val approvers = operators.activeApprovers(dsl)
@@ -387,7 +387,7 @@ class OperatorChangesService(
         alertingRefusal(OperatorChangeKind.GRANT_APPROVER, operatorId, actor) {
             transaction.execute { dsl ->
                 val target = targetable(dsl, operatorId)
-                if (target.approver) throw ForbiddenOperatorChange("Operator $operatorId is an approver already")
+                if (target.approver) throw ForbiddenChange("Operator $operatorId is an approver already")
                 operators.lockBreakGlass(dsl)
                 val now = clock.stored()
                 ensureBreakGlassNeeded(operators.countLiveApprovers(dsl, now), holders = "approvers")
@@ -408,7 +408,7 @@ class OperatorChangesService(
         actor: Actor.Operator,
     ): UUID {
         val operator = operatorIdOf(actor.name)?.let { operators.share(dsl, it) }
-        if (operator?.status != OperatorStatus.ACTIVE) throw ForbiddenOperatorChange("Only an active operator acts on operator changes")
+        if (operator?.status != OperatorStatus.ACTIVE) throw ForbiddenChange("Only an active operator acts on operator changes")
         return operator.id
     }
 
@@ -425,7 +425,7 @@ class OperatorChangesService(
     ): Operator {
         val found = if (lock) operators.lock(dsl, operatorId) else operators.find(dsl, operatorId)
         val operator = found ?: throw OperatorNotFound(operatorId)
-        if (operator.status == OperatorStatus.REMOVED) throw ForbiddenOperatorChange("Operator $operatorId is removed")
+        if (operator.status == OperatorStatus.REMOVED) throw ForbiddenChange("Operator $operatorId is removed")
         return operator
     }
 
@@ -582,7 +582,7 @@ class OperatorChangesService(
         dsl: DSLContext,
         id: UUID,
         version: Long,
-    ): OperatorChange? = changes.lock(dsl, id)?.takeIf { it.status == OperatorChangeStatus.SCHEDULED && it.version == version }
+    ): OperatorChange? = changes.lock(dsl, id)?.takeIf { it.status == ChangeStatus.SCHEDULED && it.version == version }
 
     private fun failsChange(refused: RuntimeException): Boolean =
         refused is TooFewApprovals ||

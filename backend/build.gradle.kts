@@ -152,6 +152,7 @@ val coveredModules =
         ":modules:authentication",
         ":modules:federation",
         ":modules:operators",
+        ":modules:catalog",
         ":audience:login",
         ":audience:account",
         ":audience:admin",

@@ -41,6 +41,9 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Kind of an operator change | `POST /api/operator-changes` | `ADD`, `REENROL`, `REMOVE`, `GRANT_APPROVER` or `REVOKE_APPROVER`, with the display name and email of an `ADD` or the operator of the others (`OperatorChangeIncomplete`) | `400` for another kind, `422` for missing fields |
 | Enrolment token | `POST /api/enrolment/options`, `POST /api/enrolment` | Any string, looked up by its SHA-256, and only while unspent, unexpired and its operator still invited | `422` alike for every case (`EnrolmentNotValid`), recorded as `operator.enrolment_refused` |
 | Reason of a rejected or vetoed operator change | `POST /api/operator-changes/{id}/reject`, `POST /api/operator-changes/{id}/veto` | 1 to 500 characters after trimming (`OperatorChange`) | `422` |
+| Kind of a catalog change | `POST /api/catalog-changes` | `REGISTER`, `UPDATE` or `ADD_KEY`, with the entity ID and settings, the product and settings, or the product and key it needs (`CatalogChangeIncomplete`) | `400` for another kind, `422` for missing fields |
+| Settings of a product | `REGISTER`, `UPDATE` | Every field present. A name of 1 to 200 characters after trimming, an absolute `https` ACS URL without user info and fragment of at most 2,048 characters, at most 2 X.509 certificates with RSA of at least 2,048 bits or EC, one of them when requests are signed (`ProductSettings`) | `400` for a missing field or another name of an attribute or algorithm, `422` |
+| Entity ID and key of a product | `REGISTER`, `ADD_KEY` | 1 to 1,024 characters without whitespace and control characters. An ECDSA P-256 public key as PEM (`ProductKey`) | `422` |
 | SAML messages | `/saml/*` | See [limits.md](limits.md) and `AuthnRequestValidator`: one value per parameter, size, age, issuer, signature and ACS of a registered SP | Error page or SAML error at the ACS |
 
 ## Combinations

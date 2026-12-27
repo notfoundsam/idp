@@ -1,5 +1,7 @@
 package idp.worker.handlers
 
+import idp.catalog.application.CatalogAlert
+import idp.catalog.application.CatalogAlertFact
 import idp.operators.application.OperatorAlert
 import idp.operators.application.OperatorAlertFact
 import idp.operators.application.OperatorsService
@@ -33,11 +35,29 @@ private val KINDS =
         "GRANT_APPROVER" to "make an operator an approver",
         "REVOKE_APPROVER" to "take the approver flag from an operator",
         "REINVITE" to "invite the first admin of a tenant again",
+        "REGISTER" to "register a product",
+        "UPDATE" to "change the settings of a product",
+        "ADD_KEY" to "add a key to a product",
+        "RESUME" to "let a suspended product run again, with the settings of the change",
+        "SUSPEND" to "stop a product for every tenant",
+        "REVOKE_KEY" to "take a key from a product",
     )
 
-/** An alert of either context, as the mail tells it. The facts of tenant requests are a subset of those of operators. */
+/** What an alert of any context tells. Each context names its own facts, all of them here under the same names. */
+enum class AlertFact {
+    SCHEDULED,
+    VETOED,
+    APPLIED,
+    FAILED,
+    BREAK_GLASS,
+    BREAK_GLASS_REFUSED,
+    SUSPENDED,
+    KEY_REVOKED,
+}
+
+/** An alert of any context, as the mail tells it. */
 class Alert(
-    val fact: OperatorAlertFact,
+    val fact: AlertFact,
     val subject: String,
     val kind: String,
     val target: String?,
@@ -53,7 +73,7 @@ fun operatorAlert(event: OutboxEvent): Alert =
     event.payload<OperatorAlert>().run {
         val breakGlass = fact == OperatorAlertFact.BREAK_GLASS || fact == OperatorAlertFact.BREAK_GLASS_REFUSED
         Alert(
-            fact,
+            AlertFact.valueOf(fact.name),
             "An operator change",
             kind,
             target,
@@ -68,7 +88,7 @@ fun operatorAlert(event: OutboxEvent): Alert =
 fun tenantRequestAlert(event: OutboxEvent): Alert =
     event.payload<TenantRequestAlert>().run {
         Alert(
-            OperatorAlertFact.valueOf(fact.name),
+            AlertFact.valueOf(fact.name),
             "A tenant request",
             kind,
             tenant,
@@ -80,9 +100,26 @@ fun tenantRequestAlert(event: OutboxEvent): Alert =
         )
     }
 
+/** A change of the catalog links to its page, what one operator did at once to the product. */
+fun catalogAlert(event: OutboxEvent): Alert =
+    event.payload<CatalogAlert>().run {
+        val atOnce = fact == CatalogAlertFact.SUSPENDED || fact == CatalogAlertFact.KEY_REVOKED
+        Alert(
+            AlertFact.valueOf(fact.name),
+            "A change of a product",
+            kind,
+            product,
+            author,
+            by,
+            effectiveAt,
+            if (atOnce) "/products/$id" else "/catalog-changes/$id",
+            "any active operator",
+        )
+    }
+
 /**
  * Mails every operator active when the event runs and the security address of the environment, which no operator controls, so a change
- * of who holds power over `ops` or over a tenant's administrators never goes unseen. Invited and removed operators get nothing. The
+ * of who holds power over `ops` or over a tenant's administrators, or of a product that every tenant may hold, never goes unseen. Invited and removed operators get nothing. The
  * mail names operators and the tenant's host, never an address or a tenant's contact, and links to the page in `ops`. A failed send
  * goes back to the outbox, and so does a redelivery: a platform event has no `processed_events`, so a retry or a redelivery mails
  * again whoever already got it. The operator journal takes no `Actor.System`, so the mail is a security event instead, as for an
@@ -136,29 +173,32 @@ class OperatorAlertMailHandler(
         val by = alert.by?.let(nameOf) ?: NONE
         val headline =
             when (alert.fact) {
-                OperatorAlertFact.BREAK_GLASS -> "The break-glass of the CLI was used"
-                OperatorAlertFact.BREAK_GLASS_REFUSED -> "The break-glass of the CLI was tried and refused"
-                OperatorAlertFact.SCHEDULED -> "${alert.subject} is scheduled"
-                OperatorAlertFact.VETOED -> "${alert.subject} was vetoed"
-                OperatorAlertFact.APPLIED -> "${alert.subject} took effect"
-                OperatorAlertFact.FAILED -> "${alert.subject} failed"
+                AlertFact.BREAK_GLASS -> "The break-glass of the CLI was used"
+                AlertFact.BREAK_GLASS_REFUSED -> "The break-glass of the CLI was tried and refused"
+                AlertFact.SCHEDULED -> "${alert.subject} is scheduled"
+                AlertFact.VETOED -> "${alert.subject} was vetoed"
+                AlertFact.APPLIED -> "${alert.subject} took effect"
+                AlertFact.FAILED -> "${alert.subject} failed"
+                AlertFact.SUSPENDED -> "A product was suspended"
+                AlertFact.KEY_REVOKED -> "A key of a product was revoked"
             }
         val actor =
             when (alert.fact) {
-                OperatorAlertFact.BREAK_GLASS, OperatorAlertFact.BREAK_GLASS_REFUSED -> "Run by: $by"
-                OperatorAlertFact.SCHEDULED -> "Last approved by: $by"
-                OperatorAlertFact.VETOED -> "Vetoed by: $by"
-                OperatorAlertFact.APPLIED, OperatorAlertFact.FAILED -> "Decided by: worker, once the delay ran out"
+                AlertFact.BREAK_GLASS, AlertFact.BREAK_GLASS_REFUSED -> "Run by: $by"
+                AlertFact.SCHEDULED -> "Last approved by: $by"
+                AlertFact.VETOED -> "Vetoed by: $by"
+                AlertFact.SUSPENDED, AlertFact.KEY_REVOKED -> "Done by: $by"
+                AlertFact.APPLIED, AlertFact.FAILED -> "Decided by: worker, once the delay ran out"
             }
         val timing =
             when (alert.fact) {
-                OperatorAlertFact.BREAK_GLASS -> "It took effect at once, without approvals."
-                OperatorAlertFact.BREAK_GLASS_REFUSED -> "It changed nothing. Why is in the output of the run."
-                OperatorAlertFact.SCHEDULED ->
+                AlertFact.BREAK_GLASS, AlertFact.SUSPENDED, AlertFact.KEY_REVOKED -> "It took effect at once, without approvals."
+                AlertFact.BREAK_GLASS_REFUSED -> "It changed nothing. Why is in the output of the run."
+                AlertFact.SCHEDULED ->
                     "It takes effect at ${moment(checkNotNull(alert.effectiveAt))}. Until then ${alert.vetoers} may veto it in ops."
-                OperatorAlertFact.VETOED -> "It will not take effect. Why is in ops."
-                OperatorAlertFact.APPLIED -> "It took effect."
-                OperatorAlertFact.FAILED -> "It did not take effect. Why is in ops."
+                AlertFact.VETOED -> "It will not take effect. Why is in ops."
+                AlertFact.APPLIED -> "It took effect."
+                AlertFact.FAILED -> "It did not take effect. Why is in ops."
             }
         return mapOf(
             "host" to opsHost,

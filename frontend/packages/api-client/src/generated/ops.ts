@@ -311,6 +311,209 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the products of the platform by name */
+        get: operations["listProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Read a product */
+        get: operations["getProduct"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a product for every tenant at once
+         * @description Any active operator, at any hour. Nobody signs in to the product and its backend calls no API until an `UPDATE` with `resume` takes effect. A change that waits already still applies, so one that would resume the product is vetoed. Repeating it changes nothing. Every active operator and the security address get a mail.
+         */
+        post: operations["suspendProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/keys/{kid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                kid: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Take a key from a product at once
+         * @description Any active operator, at any hour, the last key too: the product then calls no API and still takes logins. Every active operator and the security address get a mail.
+         */
+        delete: operations["revokeProductKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List every pending or scheduled change of the catalog and the newest 100 others, of one status or of all */
+        get: operations["listCatalogChanges"];
+        put?: never;
+        /**
+         * Ask to register a product, change its settings or add a key to it
+         * @description Nothing changes until the last approval by approvers other than the author schedules the change, and `worker` applies it at its `effectiveAt`, `idp.ops.change-delay` later, for every tenant that holds the product. An `UPDATE` names every setting, and with `resume` ends a suspension as well. The entity ID of a product never changes. One change of each kind waits per product, and one `REGISTER` per name and entity ID.
+         */
+        post: operations["submitCatalogChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog-changes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Read a change of the catalog */
+        get: operations["getCatalogChange"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog-changes/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a waiting change of the catalog
+         * @description Each approver but the author approves once, and an approval counts as for an operator change. The one that reaches the number of `ops` schedules the change, and is refused if the change could not apply now.
+         */
+        post: operations["approveCatalogChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog-changes/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a pending change of the catalog */
+        post: operations["rejectCatalogChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog-changes/{id}/veto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a scheduled change of the catalog before it takes effect
+         * @description Any active operator at any hour, the author and its approvers included, until `worker` applies it.
+         */
+        post: operations["vetoCatalogChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog-changes/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw an own pending change of the catalog */
+        post: operations["cancelCatalogChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/requests/tenants": {
         parameters: {
             query?: never;
@@ -813,6 +1016,116 @@ export interface components {
             /** @description Why the change was vetoed */
             vetoReason: string | null;
         };
+        ProductSettings: {
+            name: string;
+            /**
+             * Format: uri
+             * @description Where the browser carries the assertion, `https` alone
+             */
+            acsUrl: string;
+            /** @description What the product signs its requests with. Taken as PEM or as the Base64 of the DER, given back as the latter */
+            signingCertificates: string[];
+            /** @description Whether an unsigned request is refused, which needs a certificate */
+            authnRequestsSigned: boolean;
+            attributes: ("EMAIL" | "DISPLAY_NAME" | "PHONE")[];
+            /** @enum {string} */
+            signedPart: "ASSERTION" | "RESPONSE" | "BOTH";
+            /** @enum {string} */
+            signatureAlgorithm: "RSA_PSS_SHA256" | "RSA_SHA256";
+        };
+        Product: {
+            /** Format: uuid */
+            id: string;
+            entityId: string;
+            settings: components["schemas"]["ProductSettings"];
+            keys: {
+                kid: string;
+                /** Format: date-time */
+                addedAt: string;
+            }[];
+            /** Format: date-time */
+            suspendedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ProductList: {
+            products: components["schemas"]["Product"][];
+        };
+        /** @enum {string} */
+        CatalogChangeKind: "REGISTER" | "UPDATE" | "ADD_KEY";
+        CatalogChangeBody: {
+            kind: components["schemas"]["CatalogChangeKind"];
+            /**
+             * Format: uuid
+             * @description Required for every kind but `REGISTER`
+             */
+            productId?: string | null;
+            /** @description Required for `REGISTER` */
+            entityId?: string | null;
+            /** @description Required for `REGISTER` and `UPDATE` */
+            settings?: components["schemas"]["ProductSettings"] | null;
+            /** @description An ECDSA P-256 public key as PEM. Required for `ADD_KEY`, and a first key for `REGISTER` */
+            publicKey?: string | null;
+            /** @description For an `UPDATE`, whether it ends a suspension */
+            resume?: boolean | null;
+        };
+        CatalogChangeList: {
+            changes: components["schemas"]["CatalogChange"][];
+        };
+        CatalogChange: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["CatalogChangeKind"];
+            status: components["schemas"]["OperatorChangeStatus"];
+            /** Format: uuid */
+            author: string;
+            authorName: string | null;
+            /**
+             * Format: uuid
+             * @description The product every kind but `REGISTER` is about
+             */
+            productId: string | null;
+            /** @description The entity ID a `REGISTER` asks for */
+            entityId: string | null;
+            /** @description The settings when the change was submitted, which must still hold when it applies. Null for a `REGISTER` */
+            from: components["schemas"]["ProductSettings"] | null;
+            /** @description The settings a `REGISTER` or an `UPDATE` asks for */
+            to: components["schemas"]["ProductSettings"] | null;
+            /** @description The key a `REGISTER` or an `ADD_KEY` brings, by its thumbprint of RFC 7638 */
+            kid: string | null;
+            /** @description Whether an `UPDATE` ends the suspension of the product */
+            resume: boolean;
+            /** @description While it is pending or scheduled, only the approvals that count, by approvers still active. Once decided, every approval */
+            approvals: components["schemas"]["Approval"][];
+            /** @description The approvals the change needs by the setting of now, not when it was decided */
+            requiredApprovals: number;
+            /** Format: uuid */
+            decidedBy: string | null;
+            decidedByName: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            /** @description Why the change was rejected */
+            reason: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When `worker` applies a change scheduled by its last approval
+             */
+            effectiveAt: string | null;
+            /** @description Why a `FAILED` change no longer applied at its time */
+            failure: string | null;
+            /**
+             * Format: uuid
+             * @description The operator who vetoed a `VETOED` change
+             */
+            vetoedBy: string | null;
+            vetoedByName: string | null;
+            /** Format: date-time */
+            vetoedAt: string | null;
+            /** @description Why the change was vetoed */
+            vetoReason: string | null;
+        };
         TenantRequestBody: {
             companyName: string;
             /** @description The CRM id or contract number of the customer */
@@ -1052,6 +1365,15 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["OutsideWorkingHoursError"] | components["schemas"]["ApproverCapReachedError"] | components["schemas"]["ApproverCooldownError"];
+            };
+        };
+        /** @description A product or a waiting change holds the name, the entity ID or the product, or somebody else decided meanwhile, with no body; or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in the body */
+        CatalogConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OutsideWorkingHoursError"];
             };
         };
         /** @description The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, the target vetoes, an operator approves twice, the change is decided already, the target is removed, the kind lacks its fields, or a field is invalid */
@@ -1610,6 +1932,350 @@ export interface operations {
         };
     };
     cancelOperatorChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancelled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such change */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["OperatorConflict"];
+            422: components["responses"]["OperatorRuleViolated"];
+        };
+    };
+    listProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The products */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The product */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    suspendProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Suspended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    revokeProductKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+                kid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such product or key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listCatalogChanges: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["OperatorChangeStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changes, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogChangeList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["RuleViolated"];
+        };
+    };
+    submitCatalogChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogChangeBody"];
+            };
+        };
+        responses: {
+            /** @description The change waits for approvals */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorChangeCreated"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["CatalogConflict"];
+            422: components["responses"]["OperatorRuleViolated"];
+        };
+    };
+    getCatalogChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogChange"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such change */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    approveCatalogChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved, and scheduled if it was the last approval */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["ApproverRequired"];
+            /** @description No such change */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["CatalogConflict"];
+            422: components["responses"]["OperatorRuleViolated"];
+        };
+    };
+    rejectCatalogChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectRequestBody"];
+            };
+        };
+        responses: {
+            /** @description Rejected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such change */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["OperatorConflict"];
+            422: components["responses"]["OperatorRuleViolated"];
+        };
+    };
+    vetoCatalogChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VetoBody"];
+            };
+        };
+        responses: {
+            /** @description Vetoed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such change */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["NotScheduled"];
+            422: components["responses"]["OperatorRuleViolated"];
+        };
+    };
+    cancelCatalogChange: {
         parameters: {
             query?: never;
             header?: never;

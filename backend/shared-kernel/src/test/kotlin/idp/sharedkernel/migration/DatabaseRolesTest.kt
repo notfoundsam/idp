@@ -203,10 +203,19 @@ class DatabaseRolesTest :
             }
         }
 
-        test("a tenant role reaches no table of operators") {
+        test("a tenant role reaches no table of operators or of the catalog") {
             Fixture().run {
-                listOf("operators", "operator_passkeys", "operator_enrolments", "operator_changes", "operator_change_approvals")
-                    .forEach { table -> denied { database.role("app_runtime").asRole(tenant.name, "SELECT * FROM platform.$table") } }
+                listOf(
+                    "operators",
+                    "operator_passkeys",
+                    "operator_enrolments",
+                    "operator_changes",
+                    "operator_change_approvals",
+                    "catalog_products",
+                    "catalog_product_keys",
+                    "catalog_changes",
+                    "catalog_change_approvals",
+                ).forEach { table -> denied { database.role("app_runtime").asRole(tenant.name, "SELECT * FROM platform.$table") } }
             }
         }
 

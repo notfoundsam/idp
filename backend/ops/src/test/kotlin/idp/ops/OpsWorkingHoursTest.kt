@@ -81,7 +81,14 @@ class OpsWorkingHoursTest :
         }
 
         fun counts() =
-            listOf("tenant_requests", "tenant_request_approvals", "operator_changes", "operator_change_approvals").map {
+            listOf(
+                "tenant_requests",
+                "tenant_request_approvals",
+                "operator_changes",
+                "operator_change_approvals",
+                "catalog_changes",
+                "catalog_change_approvals",
+            ).map {
                 sql.queryForObject("SELECT count(*) FROM platform.$it", Int::class.java)
             }
 
@@ -135,6 +142,12 @@ class OpsWorkingHoursTest :
                         .get("id")
                         .asString(),
                 )
+            val product =
+                author
+                    .post("/api/catalog-changes", catalogRegistration("Wiki"))
+                    .json()
+                    .get("id")
+                    .asString()
             environment.moveTo(tokyo(2, DayOfWeek.MONDAY, "16:00"))
             val before = counts()
             sql.update("DELETE FROM platform.operator_audit")
@@ -152,6 +165,8 @@ class OpsWorkingHoursTest :
                 "/api/requests/{id}/approve" to { approver.post("/api/requests/$request/approve") },
                 CHANGE_PATH to { author.post(CHANGE_PATH, addition()) },
                 "$CHANGE_PATH/{id}/approve" to { approver.post("$CHANGE_PATH/$change/approve") },
+                "/api/catalog-changes" to { author.post("/api/catalog-changes", catalogRegistration("Other")) },
+                "/api/catalog-changes/{id}/approve" to { approver.post("/api/catalog-changes/$product/approve") },
             ).forEach { (template, call) ->
                 call().conforms("POST", template).shouldWaitFor(opening)
             }

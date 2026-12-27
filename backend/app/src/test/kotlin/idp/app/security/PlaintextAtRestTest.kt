@@ -83,6 +83,10 @@ private val NOTHING_TO_FIND =
         "operator_change_approvals" to "ids of the operators who approved a change",
         "operator_passkeys" to "public keys of operator passkeys and their counters",
         "operator_enrolments" to "hashes of enrolment tokens, which only the mailed link holds in clear",
+        "catalog_products" to "names, addresses and certificates of our products",
+        "catalog_product_keys" to "public keys of our products",
+        "catalog_changes" to "settings and public keys of our products asked for, and ids of operators",
+        "catalog_change_approvals" to "ids of the operators who approved a change",
         "trusted_devices" to "hashes of device tokens, which only the cookie holds in clear, ids of users and counters of failures",
     )
 

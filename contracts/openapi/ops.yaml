@@ -430,6 +430,266 @@ paths:
           $ref: "#/components/responses/OperatorConflict"
         "422":
           $ref: "#/components/responses/OperatorRuleViolated"
+  /api/products:
+    get:
+      operationId: listProducts
+      summary: List the products of the platform by name
+      responses:
+        "200":
+          description: The products
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/products/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getProduct
+      summary: Read a product
+      responses:
+        "200":
+          description: The product
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such product
+  /api/products/{id}/suspend:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: suspendProduct
+      summary: Stop a product for every tenant at once
+      description: >-
+        Any active operator, at any hour. Nobody signs in to the product and its backend calls no API until an `UPDATE` with `resume`
+        takes effect. A change that waits already still applies, so one that would resume the product is vetoed. Repeating it changes
+        nothing. Every active operator and the security address get a mail.
+      responses:
+        "204":
+          description: Suspended
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such product
+  /api/products/{id}/keys/{kid}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: kid
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      operationId: revokeProductKey
+      summary: Take a key from a product at once
+      description: >-
+        Any active operator, at any hour, the last key too: the product then calls no API and still takes logins. Every active operator
+        and the security address get a mail.
+      responses:
+        "204":
+          description: Revoked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such product or key
+  /api/catalog-changes:
+    get:
+      operationId: listCatalogChanges
+      summary: List every pending or scheduled change of the catalog and the newest 100 others, of one status or of all
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/OperatorChangeStatus"
+      responses:
+        "200":
+          description: The changes, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogChangeList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
+    post:
+      operationId: submitCatalogChange
+      summary: Ask to register a product, change its settings or add a key to it
+      description: >-
+        Nothing changes until the last approval by approvers other than the author schedules the change, and `worker` applies it at its
+        `effectiveAt`, `idp.ops.change-delay` later, for every tenant that holds the product. An `UPDATE` names every setting, and with
+        `resume` ends a suspension as well. The entity ID of a product never changes. One change of each kind waits per product, and one
+        `REGISTER` per name and entity ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CatalogChangeBody"
+      responses:
+        "201":
+          description: The change waits for approvals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorChangeCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such product
+        "409":
+          $ref: "#/components/responses/CatalogConflict"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
+  /api/catalog-changes/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getCatalogChange
+      summary: Read a change of the catalog
+      responses:
+        "200":
+          description: The change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such change
+  /api/catalog-changes/{id}/approve:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: approveCatalogChange
+      summary: Approve a waiting change of the catalog
+      description: >-
+        Each approver but the author approves once, and an approval counts as for an operator change. The one that reaches the number of
+        `ops` schedules the change, and is refused if the change could not apply now.
+      responses:
+        "204":
+          description: Approved, and scheduled if it was the last approval
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ApproverRequired"
+        "404":
+          description: No such change
+        "409":
+          $ref: "#/components/responses/CatalogConflict"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
+  /api/catalog-changes/{id}/reject:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: rejectCatalogChange
+      summary: Reject a pending change of the catalog
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectRequestBody"
+      responses:
+        "204":
+          description: Rejected
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such change
+        "409":
+          $ref: "#/components/responses/OperatorConflict"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
+  /api/catalog-changes/{id}/veto:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: vetoCatalogChange
+      summary: Stop a scheduled change of the catalog before it takes effect
+      description: >-
+        Any active operator at any hour, the author and its approvers included, until `worker` applies it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VetoBody"
+      responses:
+        "204":
+          description: Vetoed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such change
+        "409":
+          $ref: "#/components/responses/NotScheduled"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
+  /api/catalog-changes/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: cancelCatalogChange
+      summary: Withdraw an own pending change of the catalog
+      responses:
+        "204":
+          description: Cancelled
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such change
+        "409":
+          $ref: "#/components/responses/OperatorConflict"
+        "422":
+          $ref: "#/components/responses/OperatorRuleViolated"
   /api/requests/tenants:
     post:
       operationId: requestTenant
@@ -856,6 +1116,14 @@ components:
               - $ref: "#/components/schemas/OutsideWorkingHoursError"
               - $ref: "#/components/schemas/ApproverCapReachedError"
               - $ref: "#/components/schemas/ApproverCooldownError"
+    CatalogConflict:
+      description: >-
+        A product or a waiting change holds the name, the entity ID or the product, or somebody else decided meanwhile, with no body;
+        or the working hours of `ops` are closed, with `outside_working_hours` and the next opening in the body
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OutsideWorkingHoursError"
     OperatorRuleViolated:
       description: >-
         The action breaks a rule: the caller is not an active operator, the author or the target approves or rejects, the target
@@ -1288,6 +1556,227 @@ components:
           description: >-
             The approvals the change needs now, not when it was decided: the setting of `ops`, or for a `GRANT_APPROVER` every
             active approver but its author and its target if they are more
+        decidedBy:
+          type: [string, "null"]
+          format: uuid
+        decidedByName:
+          type: [string, "null"]
+        decidedAt:
+          type: [string, "null"]
+          format: date-time
+        reason:
+          type: [string, "null"]
+          description: Why the change was rejected
+        createdAt:
+          type: string
+          format: date-time
+        effectiveAt:
+          type: [string, "null"]
+          format: date-time
+          description: When `worker` applies a change scheduled by its last approval
+        failure:
+          type: [string, "null"]
+          description: Why a `FAILED` change no longer applied at its time
+        vetoedBy:
+          type: [string, "null"]
+          format: uuid
+          description: The operator who vetoed a `VETOED` change
+        vetoedByName:
+          type: [string, "null"]
+        vetoedAt:
+          type: [string, "null"]
+          format: date-time
+        vetoReason:
+          type: [string, "null"]
+          description: Why the change was vetoed
+    ProductSettings:
+      type: object
+      additionalProperties: false
+      required: [name, acsUrl, signingCertificates, authnRequestsSigned, attributes, signedPart, signatureAlgorithm]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        acsUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Where the browser carries the assertion, `https` alone
+        signingCertificates:
+          type: array
+          maxItems: 2
+          description: What the product signs its requests with. Taken as PEM or as the Base64 of the DER, given back as the latter
+          items:
+            type: string
+        authnRequestsSigned:
+          type: boolean
+          description: Whether an unsigned request is refused, which needs a certificate
+        attributes:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum: [EMAIL, DISPLAY_NAME, PHONE]
+        signedPart:
+          type: string
+          enum: [ASSERTION, RESPONSE, BOTH]
+        signatureAlgorithm:
+          type: string
+          enum: [RSA_PSS_SHA256, RSA_SHA256]
+    Product:
+      type: object
+      additionalProperties: false
+      required: [id, entityId, settings, keys, suspendedAt, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        entityId:
+          type: string
+        settings:
+          $ref: "#/components/schemas/ProductSettings"
+        keys:
+          type: array
+          maxItems: 2
+          items:
+            type: object
+            additionalProperties: false
+            required: [kid, addedAt]
+            properties:
+              kid:
+                type: string
+              addedAt:
+                type: string
+                format: date-time
+        suspendedAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    ProductList:
+      type: object
+      additionalProperties: false
+      required: [products]
+      properties:
+        products:
+          type: array
+          items:
+            $ref: "#/components/schemas/Product"
+    CatalogChangeKind:
+      type: string
+      enum: [REGISTER, UPDATE, ADD_KEY]
+    CatalogChangeBody:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          $ref: "#/components/schemas/CatalogChangeKind"
+        productId:
+          type: [string, "null"]
+          format: uuid
+          description: Required for every kind but `REGISTER`
+        entityId:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 1024
+          description: Required for `REGISTER`
+        settings:
+          description: Required for `REGISTER` and `UPDATE`
+          oneOf:
+            - $ref: "#/components/schemas/ProductSettings"
+            - type: "null"
+        publicKey:
+          type: [string, "null"]
+          description: An ECDSA P-256 public key as PEM. Required for `ADD_KEY`, and a first key for `REGISTER`
+        resume:
+          type: [boolean, "null"]
+          description: For an `UPDATE`, whether it ends a suspension
+    CatalogChangeList:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogChange"
+    CatalogChange:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - status
+        - author
+        - authorName
+        - productId
+        - entityId
+        - from
+        - to
+        - kid
+        - resume
+        - approvals
+        - requiredApprovals
+        - decidedBy
+        - decidedByName
+        - decidedAt
+        - reason
+        - createdAt
+        - effectiveAt
+        - failure
+        - vetoedBy
+        - vetoedByName
+        - vetoedAt
+        - vetoReason
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/CatalogChangeKind"
+        status:
+          $ref: "#/components/schemas/OperatorChangeStatus"
+        author:
+          type: string
+          format: uuid
+        authorName:
+          type: [string, "null"]
+        productId:
+          type: [string, "null"]
+          format: uuid
+          description: The product every kind but `REGISTER` is about
+        entityId:
+          type: [string, "null"]
+          description: The entity ID a `REGISTER` asks for
+        from:
+          description: The settings when the change was submitted, which must still hold when it applies. Null for a `REGISTER`
+          oneOf:
+            - $ref: "#/components/schemas/ProductSettings"
+            - type: "null"
+        to:
+          description: The settings a `REGISTER` or an `UPDATE` asks for
+          oneOf:
+            - $ref: "#/components/schemas/ProductSettings"
+            - type: "null"
+        kid:
+          type: [string, "null"]
+          description: The key a `REGISTER` or an `ADD_KEY` brings, by its thumbprint of RFC 7638
+        resume:
+          type: boolean
+          description: Whether an `UPDATE` ends the suspension of the product
+        approvals:
+          type: array
+          description: >-
+            While it is pending or scheduled, only the approvals that count, by approvers still active. Once decided, every approval
+          items:
+            $ref: "#/components/schemas/Approval"
+        requiredApprovals:
+          type: integer
+          minimum: 1
+          description: The approvals the change needs by the setting of now, not when it was decided
         decidedBy:
           type: [string, "null"]
           format: uuid

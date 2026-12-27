@@ -2,24 +2,35 @@ package idp.ops.bus
 
 import idp.audience.operator.OperatorSecurityConfig
 import idp.audience.operator.application.command.AddPasskey
+import idp.audience.operator.application.command.ApproveCatalogChange
 import idp.audience.operator.application.command.ApproveOperatorChange
 import idp.audience.operator.application.command.ApproveRequest
 import idp.audience.operator.application.command.BeginPasskeyAddition
 import idp.audience.operator.application.command.BreakGlassAddOperator
 import idp.audience.operator.application.command.BreakGlassGrantApprover
 import idp.audience.operator.application.command.BreakGlassReenrolOperator
+import idp.audience.operator.application.command.CancelCatalogChange
 import idp.audience.operator.application.command.CancelOperatorChange
 import idp.audience.operator.application.command.OperatorChangeKind
+import idp.audience.operator.application.command.RejectCatalogChange
 import idp.audience.operator.application.command.RejectOperatorChange
 import idp.audience.operator.application.command.RejectRequest
 import idp.audience.operator.application.command.RemovePasskey
+import idp.audience.operator.application.command.RevokeProductKey
+import idp.audience.operator.application.command.SubmitCatalogChange
 import idp.audience.operator.application.command.SubmitOperatorChange
+import idp.audience.operator.application.command.SuspendProduct
+import idp.audience.operator.application.command.VetoCatalogChange
 import idp.audience.operator.application.command.VetoOperatorChange
 import idp.audience.operator.application.command.VetoRequest
+import idp.audience.operator.application.query.GetCatalogChange
 import idp.audience.operator.application.query.GetOperatorChange
+import idp.audience.operator.application.query.GetProduct
+import idp.audience.operator.application.query.ListCatalogChanges
 import idp.audience.operator.application.query.ListOperatorChanges
 import idp.audience.operator.application.query.ListOperators
 import idp.audience.operator.application.query.ListPasskeys
+import idp.audience.operator.application.query.ListProducts
 import idp.ops.OpsApplication
 import idp.ops.OpsClient
 import idp.ops.OpsEnvironment
@@ -74,6 +85,17 @@ private val operatorGrants =
         Grant(ApproveOperatorChange::class, "operators.approve", operator = true, cli = false),
         Grant(RejectOperatorChange::class, "operators.approve", operator = true, cli = false),
         Grant(VetoOperatorChange::class, "operators.veto", operator = true, cli = false),
+        Grant(ListProducts::class, "catalog.read", operator = true, cli = true),
+        Grant(GetProduct::class, "catalog.read", operator = true, cli = true),
+        Grant(ListCatalogChanges::class, "catalog.read", operator = true, cli = true),
+        Grant(GetCatalogChange::class, "catalog.read", operator = true, cli = true),
+        Grant(SubmitCatalogChange::class, "catalog.submit", operator = true, cli = false),
+        Grant(CancelCatalogChange::class, "catalog.submit", operator = true, cli = false),
+        Grant(ApproveCatalogChange::class, "catalog.approve", operator = true, cli = false),
+        Grant(RejectCatalogChange::class, "catalog.approve", operator = true, cli = false),
+        Grant(VetoCatalogChange::class, "catalog.veto", operator = true, cli = false),
+        Grant(SuspendProduct::class, "catalog.protect", operator = true, cli = false),
+        Grant(RevokeProductKey::class, "catalog.protect", operator = true, cli = false),
         Grant(BreakGlassAddOperator::class, "operators.break_glass", operator = false, cli = true),
         Grant(BreakGlassReenrolOperator::class, "operators.break_glass", operator = false, cli = true),
         Grant(BreakGlassGrantApprover::class, "operators.break_glass", operator = false, cli = true),

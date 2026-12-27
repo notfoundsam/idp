@@ -712,7 +712,7 @@ class OpsCliTest :
                 glass.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 0
 
                 glass.run(listOf("break-glass-grant-approver", id.toString())) shouldBe 1
-                err.toString().trim() shouldBe "refused: ForbiddenOperatorChange"
+                err.toString().trim() shouldBe "refused: ForbiddenChange"
             }
 
             test("every break-glass runs outside the working hours and alerts, while a request there waits for them") {

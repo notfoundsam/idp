@@ -3,15 +3,15 @@ package idp.operators.application
 import idp.operators.adapters.persistence.BREAK_GLASS_LOCK
 import idp.operators.adapters.persistence.Operators
 import idp.operators.domain.AddedVia
-import idp.operators.domain.ForbiddenOperatorChange
 import idp.operators.domain.InvalidOperator
-import idp.operators.domain.InvalidOperatorChange
 import idp.operators.domain.Operator
-import idp.operators.domain.OperatorChangeNotDue
-import idp.operators.domain.OperatorChangeNotScheduled
 import idp.operators.domain.OperatorNameTaken
 import idp.operators.domain.PendingOperatorChangeExists
 import idp.operators.domain.StaleOperatorChange
+import idp.sharedkernel.approval.ChangeNotDue
+import idp.sharedkernel.approval.ChangeNotScheduled
+import idp.sharedkernel.approval.ForbiddenChange
+import idp.sharedkernel.approval.InvalidChange
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
@@ -521,9 +521,9 @@ class OperatorChangesTest :
                     val removed = invited("bob").also(::removeDirectly)
                     val unknown = UUID.randomUUID()
 
-                    shouldThrow<ForbiddenOperatorChange> { changes.submitReenrol(removed, author.actor) }.message shouldBe
+                    shouldThrow<ForbiddenChange> { changes.submitReenrol(removed, author.actor) }.message shouldBe
                         "Operator $removed is removed"
-                    shouldThrow<ForbiddenOperatorChange> { changes.submitRemove(removed, author.actor) }
+                    shouldThrow<ForbiddenChange> { changes.submitRemove(removed, author.actor) }
                     shouldThrow<OperatorNotFound> { changes.submitRemove(unknown, author.actor) }
                     shouldThrow<OperatorNotFound> { changes.submitReenrol(unknown, author.actor) }
                 }
@@ -546,7 +546,7 @@ class OperatorChangesTest :
                     val removed = active("carol").also(::removeDirectly)
 
                     listOf(CLI, invited.actor, removed.actor, UUID.randomUUID().actor).forEach { actor ->
-                        shouldThrow<ForbiddenOperatorChange> { changes.submitAdd("Grace", "grace@ops.test", actor) }.message shouldBe
+                        shouldThrow<ForbiddenChange> { changes.submitAdd("Grace", "grace@ops.test", actor) }.message shouldBe
                             "Only an active operator acts on operator changes"
                     }
                     changes.changes(null).shouldBeEmpty()
@@ -731,11 +731,11 @@ class OperatorChangesTest :
                     val target = active("carol")
                     val id = changes.submitRemove(target, author.actor)
 
-                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, author.actor, 2) }
-                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, target.actor, 2) }
-                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, CLI, 2) }
+                    shouldThrow<ForbiddenChange> { changes.approveChange(id, author.actor, 2) }
+                    shouldThrow<ForbiddenChange> { changes.approveChange(id, target.actor, 2) }
+                    shouldThrow<ForbiddenChange> { changes.approveChange(id, CLI, 2) }
                     changes.approveChange(id, approver.actor, 2)
-                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, approver.actor, 2) }.message shouldBe
+                    shouldThrow<ForbiddenChange> { changes.approveChange(id, approver.actor, 2) }.message shouldBe
                         "$approver already approved change $id"
 
                     changes.change(id).shouldNotBeNull().approvals shouldHaveSize 1
@@ -1010,10 +1010,10 @@ class OperatorChangesTest :
                     records("operator_change.applied").shouldBeEmpty()
                     ops.changes("SCHEDULED").map { it.id } shouldContainExactly listOf(id)
                     ops.changes(null).map { it.id } shouldContainExactly listOf(id)
-                    shouldThrow<ForbiddenOperatorChange> { ops.rejectChange(id, "no", first.actor) }.message shouldBe
+                    shouldThrow<ForbiddenChange> { ops.rejectChange(id, "no", first.actor) }.message shouldBe
                         "Change $id is already SCHEDULED"
-                    shouldThrow<ForbiddenOperatorChange> { ops.cancelChange(id, author.actor) }
-                    shouldThrow<ForbiddenOperatorChange> { ops.approveChange(id, active("dave").actor, 2, OPEN) }
+                    shouldThrow<ForbiddenChange> { ops.cancelChange(id, author.actor) }
+                    shouldThrow<ForbiddenChange> { ops.approveChange(id, active("dave").actor, 2, OPEN) }
                 }
             }
 
@@ -1049,7 +1049,7 @@ class OperatorChangesTest :
                             .shouldNotBeNull()
 
                     clock.offset = day.minusSeconds(1)
-                    shouldThrow<OperatorChangeNotDue> { applyDue(id, 1, by = worker) }.message shouldBe
+                    shouldThrow<ChangeNotDue> { applyDue(id, 1, by = worker) }.message shouldBe
                         "Change $id takes effect at $effectiveAt"
                     status(target) shouldBe "ACTIVE"
                     ops.change(id).shouldNotBeNull().status shouldBe "SCHEDULED"
@@ -1344,7 +1344,7 @@ class OperatorChangesTest :
                         status shouldBe "PENDING"
                         requiredApprovals shouldBe 3
                     }
-                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, carol.actor, requiredApprovals = 1) }
+                    shouldThrow<ForbiddenChange> { changes.approveChange(id, carol.actor, requiredApprovals = 1) }
 
                     removeDirectly(absent)
                     changes.change(id).shouldNotBeNull().requiredApprovals shouldBe 2
@@ -1436,18 +1436,18 @@ class OperatorChangesTest :
                     val operator = active("dave", approver = false)
                     val removed = invited("erin").also(::removeDirectly)
 
-                    shouldThrow<ForbiddenOperatorChange> { changes.submitGrantApprover(invited, author.actor, OPEN) }.message shouldBe
+                    shouldThrow<ForbiddenChange> { changes.submitGrantApprover(invited, author.actor, OPEN) }.message shouldBe
                         "Only an active operator becomes an approver"
-                    shouldThrow<ForbiddenOperatorChange> { changes.submitGrantApprover(approver, author.actor, OPEN) }.message shouldBe
+                    shouldThrow<ForbiddenChange> { changes.submitGrantApprover(approver, author.actor, OPEN) }.message shouldBe
                         "Operator $approver is an approver already"
-                    shouldThrow<ForbiddenOperatorChange> { changes.submitRevokeApprover(operator, author.actor) }.message shouldBe
+                    shouldThrow<ForbiddenChange> { changes.submitRevokeApprover(operator, author.actor) }.message shouldBe
                         "Operator $operator is no approver"
-                    shouldThrow<ForbiddenOperatorChange> { changes.submitGrantApprover(removed, author.actor, OPEN) }
-                    shouldThrow<ForbiddenOperatorChange> { changes.submitRevokeApprover(removed, author.actor) }
+                    shouldThrow<ForbiddenChange> { changes.submitGrantApprover(removed, author.actor, OPEN) }
+                    shouldThrow<ForbiddenChange> { changes.submitRevokeApprover(removed, author.actor) }
                     shouldThrow<OperatorNotFound> { changes.submitGrantApprover(UUID.randomUUID(), author.actor, OPEN) }
                     shouldThrow<OperatorNotFound> { changes.submitRevokeApprover(UUID.randomUUID(), author.actor) }
-                    shouldThrow<ForbiddenOperatorChange> { changes.submitGrantApprover(operator, CLI, OPEN) }
-                    shouldThrow<ForbiddenOperatorChange> { changes.submitRevokeApprover(approver, CLI) }
+                    shouldThrow<ForbiddenChange> { changes.submitGrantApprover(operator, CLI, OPEN) }
+                    shouldThrow<ForbiddenChange> { changes.submitRevokeApprover(approver, CLI) }
                     count("operator_changes") shouldBe 0
                     records("operator_change.submitted").shouldBeEmpty()
                 }
@@ -1821,8 +1821,8 @@ class OperatorChangesTest :
                     val target = active("carol")
                     val id = changes.submitRemove(target, author.actor)
 
-                    shouldThrow<ForbiddenOperatorChange> { changes.rejectChange(id, "no", author.actor) }
-                    shouldThrow<ForbiddenOperatorChange> { changes.rejectChange(id, "no", target.actor) }
+                    shouldThrow<ForbiddenChange> { changes.rejectChange(id, "no", author.actor) }
+                    shouldThrow<ForbiddenChange> { changes.rejectChange(id, "no", target.actor) }
                     changes.change(id).shouldNotBeNull().status shouldBe "PENDING"
                 }
             }
@@ -1832,9 +1832,9 @@ class OperatorChangesTest :
                     val (author, other) = approvers("ada", "bob")
                     val id = changes.submitAdd("Grace", "grace@ops.test", author.actor)
 
-                    shouldThrow<ForbiddenOperatorChange> { changes.cancelChange(id, other.actor) }
+                    shouldThrow<ForbiddenChange> { changes.cancelChange(id, other.actor) }
                     changes.cancelChange(id, author.actor, IP)
-                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, other.actor, 1) }
+                    shouldThrow<ForbiddenChange> { changes.approveChange(id, other.actor, 1) }
 
                     changes.change(id).shouldNotBeNull().status shouldBe "CANCELLED"
                     records("operator_change.cancelled") shouldContainExactly
@@ -1896,9 +1896,9 @@ class OperatorChangesTest :
 
                     applier.applyScheduled(id, version) shouldBe ScheduledOutcome.SKIPPED
                     applier.applyScheduled(id, version + 1) shouldBe ScheduledOutcome.SKIPPED
-                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(id, other.actor, 1, OPEN) }
-                    shouldThrow<ForbiddenOperatorChange> { changes.rejectChange(id, "no", other.actor) }
-                    shouldThrow<ForbiddenOperatorChange> { changes.cancelChange(id, author.actor) }
+                    shouldThrow<ForbiddenChange> { changes.approveChange(id, other.actor, 1, OPEN) }
+                    shouldThrow<ForbiddenChange> { changes.rejectChange(id, "no", other.actor) }
+                    shouldThrow<ForbiddenChange> { changes.cancelChange(id, author.actor) }
 
                     changes.change(id).shouldNotBeNull().status shouldBe "VETOED"
                     passkeys(target) shouldBe 1
@@ -1917,10 +1917,10 @@ class OperatorChangesTest :
                     val invited = invited("dave")
                     val removed = active("erin").also(::removeDirectly)
 
-                    shouldThrow<ForbiddenOperatorChange> { changes.vetoChange(id, "keep me", target.actor) }.message shouldBe
+                    shouldThrow<ForbiddenChange> { changes.vetoChange(id, "keep me", target.actor) }.message shouldBe
                         "The target of change $id cannot veto it"
                     listOf(CLI, invited.actor, removed.actor, UUID.randomUUID().actor).forEach { actor ->
-                        shouldThrow<ForbiddenOperatorChange> { changes.vetoChange(id, "no", actor) }.message shouldBe
+                        shouldThrow<ForbiddenChange> { changes.vetoChange(id, "no", actor) }.message shouldBe
                             "Only an active operator acts on operator changes"
                     }
 
@@ -1952,7 +1952,7 @@ class OperatorChangesTest :
 
                     mapOf(pending to "PENDING", applied to "APPROVED", failed to "FAILED", rejected to "REJECTED", vetoed to "VETOED")
                         .forEach { (id, status) ->
-                            shouldThrow<OperatorChangeNotScheduled> { changes.vetoChange(id, "no", author.actor) }.message shouldBe
+                            shouldThrow<ChangeNotScheduled> { changes.vetoChange(id, "no", author.actor) }.message shouldBe
                                 "Change $id is $status, not scheduled"
                             changes.change(id).shouldNotBeNull().status shouldBe status
                         }
@@ -1968,7 +1968,7 @@ class OperatorChangesTest :
                     changes.approveChange(id, approver.actor, 1, OPEN)
 
                     listOf("", "   ", "x".repeat(501)).forEach { reason ->
-                        shouldThrow<InvalidOperatorChange> { changes.vetoChange(id, reason, author.actor) }
+                        shouldThrow<InvalidChange> { changes.vetoChange(id, reason, author.actor) }
                     }
                     changes.change(id).shouldNotBeNull().status shouldBe "SCHEDULED"
                     records("operator_change.vetoed").shouldBeEmpty()
@@ -2039,7 +2039,7 @@ class OperatorChangesTest :
                         }
 
                     outcome shouldBe ScheduledOutcome.APPLIED
-                    veto.exceptionOrNull().shouldBeInstanceOf<OperatorChangeNotScheduled>()
+                    veto.exceptionOrNull().shouldBeInstanceOf<ChangeNotScheduled>()
                     status(target) shouldBe "REMOVED"
                     changes.change(id).shouldNotBeNull().run {
                         status shouldBe "APPROVED"
@@ -2088,7 +2088,7 @@ class OperatorChangesTest :
                                 Operators().share(dsl, target)
                                 val apply = CompletableFuture.supplyAsync { applier.applyScheduled(id, version) }
                                 sql.awaitLockWaits(1) shouldBe true
-                                shouldThrow<ForbiddenOperatorChange> { changes.vetoChange(id, "keep me", target.actor) }
+                                shouldThrow<ForbiddenChange> { changes.vetoChange(id, "keep me", target.actor) }
                                 apply
                             }.get(WAIT_SECONDS, TimeUnit.SECONDS)
 
@@ -2195,7 +2195,7 @@ class OperatorChangesTest :
                     val stale = changes.submitAdd("Heidi", "heidi@ops.test", author.actor)
                     changes.breakGlassAdd("Heidi", "heidi2@ops.test", CLI, requiredApprovals = 10)
                     shouldThrow<StaleOperatorChange> { changes.approveChange(stale, first.actor, 1, OPEN) }
-                    shouldThrow<OperatorChangeNotScheduled> { changes.vetoChange(stale, "no", first.actor) }
+                    shouldThrow<ChangeNotScheduled> { changes.vetoChange(stale, "no", first.actor) }
                     shouldThrow<BreakGlassNotNeeded> { changes.breakGlassAdd("Ivan", "ivan@ops.test", CLI, requiredApprovals = 1) }
 
                     alerts().map { it["fact"] } shouldContainExactly listOf("BREAK_GLASS", "BREAK_GLASS_REFUSED")
@@ -2211,7 +2211,7 @@ class OperatorChangesTest :
                     shouldThrow<OperatorEmailDomainRefused> { changes.breakGlassAdd("Dave", "dave@other.test", CLI, requiredApprovals = 5) }
                     shouldThrow<BreakGlassNotNeeded> { changes.breakGlassReenrol(bob, CLI, requiredApprovals = 1) }
                     shouldThrow<OperatorNotFound> { changes.breakGlassReenrol(unknown, CLI, requiredApprovals = 5) }
-                    shouldThrow<ForbiddenOperatorChange> { transaction.execute { changes.breakGlassGrantApprover(carol, CLI, 5) } }
+                    shouldThrow<ForbiddenChange> { transaction.execute { changes.breakGlassGrantApprover(carol, CLI, 5) } }
 
                     val alerts = alerts()
                     alerts.map { listOf(it["aggregate_type"], it["fact"], it["kind"], it["target"]) } shouldContainExactly
@@ -2302,7 +2302,7 @@ class OperatorChangesTest :
 
             test("refuses an unknown status") {
                 Board().run {
-                    shouldThrow<InvalidOperatorChange> { changes.changes("pending") }.message shouldBe "No change status 'pending'"
+                    shouldThrow<InvalidChange> { changes.changes("pending") }.message shouldBe "No change status 'pending'"
                 }
             }
         }
@@ -2464,7 +2464,7 @@ class OperatorChangesTest :
                     val (ada, bob) = approvers("ada", "bob")
                     val before = clock.instant()
                     clock.offset = Duration.ofMinutes(1)
-                    shouldThrow<ForbiddenOperatorChange> { changes.approveChange(changes.submitReenrol(bob, ada.actor), bob.actor, 1) }
+                    shouldThrow<ForbiddenChange> { changes.approveChange(changes.submitReenrol(bob, ada.actor), bob.actor, 1) }
                     clock.offset = Duration.ofMinutes(2)
 
                     changes.breakGlassReenrol(bob, CLI, requiredApprovals = 1)
@@ -2543,7 +2543,7 @@ class OperatorChangesTest :
                 Board().run {
                     val removed = invited("ada").also(::removeDirectly)
 
-                    shouldThrow<ForbiddenOperatorChange> { changes.breakGlassReenrol(removed, CLI, requiredApprovals = 1) }
+                    shouldThrow<ForbiddenChange> { changes.breakGlassReenrol(removed, CLI, requiredApprovals = 1) }
                     shouldThrow<OperatorNotFound> { changes.breakGlassReenrol(UUID.randomUUID(), CLI, requiredApprovals = 1) }
                     records("operator.break_glass_reenrolled").shouldBeEmpty()
                 }
@@ -2633,10 +2633,10 @@ class OperatorChangesTest :
                     val removed = invited("bob").also(::removeDirectly)
                     val target = active("carol", approver = false)
 
-                    shouldThrow<ForbiddenOperatorChange> {
+                    shouldThrow<ForbiddenChange> {
                         changes.breakGlassGrantApprover(approver, CLI, requiredApprovals = 5, maxApprovers = 10)
                     }.message shouldBe "Operator $approver is an approver already"
-                    shouldThrow<ForbiddenOperatorChange> {
+                    shouldThrow<ForbiddenChange> {
                         changes.breakGlassGrantApprover(removed, CLI, requiredApprovals = 5, maxApprovers = 10)
                     }
                     shouldThrow<OperatorNotFound> {
