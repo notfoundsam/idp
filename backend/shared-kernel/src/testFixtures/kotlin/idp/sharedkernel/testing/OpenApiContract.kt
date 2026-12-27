@@ -20,6 +20,7 @@ fun Any?.asMap() = this as Map<String, Any?>
 /** Reads the contract as data, so a drift on either side fails here and not in a client. */
 class OpenApiContract(
     file: File,
+    private val mediaType: String = JSON,
 ) {
     private val document = Yaml().load<Map<String, Any?>>(file.readText())
     private val paths = document["paths"].asMap()
@@ -57,7 +58,7 @@ class OpenApiContract(
         val response = resolve(operation(method, path)["responses"].asMap()[status.toString()].asMap())
         return response["content"]
             ?.asMap()
-            ?.get(JSON)
+            ?.get(mediaType)
             ?.asMap()
             ?.get("schema")
             ?.let { resolve(it.asMap()) }

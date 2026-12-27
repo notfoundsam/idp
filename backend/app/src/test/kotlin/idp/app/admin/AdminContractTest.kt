@@ -51,6 +51,10 @@ private const val MEMBERS = "/api/admin/groups/{id}/members"
 private const val LEAVING = "/api/admin/groups/{id}/members/removal"
 private const val SP_GROUPS = "/api/admin/service-providers/{id}/groups"
 private const val SP_GROUP_REMOVAL = "/api/admin/service-providers/{id}/groups/removal"
+private const val DIRECTORY = "/api/admin/directory"
+private const val TOKENS = "/api/admin/directory/tokens"
+private const val TOKEN = "/api/admin/directory/tokens/{id}"
+private const val DISCONNECTION = "/api/admin/directory/disconnection"
 private const val KEYS = "/api/admin/signing-keys"
 private const val ROTATION = "/api/admin/signing-keys/rotation"
 private const val COMPLETION = "/api/admin/signing-keys/rotation/completion"
@@ -107,6 +111,7 @@ class AdminContractTest :
             requestFields(POST, SP_USERS) shouldBe setOf("userIds")
             requestFields(POST, SP_REMOVAL) shouldBe setOf("userIds")
             requestFields(POST, GROUPS) shouldBe setOf("name", "description")
+            requestFields(POST, TOKENS) shouldBe setOf("name", "days")
             requestFields(PUT, GROUP) shouldBe setOf("name", "description")
             listOf(MEMBERS, LEAVING).forEach { requestFields(POST, it) shouldBe setOf("userIds") }
             listOf(SP_GROUPS, SP_GROUP_REMOVAL).forEach { requestFields(POST, it) shouldBe setOf("groupIds") }
@@ -221,6 +226,29 @@ class AdminContractTest :
             browser.delete(GROUP.of(id)).conforms(DELETE, GROUP).status shouldBe 404
             environment.age(admin)
             browser.delete(GROUP.of(id)).conforms(DELETE, GROUP).status shouldBe 403
+        }
+
+        test("the directory conforms, also when refused") {
+            val (browser, admin) = admin("contract-directory")
+            val (ordinary, _) = member("contract-directory-onlooker")
+
+            val id =
+                browser
+                    .post(TOKENS, """{"name":"Okta","days":30}""")
+                    .conforms(POST, TOKENS)
+                    .json()
+                    .text("id")
+            browser.post(TOKENS, """{"name":"Okta","days":0}""").conforms(POST, TOKENS).status shouldBe 422
+            browser.post(TOKENS, "{}").conforms(POST, TOKENS).status shouldBe 400
+            browser.get(DIRECTORY).conforms(GET, DIRECTORY).status shouldBe 200
+            ordinary.get(DIRECTORY).conforms(GET, DIRECTORY).status shouldBe 403
+            Browser(application).get(DIRECTORY).conforms(GET, DIRECTORY).status shouldBe 401
+            browser.delete(TOKEN.of(id)).conforms(DELETE, TOKEN).status shouldBe 204
+            browser.delete(TOKEN.of(id)).conforms(DELETE, TOKEN).status shouldBe 404
+            browser.post(DISCONNECTION).conforms(POST, DISCONNECTION).status shouldBe 204
+            environment.age(admin)
+            browser.post(DISCONNECTION).conforms(POST, DISCONNECTION).status shouldBe 403
+            browser.post(TOKENS, """{"name":"Late","days":30}""").conforms(POST, TOKENS).status shouldBe 403
         }
 
         test("removing a Service Provider conforms") {
@@ -378,6 +406,7 @@ class AdminContractTest :
                     Triple(POST, SPS, Feature.CUSTOM_APPS) to { browser.multipart(SPS, metadataForm("Free", content)) },
                     Triple(PUT, SP_SETTINGS, Feature.CUSTOM_APPS) to
                         { browser.put(SP_SETTINGS.of(id), spSettingsBody(), IF_MATCH, version) },
+                    Triple(POST, TOKENS, Feature.DIRECTORY_IMPORT) to { browser.post(TOKENS, """{"name":"Free","days":30}""") },
                     Triple(POST, GROUPS, Feature.GROUPS) to { browser.post(GROUPS, groupBody("Free")) },
                     Triple(PUT, GROUP, Feature.GROUPS) to { browser.put(GROUP.of(id), groupBody("Free"), IF_MATCH, version) },
                     Triple(POST, MEMBERS, Feature.GROUPS) to { browser.post(MEMBERS.of(id), usersBody(id)) },

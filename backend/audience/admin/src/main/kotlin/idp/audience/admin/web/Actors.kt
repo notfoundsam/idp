@@ -6,18 +6,25 @@ import java.util.UUID
 enum class ActorType {
     USER,
     PRODUCT,
+    DIRECTORY,
     SYSTEM,
     ANONYMOUS,
 }
 
-/** Only a product has a name here: a user is named by ID alone, and the card tells who that is. */
-internal fun Actor.nameIn(products: Map<UUID, String>): String? = (this as? Actor.Product)?.let { products[it.id] }
+/** A user is named by ID alone, and the card tells who that is. */
+internal fun Actor.nameIn(names: Map<UUID, String>): String? =
+    when (this) {
+        is Actor.Product -> names[id]
+        is Actor.Directory -> names[tokenId]
+        else -> null
+    }
 
 /** An operator acts in `platform.operator_audit`, never in the journal of a tenant. */
 internal fun Actor.typeAndId(): Pair<ActorType, UUID?> =
     when (this) {
         is Actor.User -> ActorType.USER to id
         is Actor.Product -> ActorType.PRODUCT to id
+        is Actor.Directory -> ActorType.DIRECTORY to tokenId
         Actor.System -> ActorType.SYSTEM to null
         Actor.Anonymous -> ActorType.ANONYMOUS to null
         is Actor.Operator -> error("An operator in the journal of a tenant")

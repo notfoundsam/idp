@@ -8,6 +8,7 @@ import idp.catalog.application.CatalogEvents
 import idp.catalog.application.CatalogService
 import idp.federation.application.FederationEvents
 import idp.federation.application.FederationService
+import idp.identity.application.DirectoryTokenService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.TotpService
@@ -39,6 +40,7 @@ import idp.tenancy.application.TenancyService
 import idp.worker.crypto.KekMoveJob
 import idp.worker.crypto.PreviousKekJob
 import idp.worker.handlers.CatalogChangeDueHandler
+import idp.worker.handlers.DirectoryTokenMailHandler
 import idp.worker.handlers.EmailChangeMailHandler
 import idp.worker.handlers.EmailChangedMailHandler
 import idp.worker.handlers.ErasureJournalHandler
@@ -245,6 +247,27 @@ class WorkerConfiguration(
         tenancy: TenancyService,
         mail: MailDispatcher,
     ) = EmailChangedMailHandler(identity, tenancy, mail)
+
+    @Bean
+    fun directoryTokenService(
+        transaction: TenantTransaction,
+        audit: AuditService,
+    ) = DirectoryTokenService(transaction, audit, OutboxPublisher())
+
+    @Bean
+    fun directoryTokenJob(
+        tenancy: TenancyService,
+        tokens: DirectoryTokenService,
+        failures: Failures,
+    ) = DirectoryTokenJob(tenancy, tokens, failures)
+
+    @Bean
+    fun directoryTokenMailHandler(
+        tokens: DirectoryTokenService,
+        identity: IdentityService,
+        tenancy: TenancyService,
+        mail: MailDispatcher,
+    ) = DirectoryTokenMailHandler(tokens, identity, tenancy, mail)
 
     @Bean
     fun loginPressureMailHandler(

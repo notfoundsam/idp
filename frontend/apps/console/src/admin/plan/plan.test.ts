@@ -36,6 +36,7 @@ describe('the Plan page', () => {
       ['CUSTOM_POLICY', 'In Hub'],
       ['CUSTOM_APPS', 'In Hub'],
       ['GROUPS', 'In Hub'],
+      ['DIRECTORY_IMPORT', 'In Hub'],
       ['CUSTOM_SUBDOMAIN', 'In Hub'],
     ])
     expect(wrapper.text()).toContain(en('hub.feature.CUSTOM_POLICY'))
@@ -54,9 +55,10 @@ describe('the Plan page', () => {
       ['CUSTOM_POLICY', 'included'],
       ['CUSTOM_APPS', 'included'],
       ['GROUPS', 'included'],
+      ['DIRECTORY_IMPORT', 'included'],
       ['CUSTOM_SUBDOMAIN', 'included'],
     ])
-    for (const hidden of ['OUTBOUND_SCIM', 'DIRECTORY_IMPORT']) expect(wrapper.html()).not.toContain(hidden)
+    for (const hidden of ['OUTBOUND_SCIM']) expect(wrapper.html()).not.toContain(hidden)
   })
 
   test('shows a feature granted on top of FREE as included, and not one the console does not know', async () => {
@@ -66,6 +68,7 @@ describe('the Plan page', () => {
       ['CUSTOM_POLICY', 'In Hub'],
       ['CUSTOM_APPS', 'included'],
       ['GROUPS', 'In Hub'],
+      ['DIRECTORY_IMPORT', 'In Hub'],
       ['CUSTOM_SUBDOMAIN', 'included'],
     ])
     expect(wrapper.html()).not.toContain('TELEPATHY')

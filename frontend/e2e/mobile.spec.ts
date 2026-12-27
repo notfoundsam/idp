@@ -91,6 +91,7 @@ async function everyPageFits(page: Page, origin: string, admin: string, service?
   }
   await opened(page, origin, 'admin/groups', page.getByTestId(/^(group-item|no-groups)$/))
   if (group !== undefined) await opened(page, origin, `admin/groups/${group}`, page.getByTestId('assigned-user'))
+  await opened(page, origin, 'admin/directory', page.getByTestId(/^(directory-token|no-directory-tokens)$/))
   await opened(page, origin, 'admin/signing-keys', page.getByTestId('signing-key'))
   await opened(page, origin, 'admin/policy', page.getByRole('heading', { level: 2 }))
   await opened(page, origin, 'admin/audit', page.getByTestId(/^(audit-entry|no-audit-entries)$/))
@@ -191,6 +192,7 @@ test('on a phone the admin of a FREE tenant opens the Plan page from the drawer 
     /Your own policy.*In Hub/,
     /Your own services.*In Hub/,
     /Groups.*In Hub/,
+    /Your directory.*In Hub/,
     /Own address.*Included/,
   ])
   await expect(page.getByTestId('plan-users')).toHaveAttribute('data-state', 'danger')

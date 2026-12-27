@@ -18,7 +18,8 @@ class BuildGraphTest :
         fun audiencesOf(module: String) = dependenciesOf(module).filter { it.startsWith(":audience:") }.toSet()
 
         "app builds every audience except operator" {
-            audiencesOf("app") shouldBe setOf(":audience:login", ":audience:account", ":audience:admin", ":audience:product")
+            audiencesOf("app") shouldBe
+                setOf(":audience:login", ":audience:account", ":audience:admin", ":audience:product", ":audience:scim")
         }
 
         "ops builds only the operator audience" {

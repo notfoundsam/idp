@@ -61,10 +61,11 @@ class ArchitectureRulesTest :
             failure.message shouldNotContain "ApproveRequestHandler"
         }
 
-        test("the product audience stays out of ops and takes nothing from another audience") {
+        test("the product and scim audiences stay out of ops and take nothing from another audience") {
             listOf("deployableaudiences", "audienceisolation").forEach { name ->
                 val failure = shouldThrow<AssertionError> { ArchitectureRules.all.getValue(name)("archfixtures.$name").check(fixtures) }
                 failure.message shouldContain "ProductViolation"
+                failure.message shouldContain "ScimViolation"
             }
         }
 

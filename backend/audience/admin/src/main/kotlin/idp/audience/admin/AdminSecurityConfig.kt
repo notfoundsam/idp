@@ -7,9 +7,11 @@ import idp.audience.admin.application.command.BlockUser
 import idp.audience.admin.application.command.ChangeGroup
 import idp.audience.admin.application.command.ChangeSpSettings
 import idp.audience.admin.application.command.CompleteKeyRotation
+import idp.audience.admin.application.command.CreateDirectoryToken
 import idp.audience.admin.application.command.CreateGroup
 import idp.audience.admin.application.command.DeleteGroup
 import idp.audience.admin.application.command.DemoteToUser
+import idp.audience.admin.application.command.DisconnectDirectory
 import idp.audience.admin.application.command.EndAllSessions
 import idp.audience.admin.application.command.EndUserSessions
 import idp.audience.admin.application.command.EraseUser
@@ -21,6 +23,7 @@ import idp.audience.admin.application.command.RemoveServiceProvider
 import idp.audience.admin.application.command.ResendInvitation
 import idp.audience.admin.application.command.ResetMfa
 import idp.audience.admin.application.command.ResetPolicy
+import idp.audience.admin.application.command.RevokeDirectoryToken
 import idp.audience.admin.application.command.SavePolicy
 import idp.audience.admin.application.command.StartKeyRotation
 import idp.audience.admin.application.command.UnassignGroups
@@ -29,6 +32,7 @@ import idp.audience.admin.application.command.UnblockUser
 import idp.audience.admin.application.query.FindUserByEmail
 import idp.audience.admin.application.query.GetAssignedGroups
 import idp.audience.admin.application.query.GetAssignedUsers
+import idp.audience.admin.application.query.GetDirectory
 import idp.audience.admin.application.query.GetEntitlements
 import idp.audience.admin.application.query.GetGroup
 import idp.audience.admin.application.query.GetPolicy
@@ -51,6 +55,7 @@ private val MANAGE_POLICY = Permission("admin.policy")
 private val MANAGE_SERVICE_PROVIDERS = Permission("admin.service_providers")
 private val MANAGE_SIGNING_KEYS = Permission("admin.signing_keys")
 private val MANAGE_GROUPS = Permission("admin.groups")
+private val MANAGE_DIRECTORY = Permission("admin.directory")
 private val READ_AUDIT = Permission("admin.audit")
 private val READ_ENTITLEMENTS = Permission("admin.entitlements")
 
@@ -98,6 +103,10 @@ object AdminSecurityConfig : SecurityConfig {
             GetAssignedGroups::class to MANAGE_GROUPS,
             AssignGroups::class to MANAGE_GROUPS,
             UnassignGroups::class to MANAGE_GROUPS,
+            GetDirectory::class to MANAGE_DIRECTORY,
+            CreateDirectoryToken::class to MANAGE_DIRECTORY,
+            RevokeDirectoryToken::class to MANAGE_DIRECTORY,
+            DisconnectDirectory::class to MANAGE_DIRECTORY,
             ReadJournal::class to READ_AUDIT,
             GetEntitlements::class to READ_ENTITLEMENTS,
         )
@@ -111,6 +120,7 @@ object AdminSecurityConfig : SecurityConfig {
                     MANAGE_SERVICE_PROVIDERS,
                     MANAGE_SIGNING_KEYS,
                     MANAGE_GROUPS,
+                    MANAGE_DIRECTORY,
                     READ_AUDIT,
                     READ_ENTITLEMENTS,
                 ),

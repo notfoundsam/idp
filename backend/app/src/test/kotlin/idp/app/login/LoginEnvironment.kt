@@ -144,7 +144,7 @@ class LoginEnvironment {
         tenant.acting {
             val id = getBean(IdentityService::class.java).invite(email, role, Actor.System)
             password?.let { getBean(PasswordService::class.java).setPassword(id, it, emptySet(), Actor.System) }
-            sql.update("UPDATE ${tenant.table("users")} SET status = ? WHERE id = ?", status, id)
+            sql.update("UPDATE ${tenant.table("users")} SET status = ?, accepted = (? <> 'INVITED') WHERE id = ?", status, status, id)
             id
         }
 

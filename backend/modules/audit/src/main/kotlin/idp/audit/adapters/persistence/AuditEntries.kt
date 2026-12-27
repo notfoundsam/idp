@@ -14,6 +14,7 @@ import java.util.UUID
 
 private const val USER = "USER"
 private const val PRODUCT = "PRODUCT"
+private const val DIRECTORY = "DIRECTORY"
 private const val SYSTEM = "SYSTEM"
 private const val ANONYMOUS = "ANONYMOUS"
 
@@ -78,6 +79,7 @@ internal class AuditEntries {
         when (actor) {
             is Actor.User -> USER
             is Actor.Product -> PRODUCT
+            is Actor.Directory -> DIRECTORY
             Actor.System -> SYSTEM
             Actor.Anonymous -> ANONYMOUS
             is Actor.Operator -> throw IllegalArgumentException("Operators are recorded in platform.operator_audit")
@@ -87,6 +89,7 @@ internal class AuditEntries {
         when (actor) {
             is Actor.User -> actor.id
             is Actor.Product -> actor.id
+            is Actor.Directory -> actor.tokenId
             else -> null
         }
 
@@ -105,6 +108,7 @@ internal class AuditEntries {
         when (row.actorType) {
             USER -> Actor.User(row.actorId)
             PRODUCT -> Actor.Product(row.actorId)
+            DIRECTORY -> Actor.Directory(row.actorId)
             SYSTEM -> Actor.System
             ANONYMOUS -> Actor.Anonymous
             else -> error("Unknown actor type ${row.actorType}")

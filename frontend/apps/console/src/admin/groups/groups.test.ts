@@ -18,10 +18,10 @@ const MAIL = '7c2d1b80-4f3a-4e6d-8a95-6b0c9d8e7f12'
 const CAROL = '5d2c8a90-7b1e-4f43-9c55-0e6a3b1f2d47'
 const DAVE = '9a1e6c42-3f0b-4d8e-b7a5-1c2d3e4f5a60'
 
-const summary = (overrides: Partial<GroupSummary> = {}): GroupSummary => ({ id: SALES, name: 'Sales', description: null, members: 0, ...overrides })
+const summary = (overrides: Partial<GroupSummary> = {}): GroupSummary => ({ id: SALES, name: 'Sales', description: null, members: 0, managed: false, ...overrides })
 
 const versioned = (version: string, overrides: Partial<Group> = {}): VersionedGroup => ({
-  group: { id: SALES, name: 'Sales', description: 'Everyone who sells', members: 1, serviceProviders: [], ...overrides },
+  group: { id: SALES, name: 'Sales', description: 'Everyone who sells', members: 1, managed: false, serviceProviders: [], ...overrides },
   version,
 })
 
@@ -217,6 +217,18 @@ describe('the page of a group', () => {
     expect(hasButton(wrapper, en('group.unlink'))).toBe(true)
     expect(has(wrapper, '[data-testid="revoke-form"]')).toBe(true)
     expect(hasButton(wrapper, en('group.delete'))).toBe(true)
+  })
+
+  test('of a group the directory manages shows its members and changes only its services', async () => {
+    const page = await card({ groups: [versioned('"0"', { managed: true })], members: [{ users: [member(CAROL)], next: null }] })
+    const wrapper = await start(page)
+    expect(wrapper.get('[data-testid="managed-badge"]').text()).toBe(en('directory.badge'))
+    expect(wrapper.text()).toContain(en('group.managedMembers'))
+    expect(wrapper.findAll('[data-testid="assigned-user"]')).toHaveLength(1)
+    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(0)
+    for (const form of ['pick-form', 'group-details']) expect(has(wrapper, `[data-testid="${form}"]`)).toBe(false)
+    expect(hasButton(wrapper, en('group.delete'))).toBe(false)
+    expect(has(wrapper, '[data-testid="link-form"]')).toBe(true)
   })
 
   test('of a group that is gone says so', async () => {

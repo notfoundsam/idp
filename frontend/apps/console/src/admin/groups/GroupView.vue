@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PRECONDITION_FAILED, type VersionedGroup } from '@idp/api-client'
-import { Banner, Button, ConfirmDialog, Field, PageHeader, Section, useI18n } from '@idp/ui'
+import { Badge, Banner, Button, ConfirmDialog, Field, PageHeader, Section, useI18n } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed, reactive, ref, toRef } from 'vue'
 import { useRouter } from 'vue-router'
@@ -40,6 +40,8 @@ const members = useGroupMembers(id)
 const services = useServiceProviders()
 const entitlements = useEntitlements()
 const changeable = useFeature('GROUPS')
+/** The directory decides the name and the members. Which services the group opens stays with the admin. */
+const managed = computed(() => current.value?.managed === true)
 const notice = ref<AdminNotice | null>(store.take())
 const current = computed(() => group.data.value?.group)
 const users = computed(() => members.data.value?.pages.flatMap((it) => it.users) ?? [])
@@ -86,7 +88,11 @@ function confirmRemoval() {
   <Banner v-if="hasStatus(group.error.value, 404)" variant="danger" data-testid="no-such-group">{{ t('group.missing') }}</Banner>
   <ProblemMessage v-else :error="group.error.value" />
   <template v-if="current">
-    <PageHeader :title="current.name" :description="current.description ?? undefined" data-testid="group-name" />
+    <PageHeader :title="current.name" :description="current.description ?? undefined" data-testid="group-name">
+      <template v-if="managed" #meta>
+        <Badge data-testid="managed-badge">{{ t('directory.badge') }}</Badge>
+      </template>
+    </PageHeader>
     <div class="console-stack">
       <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
 
@@ -104,11 +110,12 @@ function confirmRemoval() {
         />
       </Section>
 
-      <Section :title="t('groups.members')" :description="t('group.membersDescription')">
+      <Section :title="t('groups.members')" :description="t(managed ? 'group.managedMembers' : 'group.membersDescription')">
         <ProblemMessage :error="members.error.value" />
         <template v-if="members.data.value">
+          <UserChecklist v-if="managed && users.length > 0" :users="users" />
           <UserChecklist
-            v-if="users.length > 0"
+            v-else-if="users.length > 0"
             :users="users"
             :submit-label="t('group.removeSelected')"
             :save="(ids) => changing(admin.removeGroupMembers(id, ids), { key: 'notice.left', count: ids.length })"
@@ -121,7 +128,7 @@ function confirmRemoval() {
         </template>
       </Section>
 
-      <Section v-if="entitlements.data.value" :title="t('group.add')" :description="t('group.addDescription')">
+      <Section v-if="entitlements.data.value && !managed" :title="t('group.add')" :description="t('group.addDescription')">
         <UserPicker
           v-if="changeable"
           :submit-label="t('group.addSelected')"
@@ -133,7 +140,7 @@ function confirmRemoval() {
         </div>
       </Section>
 
-      <Section v-if="changeable && version !== null" :title="t('group.details')">
+      <Section v-if="changeable && !managed && version !== null" :title="t('group.details')">
         <form class="console-form group-details" data-testid="group-details" @submit.prevent="submitDetails">
           <Field id="group-name" v-model="form.name" :label="t('groups.name')" name="group-name" maxlength="200" autocomplete="off" required />
           <Field id="group-description" v-model="form.description" :label="t('groups.descriptionField')" name="group-description" maxlength="500" autocomplete="off" />
@@ -152,7 +159,7 @@ function confirmRemoval() {
 
       <RouterLink :to="journalOf({ type: 'GROUP', id: current.id })" data-testid="group-journal">{{ t('group.journal') }}</RouterLink>
 
-      <Section :title="t('page.dangerZone')" danger>
+      <Section v-if="!managed" :title="t('page.dangerZone')" danger>
         <DangerRow :description="t('group.deleteDescription')">
           <ConfirmDialog :title="t('group.deleteTitle', { name: current.name })" :confirm-label="t('group.deleteConfirm')" :action="confirmRemoval" danger>
             <template #trigger>

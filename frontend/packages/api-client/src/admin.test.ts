@@ -74,6 +74,22 @@ describe('groups', () => {
   })
 })
 
+describe('the directory', () => {
+  test('each call goes to its path with its method and body', async () => {
+    const { client, sent } = recording(() => json({ id: 't1', token: 'secret', expiresAt: '2027-03-01T00:00:00Z' }))
+    await expect(client.createDirectoryToken({ name: 'Okta', days: 90 })).resolves.toMatchObject({ token: 'secret' })
+    await client.getDirectory()
+    await client.revokeDirectoryToken('t/1')
+    await client.disconnectDirectory()
+    expect(sent.map((it) => `${it.init.method} ${it.path} ${String(it.init.body)}`)).toEqual([
+      'POST /api/admin/directory/tokens {"name":"Okta","days":90}',
+      'GET /api/admin/directory undefined',
+      'DELETE /api/admin/directory/tokens/t%2F1 undefined',
+      'POST /api/admin/directory/disconnection undefined',
+    ])
+  })
+})
+
 describe('users', () => {
   test('a search sends the whole address in the body, not the URL, and answers the hits', async () => {
     const hit = { id: 'a1', role: 'USER', status: 'ACTIVE' }

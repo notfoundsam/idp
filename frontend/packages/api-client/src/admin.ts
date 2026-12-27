@@ -21,6 +21,10 @@ export type GroupSummary = Schemas['GroupSummary']
 export type Group = Schemas['Group']
 export type GroupMembers = Schemas['GroupMembers']
 export type GroupRequest = Schemas['GroupRequest']
+export type Directory = Schemas['Directory']
+export type DirectoryToken = Schemas['DirectoryToken']
+export type DirectoryTokenRequest = Schemas['DirectoryTokenRequest']
+export type CreatedDirectoryToken = Schemas['CreatedDirectoryToken']
 export type SigningKey = Schemas['SigningKey']
 export type AuditTargetType = Schemas['AuditTargetType']
 export type AuditEntry = Schemas['AuditEntry']
@@ -168,6 +172,11 @@ export function createAdminClient(options: ClientOptions) {
     listAssignedGroups: async (id: string) => (await call<Schemas['Groups']>('GET', sp(id, '/groups'))).groups,
     assignGroups: (id: string, groupIds: string[]) => call<undefined>('POST', sp(id, '/groups'), { groupIds }),
     unassignGroups: (id: string, groupIds: string[]) => call<undefined>('POST', sp(id, '/groups/removal'), { groupIds }),
+    getDirectory: () => call<Directory>('GET', '/api/admin/directory'),
+    /** The answer alone holds the value of the token. */
+    createDirectoryToken: (request: DirectoryTokenRequest) => call<CreatedDirectoryToken>('POST', '/api/admin/directory/tokens', request),
+    revokeDirectoryToken: (id: string) => call<undefined>('DELETE', `/api/admin/directory/tokens/${encodeURIComponent(id)}`),
+    disconnectDirectory: () => call<undefined>('POST', '/api/admin/directory/disconnection'),
     listSigningKeys: async () => (await call<Schemas['SigningKeys']>('GET', '/api/admin/signing-keys')).keys,
     startKeyRotation: async () => (await call<Schemas['Created']>('POST', '/api/admin/signing-keys/rotation')).id,
     completeKeyRotation: () => call<undefined>('POST', '/api/admin/signing-keys/rotation/completion'),

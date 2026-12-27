@@ -454,6 +454,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tokens the directory of the tenant calls the SCIM API with, and how many users and groups it manages */
+        get: operations["getDirectory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/directory/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a token for the directory. The answer alone holds its value */
+        post: operations["createDirectoryToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/directory/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a token. A directory that calls with it is refused at once */
+        delete: operations["revokeDirectoryToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/directory/disconnection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Leave the directory. Every token ends, and users and groups are free to change again. Whom the directory blocked stays blocked, and an admin may bring them back */
+        post: operations["disconnectDirectory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/signing-keys": {
         parameters: {
             query?: never;
@@ -559,6 +629,8 @@ export interface components {
             /** @description The Service Providers the user gets into, by name */
             serviceProviders: components["schemas"]["ReachedServiceProvider"][];
             groups: components["schemas"]["GroupOfUser"][];
+            /** @description What the directory of the tenant says of a user it manages, null for anybody else. An admin cannot unblock an `INACTIVE` one */
+            directory: ("ACTIVE" | "INACTIVE") | null;
             /** @description The newest records of the journal whose target is the user, the newest first. The IP and the details stay out */
             events: components["schemas"]["UserEvent"][];
         };
@@ -575,13 +647,13 @@ export interface components {
             occurredAt: string;
             action: string;
             /** @enum {string} */
-            actorType: "USER" | "PRODUCT" | "SYSTEM" | "ANONYMOUS";
+            actorType: "USER" | "PRODUCT" | "DIRECTORY" | "SYSTEM" | "ANONYMOUS";
             /**
              * Format: uuid
-             * @description The user or product who acted, null for `SYSTEM` and `ANONYMOUS`
+             * @description The user, product or directory token that acted, null for `SYSTEM` and `ANONYMOUS`
              */
             actorId: string | null;
-            /** @description The name of the product who acted, null for any other actor */
+            /** @description The name of the product or directory token that acted, null for any other actor */
             actorName: string | null;
         };
         Policy: {
@@ -616,6 +688,40 @@ export interface components {
         ServiceProviderList: {
             serviceProviders: components["schemas"]["ServiceProviderSummary"][];
         };
+        DirectoryToken: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Noted once in some minutes, null before the first call
+             */
+            lastUsedAt: string | null;
+        };
+        Directory: {
+            /** @description Those not revoked, the newest first, those that ran out among them */
+            tokens: components["schemas"]["DirectoryToken"][];
+            /** @description How many users the directory manages */
+            users: number;
+            /** @description How many groups the directory manages */
+            groups: number;
+        };
+        DirectoryTokenRequest: {
+            /** @description 1 to 100 characters after trimming */
+            name: string;
+            days: number;
+        };
+        CreatedDirectoryToken: {
+            /** Format: uuid */
+            id: string;
+            token: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
         GroupRequest: {
             /** @description 1 to 200 characters after trimming, unique in the tenant whatever its case */
             name: string;
@@ -631,6 +737,8 @@ export interface components {
             name: string;
             description: string | null;
             members: number;
+            /** @description Whether the directory of the tenant decides the name and the members */
+            managed: boolean;
         };
         Groups: {
             groups: components["schemas"]["GroupSummary"][];
@@ -641,6 +749,8 @@ export interface components {
             name: string;
             description: string | null;
             members: number;
+            /** @description Whether the directory of the tenant decides the name and the members */
+            managed: boolean;
             serviceProviders: components["schemas"]["AssignedServiceProvider"][];
         };
         GroupMembers: {
@@ -751,7 +861,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AuditTargetType: "USER" | "TENANT" | "SERVICE_PROVIDER" | "SIGNING_KEY" | "GROUP";
+        AuditTargetType: "USER" | "TENANT" | "SERVICE_PROVIDER" | "SIGNING_KEY" | "GROUP" | "DIRECTORY_TOKEN";
         AuditJournal: {
             entries: components["schemas"]["AuditEntry"][];
             /** @description The query parameters of the next page, null on the last one */
@@ -770,13 +880,13 @@ export interface components {
             occurredAt: string;
             action: string;
             /** @enum {string} */
-            actorType: "USER" | "PRODUCT" | "SYSTEM" | "ANONYMOUS";
+            actorType: "USER" | "PRODUCT" | "DIRECTORY" | "SYSTEM" | "ANONYMOUS";
             /**
              * Format: uuid
-             * @description The user or product who acted, null for `SYSTEM` and `ANONYMOUS`
+             * @description The user, product or directory token that acted, null for `SYSTEM` and `ANONYMOUS`
              */
             actorId: string | null;
-            /** @description The name of the product who acted, null for any other actor */
+            /** @description The name of the product or directory token that acted, null for any other actor */
             actorName: string | null;
             targetType: components["schemas"]["AuditTargetType"] | null;
             /** Format: uuid */
@@ -1840,7 +1950,7 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["PaidRefused"];
             404: components["responses"]["GroupNotFound"];
-            /** @description The tenant already has a group with this name, whatever its case */
+            /** @description The tenant already has a group with this name, whatever its case, or the directory manages this one */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1895,6 +2005,13 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["Refused"];
             404: components["responses"]["GroupNotFound"];
+            /** @description The directory of the tenant manages the group */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
         };
@@ -1962,6 +2079,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The directory of the tenant manages the group */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
@@ -1993,6 +2117,13 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["GroupNotFound"];
+            /** @description The directory of the tenant manages the group */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
@@ -2089,6 +2220,122 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["ServiceProviderNotFound"];
+            413: components["responses"]["TooLarge"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getDirectory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The directory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Directory"];
+                };
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createDirectoryToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectoryTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description The token is created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedDirectoryToken"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["PaidRefused"];
+            413: components["responses"]["TooLarge"];
+            /** @description The name or the number of days is not valid, or the tenant has 5 tokens */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    revokeDirectoryToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The token is revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            /** @description The tenant has no such token */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    disconnectDirectory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The directory is disconnected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Refused"];
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];

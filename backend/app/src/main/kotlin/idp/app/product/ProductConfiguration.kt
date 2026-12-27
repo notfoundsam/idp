@@ -1,5 +1,6 @@
 package idp.app.product
 
+import idp.app.web.BearerRefusals
 import idp.app.web.PRODUCT_API
 import idp.audience.product.ProductSecurityConfig
 import idp.audience.product.ProductThrottleConfig
@@ -44,7 +45,7 @@ class ProductConfiguration {
         products: ProductAuthentication,
         limiter: ObjectProvider<RateLimiter>,
         keys: ObjectProvider<ThrottleKeys>,
-    ) = FilterRegistrationBean(ProductAuthenticationFilter(products, limiter, keys)).apply {
+    ) = FilterRegistrationBean(ProductAuthenticationFilter(products, BearerRefusals("product", limiter, keys))).apply {
         order = ProductAuthenticationFilter.ORDER
         addUrlPatterns("$PRODUCT_API*")
     }

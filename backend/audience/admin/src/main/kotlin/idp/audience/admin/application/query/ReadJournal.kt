@@ -4,16 +4,17 @@ import idp.audit.application.AuditCursor
 import idp.audit.application.AuditEntryView
 import idp.audit.application.AuditService
 import idp.federation.application.FederationService
+import idp.identity.application.DirectoryTokenService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
 import java.util.UUID
 
-/** [products] names those that acted, by id. */
+/** [names] of the products and directory tokens that acted, by id. */
 class Journal(
     val entries: List<AuditEntryView>,
-    val products: Map<UUID, String>,
+    val names: Map<UUID, String>,
 )
 
 class ReadJournal(
@@ -24,16 +25,27 @@ class ReadJournal(
 
 class ReadJournalHandler(
     private val audit: AuditService,
-    private val federation: FederationService,
+    federation: FederationService,
+    tokens: DirectoryTokenService,
 ) : MessageHandler<ReadJournal, Journal> {
+    private val names = ActorNames(federation, tokens)
+
     override val messageType = ReadJournal::class
 
     override fun handle(message: ReadJournal): Journal {
         val entries = audit.read(message.limit, message.before, message.target)
-        return Journal(entries, federation.namesOfActors(entries))
+        return Journal(entries, names.of(entries))
     }
 }
 
-/** Asked only when a product acted, which most pages do not need. */
-internal fun FederationService.namesOfActors(entries: List<AuditEntryView>): Map<UUID, String> =
-    if (entries.any { it.actor is Actor.Product }) productNames() else emptyMap()
+/** The names of the products and directory tokens that acted. Asked only when one did, which most pages do not need. */
+internal class ActorNames(
+    private val federation: FederationService,
+    private val tokens: DirectoryTokenService,
+) {
+    fun of(entries: List<AuditEntryView>): Map<UUID, String> {
+        val products = if (entries.any { it.actor is Actor.Product }) federation.productNames() else emptyMap()
+        val directories = if (entries.any { it.actor is Actor.Directory }) tokens.names() else emptyMap()
+        return products + directories
+    }
+}

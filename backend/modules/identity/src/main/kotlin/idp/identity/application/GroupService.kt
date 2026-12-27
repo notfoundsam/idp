@@ -27,6 +27,7 @@ private const val GROUPS_TABLE = "groups"
 
 /** Every group of a tenant comes in one list. */
 private const val MAX_GROUPS = 1_000
+private const val MAX_MEMBERS = 5_000
 
 class GroupNotFound(
     id: UUID,
@@ -42,7 +43,36 @@ class GroupView(
     val description: String?,
     val members: Int,
     val version: Long,
+    val managed: Boolean = false,
 )
+
+/** A group as the directory that manages it sees it. [members] is null when nobody asked for them. */
+class DirectoryGroup(
+    val id: UUID,
+    val name: String,
+    val externalId: String?,
+    val members: Set<UUID>?,
+    val version: Long,
+)
+
+/** One step of a change of the members, taken in the order the directory gave them. */
+sealed interface MemberEdit {
+    data class Add(
+        val userIds: Set<UUID>,
+    ) : MemberEdit
+
+    data class Remove(
+        val userIds: Set<UUID>,
+    ) : MemberEdit
+
+    data class Replace(
+        val userIds: Set<UUID>,
+    ) : MemberEdit
+}
+
+class UnknownMember : DomainRuleViolation("A member is no user of the tenant")
+
+class TooManyMembers : DomainRuleViolation("A directory sets at most $MAX_MEMBERS members in one call")
 
 /** Groups of users. What a group gives access to is up to `federation`. */
 class GroupService(
@@ -79,7 +109,7 @@ class GroupService(
         ip: String? = null,
     ): Long =
         transaction.execute { dsl ->
-            val group = load(dsl, id)
+            val group = load(dsl, id).apply { ensureFree() }
             if (version != group.version) throw VersionConflictException(GROUPS_TABLE, id, version)
             val changed = group.changed(name, description)
             if (changed.saysTheSameAs(group)) return@execute version
@@ -94,7 +124,7 @@ class GroupService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            val group = load(dsl, id)
+            val group = load(dsl, id).apply { ensureFree() }
             groups.delete(dsl, id)
             record(DELETED, group, actor, ip)
         }
@@ -108,7 +138,7 @@ class GroupService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            load(dsl, id)
+            load(dsl, id).ensureFree()
             userIds.distinct().forEach { userId ->
                 users.find(dsl, userId) ?: throw UserNotFound(userId)
                 if (members.add(dsl, id, userId, clock.instant())) recordMember(MEMBER_ADDED, id, userId, actor, ip)
@@ -123,7 +153,7 @@ class GroupService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            load(dsl, id)
+            load(dsl, id).ensureFree()
             userIds.distinct().forEach { userId ->
                 if (members.delete(dsl, id, userId)) recordMember(MEMBER_REMOVED, id, userId, actor, ip)
             }
@@ -142,11 +172,123 @@ class GroupService(
     ): List<UserView> =
         transaction.execute { dsl ->
             load(dsl, id)
-            members.page(dsl, id, after, limit).mapNotNull { users.find(dsl, it)?.run { UserView(this.id, role, status, version) } }
+            members
+                .page(
+                    dsl,
+                    id,
+                    after,
+                    limit,
+                ).mapNotNull { users.find(dsl, it)?.run { UserView(this.id, role, status, version, directoryState) } }
         }
 
     /** The name of each group of the user, by ID. */
     fun groupsOf(userId: UUID): Map<UUID, String> = transaction.execute { dsl -> members.groupsOf(dsl, userId) }
+
+    /** Refused when the tenant has a group of that name, also one an admin made: its services would come along with the name. */
+    fun createManaged(
+        name: String,
+        externalId: String?,
+        userIds: Set<UUID>,
+        actor: Actor,
+        ip: String? = null,
+    ): DirectoryGroup {
+        val group = Group.of(UUID.randomUUID(), name, description = null, externalId = externalId, managed = true)
+        return transaction.execute { dsl ->
+            if (groups.count(dsl) >= MAX_GROUPS) throw TooManyGroups()
+            if (!groups.add(dsl, group, clock.instant())) throw GroupNameTaken()
+            record(CREATED, group, actor, ip)
+            edit(dsl, group.id, listOf(MemberEdit.Add(userIds)), actor, ip)
+            group.managed(members.of(dsl, group.id))
+        }
+    }
+
+    /** What is null stays. Members that are there already are not recorded again, so a repeat writes nothing. */
+    fun changeManaged(
+        id: UUID,
+        name: String?,
+        externalId: String?,
+        edits: List<MemberEdit>,
+        actor: Actor,
+        ip: String? = null,
+    ): DirectoryGroup =
+        transaction.execute { dsl ->
+            val group = loadManaged(dsl, id)
+            val changed = Group.of(id, name ?: group.name, group.description, group.version, externalId ?: group.externalId, managed = true)
+            val version =
+                if (changed.saysTheSameAs(group)) {
+                    group.version
+                } else {
+                    if (groups.holdsName(dsl, changed.name, except = id)) throw GroupNameTaken()
+                    groups.save(dsl, changed).also { record(CHANGED, changed, actor, ip) }
+                }
+            edit(dsl, id, edits, actor, ip)
+            DirectoryGroup(id, changed.name, changed.externalId, members.of(dsl, id), version)
+        }
+
+    fun deleteManaged(
+        id: UUID,
+        actor: Actor,
+        ip: String? = null,
+    ) {
+        transaction.execute { dsl ->
+            val group = loadManaged(dsl, id)
+            groups.delete(dsl, id)
+            record(DELETED, group, actor, ip)
+        }
+    }
+
+    /** Null for a group no directory manages. */
+    fun managedGroup(
+        id: UUID,
+        withMembers: Boolean,
+    ): DirectoryGroup? =
+        transaction.execute { dsl ->
+            groups.find(dsl, id)?.takeIf { it.managed }?.let { it.managed(if (withMembers) members.of(dsl, id) else null) }
+        }
+
+    fun managedByName(name: String): List<DirectoryGroup> =
+        transaction.execute { dsl -> listOfNotNull(groups.findManagedByName(dsl, name)?.managed(members = null)) }
+
+    fun managedByExternalId(externalId: String): List<DirectoryGroup> =
+        transaction.execute { dsl -> groups.findManagedByExternalId(dsl, externalId).map { it.managed(members = null) } }
+
+    /** The groups a directory manages, from [offset] and without their members, and how many there are. */
+    fun managed(
+        offset: Int,
+        limit: Int,
+    ): Pair<List<DirectoryGroup>, Int> =
+        transaction.execute { dsl -> groups.managed(dsl, offset, limit).map { it.managed(members = null) } to groups.countManaged(dsl) }
+
+    /** Reads both sides once and writes the difference, so a large group whose members hardly changed costs little. */
+    private fun edit(
+        dsl: DSLContext,
+        id: UUID,
+        edits: List<MemberEdit>,
+        actor: Actor,
+        ip: String?,
+    ) {
+        val before = members.of(dsl, id)
+        val after =
+            edits.fold(before) { now, edit ->
+                when (edit) {
+                    is MemberEdit.Add -> now + edit.userIds
+                    is MemberEdit.Remove -> now - edit.userIds
+                    is MemberEdit.Replace -> edit.userIds
+                }
+            }
+        val joining = after - before
+        if (joining.size > MAX_MEMBERS) throw TooManyMembers()
+        if (users.present(dsl, joining).size != joining.size) throw UnknownMember()
+        joining.forEach { if (members.add(dsl, id, it, clock.instant())) recordMember(MEMBER_ADDED, id, it, actor, ip) }
+        (before - after).forEach { if (members.delete(dsl, id, it)) recordMember(MEMBER_REMOVED, id, it, actor, ip) }
+    }
+
+    private fun loadManaged(
+        dsl: DSLContext,
+        id: UUID,
+    ): Group = groups.find(dsl, id)?.takeIf { it.managed } ?: throw GroupNotFound(id)
+
+    private fun Group.managed(members: Set<UUID>?) = DirectoryGroup(id, name, externalId, members, version)
 
     private fun load(
         dsl: DSLContext,
@@ -168,5 +310,5 @@ class GroupService(
         ip: String?,
     ) = audit.recordChange(AuditRecord(actor, action, AuditTarget.user(userId), ip, mapOf("group_id" to groupId.toString())))
 
-    private fun Group.view(count: Int) = GroupView(id, name, description, count, version)
+    private fun Group.view(count: Int) = GroupView(id, name, description, count, version, managed)
 }

@@ -16,6 +16,11 @@ sealed interface Actor {
         val id: UUID,
     ) : Actor
 
+    /** The directory of the customer, by the id of the token it called with. */
+    data class Directory(
+        val tokenId: UUID,
+    ) : Actor
+
     data object System : Actor
 
     /** Nobody has proven who they are, as in a failed login: the user named there is the target, not the actor. */

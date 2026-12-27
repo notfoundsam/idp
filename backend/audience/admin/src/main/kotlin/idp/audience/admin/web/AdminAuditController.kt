@@ -25,6 +25,7 @@ enum class AuditTargetType(
     SERVICE_PROVIDER(AuditTarget.SERVICE_PROVIDER),
     SIGNING_KEY(AuditTarget.SIGNING_KEY),
     GROUP(AuditTarget.GROUP),
+    DIRECTORY_TOKEN(AuditTarget.DIRECTORY_TOKEN),
 }
 
 /** `ip` and `details` are null once the key of the actor is destroyed, and the fact stays. */
@@ -51,7 +52,7 @@ data class AuditJournalResponse(
     val next: AuditCursorResponse?,
 )
 
-private fun AuditEntryView.response(products: Map<UUID, String>): AuditEntryResponse {
+private fun AuditEntryView.response(names: Map<UUID, String>): AuditEntryResponse {
     val (actorType, actorId) = actor.typeAndId()
     return AuditEntryResponse(
         id,
@@ -59,7 +60,7 @@ private fun AuditEntryView.response(products: Map<UUID, String>): AuditEntryResp
         action,
         actorType,
         actorId,
-        actor.nameIn(products),
+        actor.nameIn(names),
         target?.let { target -> AuditTargetType.entries.single { it.stored == target.type } },
         target?.id,
         ip,
@@ -97,6 +98,6 @@ class AdminAuditController(
         val journal = queries.ask(ReadJournal(size + 1, cursor, target))
         val entries = journal.entries.take(size)
         val next = if (journal.entries.size > size) entries.last().let { AuditCursorResponse(it.occurredAt, it.id) } else null
-        return AuditJournalResponse(entries.map { it.response(journal.products) }, next)
+        return AuditJournalResponse(entries.map { it.response(journal.names) }, next)
     }
 }

@@ -64,6 +64,10 @@ const ADMIN_OPERATIONS: Operation[] = [
   'listAssignedGroups',
   'assignGroups',
   'unassignGroups',
+  'getDirectory',
+  'createDirectoryToken',
+  'revokeDirectoryToken',
+  'disconnectDirectory',
   'listSigningKeys',
   'startKeyRotation',
   'completeKeyRotation',
@@ -80,6 +84,7 @@ const cardWith = (overrides: Partial<UserCard> = {}): UserCard => ({
   status: 'ACTIVE',
   serviceProviders: [],
   groups: [],
+  directory: null,
   events: [],
   ...overrides,
 })
@@ -118,6 +123,7 @@ describe('the admin pages', () => {
     expect(links.map((it) => [it.text(), it.attributes('href')])).toEqual([
       ['Users', '/console/admin/users'],
       ['Groups', '/console/admin/groups'],
+      ['Directory', '/console/admin/directory'],
       ['Services', '/console/admin/service-providers'],
       ['Signing keys', '/console/admin/signing-keys'],
       ['Policy', '/console/admin/policy'],
@@ -359,6 +365,23 @@ describe('the card of a user', () => {
     expect(wrapper.text()).toContain('Not given')
     expect(wrapper.get('[data-testid="no-service-providers"]').text()).toBe(en('user.noServices'))
     expect(wrapper.text()).toContain(en('user.noEvents'))
+  })
+
+  test('of a user the directory manages says so, and does not offer to unblock whom the directory blocked', async () => {
+    const page = await adminAt(`/admin/users/${ID}`)
+    page.answer('getUser', cardWith({ status: 'BLOCKED', directory: 'INACTIVE' }))
+    const wrapper = await start(page)
+    expect(wrapper.get('[data-testid="managed-badge"]').text()).toBe(en('directory.badge'))
+    expect(wrapper.text()).toContain(en('user.managed'))
+    expect(wrapper.get('[data-testid="directory-blocks"]').text()).toBe(en('user.directoryBlocks'))
+    expect(hasButton(wrapper, en('user.unblock'))).toBe(false)
+    expect(hasButton(wrapper, en('user.erase'))).toBe(true)
+  })
+
+  test('of a managed user whom an admin blocked offers to unblock them', async () => {
+    const page = await adminAt(`/admin/users/${ID}`)
+    page.answer('getUser', cardWith({ status: 'BLOCKED', directory: 'ACTIVE' }))
+    expect(hasButton(await start(page), en('user.unblock'))).toBe(true)
   })
 
   test('shows markup in a name or the name of a service as text', async () => {

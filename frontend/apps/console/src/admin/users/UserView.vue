@@ -74,11 +74,15 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
   <Banner v-if="hasStatus(card.error.value, 404)" variant="danger" data-testid="no-such-user">{{ t('user.missing') }}</Banner>
   <ProblemMessage v-else :error="card.error.value" />
   <template v-if="card.data.value">
-    <PageHeader :title="card.data.value.email" data-testid="user-email" />
+    <PageHeader :title="card.data.value.email" data-testid="user-email">
+      <template v-if="card.data.value.directory" #meta>
+        <Badge data-testid="managed-badge">{{ t('directory.badge') }}</Badge>
+      </template>
+    </PageHeader>
     <div class="console-stack">
       <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
 
-      <Section :title="t('user.profile')">
+      <Section :title="t('user.profile')" :description="card.data.value.directory ? t('user.managed') : undefined">
         <DescriptionList>
           <div>
             <dt>{{ t('user.name') }}</dt>
@@ -198,7 +202,8 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
             </template>
           </ConfirmDialog>
         </DangerRow>
-        <DangerRow v-if="card.data.value.status === 'BLOCKED'" :description="t('user.unblockDescription')">
+        <p v-if="card.data.value.directory === 'INACTIVE'" class="console-muted" data-testid="directory-blocks">{{ t('user.directoryBlocks') }}</p>
+        <DangerRow v-else-if="card.data.value.status === 'BLOCKED'" :description="t('user.unblockDescription')">
           <HubAction v-if="full" :label="t('user.unblock')" reason="user-limit" />
           <Button v-else :loading="unblock.isPending.value" @click="act(unblock)">{{ t('user.unblock') }}</Button>
         </DangerRow>

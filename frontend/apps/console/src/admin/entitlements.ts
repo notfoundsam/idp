@@ -34,7 +34,7 @@ const SHOWN = {
   CUSTOM_APPS: true,
   GROUPS: true,
   OUTBOUND_SCIM: false,
-  DIRECTORY_IMPORT: false,
+  DIRECTORY_IMPORT: true,
   CUSTOM_SUBDOMAIN: true,
 } as const satisfies { readonly [F in Feature]: boolean }
 

@@ -21,6 +21,8 @@ private val VARIABLES =
         "actor" to "Run by: Acme",
         "timing" to "Acme took effect.",
         "time" to "2026-12-24 10:00 UTC",
+        "token" to "Entra ID of Acme",
+        "day" to "2027-01-10",
         "limits" to "For now, checking passwords and codes is limited for new devices.",
         "attempts" to "12",
         "accounts" to "3",

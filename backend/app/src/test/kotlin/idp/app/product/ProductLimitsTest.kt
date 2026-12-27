@@ -2,6 +2,10 @@ package idp.app.product
 
 import idp.app.login.Browser
 import idp.app.login.LoginEnvironment
+import idp.app.login.text
+import idp.app.scim.DirectoryClient
+import idp.app.scim.SCIM_USERS
+import idp.app.scim.directoryToken
 import idp.sharedkernel.testing.TestValkey
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
@@ -41,6 +45,19 @@ class ProductLimitsTest :
                 header("Retry-After").shouldNotBeNull()
             }
             ProductBackend(application, product, tenant).ensure("ada@${tenant.host}").status shouldBe 201
+        }
+
+        test("refused tokens of a directory have a bucket of their own, and one with a token goes on") {
+            val directory = DirectoryClient(application, tenant, application.directoryToken(tenant).value)
+            val stranger = DirectoryClient(application, tenant, "guess")
+            repeat(REFUSED_A_MINUTE) { stranger.get(SCIM_USERS).status shouldBe 401 }
+
+            stranger.get(SCIM_USERS).run {
+                status shouldBe 429
+                header("Retry-After").shouldNotBeNull()
+                json().text("status") shouldBe "429"
+            }
+            directory.get(SCIM_USERS).status shouldBe 200
         }
 
         test("a product is limited in one tenant and call, and another product is not") {

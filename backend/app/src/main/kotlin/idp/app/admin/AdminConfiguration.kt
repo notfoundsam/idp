@@ -9,9 +9,11 @@ import idp.audience.admin.application.command.BlockUserHandler
 import idp.audience.admin.application.command.ChangeGroupHandler
 import idp.audience.admin.application.command.ChangeSpSettingsHandler
 import idp.audience.admin.application.command.CompleteKeyRotationHandler
+import idp.audience.admin.application.command.CreateDirectoryTokenHandler
 import idp.audience.admin.application.command.CreateGroupHandler
 import idp.audience.admin.application.command.DeleteGroupHandler
 import idp.audience.admin.application.command.DemoteToUserHandler
+import idp.audience.admin.application.command.DisconnectDirectoryHandler
 import idp.audience.admin.application.command.EndAllSessionsHandler
 import idp.audience.admin.application.command.EndUserSessionsHandler
 import idp.audience.admin.application.command.EraseUserHandler
@@ -23,6 +25,7 @@ import idp.audience.admin.application.command.RemoveServiceProviderHandler
 import idp.audience.admin.application.command.ResendInvitationHandler
 import idp.audience.admin.application.command.ResetMfaHandler
 import idp.audience.admin.application.command.ResetPolicyHandler
+import idp.audience.admin.application.command.RevokeDirectoryTokenHandler
 import idp.audience.admin.application.command.SavePolicyHandler
 import idp.audience.admin.application.command.StartKeyRotationHandler
 import idp.audience.admin.application.command.UnassignGroupsHandler
@@ -31,6 +34,7 @@ import idp.audience.admin.application.command.UnblockUserHandler
 import idp.audience.admin.application.query.FindUserByEmailHandler
 import idp.audience.admin.application.query.GetAssignedGroupsHandler
 import idp.audience.admin.application.query.GetAssignedUsersHandler
+import idp.audience.admin.application.query.GetDirectoryHandler
 import idp.audience.admin.application.query.GetEntitlementsHandler
 import idp.audience.admin.application.query.GetGroupHandler
 import idp.audience.admin.application.query.GetPolicyHandler
@@ -43,6 +47,7 @@ import idp.audience.admin.application.query.ListSigningKeysHandler
 import idp.audience.admin.application.query.ReadJournalHandler
 import idp.audience.admin.application.query.salesContactOf
 import idp.audience.admin.web.AdminAuditController
+import idp.audience.admin.web.AdminDirectoryController
 import idp.audience.admin.web.AdminEntitlementsController
 import idp.audience.admin.web.AdminGroupsController
 import idp.audience.admin.web.AdminPolicyController
@@ -52,6 +57,8 @@ import idp.audience.admin.web.IfMatchAdvice
 import idp.audit.application.AuditService
 import idp.authentication.application.AuthenticationService
 import idp.federation.application.FederationService
+import idp.identity.application.DirectoryService
+import idp.identity.application.DirectoryTokenService
 import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.CommandBus
@@ -127,7 +134,8 @@ class AdminConfiguration {
         groups: GroupService,
         federation: FederationService,
         audit: AuditService,
-    ) = GetUserCardHandler(identity, groups, federation, audit)
+        tokens: DirectoryTokenService,
+    ) = GetUserCardHandler(identity, groups, federation, audit, tokens)
 
     @Bean
     fun listServiceProvidersHandler(federation: FederationService) = ListServiceProvidersHandler(federation)
@@ -211,10 +219,32 @@ class AdminConfiguration {
     ) = AdminGroupsController(commands, queries)
 
     @Bean
+    fun getDirectoryHandler(
+        directory: DirectoryService,
+        tokens: DirectoryTokenService,
+    ) = GetDirectoryHandler(directory, tokens)
+
+    @Bean
+    fun createDirectoryTokenHandler(tokens: DirectoryTokenService) = CreateDirectoryTokenHandler(tokens)
+
+    @Bean
+    fun revokeDirectoryTokenHandler(tokens: DirectoryTokenService) = RevokeDirectoryTokenHandler(tokens)
+
+    @Bean
+    fun disconnectDirectoryHandler(directory: DirectoryService) = DisconnectDirectoryHandler(directory)
+
+    @Bean
+    fun adminDirectoryController(
+        commands: CommandBus,
+        queries: QueryBus,
+    ) = AdminDirectoryController(commands, queries)
+
+    @Bean
     fun readJournalHandler(
         audit: AuditService,
         federation: FederationService,
-    ) = ReadJournalHandler(audit, federation)
+        tokens: DirectoryTokenService,
+    ) = ReadJournalHandler(audit, federation, tokens)
 
     @Bean
     fun getEntitlementsHandler(
