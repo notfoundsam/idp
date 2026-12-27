@@ -16,6 +16,8 @@ data class AuditTarget(
         const val TENANT_REQUEST = "tenant_request"
         const val OPERATOR = "operator"
         const val OPERATOR_CHANGE = "operator_change"
+        const val CATALOG_PRODUCT = "catalog_product"
+        const val CATALOG_CHANGE = "catalog_change"
 
         fun user(id: UUID) = AuditTarget(USER, id)
 
@@ -34,6 +36,10 @@ data class AuditTarget(
         fun operator(id: UUID) = AuditTarget(OPERATOR, id)
 
         fun operatorChange(id: UUID) = AuditTarget(OPERATOR_CHANGE, id)
+
+        fun catalogProduct(id: UUID) = AuditTarget(CATALOG_PRODUCT, id)
+
+        fun catalogChange(id: UUID) = AuditTarget(CATALOG_CHANGE, id)
     }
 }
 

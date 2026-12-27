@@ -24,7 +24,7 @@ import idp.sharedkernel.security.SecurityConfig
 
 /** Every rule takes the root package, so the same rule runs on the code and on its fixture. */
 object ArchitectureRules {
-    val contexts = listOf("tenancy", "identity", "authentication", "federation", "audit", "operators")
+    val contexts = listOf("tenancy", "identity", "authentication", "federation", "audit", "operators", "catalog")
     val audiences = listOf("login", "account", "admin", "operator")
 
     val contextGraph =
@@ -33,6 +33,7 @@ object ArchitectureRules {
             "identity" to emptySet(),
             "audit" to emptySet(),
             "operators" to emptySet(),
+            "catalog" to emptySet(),
             "authentication" to setOf("identity"),
             "federation" to setOf("authentication", "identity"),
         )
@@ -54,6 +55,10 @@ object ArchitectureRules {
             "OperatorEnrolments" to listOf("operators"),
             "OperatorChanges" to listOf("operators"),
             "OperatorChangeApprovals" to listOf("operators"),
+            "CatalogProducts" to listOf("catalog"),
+            "CatalogProductKeys" to listOf("catalog"),
+            "CatalogChanges" to listOf("catalog"),
+            "CatalogChangeApprovals" to listOf("catalog"),
             "AuditEntries" to listOf("audit"),
             "TenantKeys" to listOf("sharedkernel"),
             "UserKeys" to listOf("sharedkernel"),

@@ -36,6 +36,7 @@ include(
     ":modules:federation",
     ":modules:audit",
     ":modules:operators",
+    ":modules:catalog",
     ":audience:login",
     ":audience:account",
     ":audience:admin",
