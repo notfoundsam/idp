@@ -524,6 +524,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/user-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The latest import of users from a file, with what it would do or did */
+        get: operations["getLatestUserImport"];
+        put?: never;
+        /** Upload a file of users. It is checked in the background and changes nobody until an admin confirms it. The file name of the upload is never read */
+        post: operations["uploadUserImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/user-imports/{id}/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply an import that was checked. Users are invited in the background, up to 100 every 10 seconds */
+        post: operations["startUserImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/user-imports/{id}/cancellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End an import. What it did before stays */
+        post: operations["cancelUserImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/signing-keys": {
         parameters: {
             query?: never;
@@ -687,6 +743,64 @@ export interface components {
         };
         ServiceProviderList: {
             serviceProviders: components["schemas"]["ServiceProviderSummary"][];
+        };
+        UserImportUpload: {
+            /**
+             * Format: binary
+             * @description CSV in UTF-8, at most 2 MiB and 10,000 rows. The header names the columns: `email`, and if wanted `name` and `groups`, which holds names separated by `;`
+             */
+            file: string;
+        };
+        LatestUserImport: {
+            latest: components["schemas"]["UserImport"] | null;
+        };
+        UserImport: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `CHECKING` before anybody can see what it would do, `READY` while it waits for an admin for a day, `APPLYING`, then `DONE`. `REFUSED` for a file nobody can read, `CANCELLED` when it ended early
+             * @enum {string}
+             */
+            status: "CHECKING" | "READY" | "APPLYING" | "DONE" | "REFUSED" | "CANCELLED";
+            /**
+             * @description Why the file was refused, or why the import ended without an admin: `UNAVAILABLE` when the tenant may not import any more, `EXPIRED` when nobody confirmed it in time
+             * @enum {string|null}
+             */
+            reason: "ENCODING" | "QUOTES" | "HEADER" | "EMPTY" | "TOO_MANY_ROWS" | "UNAVAILABLE" | "EXPIRED" | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Null until the file is checked, and for a refused one */
+            report: components["schemas"]["UserImportReport"] | null;
+        };
+        /** @description What the import would do while it is `READY`, and what it did from then on */
+        UserImportReport: {
+            rows: number;
+            /** @description The rows applied or refused so far */
+            done: number;
+            newUsers: number;
+            /** @description Rows about users the tenant has, who get the name and join the groups */
+            knownUsers: number;
+            /** @description Rows that change nothing */
+            refused: number;
+            /** @description How many of the new users the user limit leaves out. 0 once the import runs */
+            overLimit: number;
+            /** @description How many groups the import would create. 0 once it runs */
+            newGroups: number;
+            /** @description The first 100 of the groups to create */
+            groupNames: string[];
+            issueCount: number;
+            /** @description The first 1,000 issues */
+            issues: components["schemas"]["UserImportIssue"][];
+        };
+        UserImportIssue: {
+            /** @description The row in a spreadsheet, the header being the first */
+            row: number;
+            /**
+             * @description Why the row changes nothing. With `MANAGED_GROUP` and `GROUP_LIMIT` only the group is left out and the rest of the row counts
+             * @enum {string}
+             */
+            problem: "COLUMNS" | "EMAIL" | "NAME" | "GROUPS" | "REPEATED" | "MANAGED_USER" | "USER_LIMIT" | "MANAGED_GROUP" | "GROUP_LIMIT";
+            group: string | null;
         };
         DirectoryToken: {
             /** Format: uuid */
@@ -861,7 +975,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AuditTargetType: "USER" | "TENANT" | "SERVICE_PROVIDER" | "SIGNING_KEY" | "GROUP" | "DIRECTORY_TOKEN";
+        AuditTargetType: "USER" | "TENANT" | "SERVICE_PROVIDER" | "SIGNING_KEY" | "GROUP" | "DIRECTORY_TOKEN" | "USER_IMPORT";
         AuditJournal: {
             entries: components["schemas"]["AuditEntry"][];
             /** @description The query parameters of the next page, null on the last one */
@@ -2336,6 +2450,173 @@ export interface operations {
             };
             401: components["responses"]["NoSession"];
             403: components["responses"]["Refused"];
+            413: components["responses"]["TooLarge"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getLatestUserImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import, null when the tenant had none in the last 30 days */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LatestUserImport"];
+                };
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    uploadUserImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UserImportUpload"];
+            };
+        };
+        responses: {
+            /** @description The file waits for its check */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Created"];
+                };
+            };
+            /** @description The form has no file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["PaidRefused"];
+            /** @description Another import of the tenant did not end yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is over 2 MiB and 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not `multipart/form-data` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The file is empty or over 2 MiB */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    startUserImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import runs */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["PaidRefused"];
+            /** @description The tenant has no such import */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The import does not wait for a confirmation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            413: components["responses"]["TooLarge"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    cancelUserImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            /** @description The tenant has no such import */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The import ended before */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];

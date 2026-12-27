@@ -92,6 +92,15 @@ The backend of a product calls the audience `product`, whose handlers find its S
 
 The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` for `DirectoryService` or a list of `MemberEdit` for `GroupService`, both of `identity`. `ScimInput` holds the quirks of the vendors, so nothing behind it knows them. `User` tells the block of the directory from one by an admin. The handlers end the sessions of a user the directory stopped in the same transaction. `DirectoryTokenJob` in `worker` finds the tokens that end soon and publishes an event for each, which `DirectoryTokenMailHandler` mails to the admins. [ADR-018](adr/018-groups-and-directories.md) gives the rules and the reasons, and [directory.md](directory.md) is for the admins of customers.
 
+## Import of users
+
+`UserImportService` of `identity` brings users in from a CSV file. `app` only stores the sealed file in `user_imports` and publishes an event. `worker` takes each step by an event, under the entitlements the tenant has at that moment (`UserImportHandler`):
+
+1. **Check:** `CHECKING` becomes `READY` with a report of what the file would do, or `REFUSED`. Nobody is touched.
+2. **Start:** an admin confirms, which makes it `APPLYING`.
+3. **Batches:** 100 rows in one transaction with the position and the event of the next batch, due 10 seconds later. An event at an older version does nothing, so a repeat or a batch cut off by an admin changes nobody.
+4. **End:** `DONE`, or `CANCELLED` by an admin, by a plan that no longer includes it, or a day without a step. The file goes with it.
+
 ## Frontend
 
 - **Apps:** `login` shows the sign-in and the pages of mail links in `AuthCard`, on the `CardPage` of `@idp/ui` that the signed-out page of the console shares. `console` shows the account and admin pages in `AppShell`, with a sidebar from 1024px and a drawer below. Each imports `@idp/ui/styles` and its own `layout.css`, the classes its pages lay out with, once in `main.ts`, and a layout lives in the app that uses it. `ops` is the operator UI, English only, which imports `@idp/ui/styles` with its own `theme.css`, values of its own for the tokens and a denser layout, and shows an `EnvironmentBanner` on every page. Gradle packs its build into `ops.jar`, and it never goes to S3.

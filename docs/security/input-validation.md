@@ -36,6 +36,9 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | SCIM filter | `filter` | One `eq` on `userName`, `emails.value`, `externalId` or `displayName`, the value in quotes or without (`ScimFilter`) | `400` with `invalidFilter` |
 | External ID | SCIM | 1 to 256 characters, no control characters | `400` with `invalidValue` |
 | Name and life of a directory token | `POST /api/admin/directory/tokens` | 1 to 100 characters, 1 to 365 days | `422` |
+| File of a user import | `POST /api/admin/user-imports` | A form of at most 2 MiB and 16 KiB, a file of 1 byte to 2 MiB. The name and the type of the part are never read | `413`, `415`, `422`, `400` without a file |
+| Content of a user import | The same file, read by `worker` | CSV in strict UTF-8, separated by commas or semicolons, 1 to 10,000 rows. The header names `email`, and maybe `name` and `groups`, and nothing else (`CsvFile`, `ImportFile`) | The import becomes `REFUSED` with a reason |
+| Row of a user import | The same file | The rules of an address, a name and a group name above, at most 50 groups, no address twice | The row changes nothing and is reported |
 | Subject of a user | `DELETE /api/product/users/{subject}` | Any string, compared with the subjects of the calling product | `404` |
 | Subdomain | Tenant request | 3 to 30 characters of `a-z`, `0-9` and `-`, a letter first, a letter or a digit last, no `--`, no `t-` prefix, not reserved, and only with `CUSTOM_SUBDOMAIN` in the target entitlements, which then requires it (`Subdomain.chosen`) | `422` |
 | Company name, customer reference, reason of a rejection or a veto | Tenant request, `POST /api/requests/{id}/reject`, `POST /api/requests/{id}/veto` | Trimmed, at most 200, 100 and 500 characters. A company name and a reason not blank (`TenantRequest`) | `422` |

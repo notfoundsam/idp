@@ -58,6 +58,11 @@ fun metadataForm(
     fileName: String = "sp-metadata.xml",
 ) = MultipartForm().field("name", name).file("metadata", fileName, metadata)
 
+fun usersForm(
+    csv: String,
+    fileName: String = "users.csv",
+) = MultipartForm().file("file", fileName, csv.toByteArray())
+
 /** The admin messages the bus ran during [action], so a test can tell that a page came from one query. */
 fun messagesDuring(action: () -> Reply): Pair<Reply, List<String>> {
     val logger = LoggerFactory.getLogger(LoggerDecorator::class.java) as Logger

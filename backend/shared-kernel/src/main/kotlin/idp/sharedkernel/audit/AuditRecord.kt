@@ -15,6 +15,7 @@ data class AuditTarget(
         const val SIGNING_KEY = "signing_key"
         const val GROUP = "group"
         const val DIRECTORY_TOKEN = "directory_token"
+        const val USER_IMPORT = "user_import"
         const val TENANT_REQUEST = "tenant_request"
         const val OPERATOR = "operator"
         const val OPERATOR_CHANGE = "operator_change"
@@ -28,6 +29,8 @@ data class AuditTarget(
         fun serviceProvider(id: UUID) = AuditTarget(SERVICE_PROVIDER, id)
 
         fun directoryToken(id: UUID) = AuditTarget(DIRECTORY_TOKEN, id)
+
+        fun userImport(id: UUID) = AuditTarget(USER_IMPORT, id)
 
         fun group(id: UUID) = AuditTarget(GROUP, id)
 

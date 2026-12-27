@@ -90,6 +90,25 @@ describe('the directory', () => {
   })
 })
 
+describe('an import of users', () => {
+  test('is uploaded under a fixed file name, read, started and stopped', async () => {
+    const answers = [json({ id: 'i/1' }, 201), json({ latest: null }), empty(), empty()]
+    const { client, sent } = recording(() => answers.shift() ?? empty())
+    await expect(client.uploadUserImport(new File(['email\n'], 'leavers.csv', { type: 'text/csv' }))).resolves.toBe('i/1')
+    await expect(client.getLatestUserImport()).resolves.toBeNull()
+    await client.startUserImport('i/1')
+    await client.cancelUserImport('i/1')
+    expect(sent.map((it) => `${it.init.method} ${it.path}`)).toEqual([
+      'POST /api/admin/user-imports',
+      'GET /api/admin/user-imports',
+      'POST /api/admin/user-imports/i%2F1/confirmation',
+      'POST /api/admin/user-imports/i%2F1/cancellation',
+    ])
+    const file = (sent[0]?.init.body as FormData).get('file') as File
+    expect([file.name, await file.text()]).toEqual(['users.csv', 'email\n'])
+  })
+})
+
 describe('users', () => {
   test('a search sends the whole address in the body, not the URL, and answers the hits', async () => {
     const hit = { id: 'a1', role: 'USER', status: 'ACTIVE' }

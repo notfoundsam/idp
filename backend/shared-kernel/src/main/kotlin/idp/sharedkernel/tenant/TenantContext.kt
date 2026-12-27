@@ -7,7 +7,7 @@ class TenantContextRequired : IllegalStateException("No tenant in the current sc
 
 /**
  * The URI travels here because a tenant role cannot read `platform.tenants`.
- * [entitlements] are bound only for a request of `app`. Without them a feature check fails closed and a limit check does not run.
+ * [entitlements] are bound for a request of `app` and for an import of users in `worker`. Without them a feature check fails closed and a limit check does not run.
  */
 data class TenantContext(
     val tenantId: UUID,

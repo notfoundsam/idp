@@ -177,7 +177,7 @@ class DirectoryService(
         val others = if (change.active == false) identity.otherActiveAdmins(dsl, id) else 0
         val user = users.find(dsl, id) ?: throw UserNotFound(id)
         val before = user.directoryState
-        val renamed = change.name?.let { rename(dsl, id, identity.checkedName(it)) } ?: false
+        val renamed = change.name?.let { identity.rename(dsl, id, identity.checkedName(it)) } ?: false
         val linked = change.externalId?.let { link(dsl, id, it) } ?: false
         val moved = change.email?.let { move(dsl, user, Email.of(it)) } ?: false
         if (before == null) emailChanges.delete(dsl, id)
@@ -210,19 +210,6 @@ class DirectoryService(
     ) {
         invitations.delete(dsl, user.id)
         audit.recordChange(AuditRecord(actor, BLOCKED, AuditTarget.user(user.id), ip))
-    }
-
-    private fun rename(
-        dsl: DSLContext,
-        id: UUID,
-        name: String,
-    ): Boolean {
-        val profile = profiles.find(dsl, id) ?: throw UserNotFound(id)
-        val cipher = keys.userCipher(id)
-        if (cipher.read(profile.nameCiphertext, NAME_FIELD, id) == name) return false
-        profile.update(cipher.encrypt(name.toByteArray(), FieldContext(NAME_FIELD, id)), profile.phoneCiphertext)
-        profiles.save(dsl, profile)
-        return true
     }
 
     private fun link(

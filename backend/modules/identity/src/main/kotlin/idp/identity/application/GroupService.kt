@@ -283,6 +283,29 @@ class GroupService(
         (before - after).forEach { if (members.delete(dsl, id, it)) recordMember(MEMBER_REMOVED, id, it, actor, ip) }
     }
 
+    /** The group of that name, made when there is none. Null when the tenant can have no more. */
+    internal fun ensureNamed(
+        dsl: DSLContext,
+        name: String,
+        actor: Actor,
+    ): Group? {
+        groups.findByName(dsl, name)?.let { return it }
+        if (groups.count(dsl) >= MAX_GROUPS) return null
+        val group = Group.of(UUID.randomUUID(), name, description = null)
+        if (!groups.add(dsl, group, clock.instant())) return groups.findByName(dsl, name)
+        record(CREATED, group, actor, ip = null)
+        return group
+    }
+
+    internal fun join(
+        dsl: DSLContext,
+        groupId: UUID,
+        userId: UUID,
+        actor: Actor,
+    ) {
+        if (members.add(dsl, groupId, userId, clock.instant())) recordMember(MEMBER_ADDED, groupId, userId, actor, ip = null)
+    }
+
     private fun loadManaged(
         dsl: DSLContext,
         id: UUID,

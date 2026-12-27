@@ -31,6 +31,13 @@ internal class Group private constructor(
     fun saysTheSameAs(other: Group) = name == other.name && description == other.description && externalId == other.externalId
 
     companion object {
+        /** The name without the spaces around it. */
+        fun ensureName(name: String): String {
+            val shown = name.trim()
+            if (shown.isEmpty() || shown.length > MAX_NAME_LENGTH || shown.any(Char::isISOControl)) throw InvalidGroup()
+            return shown
+        }
+
         fun of(
             id: UUID,
             name: String,
@@ -39,9 +46,8 @@ internal class Group private constructor(
             externalId: String? = null,
             managed: Boolean = false,
         ): Group {
-            val shown = name.trim()
+            val shown = ensureName(name)
             val about = description?.trim()?.ifEmpty { null }
-            if (shown.isEmpty() || shown.length > MAX_NAME_LENGTH || shown.any(Char::isISOControl)) throw InvalidGroup()
             if (about != null && (about.length > MAX_DESCRIPTION_LENGTH || about.any(Char::isISOControl))) throw InvalidGroup()
             if (externalId != null &&
                 (externalId.isEmpty() || externalId.length > MAX_EXTERNAL_ID_LENGTH || externalId.any(Char::isISOControl))

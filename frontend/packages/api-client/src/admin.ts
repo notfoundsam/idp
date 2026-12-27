@@ -25,6 +25,9 @@ export type Directory = Schemas['Directory']
 export type DirectoryToken = Schemas['DirectoryToken']
 export type DirectoryTokenRequest = Schemas['DirectoryTokenRequest']
 export type CreatedDirectoryToken = Schemas['CreatedDirectoryToken']
+export type UserImport = Schemas['UserImport']
+export type UserImportReport = Schemas['UserImportReport']
+export type UserImportIssue = Schemas['UserImportIssue']
 export type SigningKey = Schemas['SigningKey']
 export type AuditTargetType = Schemas['AuditTargetType']
 export type AuditEntry = Schemas['AuditEntry']
@@ -177,6 +180,16 @@ export function createAdminClient(options: ClientOptions) {
     createDirectoryToken: (request: DirectoryTokenRequest) => call<CreatedDirectoryToken>('POST', '/api/admin/directory/tokens', request),
     revokeDirectoryToken: (id: string) => call<undefined>('DELETE', `/api/admin/directory/tokens/${encodeURIComponent(id)}`),
     disconnectDirectory: () => call<undefined>('POST', '/api/admin/directory/disconnection'),
+    /** Null when the tenant had no import in the last 30 days. */
+    getLatestUserImport: async () => (await call<Schemas['LatestUserImport']>('GET', '/api/admin/user-imports')).latest,
+    /** Under a fixed file name, as the metadata of a Service Provider. */
+    uploadUserImport: async (file: Blob) => {
+      const form = new FormData()
+      form.append('file', file, 'users.csv')
+      return (await call<Schemas['Created']>('POST', '/api/admin/user-imports', form)).id
+    },
+    startUserImport: (id: string) => call<undefined>('POST', `/api/admin/user-imports/${encodeURIComponent(id)}/confirmation`),
+    cancelUserImport: (id: string) => call<undefined>('POST', `/api/admin/user-imports/${encodeURIComponent(id)}/cancellation`),
     listSigningKeys: async () => (await call<Schemas['SigningKeys']>('GET', '/api/admin/signing-keys')).keys,
     startKeyRotation: async () => (await call<Schemas['Created']>('POST', '/api/admin/signing-keys/rotation')).id,
     completeKeyRotation: () => call<undefined>('POST', '/api/admin/signing-keys/rotation/completion'),

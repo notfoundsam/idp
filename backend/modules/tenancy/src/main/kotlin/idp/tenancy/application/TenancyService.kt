@@ -391,7 +391,9 @@ class TenancyService(
     }
 
     /** On a connection of its own, because a `worker` handler calls it inside a tenant transaction. */
-    fun entitlements(tenantId: UUID): Entitlements = transaction.executeSeparately { dsl -> load(dsl, tenantId).entitlements }
+    fun standing(tenantId: UUID): TenantView = transaction.executeSeparately { dsl -> load(dsl, tenantId).view() }
+
+    fun entitlements(tenantId: UUID): Entitlements = standing(tenantId).entitlements
 
     /** On a connection of its own, as [entitlements], so it sees what committed before the caller took its lock. */
     fun heldProducts(tenantId: UUID): Set<UUID> = transaction.executeSeparately { dsl -> load(dsl, tenantId).products.keys }

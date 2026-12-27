@@ -26,6 +26,7 @@ enum class AuditTargetType(
     SIGNING_KEY(AuditTarget.SIGNING_KEY),
     GROUP(AuditTarget.GROUP),
     DIRECTORY_TOKEN(AuditTarget.DIRECTORY_TOKEN),
+    USER_IMPORT(AuditTarget.USER_IMPORT),
 }
 
 /** `ip` and `details` are null once the key of the actor is destroyed, and the fact stays. */

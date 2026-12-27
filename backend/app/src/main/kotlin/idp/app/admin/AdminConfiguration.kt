@@ -6,6 +6,7 @@ import idp.audience.admin.application.command.AddGroupMembersHandler
 import idp.audience.admin.application.command.AssignGroupsHandler
 import idp.audience.admin.application.command.AssignUsersHandler
 import idp.audience.admin.application.command.BlockUserHandler
+import idp.audience.admin.application.command.CancelUserImportHandler
 import idp.audience.admin.application.command.ChangeGroupHandler
 import idp.audience.admin.application.command.ChangeSpSettingsHandler
 import idp.audience.admin.application.command.CompleteKeyRotationHandler
@@ -28,15 +29,18 @@ import idp.audience.admin.application.command.ResetPolicyHandler
 import idp.audience.admin.application.command.RevokeDirectoryTokenHandler
 import idp.audience.admin.application.command.SavePolicyHandler
 import idp.audience.admin.application.command.StartKeyRotationHandler
+import idp.audience.admin.application.command.StartUserImportHandler
 import idp.audience.admin.application.command.UnassignGroupsHandler
 import idp.audience.admin.application.command.UnassignUsersHandler
 import idp.audience.admin.application.command.UnblockUserHandler
+import idp.audience.admin.application.command.UploadUserImportHandler
 import idp.audience.admin.application.query.FindUserByEmailHandler
 import idp.audience.admin.application.query.GetAssignedGroupsHandler
 import idp.audience.admin.application.query.GetAssignedUsersHandler
 import idp.audience.admin.application.query.GetDirectoryHandler
 import idp.audience.admin.application.query.GetEntitlementsHandler
 import idp.audience.admin.application.query.GetGroupHandler
+import idp.audience.admin.application.query.GetLatestUserImportHandler
 import idp.audience.admin.application.query.GetPolicyHandler
 import idp.audience.admin.application.query.GetServiceProviderHandler
 import idp.audience.admin.application.query.GetUserCardHandler
@@ -52,6 +56,7 @@ import idp.audience.admin.web.AdminEntitlementsController
 import idp.audience.admin.web.AdminGroupsController
 import idp.audience.admin.web.AdminPolicyController
 import idp.audience.admin.web.AdminServiceProvidersController
+import idp.audience.admin.web.AdminUserImportsController
 import idp.audience.admin.web.AdminUsersController
 import idp.audience.admin.web.IfMatchAdvice
 import idp.audit.application.AuditService
@@ -61,9 +66,13 @@ import idp.identity.application.DirectoryService
 import idp.identity.application.DirectoryTokenService
 import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
+import idp.identity.application.UserImportService
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
+import idp.sharedkernel.crypto.KeyHierarchy
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.security.SecurityConfig
+import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.throttle.ThrottleConfig
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
@@ -238,6 +247,33 @@ class AdminConfiguration {
         commands: CommandBus,
         queries: QueryBus,
     ) = AdminDirectoryController(commands, queries)
+
+    @Bean
+    fun userImportService(
+        transaction: TenantTransaction,
+        keys: KeyHierarchy,
+        audit: AuditService,
+        identity: IdentityService,
+        groups: GroupService,
+    ) = UserImportService(transaction, keys, audit, OutboxPublisher(), identity, groups)
+
+    @Bean
+    fun getLatestUserImportHandler(imports: UserImportService) = GetLatestUserImportHandler(imports)
+
+    @Bean
+    fun uploadUserImportHandler(imports: UserImportService) = UploadUserImportHandler(imports)
+
+    @Bean
+    fun startUserImportHandler(imports: UserImportService) = StartUserImportHandler(imports)
+
+    @Bean
+    fun cancelUserImportHandler(imports: UserImportService) = CancelUserImportHandler(imports)
+
+    @Bean
+    fun adminUserImportsController(
+        commands: CommandBus,
+        queries: QueryBus,
+    ) = AdminUserImportsController(commands, queries)
 
     @Bean
     fun readJournalHandler(

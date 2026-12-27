@@ -4,6 +4,7 @@ import idp.audience.admin.application.command.AddGroupMembers
 import idp.audience.admin.application.command.AssignGroups
 import idp.audience.admin.application.command.AssignUsers
 import idp.audience.admin.application.command.BlockUser
+import idp.audience.admin.application.command.CancelUserImport
 import idp.audience.admin.application.command.ChangeGroup
 import idp.audience.admin.application.command.ChangeSpSettings
 import idp.audience.admin.application.command.CompleteKeyRotation
@@ -26,15 +27,18 @@ import idp.audience.admin.application.command.ResetPolicy
 import idp.audience.admin.application.command.RevokeDirectoryToken
 import idp.audience.admin.application.command.SavePolicy
 import idp.audience.admin.application.command.StartKeyRotation
+import idp.audience.admin.application.command.StartUserImport
 import idp.audience.admin.application.command.UnassignGroups
 import idp.audience.admin.application.command.UnassignUsers
 import idp.audience.admin.application.command.UnblockUser
+import idp.audience.admin.application.command.UploadUserImport
 import idp.audience.admin.application.query.FindUserByEmail
 import idp.audience.admin.application.query.GetAssignedGroups
 import idp.audience.admin.application.query.GetAssignedUsers
 import idp.audience.admin.application.query.GetDirectory
 import idp.audience.admin.application.query.GetEntitlements
 import idp.audience.admin.application.query.GetGroup
+import idp.audience.admin.application.query.GetLatestUserImport
 import idp.audience.admin.application.query.GetPolicy
 import idp.audience.admin.application.query.GetServiceProvider
 import idp.audience.admin.application.query.GetUserCard
@@ -107,6 +111,10 @@ object AdminSecurityConfig : SecurityConfig {
             CreateDirectoryToken::class to MANAGE_DIRECTORY,
             RevokeDirectoryToken::class to MANAGE_DIRECTORY,
             DisconnectDirectory::class to MANAGE_DIRECTORY,
+            GetLatestUserImport::class to MANAGE_DIRECTORY,
+            UploadUserImport::class to MANAGE_DIRECTORY,
+            StartUserImport::class to MANAGE_DIRECTORY,
+            CancelUserImport::class to MANAGE_DIRECTORY,
             ReadJournal::class to READ_AUDIT,
             GetEntitlements::class to READ_ENTITLEMENTS,
         )

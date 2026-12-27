@@ -69,6 +69,7 @@ object ArchitectureRules {
             "Users" to listOf("identity"),
             "UserProfiles" to listOf("identity"),
             "DirectoryTokens" to listOf("identity"),
+            "UserImports" to listOf("identity"),
             "Groups" to listOf("identity"),
             "GroupMembers" to listOf("identity"),
             "Invitations" to listOf("identity"),
@@ -135,6 +136,7 @@ object ArchitectureRules {
             "audience.admin.application.command.UnassignUsers" to "takes access away",
             "audience.admin.application.command.StartKeyRotation" to "publishes the next key, which signs nothing until completed",
             "audience.admin.application.command.RevokeDirectoryToken" to "takes access away",
+            "audience.admin.application.command.CancelUserImport" to "protective: stops an import at once",
             "audience.admin.application.command.CreateGroup" to
                 "opens nothing until it has members and services, and each of those needs a fresh login",
             "audience.admin.application.command.ChangeGroup" to "changes a name, and no access",
@@ -156,6 +158,7 @@ object ArchitectureRules {
             "audience.admin.application.command.RemoveServiceProvider" to "protective: an SP no longer trusted gets no more assertions",
             "audience.admin.application.command.UnassignUsers" to "protective: takes access away",
             "audience.admin.application.command.RevokeDirectoryToken" to "protective: stops the directory at once",
+            "audience.admin.application.command.CancelUserImport" to "protective: stops an import at once",
             "audience.admin.application.command.DisconnectDirectory" to
                 "frees users and groups that a directory the tenant left would keep fixed",
             "audience.admin.application.command.DeleteGroup" to "protective: takes the access of its members away",
@@ -173,6 +176,7 @@ object ArchitectureRules {
             "audience.admin.application.query.ListSigningKeys" to "reads only",
             "audience.admin.application.query.ListGroups" to "reads only",
             "audience.admin.application.query.GetDirectory" to "reads only",
+            "audience.admin.application.query.GetLatestUserImport" to "reads only",
             "audience.admin.application.query.GetGroup" to "reads only",
             "audience.admin.application.query.ListGroupMembers" to "reads only",
             "audience.admin.application.query.GetAssignedGroups" to "reads only",

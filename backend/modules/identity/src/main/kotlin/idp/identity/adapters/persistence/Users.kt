@@ -57,6 +57,11 @@ internal class Users {
             .forNoKeyUpdate()
             .fetchOne() != null
 
+    fun findByEmailIndexes(
+        dsl: DSLContext,
+        indexes: Collection<ByteArray>,
+    ): List<User> = dsl.selectFrom(USERS).where(USERS.EMAIL_INDEX.`in`(indexes)).fetch(::toUser)
+
     fun findByEmailIndex(
         dsl: DSLContext,
         index: ByteArray,
@@ -72,6 +77,12 @@ internal class Users {
     ) {
         dsl.fetch("SELECT pg_advisory_xact_lock(?, ?)", EMAIL_LOCK, ByteBuffer.wrap(index).int)
     }
+
+    /** As [lockEmail] for each, in one order, so two callers with many addresses cannot wait for each other. */
+    fun lockEmails(
+        dsl: DSLContext,
+        indexes: Collection<ByteArray>,
+    ) = indexes.sortedBy { ByteBuffer.wrap(it).int }.forEach { lockEmail(dsl, it) }
 
     /** False when the user waits for no invitation, or one was asked for after [unlessSince]. */
     fun markInvited(

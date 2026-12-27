@@ -10,6 +10,7 @@ import idp.identity.adapters.persistence.PasswordResets
 import idp.identity.adapters.persistence.RecoveryCleanup
 import idp.identity.adapters.persistence.RecoveryCodes
 import idp.identity.adapters.persistence.Totps
+import idp.identity.adapters.persistence.UserImports
 import idp.identity.adapters.persistence.UserProfiles
 import idp.identity.adapters.persistence.Users
 import idp.identity.domain.DirectoryDecides
@@ -38,16 +39,18 @@ import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.tenant.UserLimitReached
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
+import java.time.ZoneOffset
 import java.util.UUID
 
 private const val CREATED = "user.created"
 internal const val BLOCKED = "user.blocked"
 internal const val UNBLOCKED = "user.unblocked"
 private const val ROLE_CHANGED = "user.role_changed"
-private const val PROFILE_UPDATED = "user.profile_updated"
+internal const val PROFILE_UPDATED = "user.profile_updated"
 private const val INVITATION_ISSUED = "user.invitation_issued"
 private const val INVITATION_ACCEPTED = "user.invitation_accepted"
 private const val INVITATION_RESENT = "user.invitation_resent"
@@ -148,6 +151,7 @@ class IdentityService(
     private val totps = Totps()
     private val recoveryCodes = RecoveryCodes()
     private val passkeys = Passkeys()
+    private val userImports = UserImports()
     private val random = SecureRandom()
 
     val invitationCleanup: TenantCleanup = InvitationCleanup()
@@ -199,8 +203,7 @@ class IdentityService(
                 ensureRoomForUser(dsl)
                 return@execute EnsuredUser(create(dsl, address, UserRole.USER, shown, actor, ip), UserStatus.INVITED, created = true)
             }
-            val now = clock.instant()
-            if (users.markInvited(dsl, user.id, now, unlessSince = now.minus(invitationTtl))) inviteAgain(dsl, user, actor, ip)
+            inviteAgainIfExpired(dsl, user, actor, ip)
             EnsuredUser(user.id, user.status, created = false)
         }
     }
@@ -262,6 +265,17 @@ class IdentityService(
             users.markInvited(dsl, userId, clock.instant())
             inviteAgain(dsl, user, actor, ip)
         }
+    }
+
+    /** Does nothing for a user who waits for no invitation, or whose last one still lives. */
+    internal fun inviteAgainIfExpired(
+        dsl: DSLContext,
+        user: User,
+        actor: Actor,
+        ip: String?,
+    ) {
+        val now = clock.instant()
+        if (users.markInvited(dsl, user.id, now, unlessSince = now.minus(invitationTtl))) inviteAgain(dsl, user, actor, ip)
     }
 
     private fun inviteAgain(
@@ -496,10 +510,12 @@ class IdentityService(
 
     /**
      * For a restored backup: the user asked to go before the backup was restored. The last-admin rule protected the tenant then,
-     * and a restored row must not hold the erasure back. False when the row is not there.
+     * and a restored row must not hold the erasure back. An import the backup left open ends, because its file may name the user and
+     * would bring them back. False when the row is not there.
      */
     fun eraseAgain(userId: UUID): Boolean =
         transaction.execute { dsl ->
+            userImports.giveUp(dsl, clock.instant().atOffset(ZoneOffset.UTC), DSL.noCondition())
             if (users.find(dsl, userId) == null) return@execute false
             audit.recordChange(AuditRecord(Actor.System, IdentityEvents.ERASED, AuditTarget.user(userId)))
             users.delete(dsl, userId)
@@ -607,14 +623,33 @@ class IdentityService(
 
     /**
      * Takes the lock before counting and holds it to the commit, so parallel creations at the limit let only one through. Without
-     * entitlements, as in `worker`, `ops` and the migrator, there is no limit to check: a job that creates users for a customer binds
-     * them from `TenancyService.entitlements` first.
+     * entitlements, as in `ops`, the migrator and most of `worker`, there is no limit to check: a handler that creates users for a customer
+     * binds them from `TenancyService.standing` first, as an import does.
      */
     internal fun ensureRoomForUser(dsl: DSLContext) {
+        if (roomForUsers(dsl) == 0L) throw UserLimitReached()
+    }
+
+    /** How many users may still join, null without a limit. Takes the same lock as [ensureRoomForUser]. */
+    internal fun roomForUsers(dsl: DSLContext): Long? {
         val context = TenantContext.current()
-        val limit = context.entitlements?.limit(Limit.MAX_USERS) ?: return
+        val limit = context.entitlements?.limit(Limit.MAX_USERS) ?: return null
         users.lockLimit(dsl, context.tenantId)
-        if (users.countInvitedOrActive(dsl) >= limit) throw UserLimitReached()
+        return (limit - users.countInvitedOrActive(dsl)).coerceAtLeast(0)
+    }
+
+    /** False when the user has this name already. */
+    internal fun rename(
+        dsl: DSLContext,
+        id: UUID,
+        name: String,
+    ): Boolean {
+        val profile = profiles.find(dsl, id) ?: throw UserNotFound(id)
+        val cipher = keys.userCipher(id)
+        if (cipher.read(profile.nameCiphertext, NAME_FIELD, id) == name) return false
+        profile.update(cipher.encrypt(name.toByteArray(), FieldContext(NAME_FIELD, id)), profile.phoneCiphertext)
+        profiles.save(dsl, profile)
+        return true
     }
 
     internal fun checkedName(raw: String): String {
