@@ -6,8 +6,15 @@ import idp.app.login.MultipartForm
 import idp.app.login.Reply
 import idp.app.login.text
 import idp.audience.admin.application.query.EntitlementsResponse
+import idp.audience.admin.web.ImportIssueKind
+import idp.audience.admin.web.ImportReason
+import idp.audience.admin.web.ImportStatus
 import idp.federation.TestSp
 import idp.federation.application.FederationService
+import idp.identity.application.ImportProblem
+import idp.identity.application.UserImportReason
+import idp.identity.application.UserImportService
+import idp.identity.application.UserImportStatus
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.tenant.Feature
@@ -55,6 +62,9 @@ private const val DIRECTORY = "/api/admin/directory"
 private const val TOKENS = "/api/admin/directory/tokens"
 private const val TOKEN = "/api/admin/directory/tokens/{id}"
 private const val DISCONNECTION = "/api/admin/directory/disconnection"
+private const val IMPORTS = "/api/admin/user-imports"
+private const val CONFIRMATION = "/api/admin/user-imports/{id}/confirmation"
+private const val CANCELLATION = "/api/admin/user-imports/{id}/cancellation"
 private const val KEYS = "/api/admin/signing-keys"
 private const val ROTATION = "/api/admin/signing-keys/rotation"
 private const val COMPLETION = "/api/admin/signing-keys/rotation/completion"
@@ -251,6 +261,66 @@ class AdminContractTest :
             browser.post(TOKENS, """{"name":"Late","days":30}""").conforms(POST, TOKENS).status shouldBe 403
         }
 
+        test("an import of users conforms in every state, also when refused") {
+            val (browser, admin) = admin("contract-importer")
+            val (ordinary, _) = member("contract-import-onlooker")
+            val imports = application.getBean(UserImportService::class.java)
+
+            fun reported() =
+                browser
+                    .get(IMPORTS)
+                    .conforms(GET, IMPORTS)
+                    .also { it.status shouldBe 200 }
+                    .json()
+                    .get("latest")
+            reported().isNull shouldBe true
+            browser.multipart(IMPORTS, MultipartForm().field("name", "Fileless")).conforms(POST, IMPORTS).status shouldBe 400
+            browser.multipart(IMPORTS, usersForm("")).conforms(POST, IMPORTS).status shouldBe 422
+            browser.post(IMPORTS, "{}").conforms(POST, IMPORTS).status shouldBe 415
+
+            val created = browser.multipart(IMPORTS, usersForm("email,groups\ncontract-imported@acme.test,Imported\nnobody,\n"))
+            val id = created.conforms(POST, IMPORTS).json().text("id")
+            reported().text("status") shouldBe "CHECKING"
+            browser.multipart(IMPORTS, usersForm("email\n")).conforms(POST, IMPORTS).status shouldBe 409
+            browser.post(CONFIRMATION.of(id)).conforms(POST, CONFIRMATION).status shouldBe 409
+            environment.acme.acting { imports.check(UUID.fromString(id), 0) }
+            reported().text("status") shouldBe "READY"
+            ordinary.post(CONFIRMATION.of(id)).conforms(POST, CONFIRMATION).status shouldBe 403
+            browser.post(CONFIRMATION.of(id)).conforms(POST, CONFIRMATION).status shouldBe 204
+            browser.post(CONFIRMATION.of(UUID.randomUUID())).conforms(POST, CONFIRMATION).status shouldBe 404
+            browser.post(CONFIRMATION.of("nonsense")).conforms(POST, CONFIRMATION).status shouldBe 400
+            environment.acme.acting { imports.applyNext(UUID.fromString(id), 2) }
+            reported().text("status") shouldBe "DONE"
+            browser.post(CANCELLATION.of(id)).conforms(POST, CANCELLATION).status shouldBe 409
+            browser.post(CANCELLATION.of(UUID.randomUUID())).conforms(POST, CANCELLATION).status shouldBe 404
+
+            val unread = browser.multipart(IMPORTS, usersForm("mail\n")).json().text("id")
+            environment.acme.acting { imports.check(UUID.fromString(unread), 0) }
+            reported().text("reason") shouldBe "HEADER"
+            val last = browser.multipart(IMPORTS, usersForm("email\n")).json().text("id")
+            browser.post(CANCELLATION.of(last)).conforms(POST, CANCELLATION).status shouldBe 204
+            reported().text("status") shouldBe "CANCELLED"
+
+            ordinary.get(IMPORTS).conforms(GET, IMPORTS).status shouldBe 403
+            Browser(application).get(IMPORTS).conforms(GET, IMPORTS).status shouldBe 401
+            environment.age(admin)
+            browser.multipart(IMPORTS, usersForm("email\n")).conforms(POST, IMPORTS).status shouldBe 403
+        }
+
+        test("the reasons, states and problems of an import in the contract are those of the code") {
+            fun enumOf(
+                schema: String,
+                property: String,
+            ) = contract.schema(schema)["properties"].asMap()[property].asMap()["enum"]
+
+            enumOf("UserImport", "status") shouldBe UserImportStatus.entries.map { it.name }
+            enumOf("UserImport", "reason") shouldBe UserImportReason.entries.map { it.name } + null
+            enumOf("UserImportIssue", "problem") shouldBe ImportProblem.entries.map { it.name }
+            ImportStatus.entries.map { it.name } shouldBe UserImportStatus.entries.map { it.name }
+            ImportReason.entries.map { it.name } shouldBe UserImportReason.entries.map { it.name }
+            ImportIssueKind.entries.map { it.name } shouldBe ImportProblem.entries.map { it.name }
+        }
+
         test("removing a Service Provider conforms") {
             val (browser, _) = admin("contract-sp-remover")
             val content = TestSp("https://contract-removed-${UUID.randomUUID()}.example/saml").metadata().toByteArray()
@@ -407,6 +477,8 @@ class AdminContractTest :
                     Triple(PUT, SP_SETTINGS, Feature.CUSTOM_APPS) to
                         { browser.put(SP_SETTINGS.of(id), spSettingsBody(), IF_MATCH, version) },
                     Triple(POST, TOKENS, Feature.DIRECTORY_IMPORT) to { browser.post(TOKENS, """{"name":"Free","days":30}""") },
+                    Triple(POST, IMPORTS, Feature.DIRECTORY_IMPORT) to { browser.multipart(IMPORTS, usersForm("email\n")) },
+                    Triple(POST, CONFIRMATION, Feature.DIRECTORY_IMPORT) to { browser.post(CONFIRMATION.of(id)) },
                     Triple(POST, GROUPS, Feature.GROUPS) to { browser.post(GROUPS, groupBody("Free")) },
                     Triple(PUT, GROUP, Feature.GROUPS) to { browser.put(GROUP.of(id), groupBody("Free"), IF_MATCH, version) },
                     Triple(POST, MEMBERS, Feature.GROUPS) to { browser.post(MEMBERS.of(id), usersBody(id)) },

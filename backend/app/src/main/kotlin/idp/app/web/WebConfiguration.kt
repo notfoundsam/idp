@@ -17,6 +17,7 @@ import org.springframework.util.unit.DataSize
 
 private const val API = "/api/*"
 private const val METADATA_UPLOAD = "/api/admin/service-providers"
+private const val USERS_UPLOAD = "/api/admin/user-imports"
 
 const val REQUEST_SIZE_ORDER = ClientVersionFilter.ORDER + 1
 
@@ -48,10 +49,14 @@ class WebConfiguration {
     @Bean
     fun requestSizeFilter(
         @Value("\${idp.login.max-request-size}") maxSize: DataSize,
-        @Value("\${idp.admin.max-upload-size}") maxUpload: DataSize,
-    ) = FilterRegistrationBean(RequestSizeFilter(maxSize.toBytes(), mapOf(METADATA_UPLOAD to maxUpload.toBytes()), setOf(SCIM_API))).apply {
-        order = REQUEST_SIZE_ORDER
-        addUrlPatterns(API, "/saml/*")
+        @Value("\${idp.admin.max-metadata-upload}") maxMetadata: DataSize,
+        @Value("\${idp.admin.max-upload-size}") maxUsers: DataSize,
+    ): FilterRegistrationBean<RequestSizeFilter> {
+        val uploads = mapOf(METADATA_UPLOAD to maxMetadata.toBytes(), USERS_UPLOAD to maxUsers.toBytes())
+        return FilterRegistrationBean(RequestSizeFilter(maxSize.toBytes(), uploads, setOf(SCIM_API))).apply {
+            order = REQUEST_SIZE_ORDER
+            addUrlPatterns(API, "/saml/*")
+        }
     }
 
     @Bean

@@ -1063,6 +1063,111 @@ paths:
           $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/admin/user-imports:
+    get:
+      operationId: getLatestUserImport
+      summary: The latest import of users from a file, with what it would do or did
+      responses:
+        "200":
+          description: The import, null when the tenant had none in the last 30 days
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LatestUserImport"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      operationId: uploadUserImport
+      summary: >-
+        Upload a file of users. It is checked in the background and changes nobody until an admin confirms it. The file name of the upload
+        is never read
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/UserImportUpload"
+      responses:
+        "201":
+          description: The file waits for its check
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Created"
+        "400":
+          description: The form has no file
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "409":
+          description: Another import of the tenant did not end yet
+        "413":
+          description: The request is over 2 MiB and 16 KiB
+        "415":
+          description: The body is not `multipart/form-data`
+        "422":
+          description: The file is empty or over 2 MiB
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/user-imports/{id}/confirmation:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: startUserImport
+      summary: Apply an import that was checked. Users are invited in the background, up to 100 every 10 seconds
+      responses:
+        "204":
+          description: The import runs
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "404":
+          description: The tenant has no such import
+        "409":
+          description: The import does not wait for a confirmation
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/user-imports/{id}/cancellation:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: cancelUserImport
+      summary: End an import. What it did before stays
+      responses:
+        "204":
+          description: The import ended
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: The tenant has no such import
+        "409":
+          description: The import ended before
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/admin/signing-keys:
     get:
       operationId: listSigningKeys
@@ -1435,6 +1540,105 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ServiceProviderSummary"
+    UserImportUpload:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: >-
+            CSV in UTF-8, at most 2 MiB and 10,000 rows. The header names the columns: `email`, and if wanted `name` and `groups`, which
+            holds names separated by `;`
+    LatestUserImport:
+      type: object
+      additionalProperties: false
+      required: [latest]
+      properties:
+        latest:
+          oneOf:
+            - $ref: "#/components/schemas/UserImport"
+            - type: "null"
+    UserImport:
+      type: object
+      additionalProperties: false
+      required: [id, status, reason, createdAt, report]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          description: >-
+            `CHECKING` before anybody can see what it would do, `READY` while it waits for an admin for a day, `APPLYING`, then `DONE`.
+            `REFUSED` for a file nobody can read, `CANCELLED` when it ended early
+          enum: [CHECKING, READY, APPLYING, DONE, REFUSED, CANCELLED]
+        reason:
+          type: [string, "null"]
+          description: >-
+            Why the file was refused, or why the import ended without an admin: `UNAVAILABLE` when the tenant may not import any more,
+            `EXPIRED` when nobody confirmed it in time
+          enum: [ENCODING, QUOTES, HEADER, EMPTY, TOO_MANY_ROWS, UNAVAILABLE, EXPIRED, null]
+        createdAt:
+          type: string
+          format: date-time
+        report:
+          oneOf:
+            - $ref: "#/components/schemas/UserImportReport"
+            - type: "null"
+          description: Null until the file is checked, and for a refused one
+    UserImportReport:
+      type: object
+      additionalProperties: false
+      description: What the import would do while it is `READY`, and what it did from then on
+      required: [rows, done, newUsers, knownUsers, refused, overLimit, newGroups, groupNames, issueCount, issues]
+      properties:
+        rows:
+          type: integer
+        done:
+          type: integer
+          description: The rows applied or refused so far
+        newUsers:
+          type: integer
+        knownUsers:
+          type: integer
+          description: Rows about users the tenant has, who get the name and join the groups
+        refused:
+          type: integer
+          description: Rows that change nothing
+        overLimit:
+          type: integer
+          description: How many of the new users the user limit leaves out. 0 once the import runs
+        newGroups:
+          type: integer
+          description: How many groups the import would create. 0 once it runs
+        groupNames:
+          type: array
+          description: The first 100 of the groups to create
+          items:
+            type: string
+        issueCount:
+          type: integer
+        issues:
+          type: array
+          description: The first 1,000 issues
+          items:
+            $ref: "#/components/schemas/UserImportIssue"
+    UserImportIssue:
+      type: object
+      additionalProperties: false
+      required: [row, problem, group]
+      properties:
+        row:
+          type: integer
+          description: The row in a spreadsheet, the header being the first
+        problem:
+          type: string
+          description: >-
+            Why the row changes nothing. With `MANAGED_GROUP` and `GROUP_LIMIT` only the group is left out and the rest of the row counts
+          enum: [COLUMNS, EMAIL, NAME, GROUPS, REPEATED, MANAGED_USER, USER_LIMIT, MANAGED_GROUP, GROUP_LIMIT]
+        group:
+          type: [string, "null"]
     DirectoryToken:
       type: object
       additionalProperties: false
@@ -1771,7 +1975,7 @@ components:
           format: date-time
     AuditTargetType:
       type: string
-      enum: [USER, TENANT, SERVICE_PROVIDER, SIGNING_KEY, GROUP, DIRECTORY_TOKEN]
+      enum: [USER, TENANT, SERVICE_PROVIDER, SIGNING_KEY, GROUP, DIRECTORY_TOKEN, USER_IMPORT]
     AuditJournal:
       type: object
       additionalProperties: false

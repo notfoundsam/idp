@@ -113,6 +113,24 @@ CREATE TABLE directory_tokens (
     revoked_at   timestamptz
 );
 
+-- A file of users an admin brings in. The file goes when the import ends, the row 30 days later.
+CREATE TABLE user_imports (
+    id                 uuid PRIMARY KEY,
+    status             text        NOT NULL
+        CHECK (status IN ('CHECKING', 'READY', 'APPLYING', 'DONE', 'REFUSED', 'CANCELLED')),
+    reason             text,
+    started_by         uuid,
+    created_at         timestamptz NOT NULL,
+    -- When an open import is given up, and when a closed one is deleted.
+    expires_at         timestamptz NOT NULL,
+    content_ciphertext bytea,
+    report_ciphertext  bytea,
+    version            bigint      NOT NULL DEFAULT 0,
+    CHECK (status IN ('CHECKING', 'READY', 'APPLYING') = (content_ciphertext IS NOT NULL))
+);
+
+CREATE UNIQUE INDEX user_imports_one_open ON user_imports ((true)) WHERE status IN ('CHECKING', 'READY', 'APPLYING');
+
 -- One row per user: a new invitation replaces the old one, and accepting deletes it.
 CREATE TABLE invitations (
     user_id    uuid PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,

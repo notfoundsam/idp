@@ -3,6 +3,7 @@ package idp.app.security
 import idp.app.account.passwordChangeBody
 import idp.app.admin.inviteBody
 import idp.app.admin.signedIn
+import idp.app.admin.usersForm
 import idp.app.login.ACME
 import idp.app.login.Browser
 import idp.app.login.GLOBEX
@@ -27,6 +28,7 @@ import idp.federation.application.FederationService
 import idp.federation.authnRequest
 import idp.identity.application.IdentityService
 import idp.identity.application.ProfileChange
+import idp.identity.application.UserImportService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.testing.Finding
@@ -50,6 +52,8 @@ private const val NOBODY = "katherine.johnson@globex.test"
 private const val MEMBER = "hedy.lamarr@acme.test"
 private const val ADMIN = "barbara.liskov@acme.test"
 private const val NEWCOMER = "frances.allen@acme.test"
+private const val IMPORTED = "radia.perlman@acme.test"
+private const val MISPLACED = "adele.goldberg@acme.test"
 private const val NAME = "Grace Brewster Murray"
 private const val PHONE = "+44 20 7946 0958"
 private const val CHOSEN_PASSWORD = "copper-lantern-drifts-softly"
@@ -199,7 +203,7 @@ class PlaintextAtRestTest :
 
         /** A SAML login at `acme` with a RelayState, one AuthnRequest left waiting, and an admin who invites and blocks. */
         fun samlAndAdminJourney() {
-            listOf(MEMBER, ADMIN, NEWCOMER).forEach { keep(it, it) }
+            listOf(MEMBER, ADMIN, NEWCOMER, IMPORTED, MISPLACED).forEach { keep(it, it) }
             val sp = TestSp()
             val member = with(environment) { application.user(MEMBER) }
             environment.acme.acting {
@@ -228,6 +232,15 @@ class PlaintextAtRestTest :
             val newcomer = UUID.fromString(invited.json().text("id"))
             keep("waiting invitation token", environment.acme.acting { identity.issueInvitation(newcomer, Actor.System) }!!)
             admin.browser.post("/api/admin/users/$member/block").status shouldBe 204
+            val file = usersForm("email,name,groups\n$IMPORTED,$NAME,$MISPLACED\n")
+            val import =
+                UUID.fromString(
+                    admin.browser
+                        .multipart("/api/admin/user-imports", file)
+                        .json()
+                        .text("id"),
+                )
+            environment.acme.acting { application.getBean(UserImportService::class.java).check(import, 0) }
         }
 
         val stored by lazy {
@@ -270,6 +283,7 @@ class PlaintextAtRestTest :
                     "service_providers",
                     "sp_acs_endpoints",
                     "sp_assignments",
+                    "user_imports",
                     "subject_identifiers",
                 ).map { "${environment.acme.schema}.$it" } +
                 listOf("outbox", "tenants", "tenant_domains").map { "platform.$it" }

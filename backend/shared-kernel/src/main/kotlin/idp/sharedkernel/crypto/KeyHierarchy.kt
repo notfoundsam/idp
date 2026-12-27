@@ -39,6 +39,7 @@ enum class DerivedKey(
     FLOW("flow"),
     AUDIT("audit"),
     SAML_SIGNING("saml-signing"),
+    USER_IMPORT("user-import"),
 }
 
 class UserKeyNotFoundException(

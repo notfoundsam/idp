@@ -9,9 +9,12 @@ import idp.catalog.application.CatalogService
 import idp.federation.application.FederationEvents
 import idp.federation.application.FederationService
 import idp.identity.application.DirectoryTokenService
+import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.TotpService
+import idp.identity.application.UserImportEvents
+import idp.identity.application.UserImportService
 import idp.operators.application.ApprovalRules
 import idp.operators.application.OperatorChangesService
 import idp.operators.application.OperatorEmailDomains
@@ -55,6 +58,7 @@ import idp.worker.handlers.ReinviteAdminHandler
 import idp.worker.handlers.TenantProductsHandler
 import idp.worker.handlers.TenantRequestDueHandler
 import idp.worker.handlers.TenantSuspendedHandler
+import idp.worker.handlers.UserImportHandler
 import idp.worker.handlers.catalogAlert
 import idp.worker.handlers.operatorAlert
 import idp.worker.handlers.tenantRequestAlert
@@ -253,6 +257,29 @@ class WorkerConfiguration(
         transaction: TenantTransaction,
         audit: AuditService,
     ) = DirectoryTokenService(transaction, audit, OutboxPublisher())
+
+    @Bean
+    fun userImportService(
+        transaction: TenantTransaction,
+        keys: KeyHierarchy,
+        audit: AuditService,
+        identity: IdentityService,
+    ) = UserImportService(transaction, keys, audit, OutboxPublisher(), identity, GroupService(transaction, audit))
+
+    @Bean
+    fun userImportCleanup(imports: UserImportService): TenantCleanup = imports.cleanup
+
+    @Bean
+    fun userImportCheckHandler(
+        tenancy: TenancyService,
+        imports: UserImportService,
+    ) = UserImportHandler("user-import-check", UserImportEvents.CHECK_DUE, tenancy, imports, imports::check)
+
+    @Bean
+    fun userImportBatchHandler(
+        tenancy: TenancyService,
+        imports: UserImportService,
+    ) = UserImportHandler("user-import-batch", UserImportEvents.BATCH_DUE, tenancy, imports, imports::applyNext)
 
     @Bean
     fun directoryTokenJob(

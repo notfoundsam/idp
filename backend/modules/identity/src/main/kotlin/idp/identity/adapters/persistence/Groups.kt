@@ -36,6 +36,11 @@ internal class Groups {
         id: UUID,
     ): Group? = dsl.selectFrom(GROUPS).where(GROUPS.ID.eq(id)).fetchOne(::toGroup)
 
+    fun findByName(
+        dsl: DSLContext,
+        name: String,
+    ): Group? = dsl.selectFrom(GROUPS).where(DSL.lower(GROUPS.NAME).eq(DSL.lower(name))).fetchOne(::toGroup)
+
     fun findManagedByName(
         dsl: DSLContext,
         name: String,
