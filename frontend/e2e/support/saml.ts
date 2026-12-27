@@ -32,3 +32,13 @@ export function samlResponseOf(posted: Request): string {
   if (response === null) throw new Error(`The post to ${posted.url()} carries no SAMLResponse`)
   return Buffer.from(response, 'base64').toString('utf8')
 }
+
+/**
+ * Sends the user to [origin] with a request of [sp], whose ACS `serveAcs` answers, and gives the XML that arrived there. It returns only
+ * once the browser is at the ACS: a navigation of the test before that would be interrupted by the post still under way.
+ */
+export async function responseTo(page: Page, origin: string, sp: TestSp): Promise<string> {
+  const [posted] = await Promise.all([page.waitForRequest(sp.acs), page.goto(authnRequest(origin, sp).url)])
+  await page.waitForURL(sp.acs)
+  return samlResponseOf(posted)
+}

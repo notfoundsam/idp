@@ -330,6 +330,7 @@ test.describe('a new tenant', () => {
     expect((await api(admin.page, 'POST', assignment, { userIds: [member.id] })).status).toBe(204)
     const allowed = authnRequest(first.origin, testSp)
     const [posted] = await Promise.all([member.page.waitForRequest(testSp.acs), member.page.goto(allowed.url)])
+    await member.page.waitForURL(testSp.acs)
     const xml = samlResponseOf(posted)
     expect(xml).toContain(`InResponseTo="${allowed.id}"`)
     expect(xml).toContain(`Destination="${testSp.acs}"`)

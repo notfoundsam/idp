@@ -2,7 +2,7 @@ import type { APIRequestContext } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { api, contextApi, registerSp, uniqueSp } from './support/admin'
 import { ACME, acceptInvitation, atConsole, CONSOLE, DIRECTORY_ADMIN, enrollTotp, newBrowser } from './support/login'
-import { authnRequest, samlResponseOf, serveAcs, type TestSp } from './support/saml'
+import { authnRequest, responseTo, serveAcs, type TestSp } from './support/saml'
 import { expect, test } from './support/test'
 
 const PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp'
@@ -63,8 +63,7 @@ test('a directory brings in a user, whose group opens a service, and locks them 
     await enrollTotp(employee.page)
     await atConsole(employee.page, email)
     await serveAcs(employee.page, service)
-    const [posted] = await Promise.all([employee.page.waitForRequest(service.acs), employee.page.goto(authnRequest(ACME, service).url)])
-    expect(samlResponseOf(posted)).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
+    expect(await responseTo(employee.page, ACME, service)).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
 
     const left = await directory.patch(`/Users/${user}`, { op: 'Replace', path: 'active', value: 'False' })
     expect(left.status()).toBe(200)
