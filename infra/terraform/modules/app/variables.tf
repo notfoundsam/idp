@@ -296,6 +296,17 @@ variable "ops_operator_email_domains" {
   }
 }
 
+variable "sales_contact" {
+  description = "SALES_CONTACT of app: the https: or mailto: link the console offers for a feature the plan lacks. Empty offers none."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^(|https://[A-Za-z0-9.-]+(:[0-9]+)?([/?#][^\\s<>\"{}|\\\\^`]*)?|mailto:[^\\s@<>\"{}|\\\\^`]+@[^\\s@<>\"{}|\\\\^`]+)$", var.sales_contact))
+    error_message = "Empty, an https: link with a host or a mailto: link with an address. app does not start with anything else."
+  }
+}
+
 variable "ops_security_alert_email" {
   description = "The mailbox outside the operators' control, such as a shared security inbox, that worker mails besides every active operator when an operator change or a re-invite of a tenant admin is scheduled, vetoed, applied or failed, and on every break-glass run. OPS_SECURITY_ALERT_EMAIL of worker."
   type        = string

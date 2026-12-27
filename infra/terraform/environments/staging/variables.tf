@@ -105,6 +105,12 @@ variable "ops_operator_email_domains" {
   type        = list(string)
 }
 
+variable "sales_contact" {
+  description = "Where the console sends a tenant admin who wants Hub, an https: or mailto: link. Empty offers none."
+  type        = string
+  default     = ""
+}
+
 variable "ops_security_alert_email" {
   description = "A mailbox outside the operators' control, such as a shared security inbox or a ticket system, that gets an alert of every scheduled, vetoed, applied or failed operator change or re-invite of a tenant admin and of every break-glass run. It need not be in ops_operator_email_domains."
   type        = string

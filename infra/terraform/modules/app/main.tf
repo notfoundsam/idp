@@ -63,6 +63,7 @@ locals {
         DB_USERNAME        = "app_runtime"
         APP_VERSION        = var.release
         MIN_CLIENT_VERSION = var.min_client_version
+        SALES_CONTACT      = var.sales_contact
       })
       secrets = var.services.app.secrets
       command = null

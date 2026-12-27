@@ -230,6 +230,7 @@ module "app" {
   domain             = var.domain
   release            = var.release
   min_client_version = var.min_client_version
+  sales_contact      = var.sales_contact
   repository_urls    = module.registry.repository_urls
   cluster_arn        = module.cluster.cluster_arn
   vpc_id             = module.network.vpc_id

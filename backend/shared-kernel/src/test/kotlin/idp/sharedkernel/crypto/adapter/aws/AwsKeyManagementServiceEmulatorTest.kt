@@ -51,6 +51,15 @@ class AwsKeyManagementServiceEmulatorTest :
             status.rotationPeriodInDays() shouldBe 365
         }
 
+        test("a new key can get a replica in another region later") {
+            val key = aws().createKey("tenant-${UUID.randomUUID()}")
+
+            val metadata = admin().describeKey { it.keyId(key.removePrefix("aws-kms://")) }.keyMetadata()
+
+            metadata.multiRegion() shouldBe true
+            metadata.keyId() shouldStartWith "mrk-"
+        }
+
         test("a key URI holds the key ARN") {
             aws().createKey("tenant-${UUID.randomUUID()}") shouldStartWith "aws-kms://arn:aws:kms:$REGION:"
         }

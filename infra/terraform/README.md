@@ -101,6 +101,8 @@ Approvers change by operator changes in `ops`: `GRANT_APPROVER` needs every othe
 
 `ops_security_alert_email` of each environment, required, is a mailbox outside the operators' control, such as a shared security inbox or a ticket system, and need not be in `ops_operator_email_domains`. When an operator change or a re-invite request is scheduled, vetoed, applied or failed, and on every break-glass run, `worker` mails every active operator and this address. It reaches `worker` alone as `OPS_SECURITY_ALERT_EMAIL`, which does not start without one address, and `modules/app` refuses anything but one address in a lowercase DNS domain.
 
+`sales_contact` of each environment, empty by default, is the `https:` or `mailto:` link the console offers a tenant admin for a feature the plan lacks. It reaches `app` as `SALES_CONTACT`, which does not start with anything else, and `modules/app` refuses it as well.
+
 `ops_working_hours` of each environment holds the time zone of the operators, required, such as `{ zone = "Europe/Berlin" }`, and the window in which they submit and approve tenant requests and operator changes: `start` and an exclusive `end` as `HH:MM`, 10:00 and 15:00 by default, `24:00` for midnight, and `days`, `MON-FRI` by default, or a list such as `MON,WED,FRI`. Outside it `ops` and the CLI answer `outside_working_hours` with the next opening, while rejecting, cancelling, vetoing and the break-glass work at any hour. It reaches `ops` and the CLI as `OPS_WORKING_HOURS_ZONE`, `_START`, `_END` and `_DAYS`, and `worker` the zone alone, in which its alerts show when a scheduled change takes effect, and both `modules/app` and `ops` refuse a malformed time, a start not before the end, an unknown day or a range that runs backwards.
 
 The output `one_off_tasks` names the family of each one-off task, whose latest revision the last release or rollback registered with its images. `recovery` is the exception: no release registers it, so before a recovery run apply the environment with `release` set to the image tag that `app` runs. A one-off task runs with its network from the same output and its arguments in `overrides`:
@@ -157,6 +159,8 @@ Each task runs as a task role of its own from `modules/iam`, apart from the exec
 | `recovery` | | `Decrypt`, `DeleteAlias`, `ScheduleKeyDeletion` | `ListBucket` | |
 
 A tenant KEK appears at runtime, so no IAM policy can name it. `worker` attaches the policy of the output `tenant_kek_policy` of `modules/iam` to every key it creates, as `KMS_AWS_KEY_POLICY`, and that policy grants the rights in the table. IAM holds only the calls that name no key and those on the aliases `alias/tenant-*`. A change to the policy reaches only keys created afterwards, so older keys need `PutKeyPolicy` one by one. The platform KEK exists before the services, so IAM grants its rights by its ARN.
+
+Both kinds of KEK are multi-Region keys without a replica, so that a second region can open the backups copied to it, and their policies deny everybody `ReplicateKey` and `UpdatePrimaryRegion` until then ([ADR-009](../../docs/adr/009-aws-infrastructure.md)). For such a key `worker` also holds `iam:CreateServiceLinkedRole` for the one role that KMS sets up with it.
 
 The key policies let the account grant the rest through IAM, as the default policy does, and deny for everybody, the root user included:
 
@@ -339,7 +343,7 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 | `valkey-001-memory`, `valkey-002-memory` | `DatabaseMemoryUsagePercentage` of each node | Above 80% for 15 minutes |
 | `kms-decrypt` | The trail | `Decrypt` by any principal but the task roles of `app`, `worker` and `recovery` |
 | `kms-key-deletion` | The trail | `ScheduleKeyDeletion` by any principal but the task roles of `worker` and `recovery` |
-| `kms-key-policy` | The trail | `PutKeyPolicy` or `DisableKey` |
+| `kms-key-policy` | The trail | `PutKeyPolicy`, `DisableKey`, `ReplicateKey` or `UpdatePrimaryRegion` |
 | `rds-snapshot-export` | The trail | A snapshot copied, shared or exported |
 | `root-activity` | The trail | Any call of the root user |
 | `iam-changes` | The trail | A change of an IAM policy or trust policy, a new access key or console password |
