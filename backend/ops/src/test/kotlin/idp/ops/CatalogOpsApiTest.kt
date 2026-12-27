@@ -187,6 +187,55 @@ class CatalogOpsApiTest :
             product("Refused").shouldBeNull()
         }
 
+        test("a tenant gets products by its requests, which show them by name") {
+            val wiki = registered("Held").get("id").asString()
+            val request =
+                author
+                    .post(
+                        "/api/requests/tenants",
+                        """{"companyName":"Acme","contact":"$CONTACT","plan":"FREE","products":["$wiki"]}""",
+                    ).also { it.status shouldBe 201 }
+                    .json()
+                    .get("id")
+                    .asString()
+            val asked =
+                author
+                    .get("/api/requests/$request")
+                    .json()
+                    .get("to")
+                    .get("products")
+                    .single()
+            asked.get("name").asString() shouldBe "Held"
+            approver.post("/api/requests/$request/approve").status shouldBe 204
+            val tenant = author.tenantOf(UUID.fromString(request))
+
+            fun held() = author.get("/api/tenants/$tenant").json().get("products")
+            held().single().run {
+                get("id").asString() shouldBe wiki
+                get("state").asString() shouldBe "PENDING"
+                get("suspended").asBoolean() shouldBe false
+            }
+            environment.sql.update("UPDATE platform.tenants SET status = 'ACTIVE', version = version + 1 WHERE id = ?", tenant)
+            val entitlements = "/api/tenants/$tenant/requests/entitlements"
+            author.post("$PRODUCTS/$wiki/suspend").status shouldBe 204
+            held().single().get("suspended").asBoolean() shouldBe true
+
+            val keeping = author.post(entitlements, """{"plan":"HUB","products":["$wiki"]}""")
+            keeping.status shouldBe 201
+            author.post("/api/requests/${keeping.json().get("id").asString()}/cancel").status shouldBe 204
+            author.post(entitlements, """{"plan":"HUB","products":["${UUID.randomUUID()}"]}""").status shouldBe 404
+            author.post(entitlements, """{"plan":"HUB","products":[null]}""").status shouldBe 400
+            val leaving =
+                author
+                    .post(entitlements, """{"plan":"FREE","products":[]}""")
+                    .json()
+                    .get("id")
+                    .asString()
+            approver.post("/api/requests/$leaving/approve").status shouldBe 204
+            held().values().shouldBeEmpty()
+            author.post(entitlements, """{"plan":"FREE","products":["$wiki"]}""").status shouldBe 422
+        }
+
         test("nobody without a session reaches the catalog") {
             OpsClient(port).run {
                 get(PRODUCTS).status shouldBe 401

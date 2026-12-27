@@ -75,9 +75,9 @@ class OpsContractTest :
 
         test("the request bodies name what the controllers read") {
             contract.requestSchema("POST", requestTenant)["properties"].asMap().keys shouldBe
-                setOf("companyName", "customerRef", "subdomain", "contact", "plan", "grants", "overrides")
+                setOf("companyName", "customerRef", "subdomain", "contact", "plan", "grants", "overrides", "products")
             contract.requestSchema("POST", "/api/tenants/{id}/requests/entitlements")["properties"].asMap().keys shouldBe
-                setOf("plan", "grants", "overrides")
+                setOf("plan", "grants", "overrides", "products")
             contract.requestSchema("POST", "/api/tenants/{id}/requests/admin-reinvite")["properties"].asMap().keys shouldBe
                 setOf("contact")
             contract.requestSchema("POST", "$request/reject")["properties"].asMap().keys shouldBe setOf("reason")

@@ -118,13 +118,17 @@ internal class Creation(
     val subdomain: Subdomain,
     val contact: SealedContact,
     val target: Entitlements,
+    val products: Set<UUID> = emptySet(),
 ) : RequestPayload {
     override val kind get() = RequestKind.CREATE
 }
 
+/** Everything the tenant holds before and after: its entitlements and the ids of its products. */
 internal data class EntitlementChange(
     val from: Entitlements,
     val to: Entitlements,
+    val fromProducts: Set<UUID> = emptySet(),
+    val products: Set<UUID> = fromProducts,
 ) : RequestPayload {
     override val kind get() = RequestKind.ENTITLEMENTS
 }
@@ -353,6 +357,7 @@ internal class TenantRequest(
             cipher: FieldCipher,
             now: Instant,
             viaCli: Boolean,
+            products: Set<UUID> = emptySet(),
         ): TenantRequest {
             val name = companyName.trim()
             if (name.isEmpty() || name.length > MAX_COMPANY_NAME_LENGTH) {
@@ -363,7 +368,7 @@ internal class TenantRequest(
                 throw InvalidRequest("A customer reference has at most $MAX_CUSTOMER_REF_LENGTH characters")
             }
             requireTarget(target)
-            val payload = Creation(name, reference, subdomain, SealedContact.of(contact, id, cipher), target)
+            val payload = Creation(name, reference, subdomain, SealedContact.of(contact, id, cipher), target, products)
             return pending(id, author, viaCli, tenantId = null, payload, now)
         }
 
@@ -375,10 +380,12 @@ internal class TenantRequest(
             to: Entitlements,
             now: Instant,
             viaCli: Boolean,
+            fromProducts: Set<UUID> = emptySet(),
+            products: Set<UUID> = fromProducts,
         ): TenantRequest {
             requireTarget(to)
-            if (from == to) throw InvalidRequest("Tenant $tenantId already has these entitlements")
-            return pending(id, author, viaCli, tenantId, EntitlementChange(from, to), now)
+            if (from == to && fromProducts == products) throw InvalidRequest("Tenant $tenantId already has these entitlements")
+            return pending(id, author, viaCli, tenantId, EntitlementChange(from, to, fromProducts, products), now)
         }
 
         fun reinvite(

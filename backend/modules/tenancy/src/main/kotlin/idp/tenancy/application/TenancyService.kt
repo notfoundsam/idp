@@ -22,6 +22,7 @@ import idp.tenancy.domain.Creation
 import idp.tenancy.domain.EntitlementChange
 import idp.tenancy.domain.ForbiddenTenantChange
 import idp.tenancy.domain.InvalidRequest
+import idp.tenancy.domain.ProductState
 import idp.tenancy.domain.Reinvite
 import idp.tenancy.domain.RequestKind
 import idp.tenancy.domain.RequestStatus
@@ -48,6 +49,8 @@ private const val FEATURE_GRANTED = "tenant.feature_granted"
 private const val FEATURE_GRANT_REVOKED = "tenant.feature_grant_revoked"
 private const val LIMIT_OVERRIDDEN = "tenant.limit_overridden"
 private const val LIMIT_OVERRIDE_CLEARED = "tenant.limit_override_cleared"
+private const val PRODUCT_ADDED = "tenant.product_added"
+private const val PRODUCT_REMOVED = "tenant.product_removed"
 private const val UNLIMITED = "unlimited"
 private const val REQUEST_SUBMITTED = "tenant.request_submitted"
 private const val REQUEST_APPROVED = "tenant.request_approved"
@@ -83,6 +86,7 @@ class TenantCreation(
     val subdomain: String?,
     val contact: String,
     val target: Entitlements,
+    val products: Set<UUID> = emptySet(),
 )
 
 data class RequestApprovalView(
@@ -117,6 +121,14 @@ class TenantRequestView(
     val vetoedBy: String? = null,
     val vetoedAt: Instant? = null,
     val vetoReason: String? = null,
+    val fromProducts: Set<UUID>? = null,
+    val products: Set<UUID>? = null,
+)
+
+/** A product a tenant holds, by its id in the catalog. [state] is the name of a `ProductState`. */
+data class HeldProduct(
+    val productId: UUID,
+    val state: String,
 )
 
 data class TenantView(
@@ -130,6 +142,7 @@ data class TenantView(
     val previousKekUri: String? = null,
     val previousKekDestroyAfter: Instant? = null,
     val entitlements: Entitlements,
+    val products: List<HeldProduct> = emptyList(),
 ) {
     /** Everything that must go to make the tenant's data unreadable, backups included. */
     val keks: List<String> get() = listOfNotNull(kekUri, previousKekUri)
@@ -183,17 +196,22 @@ class TenancyService(
                     contacts,
                     clock.stored(),
                     channel.viaCli,
+                    creation.products,
                 )
             submitRequest(dsl, request, actor, ip)
         }
 
-    /** The request keeps the entitlements of now, so its approval fails if anything changes them in between. */
+    /**
+     * The request keeps the entitlements and products of now, so its approval fails if anything changes them in between. Without
+     * [products] the tenant keeps those it holds. The caller checks that they exist: `tenancy` does not know the catalog.
+     */
     fun requestEntitlements(
         tenantId: UUID,
         target: Entitlements,
         actor: Actor.Operator,
         channel: RequestChannel,
         ip: String? = null,
+        products: Set<UUID>? = null,
     ): UUID =
         transaction.execute { dsl ->
             val tenant = load(dsl, tenantId).apply { ensureEntitlementsChangeable() }
@@ -206,6 +224,8 @@ class TenancyService(
                     target,
                     clock.stored(),
                     channel.viaCli,
+                    tenant.products.keys,
+                    products ?: tenant.products.keys,
                 )
             submitRequest(dsl, request, actor, ip)
         }
@@ -372,6 +392,22 @@ class TenancyService(
 
     /** On a connection of its own, because a `worker` handler calls it inside a tenant transaction. */
     fun entitlements(tenantId: UUID): Entitlements = transaction.executeSeparately { dsl -> load(dsl, tenantId).entitlements }
+
+    /** On a connection of its own, as [entitlements], so it sees what committed before the caller took its lock. */
+    fun heldProducts(tenantId: UUID): Set<UUID> = transaction.executeSeparately { dsl -> load(dsl, tenantId).products.keys }
+
+    /** The tenants a change of the product reaches: those that hold it and have a schema. */
+    fun tenantsHolding(productId: UUID): List<TenantView> = transaction.execute { dsl -> tenants.holding(dsl, productId).map { it.view() } }
+
+    /** What `worker` found when it brought the Service Provider of the product to the tenant. */
+    fun recordProduct(
+        tenantId: UUID,
+        productId: UUID,
+        ready: Boolean,
+    ) {
+        val state = if (ready) ProductState.READY else ProductState.CONFLICT
+        transaction.executeSeparately { dsl -> tenants.saveProductState(dsl, tenantId, productId, state) }
+    }
 
     /** Returns the end of the waiting period. Until then the operator can cancel and the data stays. */
     fun startOffboarding(
@@ -643,10 +679,12 @@ class TenancyService(
             is Creation -> create(dsl, request, version, actor, ip)
             is EntitlementChange -> {
                 val tenant = load(dsl, checkNotNull(request.tenantId))
-                if (tenant.entitlements != payload.from) throw StaleEntitlements(tenant.id)
-                tenant.replaceEntitlements(payload.to)
-                publish(dsl, tenant, tenants.saveEntitlements(dsl, tenant, payload.from), TenancyEvents.ENTITLEMENTS_CHANGED)
-                entitlementRecords(payload.from, payload.to).forEach { (action, details) ->
+                val moved = tenant.entitlements != payload.from || tenant.products.keys != payload.fromProducts
+                if (moved) throw StaleEntitlements(tenant.id)
+                tenant.replaceEntitlements(payload.to, payload.products)
+                val saved = tenants.saveEntitlements(dsl, tenant, payload.from, payload.fromProducts)
+                publish(dsl, tenant, saved, TenancyEvents.ENTITLEMENTS_CHANGED)
+                (entitlementRecords(payload.from, payload.to) + productRecords(payload)).forEach { (action, details) ->
                     audit.recordChange(AuditRecord(actor, action, AuditTarget.tenant(tenant.id), ip, details + origin))
                 }
             }
@@ -673,7 +711,7 @@ class TenancyService(
         ip: String?,
     ): Tenant {
         val payload = request.payload as Creation
-        val tenant = Tenant.approved(UUID.randomUUID(), payload.companyName, payload.target)
+        val tenant = Tenant.approved(UUID.randomUUID(), payload.companyName, payload.target, payload.products)
         tenants.add(dsl, tenant)
         if (!tenants.addDomain(dsl, payload.subdomain.host(baseDomain), tenant.id)) throw SubdomainTaken(payload.subdomain.value)
         request.linkTenant(tenant.id)
@@ -705,6 +743,10 @@ class TenancyService(
         return records
     }
 
+    private fun productRecords(change: EntitlementChange): List<Pair<String, Map<String, String>>> =
+        (change.products - change.fromProducts).sorted().map { PRODUCT_ADDED to mapOf("product" to it.toString()) } +
+            (change.fromProducts - change.products).sorted().map { PRODUCT_REMOVED to mapOf("product" to it.toString()) }
+
     private fun TenantRequest.auditTarget() = AuditTarget.tenantRequest(id, tenantId)
 
     private fun TenantRequest.view(): TenantRequestView {
@@ -733,6 +775,8 @@ class TenancyService(
             vetoedBy,
             vetoedAt,
             vetoReason,
+            change?.fromProducts,
+            creation?.products ?: change?.products,
         )
     }
 
@@ -761,5 +805,6 @@ class TenancyService(
             previousKekUri,
             previousKekDestroyAfter,
             entitlements,
+            products.map { (productId, state) -> HeldProduct(productId, state.name) },
         )
 }

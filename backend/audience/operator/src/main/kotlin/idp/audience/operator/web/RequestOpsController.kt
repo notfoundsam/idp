@@ -36,6 +36,7 @@ class TenantRequestBody(
     val plan: Plan,
     val grants: Set<Feature?> = emptySet(),
     val overrides: Map<Limit, Long?> = emptyMap(),
+    val products: Set<UUID?> = emptySet(),
 )
 
 /** The elements may be null as far as JSON goes, so they are checked rather than trusted. */
@@ -43,6 +44,7 @@ data class EntitlementsRequestBody(
     val plan: Plan,
     val grants: Set<Feature?> = emptySet(),
     val overrides: Map<Limit, Long?> = emptyMap(),
+    val products: Set<UUID?>? = null,
 )
 
 /** Not a data class: `toString` must not print the contact. */
@@ -89,6 +91,7 @@ class RequestOpsController(
                 body.plan,
                 checked(body.grants),
                 checked(body.overrides),
+                products(body.products),
             ),
         ),
     )
@@ -98,7 +101,17 @@ class RequestOpsController(
     fun requestEntitlements(
         @PathVariable id: UUID,
         @RequestBody body: EntitlementsRequestBody,
-    ) = RequestCreatedResponse(commands.dispatch(RequestEntitlements(id, body.plan, checked(body.grants), checked(body.overrides))))
+    ) = RequestCreatedResponse(
+        commands.dispatch(
+            RequestEntitlements(
+                id,
+                body.plan,
+                checked(body.grants),
+                checked(body.overrides),
+                body.products?.let(::products),
+            ),
+        ),
+    )
 
     /** The answer is the same whether the tenant knows the address or not: the operator sees nothing of it. */
     @PostMapping("/tenants/{id}/requests/admin-reinvite")
@@ -148,5 +161,7 @@ class RequestOpsController(
 private fun checked(grants: Set<Feature?>): Set<Feature> = grants.mapTo(mutableSetOf()) { it ?: malformed() }
 
 private fun checked(overrides: Map<Limit, Long?>): Map<Limit, Long> = overrides.mapValues { (_, value) -> value ?: malformed() }
+
+private fun products(ids: Set<UUID?>): Set<UUID> = ids.mapTo(mutableSetOf()) { it ?: malformed() }
 
 private fun malformed(): Nothing = throw ResponseStatusException(HttpStatus.BAD_REQUEST)

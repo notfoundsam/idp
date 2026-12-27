@@ -1,5 +1,6 @@
 package idp.audience.operator.application.query
 
+import idp.catalog.application.CatalogService
 import idp.operators.application.OperatorsService
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
@@ -57,6 +58,13 @@ data class RequestedEntitlements(
     val plan: Plan,
     val grants: List<Feature>,
     val overrides: Map<Limit, Long>,
+    val products: List<RequestedProduct>,
+)
+
+/** [name] is that of now, since a product keeps its id and may change its name. */
+data class RequestedProduct(
+    val id: UUID,
+    val name: String,
 )
 
 data class ApprovalResponse(
@@ -69,6 +77,7 @@ data class ApprovalResponse(
 internal fun TenantRequestView.response(
     requiredApprovals: Int,
     operators: OperatorDirectory,
+    productNames: Map<UUID, String>,
 ) = RequestResponse(
     id,
     kind,
@@ -80,8 +89,8 @@ internal fun TenantRequestView.response(
     customerRef,
     subdomain,
     contactMask,
-    from?.response(),
-    to?.response(),
+    from?.response(fromProducts, productNames),
+    to?.response(products, productNames),
     operators.counted(status, approvals, { it.operator }, { it.approvedAt }).map {
         ApprovalResponse(it.operator, operators.nameOf(it.operator), it.approvedAt)
     },
@@ -99,15 +108,27 @@ internal fun TenantRequestView.response(
     vetoReason,
 )
 
-private fun Entitlements.response() = RequestedEntitlements(plan, grants.sorted(), overrides.toSortedMap())
+private fun Entitlements.response(
+    products: Set<UUID>?,
+    names: Map<UUID, String>,
+) = RequestedEntitlements(
+    plan,
+    grants.sorted(),
+    overrides.toSortedMap(),
+    products.orEmpty().map { RequestedProduct(it, names.getValue(it)) }.sortedBy { it.name.lowercase() },
+)
+
+internal fun CatalogService.names(): Map<UUID, String> = products().associate { it.id to it.settings.name }
 
 class GetRequestHandler(
     private val tenancy: TenancyService,
     private val operators: OperatorsService,
     private val requiredApprovals: Int,
+    private val catalog: CatalogService,
 ) : MessageHandler<GetRequest, RequestResponse> {
     override val messageType = GetRequest::class
 
     override fun handle(message: GetRequest): RequestResponse =
-        (tenancy.request(message.id) ?: throw TenantRequestNotFound(message.id)).response(requiredApprovals, operators.directory())
+        (tenancy.request(message.id) ?: throw TenantRequestNotFound(message.id))
+            .response(requiredApprovals, operators.directory(), catalog.names())
 }

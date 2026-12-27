@@ -220,10 +220,140 @@ private class Platform {
         )
 
     fun actions(): List<String> = audit.changes.map { it.action }
+
+    /** A product of the catalog, which `tenancy` knows by its id alone. */
+    fun product(): UUID =
+        UUID.randomUUID().also { id ->
+            sql.update(
+                """
+                INSERT INTO platform.catalog_products (id, name, entity_id, acs_url, signing_certificates, authn_requests_signed,
+                    released_attributes, signed_part, signature_algorithm, created_at)
+                VALUES (?, ?, ?, 'https://wiki.test/acs', '{}', false, '{}', 'ASSERTION', 'RSA_PSS_SHA256', now())
+                """,
+                id,
+                "Product $id",
+                "https://$id.test",
+            )
+        }
+
+    fun held(tenant: UUID): Map<UUID, String> =
+        ops
+            .tenant(tenant)
+            .shouldNotBeNull()
+            .products
+            .associate { it.productId to it.state }
+
+    /** Moves the products of [tenant] through a request approved by another operator, leaving its entitlements as they are. */
+    fun give(
+        tenant: UUID,
+        products: Set<UUID>?,
+        target: Entitlements = ops.tenant(tenant).shouldNotBeNull().entitlements,
+    ) {
+        val id = ops.requestEntitlements(tenant, target, OPERATOR, RequestChannel.API, products = products)
+        ops.approveRequest(id, BOB, 1, counts = ALL)
+    }
 }
 
 class TenancyServiceTest :
     FunSpec({
+        context("the products of a tenant") {
+            test("a tenant starts with those of its creation request, on their way") {
+                Platform().run {
+                    val wiki = product()
+                    val creation = TenantCreation("Acme", null, null, CONTACT, Entitlements(Plan.FREE), setOf(wiki))
+                    val id = ops.submitCreation(creation, OPERATOR, RequestChannel.API)
+                    requestOf(id).products shouldBe setOf(wiki)
+                    requestOf(id).fromProducts.shouldBeNull()
+                    ops.approveRequest(id, BOB, 1, counts = ALL)
+
+                    held(requestOf(id).tenantId.shouldNotBeNull()) shouldBe mapOf(wiki to "PENDING")
+                }
+            }
+
+            test("a request about products alone adds and takes away, keeps the state of what stays, and names each in the journal") {
+                Platform().run {
+                    val tenant = active()
+                    val (wiki, board, chat) = List(3) { product() }
+                    give(tenant, setOf(wiki, board))
+                    worker.recordProduct(tenant, wiki, ready = true)
+                    worker.recordProduct(tenant, board, ready = false)
+                    held(tenant) shouldBe mapOf(wiki to "READY", board to "CONFLICT")
+                    audit.changes.clear()
+                    val published = events(tenant)
+
+                    give(tenant, setOf(wiki, chat))
+
+                    held(tenant) shouldBe mapOf(wiki to "READY", chat to "PENDING")
+                    events(tenant) shouldBe published + TenancyEvents.ENTITLEMENTS_CHANGED
+                    audit.changes.filter { it.action.startsWith("tenant.product_") }.map { it.action to it.details["product"] } shouldBe
+                        listOf("tenant.product_added" to "$chat", "tenant.product_removed" to "$board")
+                }
+            }
+
+            test("a request that names no products keeps those the tenant holds") {
+                Platform().run {
+                    val tenant = active()
+                    val wiki = product()
+                    give(tenant, setOf(wiki))
+
+                    give(tenant, products = null, target = Entitlements(Plan.HUB))
+
+                    held(tenant).keys shouldBe setOf(wiki)
+                    planOf(tenant) shouldBe "HUB"
+                    give(tenant, emptySet())
+                    held(tenant) shouldBe emptyMap()
+                }
+            }
+
+            test("the same products and entitlements are no request") {
+                Platform().run {
+                    val tenant = active()
+                    val wiki = product()
+                    give(tenant, setOf(wiki))
+                    shouldThrow<InvalidRequest> { give(tenant, setOf(wiki)) }
+                    shouldThrow<InvalidRequest> { give(tenant, null) }
+                }
+            }
+
+            test("a request goes stale when the products changed since") {
+                Platform().run {
+                    val tenant = active()
+                    val wiki = product()
+                    val id = ops.requestEntitlements(tenant, Entitlements(Plan.HUB), OPERATOR, RequestChannel.API)
+                    sql.update("INSERT INTO platform.tenant_products (tenant_id, product_id) VALUES (?, ?)", tenant, wiki)
+
+                    shouldThrow<StaleEntitlements> { ops.approveRequest(id, BOB, 1, counts = ALL) }
+
+                    planOf(tenant) shouldBe "FREE"
+                    held(tenant).keys shouldBe setOf(wiki)
+                }
+            }
+
+            test("a change of a product reaches the tenants that hold it and have a schema") {
+                Platform().run {
+                    val wiki = product()
+                    val holding = active().also { give(it, setOf(wiki)) }
+                    val suspended = active().also { give(it, setOf(wiki)) }
+                    ops.suspend(suspended, OPERATOR)
+                    active()
+                    val creation = TenantCreation("Acme", null, null, CONTACT, Entitlements(Plan.FREE), setOf(wiki))
+                    ops.approveRequest(ops.submitCreation(creation, OPERATOR, RequestChannel.API), BOB, 1, counts = ALL)
+
+                    worker.tenantsHolding(wiki).map { it.id }.toSet() shouldBe setOf(holding, suspended)
+                    worker.heldProducts(holding) shouldBe setOf(wiki)
+                    worker.tenantsHolding(UUID.randomUUID()) shouldBe emptyList()
+                }
+            }
+
+            test("the state of a product the tenant no longer holds is written nowhere") {
+                Platform().run {
+                    val tenant = active()
+                    worker.recordProduct(tenant, product(), ready = true)
+                    held(tenant) shouldBe emptyMap()
+                }
+            }
+        }
+
         context("the site of a tenant") {
             test("names the tenant and its host") {
                 Platform().run {

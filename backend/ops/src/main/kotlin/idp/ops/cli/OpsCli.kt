@@ -183,7 +183,8 @@ class OpsCli(
                     val tenant = queries.ask(GetTenant(idOf(arguments.positional.single())))
                     "id=${tenant.id} name=${tenant.name} status=${tenant.status} provisioningStep=${tenant.provisioningStep} " +
                         "offboardingAfter=${tenant.offboardingAfter} plan=${tenant.plan} grants=${tenant.grants} " +
-                        "overrides=${tenant.overrides} features=${tenant.entitlements.features} limits=${tenant.entitlements.limits}"
+                        "overrides=${tenant.overrides} features=${tenant.entitlements.features} limits=${tenant.entitlements.limits} " +
+                        "products=${tenant.products.map { "${it.id}:${it.state}" }}"
                 },
             "operators" to
                 Operation("", 0..0) {
@@ -265,7 +266,7 @@ class OpsCli(
             "approvals=${approvals.map { it.operator }}/$requiredApprovals decidedBy=$decidedBy decidedAt=$decidedAt " +
             "reason=${if (reason == null) "none" else "given"} createdAt=$createdAt"
 
-    private fun RequestedEntitlements.line() = "{plan=$plan grants=$grants overrides=$overrides}"
+    private fun RequestedEntitlements.line() = "{plan=$plan grants=$grants overrides=$overrides products=${products.map { it.id }}}"
 
     /** A release runs it before new tasks start: a task that cannot reach KMS cannot open the keys of a tenant. */
     private fun checkKms(): Int =

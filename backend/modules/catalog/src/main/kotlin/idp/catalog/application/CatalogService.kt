@@ -19,6 +19,7 @@ import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
+import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.outbox.NewEvent
 import idp.sharedkernel.outbox.OutboxPublisher
@@ -54,6 +55,10 @@ private val APPLIED_BY_WORKER = mapOf("applied_by" to "worker")
 class ProductNotFound(
     id: UUID,
 ) : NotFound("No product $id")
+
+class ProductSuspended(
+    id: UUID,
+) : DomainRuleViolation("Product $id is suspended")
 
 class ProductKeyNotFound(
     kid: String,
@@ -305,6 +310,16 @@ class CatalogService(
 
     /** By name. */
     fun products(): List<ProductView> = transaction.execute { dsl -> products.list(dsl).map { it.view() } }
+
+    /** Refuses a product that does not exist or is stopped, before a tenant asks for it. */
+    fun ensureOffered(ids: Set<UUID>) {
+        if (ids.isEmpty()) return
+        transaction.execute { dsl ->
+            ids.forEach { id ->
+                if (findProduct(dsl, id).suspendedAt != null) throw ProductSuspended(id)
+            }
+        }
+    }
 
     fun change(id: UUID): CatalogChangeView? = transaction.execute { dsl -> changes.find(dsl, id)?.view() }
 
