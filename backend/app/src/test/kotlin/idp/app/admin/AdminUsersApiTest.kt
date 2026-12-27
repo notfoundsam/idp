@@ -303,7 +303,10 @@ class AdminUsersApiTest :
                 events.map { it.text("action") } shouldContain "sp.user_assigned"
                 val journal = with(environment) { application.audit(acme) }.filter { it.target == AuditTarget.user(user) }
                 events.map { UUID.fromString(it.text("id")) } shouldBe journal.take(20).map { it.id }
-                events.forEach { it.propertyNames().toSet() shouldBe setOf("id", "occurredAt", "action", "actorType", "actorId") }
+                events.forEach {
+                    it.propertyNames().toSet() shouldBe
+                        setOf("id", "occurredAt", "action", "actorType", "actorId", "actorName")
+                }
             }
 
             test("shows a user who waits for the invitation with no name, no Service Provider and the admin who invited them") {

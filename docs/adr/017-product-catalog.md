@@ -17,6 +17,10 @@ Accepted.
 - **Nothing is lost when a product stops:** the Service Provider of a suspended product, or of one the tenant holds no more, is disabled and keeps its assignments and NameIDs. A disabled one is refused like an unknown one, also in the middle of a login, and the last step of a login checks that the ACS URL of the request still belongs to the Service Provider.
 - **The tenant decides who, the platform decides where:** an admin assigns and revokes the users of a product and reads its settings, and cannot change or remove it.
 - **A tenant that connected the entity ID itself keeps its own:** the product is in `CONFLICT` for that tenant, which `ops` shows, and arrives once an admin removes the other Service Provider.
+- **A product signs its own calls:** its backend calls the audience `product` of `app` on the domain of the tenant with a JWT it signs with its private key. `ES256` alone, `iss` the product, `aud` exactly the origin of the tenant, a life of at most 5 minutes. No session opens these paths, and a token opens no other. `app` caches the catalog for 30 seconds, the longest a revoked key keeps working.
+- **What a product may do:** give a person access to itself, which creates the user when the tenant has none, and take that access away. It never changes a user who is there, and never removes one from the tenant. It needs no feature of the plan, but the user limit holds.
+- **The subject:** the API names a user by the NameID that the SAML responses to this product carry, never by the ID of the IdP, so two products cannot join what they know.
+- **Accepted risk of a replay:** no `jti` is kept, so whoever copies a call can repeat it until its token ends. A repeated `PUT` changes nothing. A repeated `DELETE` can take away access that was given again within those 5 minutes. TLS protects the token on its way, and a store of used tokens would make every call depend on Valkey.
 
 ## Rationale
 

@@ -19,6 +19,7 @@ Who may call which function, reach which data and read which field. A new messag
 | Anonymous | No session cookie, or one that resolves to no live session of the tenant | `app` |
 | `USER` | A live session in the tenant's schema. The role is read from the user on every request | `app` |
 | `TENANT_ADMIN` | The same, with the admin role | `app` |
+| `PRODUCT` | A JWT that the backend of one of our products signed for this tenant with its own key, on `/api/product/*` alone | `app` |
 | `Operator` | A live session of `ops`, opened with a passkey of an `ACTIVE` operator. The row is read on every request | `ops` |
 | `OperatorCli` | The caller IAM lets start the one-off container | `ops` CLI |
 | System | `worker` and `migrator`, which call services without the bus | `worker`, `migrator` |
@@ -37,6 +38,7 @@ Who may call which function, reach which data and read which field. A new messag
 | `admin` | `admin.signing_keys` | `TENANT_ADMIN` | List the SAML signing keys, start and complete a rotation | Completing needs a login at most 10 minutes old |
 | `admin` | `admin.audit` | `TENANT_ADMIN` | Read the journal of the tenant, whole or about one target | |
 | `admin` | `admin.entitlements` | `TENANT_ADMIN` | Read the plan, features and limits of the tenant with the count of its invited and active users, and the sales contact of the platform | Free, so the console hides what the plan lacks. It hides only: every paid message is checked on the bus |
+| `product` | `product.users` | `PRODUCT` | Give a person access to the calling product, creating the user when there is none, and take it away | The tenant holds the product and it runs, otherwise `403 product_not_enabled`. No feature of the plan is needed, the user limit holds. A user who is there keeps name, role and status |
 | `operator` | `tenants.read` | `Operator`, `OperatorCli` | Read a tenant, list and read requests | Newest first, at most 100 besides every scheduled one, which stays listed while it can be vetoed |
 | `operator` | `tenants.manage` | `Operator`, `OperatorCli` | Request a new tenant and the re-invite of an admin, cancel a request, suspend, resume, offboard, cancel offboarding | Requesting only inside the working hours. Only the author cancels, while the request is pending, and any run of the CLI cancels a request that the CLI submitted. A re-invite only for an active tenant. No fresh login, like every operator action: the CLI has none |
 | `operator` | `tenants.entitlements` | `Operator`, `OperatorCli` | Request a plan, grants, limit overrides and, over the API, products for a tenant, the whole target state | Only inside the working hours, only an active or suspended tenant, one pending request per tenant |
@@ -69,6 +71,7 @@ A tenant comes into being, changes its entitlements and gets a new first admin o
 | `TENANT_ADMIN` | Every user of the tenant, themselves too, the policy, the SPs and their assignments, the signing keys, the journal of the tenant, its plan, features and limits with the count of invited and active users | Users and SPs of other tenants read as missing, a session of another tenant counts as none, and a list of users that names one of another tenant assigns nobody |
 | `Operator`, `OperatorCli` | `platform` only, under `ops_runtime`, with the plan, grants and limit overrides of each tenant, the requests with their approvals, the operators with their emails and the operator changes. An operator reaches only their own passkeys | Tenant schemas, customer data and the ciphertext of a contact |
 | An SP | The NameID and the attributes released to it, for its assigned users | Everyone else and every attribute not released |
+| `PRODUCT` | Its own Service Provider in the tenant its token names, the subject and status of the users it names | Users it does not know the address of, other services, other tenants |
 | System | One tenant per transaction, under the role of its job | |
 
 ## Fields
@@ -84,8 +87,8 @@ A tenant comes into being, changes its entitlements and gets a new first admin o
 | SP assignments | No | On the card, with the SP name and EntityID. The users of an SP by ID, role and status, never by email | Never |
 | SP: EntityID, name, endpoints, certificate fingerprints, settings | No | Yes, with whether it is a product and whether it is stopped. The file name of the uploaded metadata is never read | Never |
 | SAML signing keys | No | Status, certificate fingerprint and dates. The private key never | Never |
-| Audit records about a user | No | On the card the newest 20: time, action, actor type and ID. The IP and the details stay out | The operator journal only |
-| Audit journal of the tenant | No | Every record: time, action, actor type and ID, target, IP and details. A record whose actor was erased keeps the fact without the IP and the details | Never. The operator journal only |
+| Audit records about a user | No | On the card the newest 20: time, action, actor type and ID, and the name of a product. The IP and the details stay out | The operator journal only |
+| Audit journal of the tenant | No | Every record: time, action, actor type and ID, the name of a product, target, IP and details. A record whose actor was erased keeps the fact without the IP and the details | Never. The operator journal only |
 | Policy | No | Yes | Never |
 | Tenant | No | No | Name, status, provisioning step, offboarding date |
 | Tenant request | No | No | Kind, status, author, tenant, company name, customer reference, subdomain, the entitlements at the submit and the target, the domain of the contact, the approvals with N, the decision and the reason of a rejection, the time a scheduled re-invite takes effect, its veto with the reason and the reason it failed |

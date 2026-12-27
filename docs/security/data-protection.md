@@ -65,6 +65,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 
 - A Response carries the NameID and the attributes an admin released for that SP, none by default. The fields that are not released are not decrypted.
 - A product of the platform receives what the catalog says, by a change that operators approved, and the admin reads it on the card of the service before assigning anyone.
+- The backend of a product gives the IdP an address and a name, and gets the subject and the status of that user. It learns that the address was known when the answer is `200`, and nothing else about the person.
 - An assertion lives five minutes and names one SP as its audience.
 
 ## Deleting a tenant

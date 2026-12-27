@@ -134,7 +134,7 @@ class AdminAuditApiTest :
                 val expected = stored().first()
                 entries.first().run {
                     propertyNames().toSet() shouldBe
-                        setOf("id", "occurredAt", "action", "actorType", "actorId", "targetType", "targetId", "ip", "details")
+                        setOf("id", "occurredAt", "action", "actorType", "actorId", "actorName", "targetType", "targetId", "ip", "details")
                     text("action") shouldBe "user.role_changed"
                     text("actorType") shouldBe "USER"
                     text("actorId") shouldBe "$admin"

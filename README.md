@@ -4,6 +4,7 @@ A multi-tenant SAML Identity Provider for B2B customers.
 
 - **Users** sign in through a Service Provider of their company or directly at the IdP, with a password, TOTP, recovery codes or a passkey, and manage their factors and sessions in the console. Browsers they signed in from with MFA or a passkey keep getting in when a flood of sign-ins limits new devices.
 - **Tenant admins** manage the users of their tenant, its login policy, its Service Providers and who may use them, and read its audit journal, and are mailed when sign-ins to their tenant are limited. The plan of the tenant decides which of these they may change: on `FREE` they keep every protective action, on `HUB` they get every part. A paid action the plan lacks opens an explanation with the sales contact instead, and the Plan page shows what the plan includes. The pages speak English, Russian and Japanese.
+- **Our own products** are registered once and given to a tenant through its request. The backend of a product creates the users of the tenant that need it through an API, with a token it signs itself.
 - **Operators** of the platform log in to an operator UI of their own with a passkey, request tenants, their plans and new first admins there or through a CLI, and operators marked as approvers approve each other's requests inside the working hours. None of them has access to the data of a customer. Adding, re-enrolling and removing an operator, changing who is an approver, and re-inviting a first admin take effect a day after the last approval unless any other operator vetoes them, and every step alerts all operators and a security mailbox. Operators have addresses only in the corporate domains of the company. The CLI adds the first operators and makes them approvers.
 
 Each tenant lives in a Postgres schema of its own, and its personal data is encrypted under a key of its own in a KMS. [ADR-001](docs/adr/001-record-architecture-decisions.md) gives the baseline.
@@ -52,6 +53,7 @@ make clean       # removes the containers and the data
 | [docs/architecture.md](docs/architecture.md) | Modules, deployables, the path of a request, where new code goes |
 | [docs/adr/](docs/adr/) | Architecture decisions |
 | [docs/security/](docs/security/) | The OWASP ASVS Level 2 map, data protection, the crypto inventory, limits, logging, and the runbooks |
+| [docs/product-api.md](docs/product-api.md) | The API for the backends of our products: the token, the calls and the retries |
 | [docs/testing.md](docs/testing.md) | Test layers, tools, fixtures and the acceptance criteria |
 | [docs/release.md](docs/release.md) | Releasing and rolling back an environment |
 | [docs/portability.md](docs/portability.md) | Moving the keys to another KMS and the platform off AWS |

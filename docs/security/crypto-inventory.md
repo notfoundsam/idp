@@ -35,6 +35,7 @@ Every key, algorithm and certificate the IdP uses, what each may protect, and ho
 | Valkey AUTH token | 64 random letters and digits | Access of `app` to ElastiCache | Secrets Manager `<env>/valkey/auth-token`, write-only for Terraform, `VALKEY_PASSWORD` of `app` | By `modules/keys` | By raising `credential_versions.valkey_auth_token`. ElastiCache accepts the previous token beside it until a person sets the new one alone, see `infra/terraform/README.md` | By that `SET` once `app` runs on the new token |
 | Logins of the synthetic users | A password and a TOTP secret each | Sign-in of the release smoke test and of the canary to the tenant `release-smoke` | Secrets Manager `<env>/release/smoke-login` and `<env>/canary/login`, which Terraform creates empty | By a person, see [release.md](../release.md#the-synthetic-tenant) | By a change of the password or TOTP of the user, written into the secret | With the environment |
 | SAML signing keys | RSA-3072, PKCS#8 | Responses of a tenant. Signatures use RSA-PSS with SHA-256, or `rsa-sha256` where an SP is set to it, never SHA-1 | `saml_signing_keys`, wrapped by the key above | By `worker` while provisioning | By the tenant admin: a new key is published in metadata first and signs once the rotation completes, the old one is deleted then | With the tenant KEK, a rotated key when the rotation completes |
+| Keys of products | ECDSA P-256, at most two per product | The tokens the backend of a product calls the API with, and nothing else | The public half in `platform.catalog_product_keys`. The private half with the product, never here, see [product-api.md](../product-api.md) | By the product, registered by a catalog change | By adding the new key and revoking the old one | Revoked at once by any operator, out of the cache of `app` within 30 seconds |
 
 ## Other algorithms
 
@@ -48,6 +49,7 @@ Every key, algorithm and certificate the IdP uses, what each may protect, and ho
 | CSRF token | HMAC-SHA-256 keyed by the session token | `CsrfCookie` |
 | TOTP | HMAC-SHA-1 with a 160-bit secret, an ASVS exception | `TotpCredential` |
 | Passkey signatures | Verification of ES256, EdDSA and RS256, for users of a tenant and for operators of `ops`, whose relying party is `ops.<domain>`. Operator passkeys are discoverable, with user verification and no attestation | `PasskeyVerifier` of `shared-kernel` |
+| Tokens of products | Verification of ES256 alone, by a key of the catalog, through Nimbus JOSE + JWT | `ProductTokens` |
 | SAML signatures | RSA-PSS with SHA-256 by default, `rsa-sha256` per SP, SHA-256 digests, exclusive C14N, through OpenSAML and Apache Santuario | `SignatureAlgorithm` |
 | Field encryption | AES-256-GCM through Tink, the field and the row in the associated data. The field names, the HKDF info and purposes and the key version are part of what is stored, so `FieldNamesTest` of each context and `KnownAnswerTest` pin them | `FieldCipher` |
 | Transport | TLS 1.2 or 1.3. A client of an internal service checks the name and trusts one CA alone | Every connection, see [data-protection.md](data-protection.md) and `infra/terraform/README.md` |
