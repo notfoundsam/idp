@@ -4,6 +4,7 @@ import idp.authentication.application.AuthenticationService
 import idp.authentication.application.FlowCookie
 import idp.authentication.application.SessionCookie
 import idp.federation.application.FederationService
+import idp.federation.application.ServiceProviderView
 import idp.sharedkernel.web.ClientIp
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.web.bind.annotation.CookieValue
@@ -16,7 +17,8 @@ import java.util.UUID
 /**
  * Where a login through an SP ends. The browser comes back by an opaque URL, so everything is checked again here: the session, the
  * browser the request was bound to, the demands of the SP against this session, and the assignment. The request is spent before the
- * assignment is asked, so a Response never goes out twice for it.
+ * assignment is asked, so a Response never goes out twice for it. The address is checked again as well: that of a product may have been
+ * corrected while the browser was away, and the old one must get no assertion.
  */
 @RestController
 class ResumeEndpoint(
@@ -38,7 +40,12 @@ class ResumeEndpoint(
         val request = replies.stored(pending)
         val demands = checkNotNull(Demands.of(request))
         val sp = federation.serviceProvider(pending.spId)
-        if (sp == null || !demands.metBy(session, pending.acceptedAt)) return replies.write(response, SamlPages.error())
+        if (sp == null ||
+            !sp.takesAt(pending.acsUrl) ||
+            !demands.metBy(session, pending.acceptedAt)
+        ) {
+            return replies.write(response, SamlPages.error())
+        }
         val replyTo = ReplyTo(sp, pending.acsUrl, checkNotNull(request.id), pending.relayState)
         val subject = federation.signIn(sp.id, session.userId, ClientIp.currentOrNull()?.address)
         if (subject == null) {
@@ -51,4 +58,6 @@ class ResumeEndpoint(
         val samlResponse = ResponseBuilder.write(login, federation.signingCredential(), clock.instant())
         replies.write(response, SamlPages.post(replyTo.acsUrl, samlResponse, replyTo.relayState))
     }
+
+    private fun ServiceProviderView.takesAt(acsUrl: String) = acs.any { it.url == acsUrl }
 }

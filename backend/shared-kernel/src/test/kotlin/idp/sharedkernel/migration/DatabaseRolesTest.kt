@@ -211,6 +211,7 @@ class DatabaseRolesTest :
                     "operator_enrolments",
                     "operator_changes",
                     "operator_change_approvals",
+                    "tenant_products",
                     "catalog_products",
                     "catalog_product_keys",
                     "catalog_changes",

@@ -285,6 +285,7 @@ class CatalogService(
             val product = products.lock(dsl, productId) ?: throw ProductNotFound(productId)
             if (product.suspendedAt != null) return@execute
             products.suspend(dsl, productId, clock.stored())
+            changed(dsl, product)
             audit.recordChange(AuditRecord(actor, SUSPENDED, AuditTarget.catalogProduct(productId), ip))
             alert(dsl, product, CatalogAlertFact.SUSPENDED, "SUSPEND", operatorId)
         }
@@ -310,6 +311,10 @@ class CatalogService(
 
     /** By name. */
     fun products(): List<ProductView> = transaction.execute { dsl -> products.list(dsl).map { it.view() } }
+
+    /** Those of [ids] as they are now, on a connection of its own: a handler asks inside a tenant transaction, once it holds its lock. */
+    fun productsOf(ids: Set<UUID>): List<ProductView> =
+        transaction.executeSeparately { dsl -> products.list(dsl).filter { it.id in ids }.map { it.view() } }
 
     /** Refuses a product that does not exist or is stopped, before a tenant asks for it. */
     fun ensureOffered(ids: Set<UUID>) {
@@ -459,6 +464,7 @@ class CatalogService(
         if (change.kind == CatalogChangeKind.UPDATE) {
             ensureUnmoved(dsl, change, product)
             products.saveSettings(dsl, product, checkNotNull(change.wanted), change.resume)
+            changed(dsl, product)
             return product.id to UPDATED
         }
         ensureRoomForKey(change, product)
@@ -491,6 +497,12 @@ class CatalogService(
     ) {
         if (product.keys.size >= MAX_KEYS) throw StaleCatalogChange(change.id, KEYS_FULL)
     }
+
+    /** The event names the product alone: whoever handles it reads the catalog of that moment. */
+    private fun changed(
+        dsl: DSLContext,
+        product: Product,
+    ) = outbox.publish(dsl, NewEvent(CatalogEvents.PRODUCT_AGGREGATE, product.id, product.version, CatalogEvents.PRODUCT_CHANGED))
 
     /** The operator journal takes no system actor, so `worker` records under the approver whose approval scheduled the change. */
     private fun deciderOf(change: CatalogChange): UUID = checkNotNull(change.decidedBy)

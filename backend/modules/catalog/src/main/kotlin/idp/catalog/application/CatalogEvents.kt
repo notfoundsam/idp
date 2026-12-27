@@ -10,6 +10,9 @@ object CatalogEvents {
     /** Available from the change's `effective_at`, when `worker` applies it if it is still scheduled at the event's version. */
     const val CHANGE_DUE = "catalog_change.due"
 
+    /** The settings of the product changed, or it was stopped or runs again, so `worker` brings it to every tenant that holds it. */
+    const val PRODUCT_CHANGED = "catalog.product_changed"
+
     /** `worker` mails every active operator and the security address, see [CatalogAlert]. */
     const val ALERT = "catalog.alert"
 }

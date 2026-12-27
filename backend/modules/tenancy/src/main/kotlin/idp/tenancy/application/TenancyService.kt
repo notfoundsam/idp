@@ -396,8 +396,15 @@ class TenancyService(
     /** On a connection of its own, as [entitlements], so it sees what committed before the caller took its lock. */
     fun heldProducts(tenantId: UUID): Set<UUID> = transaction.executeSeparately { dsl -> load(dsl, tenantId).products.keys }
 
-    /** The tenants a change of the product reaches: those that hold it and have a schema. */
-    fun tenantsHolding(productId: UUID): List<TenantView> = transaction.execute { dsl -> tenants.holding(dsl, productId).map { it.view() } }
+    /**
+     * One event for each tenant that holds the product and has a schema. A tenant still being provisioned gets its own once it is
+     * active, see [activate], so no change is lost in between.
+     */
+    fun announceProduct(productId: UUID) {
+        transaction.execute { dsl ->
+            tenants.holding(dsl, productId).forEach { publish(dsl, it, it.version, TenancyEvents.PRODUCTS_CHANGED) }
+        }
+    }
 
     /** What `worker` found when it brought the Service Provider of the product to the tenant. */
     fun recordProduct(
@@ -493,7 +500,9 @@ class TenancyService(
     /** The first admin is invited before this, so the contact of the creation request goes now and the request stays as history. */
     fun activate(tenantId: UUID) {
         transaction.execute { dsl ->
-            tenants.save(dsl, load(dsl, tenantId).apply { activate() })
+            val tenant = load(dsl, tenantId).apply { activate() }
+            val version = tenants.save(dsl, tenant)
+            if (tenant.products.isNotEmpty()) publish(dsl, tenant, version, TenancyEvents.PRODUCTS_CHANGED)
             val creation = requests.findCreationContact(dsl, tenantId) ?: throw TenancyNotFound(tenantId)
             requests.eraseContact(dsl, creation.requestId)
         }

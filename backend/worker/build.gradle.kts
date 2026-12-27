@@ -21,6 +21,7 @@ dependencies {
     runtimeOnly(libs.postgresql)
 
     testImplementation(testFixtures(project(":shared-kernel")))
+    testImplementation(testFixtures(project(":modules:federation")))
     testImplementation(libs.micrometer.registry.otlp)
 }
 

@@ -1,5 +1,6 @@
 package idp.federation.domain
 
+import idp.federation.application.ProductSp
 import idp.federation.application.SpSettings
 import idp.sharedkernel.domain.DomainRuleViolation
 import java.net.URI
@@ -76,6 +77,8 @@ internal class ServiceProvider(
     val authnRequestsSigned: Boolean,
     settings: SpSettings,
     val version: Long,
+    val productId: UUID? = null,
+    val enabled: Boolean = true,
 ) {
     val name: String = validName(name)
     var settings: SpSettings = settings
@@ -85,7 +88,35 @@ internal class ServiceProvider(
         this.settings = settings
     }
 
+    /** Whether nothing of the product changed, so a repeated event writes nothing. */
+    fun matches(product: ProductSp): Boolean =
+        name == product.name &&
+            acs.singleOrNull()?.url?.value == product.acsUrl &&
+            signingCertificates.size == product.signingCertificates.size &&
+            signingCertificates.zip(product.signingCertificates).all { (mine, theirs) -> mine.contentEquals(theirs) } &&
+            authnRequestsSigned == product.authnRequestsSigned &&
+            settings == product.settings &&
+            enabled == product.running
+
     companion object {
+        /** The entity ID of a product never changes, so [id] and [version] of a Service Provider that is there already stay its own. */
+        fun ofProduct(
+            id: UUID,
+            product: ProductSp,
+            version: Long = 0,
+        ) = ServiceProvider(
+            id,
+            product.entityId,
+            product.name,
+            listOf(AcsEndpoint(0, AcsUrl.of(product.acsUrl), isDefault = true)),
+            product.signingCertificates,
+            product.authnRequestsSigned,
+            product.settings,
+            version,
+            product.productId,
+            product.running,
+        )
+
         fun registered(
             id: UUID,
             name: String,

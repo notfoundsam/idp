@@ -40,7 +40,8 @@ class SsoEndpoint(
     private val authentication: AuthenticationService,
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    private val validator = AuthnRequestValidator(federation::serviceProviderByEntityId, clock)
+    /** A stopped product answers like an SP nobody knows. */
+    private val validator = AuthnRequestValidator({ federation.serviceProviderByEntityId(it)?.takeIf { sp -> sp.enabled } }, clock)
     private val replies = SamlReplies(federation, clock)
     private val random = SecureRandom()
 

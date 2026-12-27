@@ -339,9 +339,33 @@ class TenancyServiceTest :
                     val creation = TenantCreation("Acme", null, null, CONTACT, Entitlements(Plan.FREE), setOf(wiki))
                     ops.approveRequest(ops.submitCreation(creation, OPERATOR, RequestChannel.API), BOB, 1, counts = ALL)
 
-                    worker.tenantsHolding(wiki).map { it.id }.toSet() shouldBe setOf(holding, suspended)
+                    fun announced() =
+                        sql.queryForList(
+                            "SELECT tenant_id FROM platform.outbox WHERE event_type = ? AND tenant_id = aggregate_id",
+                            UUID::class.java,
+                            TenancyEvents.PRODUCTS_CHANGED,
+                        )
+
+                    worker.announceProduct(UUID.randomUUID())
+                    announced() shouldBe emptyList()
+                    worker.announceProduct(wiki)
+                    announced().toSet() shouldBe setOf(holding, suspended)
                     worker.heldProducts(holding) shouldBe setOf(wiki)
-                    worker.tenantsHolding(UUID.randomUUID()) shouldBe emptyList()
+                }
+            }
+
+            test("a tenant that starts with products hears of them once it is active, and one without does not") {
+                Platform().run {
+                    val creation = TenantCreation("Acme", null, null, CONTACT, Entitlements(Plan.FREE), setOf(product()))
+                    val id = ops.submitCreation(creation, OPERATOR, RequestChannel.API)
+                    ops.approveRequest(id, BOB, 1, counts = ALL)
+                    val tenant = requestOf(id).tenantId.shouldNotBeNull()
+                    events(tenant) shouldNotContain TenancyEvents.PRODUCTS_CHANGED
+
+                    provisioned(tenant)
+
+                    events(tenant).last() shouldBe TenancyEvents.PRODUCTS_CHANGED
+                    events(active()) shouldNotContain TenancyEvents.PRODUCTS_CHANGED
                 }
             }
 

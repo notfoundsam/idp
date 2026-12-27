@@ -15,6 +15,8 @@ import idp.federation.SP_ACS
 import idp.federation.SP_ENTITY_ID
 import idp.federation.TestSp
 import idp.federation.application.FederationService
+import idp.federation.application.ProductSp
+import idp.federation.application.SpSettings
 import idp.federation.authnRequest
 import idp.federation.requestedContext
 import idp.sharedkernel.audit.Actor
@@ -149,6 +151,78 @@ class ResumeApiTest :
                 Instant.parse(response.attribute("AuthnInstant")).truncatedTo(ChronoUnit.SECONDS) shouldBe
                     loggedInAt.truncatedTo(ChronoUnit.SECONDS)
                 response.attribute("SessionNotOnOrAfter").let(Instant::parse).isAfter(loggedInAt) shouldBe true
+            }
+        }
+
+        context("a product") {
+            val productId = UUID.randomUUID()
+            val entityId = "https://product.example/saml"
+            val acs = "https://product.example/acs"
+
+            /** What `worker` does when the catalog changes. */
+            fun catalog(
+                acsUrl: String = acs,
+                running: Boolean = true,
+            ) = environment.acme.acting {
+                val product =
+                    ProductSp(productId, entityId, "Product", acsUrl, emptyList(), authnRequestsSigned = false, SpSettings(), running)
+                federation.syncProducts({ listOf(product) }) { _, _ -> }
+                federation.serviceProviderByEntityId(entityId).shouldNotBeNull().also {
+                    federation.assign(it.id, listOf(member), Actor.System)
+                }
+            }
+
+            fun request(acsUrl: String = acs) = authnRequest(issuer = entityId, acsUrl = acsUrl)
+
+            /** A login that is complete but for the way back to the product. */
+            fun Browser.almostSignedIn(): Started =
+                started(request()).also { started ->
+                    post("/api/flows/${started.flow}/login", loginBody(EMAIL))
+                    post("/api/flows/${started.flow}/password", passwordBody(PASSWORD))
+                    complete(started.flow)
+                }
+
+            test("signs its users in like any SP") {
+                catalog()
+
+                Browser(application).signedIn(request()).body shouldContain """action="$acs""""
+            }
+
+            test("that is stopped takes no request and names no reason") {
+                catalog(running = false)
+
+                val refused = Browser(application).get("/saml/sso?${sp.redirectQuery(request())}")
+
+                refused.status shouldBe 400
+                refused.body shouldNotContain "SAMLResponse"
+            }
+
+            test("that is stopped during a login gets no Response") {
+                catalog()
+                val browser = Browser(application)
+                val started = browser.almostSignedIn()
+                val denied = audit("sp.login_denied").size
+                catalog(running = false)
+
+                val reply = browser.get(started.resume)
+
+                reply.status shouldBe 403
+                reply.body shouldNotContain "SAMLResponse"
+                audit("sp.login_denied").size shouldBe denied + 1
+            }
+
+            test("whose address is corrected during a login sends nothing to the old one") {
+                catalog()
+                val browser = Browser(application)
+                val started = browser.almostSignedIn()
+                val moved = "https://product.example/v2/acs"
+                catalog(moved)
+
+                val reply = browser.get(started.resume)
+
+                reply.status shouldBe 400
+                reply.body shouldNotContain "SAMLResponse"
+                browser.signedIn(request(moved)).body shouldContain """action="$moved""""
             }
         }
 
