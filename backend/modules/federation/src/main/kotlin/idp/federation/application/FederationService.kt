@@ -426,8 +426,8 @@ class FederationService(
 
     /**
      * Checked on every Response, after the login, so a live session gets no further than a fresh one and an anonymous caller learns
-     * nothing. Null when [userId] is not assigned to the SP or its product is stopped, which the journal records apart from the rollback. Reads only the fields
-     * the SP is given, and fixes the persistent NameID the first time this pair meets.
+     * nothing. Null when [userId] is not assigned to the SP or its product is stopped, which the journal records apart from the
+     * rollback. Reads only the fields the SP is given, and fixes the persistent NameID the first time this pair meets.
      */
     fun signIn(
         spId: UUID,

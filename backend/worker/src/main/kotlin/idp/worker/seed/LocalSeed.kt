@@ -74,14 +74,19 @@ class LocalSeed(
         awaitActive(created)
     }
 
-    /** Registered without the delay, and once: a later start finds it. */
+    /**
+     * Registered without the delay, and once: a later start finds it. One transaction, so the outbox of this `worker` cannot apply the
+     * change first.
+     */
     private fun product(): UUID {
         fun registered() = catalog.products().find { it.settings.name == PRODUCT }?.id
         registered()?.let { return it }
         val settings = ProductSettings(PRODUCT, "https://handbook.$baseDomain/acs", attributes = setOf(ReleasedAttribute.EMAIL))
-        val change = catalog.submitRegister("https://handbook.$baseDomain/saml", settings, publicKey = null, PRODUCT_AUTHOR)
-        catalog.approveChange(change, PRODUCT_APPROVER, counts = EVERY_APPROVAL_COUNTS)
-        catalog.applyScheduled(change, version = 1, EVERY_APPROVAL_COUNTS)
+        platform.execute {
+            val change = catalog.submitRegister("https://handbook.$baseDomain/saml", settings, publicKey = null, PRODUCT_AUTHOR)
+            catalog.approveChange(change, PRODUCT_APPROVER, counts = EVERY_APPROVAL_COUNTS)
+            catalog.applyScheduled(change, version = 1, EVERY_APPROVAL_COUNTS)
+        }
         return checkNotNull(registered())
     }
 

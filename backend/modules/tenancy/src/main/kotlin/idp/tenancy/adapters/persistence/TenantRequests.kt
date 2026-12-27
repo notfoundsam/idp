@@ -352,7 +352,6 @@ internal class TenantRequests {
             RequestKind.REINVITE -> Reinvite(SealedContact(null, row.contactDomain))
         }
 
-    /** Null in a request older than the products. */
     private fun products(ids: Array<UUID?>?): Set<UUID> = ids.orEmpty().filterNotNull().toSet()
 
     private fun entitlements(
