@@ -65,7 +65,7 @@ paths:
       operationId: removeUser
       summary: Take the access to this product away
       description: >-
-        Safe to repeat. The user stays in the tenant and keeps the other services and the subject, so one who gets access again is known
+        Safe to repeat. An admin can also let a group into the product, and a member of one still gets in. The user stays in the tenant and keeps the other services and the subject, so one who gets access again is known
         by the same one.
       parameters:
         - name: subject

@@ -1,0 +1,128 @@
+package idp.identity.adapters.persistence
+
+import idp.db.jooq.tenant.tables.GroupMembers.GROUP_MEMBERS
+import idp.db.jooq.tenant.tables.Groups.GROUPS
+import idp.identity.domain.Group
+import idp.sharedkernel.persistence.VersionedUpdate
+import org.jooq.DSLContext
+import org.jooq.impl.DSL
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.UUID
+
+internal class Groups {
+    private val versioned = VersionedUpdate(GROUPS, GROUPS.ID, GROUPS.VERSION)
+
+    /** False when another group has the name, whatever its case. */
+    fun add(
+        dsl: DSLContext,
+        group: Group,
+        now: Instant,
+    ): Boolean =
+        dsl
+            .insertInto(GROUPS)
+            .set(GROUPS.ID, group.id)
+            .set(GROUPS.NAME, group.name)
+            .set(GROUPS.DESCRIPTION, group.description)
+            .set(GROUPS.CREATED_AT, now.atOffset(ZoneOffset.UTC))
+            .onConflictDoNothing()
+            .execute() == 1
+
+    fun find(
+        dsl: DSLContext,
+        id: UUID,
+    ): Group? =
+        dsl.selectFrom(GROUPS).where(GROUPS.ID.eq(id)).fetchOne { row ->
+            Group.of(row.id!!, row.name!!, row.description, row.version!!)
+        }
+
+    fun holdsName(
+        dsl: DSLContext,
+        name: String,
+        except: UUID,
+    ): Boolean = dsl.fetchExists(GROUPS, DSL.lower(GROUPS.NAME).eq(DSL.lower(name)), GROUPS.ID.ne(except))
+
+    fun count(dsl: DSLContext): Int = dsl.fetchCount(GROUPS)
+
+    /** Each with the number of its members, by name. */
+    fun all(dsl: DSLContext): List<Pair<Group, Int>> {
+        val members =
+            DSL.field(DSL.selectCount().from(GROUP_MEMBERS).where(GROUP_MEMBERS.GROUP_ID.eq(GROUPS.ID)))
+        return dsl
+            .select(GROUPS.ID, GROUPS.NAME, GROUPS.DESCRIPTION, GROUPS.VERSION, members)
+            .from(GROUPS)
+            .orderBy(DSL.lower(GROUPS.NAME))
+            .fetch { Group.of(it.value1()!!, it.value2()!!, it.value3(), it.value4()!!) to it.value5()!! }
+    }
+
+    fun save(
+        dsl: DSLContext,
+        group: Group,
+    ): Long = versioned.execute(dsl, group.id, group.version, mapOf(GROUPS.NAME to group.name, GROUPS.DESCRIPTION to group.description))
+
+    fun delete(
+        dsl: DSLContext,
+        id: UUID,
+    ) {
+        dsl.deleteFrom(GROUPS).where(GROUPS.ID.eq(id)).execute()
+    }
+}
+
+internal class GroupMembers {
+    /** False when the user is a member already, so a repeat changes nothing. */
+    fun add(
+        dsl: DSLContext,
+        groupId: UUID,
+        userId: UUID,
+        now: Instant,
+    ): Boolean =
+        dsl
+            .insertInto(GROUP_MEMBERS)
+            .set(GROUP_MEMBERS.GROUP_ID, groupId)
+            .set(GROUP_MEMBERS.USER_ID, userId)
+            .set(GROUP_MEMBERS.ADDED_AT, now.atOffset(ZoneOffset.UTC))
+            .onConflictDoNothing()
+            .execute() == 1
+
+    /** False when the user was no member. */
+    fun delete(
+        dsl: DSLContext,
+        groupId: UUID,
+        userId: UUID,
+    ): Boolean = dsl.deleteFrom(GROUP_MEMBERS).where(GROUP_MEMBERS.GROUP_ID.eq(groupId), GROUP_MEMBERS.USER_ID.eq(userId)).execute() == 1
+
+    fun count(
+        dsl: DSLContext,
+        groupId: UUID,
+    ): Int = dsl.fetchCount(GROUP_MEMBERS, GROUP_MEMBERS.GROUP_ID.eq(groupId))
+
+    /** By ID and from after [after], so a member added meanwhile neither repeats another nor hides one. */
+    fun page(
+        dsl: DSLContext,
+        groupId: UUID,
+        after: UUID?,
+        limit: Int,
+    ): List<UUID> =
+        dsl
+            .select(GROUP_MEMBERS.USER_ID)
+            .from(GROUP_MEMBERS)
+            .where(GROUP_MEMBERS.GROUP_ID.eq(groupId))
+            .and(after?.let { GROUP_MEMBERS.USER_ID.gt(it) } ?: DSL.noCondition())
+            .orderBy(GROUP_MEMBERS.USER_ID)
+            .limit(limit)
+            .fetch { it.value1()!! }
+
+    fun groupsOf(
+        dsl: DSLContext,
+        userId: UUID,
+    ): Map<UUID, String> =
+        dsl
+            .select(GROUPS.ID, GROUPS.NAME)
+            .from(GROUP_MEMBERS)
+            .join(GROUPS)
+            .on(GROUPS.ID.eq(GROUP_MEMBERS.GROUP_ID))
+            .where(GROUP_MEMBERS.USER_ID.eq(userId))
+            .orderBy(DSL.lower(GROUPS.NAME))
+            .fetch()
+            .associate { it.value1()!! to it.value2()!! }
+}

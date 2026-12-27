@@ -2,10 +2,15 @@ package idp.app.admin
 
 import idp.audience.admin.AdminSecurityConfig
 import idp.audience.admin.AdminThrottleConfig
+import idp.audience.admin.application.command.AddGroupMembersHandler
+import idp.audience.admin.application.command.AssignGroupsHandler
 import idp.audience.admin.application.command.AssignUsersHandler
 import idp.audience.admin.application.command.BlockUserHandler
+import idp.audience.admin.application.command.ChangeGroupHandler
 import idp.audience.admin.application.command.ChangeSpSettingsHandler
 import idp.audience.admin.application.command.CompleteKeyRotationHandler
+import idp.audience.admin.application.command.CreateGroupHandler
+import idp.audience.admin.application.command.DeleteGroupHandler
 import idp.audience.admin.application.command.DemoteToUserHandler
 import idp.audience.admin.application.command.EndAllSessionsHandler
 import idp.audience.admin.application.command.EndUserSessionsHandler
@@ -13,26 +18,33 @@ import idp.audience.admin.application.command.EraseUserHandler
 import idp.audience.admin.application.command.InviteUserHandler
 import idp.audience.admin.application.command.PromoteToAdminHandler
 import idp.audience.admin.application.command.RegisterServiceProviderHandler
+import idp.audience.admin.application.command.RemoveGroupMembersHandler
 import idp.audience.admin.application.command.RemoveServiceProviderHandler
 import idp.audience.admin.application.command.ResendInvitationHandler
 import idp.audience.admin.application.command.ResetMfaHandler
 import idp.audience.admin.application.command.ResetPolicyHandler
 import idp.audience.admin.application.command.SavePolicyHandler
 import idp.audience.admin.application.command.StartKeyRotationHandler
+import idp.audience.admin.application.command.UnassignGroupsHandler
 import idp.audience.admin.application.command.UnassignUsersHandler
 import idp.audience.admin.application.command.UnblockUserHandler
 import idp.audience.admin.application.query.FindUserByEmailHandler
+import idp.audience.admin.application.query.GetAssignedGroupsHandler
 import idp.audience.admin.application.query.GetAssignedUsersHandler
 import idp.audience.admin.application.query.GetEntitlementsHandler
+import idp.audience.admin.application.query.GetGroupHandler
 import idp.audience.admin.application.query.GetPolicyHandler
 import idp.audience.admin.application.query.GetServiceProviderHandler
 import idp.audience.admin.application.query.GetUserCardHandler
+import idp.audience.admin.application.query.ListGroupMembersHandler
+import idp.audience.admin.application.query.ListGroupsHandler
 import idp.audience.admin.application.query.ListServiceProvidersHandler
 import idp.audience.admin.application.query.ListSigningKeysHandler
 import idp.audience.admin.application.query.ReadJournalHandler
 import idp.audience.admin.application.query.salesContactOf
 import idp.audience.admin.web.AdminAuditController
 import idp.audience.admin.web.AdminEntitlementsController
+import idp.audience.admin.web.AdminGroupsController
 import idp.audience.admin.web.AdminPolicyController
 import idp.audience.admin.web.AdminServiceProvidersController
 import idp.audience.admin.web.AdminUsersController
@@ -40,6 +52,7 @@ import idp.audience.admin.web.IfMatchAdvice
 import idp.audit.application.AuditService
 import idp.authentication.application.AuthenticationService
 import idp.federation.application.FederationService
+import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -111,9 +124,10 @@ class AdminConfiguration {
     @Bean
     fun getUserCardHandler(
         identity: IdentityService,
+        groups: GroupService,
         federation: FederationService,
         audit: AuditService,
-    ) = GetUserCardHandler(identity, federation, audit)
+    ) = GetUserCardHandler(identity, groups, federation, audit)
 
     @Bean
     fun listServiceProvidersHandler(federation: FederationService) = ListServiceProvidersHandler(federation)
@@ -150,6 +164,51 @@ class AdminConfiguration {
 
     @Bean
     fun completeKeyRotationHandler(federation: FederationService) = CompleteKeyRotationHandler(federation)
+
+    @Bean
+    fun listGroupsHandler(groups: GroupService) = ListGroupsHandler(groups)
+
+    @Bean
+    fun getGroupHandler(
+        groups: GroupService,
+        federation: FederationService,
+    ) = GetGroupHandler(groups, federation)
+
+    @Bean
+    fun listGroupMembersHandler(groups: GroupService) = ListGroupMembersHandler(groups)
+
+    @Bean
+    fun createGroupHandler(groups: GroupService) = CreateGroupHandler(groups)
+
+    @Bean
+    fun changeGroupHandler(groups: GroupService) = ChangeGroupHandler(groups)
+
+    @Bean
+    fun deleteGroupHandler(groups: GroupService) = DeleteGroupHandler(groups)
+
+    @Bean
+    fun addGroupMembersHandler(groups: GroupService) = AddGroupMembersHandler(groups)
+
+    @Bean
+    fun removeGroupMembersHandler(groups: GroupService) = RemoveGroupMembersHandler(groups)
+
+    @Bean
+    fun getAssignedGroupsHandler(
+        federation: FederationService,
+        groups: GroupService,
+    ) = GetAssignedGroupsHandler(federation, groups)
+
+    @Bean
+    fun assignGroupsHandler(federation: FederationService) = AssignGroupsHandler(federation)
+
+    @Bean
+    fun unassignGroupsHandler(federation: FederationService) = UnassignGroupsHandler(federation)
+
+    @Bean
+    fun adminGroupsController(
+        commands: CommandBus,
+        queries: QueryBus,
+    ) = AdminGroupsController(commands, queries)
 
     @Bean
     fun readJournalHandler(

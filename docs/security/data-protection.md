@@ -11,7 +11,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 | Key material | Keys that open other data | KEKs in KMS, the tenant key, user keys (`user_keys`), SAML signing keys, the platform KEK |
 | Credentials | What proves a person or a browser | Password hashes, TOTP secrets, recovery codes, passkey public keys, session and device tokens, invitation, reset and email change tokens, operator passkeys and enrolment tokens |
 | Personal data | What names or reaches a person of a customer | Email, name, phone, SP attributes, IP and User-Agent of a session, the login typed into a flow, IP and details of an audit record |
-| Customer configuration | What a tenant admin sets | Policies, SP registrations and their metadata, assignments to SPs |
+| Customer configuration | What a tenant admin sets | Policies, SP registrations and their metadata, groups of users with their names and descriptions, assignments to SPs |
 | Platform records | What the operator works with | Tenant names and subdomains, statuses, plans, feature grants and limit overrides, tenant requests with their contacts, operators with their display names and emails, operator changes, the operator journal |
 | Identifiers | Random IDs that name nothing by themselves | Tenant, user and SP IDs, outbox events, the erasure journal |
 

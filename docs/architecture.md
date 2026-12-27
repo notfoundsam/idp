@@ -84,6 +84,10 @@ The backend of a product calls the audience `product`, whose handlers find its S
 
 [ADR-017](adr/017-product-catalog.md) gives the rules and the reasons.
 
+## Groups of users
+
+`GroupService` of `identity` owns the groups and their members, and knows nothing of services. `federation` owns `sp_group_assignments` and lets a user into a Service Provider who is assigned to it directly or belongs to a group that is, asking `GroupService.groupsOf` in the same transaction. The check runs at every login, so a change counts from the next one. A Service Provider lists its direct users and its groups, and `FederationService.accessOf` tells for one user how they get into each.
+
 ## Frontend
 
 - **Apps:** `login` shows the sign-in and the pages of mail links in `AuthCard`, on the `CardPage` of `@idp/ui` that the signed-out page of the console shares. `console` shows the account and admin pages in `AppShell`, with a sidebar from 1024px and a drawer below. Each imports `@idp/ui/styles` and its own `layout.css`, the classes its pages lay out with, once in `main.ts`, and a layout lives in the app that uses it. `ops` is the operator UI, English only, which imports `@idp/ui/styles` with its own `theme.css`, values of its own for the tokens and a denser layout, and shows an `EnvironmentBanner` on every page. Gradle packs its build into `ops.jar`, and it never goes to S3.

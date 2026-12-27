@@ -21,7 +21,9 @@ internal fun versionOf(ifMatch: String?): Long {
 }
 
 /** The version came in `If-Match`, so losing to a change made meanwhile fails that precondition. Ahead of the 409 of the bus. */
-@RestControllerAdvice(assignableTypes = [AdminPolicyController::class, AdminServiceProvidersController::class])
+@RestControllerAdvice(
+    assignableTypes = [AdminGroupsController::class, AdminPolicyController::class, AdminServiceProvidersController::class],
+)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class IfMatchAdvice {
     @ExceptionHandler(VersionConflictException::class)

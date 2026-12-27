@@ -32,6 +32,48 @@ const header = (sent: Sent | undefined, name: string) => new Headers(sent?.init.
 
 const POLICY = { mfaForUsers: true, passkeyRequired: false, sessionIdleSeconds: 1800, sessionAbsoluteSeconds: 43200 }
 
+describe('groups', () => {
+  test('each call goes to its path with its method and body', async () => {
+    const { client, sent } = recording(() => empty('"1"'))
+    await client.changeGroup('g1', { name: 'Sales', description: null }, '"0"')
+    await client.deleteGroup('g1')
+    await client.addGroupMembers('g1', ['u1'])
+    await client.removeGroupMembers('g1', ['u1'])
+    await client.assignGroups('s1', ['g1'])
+    await client.unassignGroups('s1', ['g1'])
+    expect(sent.map((it) => `${it.init.method} ${it.path} ${String(it.init.body)}`)).toEqual([
+      'PUT /api/admin/groups/g1 {"name":"Sales","description":null}',
+      'DELETE /api/admin/groups/g1 undefined',
+      'POST /api/admin/groups/g1/members {"userIds":["u1"]}',
+      'POST /api/admin/groups/g1/members/removal {"userIds":["u1"]}',
+      'POST /api/admin/service-providers/s1/groups {"groupIds":["g1"]}',
+      'POST /api/admin/service-providers/s1/groups/removal {"groupIds":["g1"]}',
+    ])
+    expect(header(sent[0], 'If-Match')).toBe('"0"')
+  })
+
+  test('the pages of members follow the id of the page before', async () => {
+    const { client, sent } = recording(() => json({ users: [], next: null }))
+    await client.listGroupMembers('g1')
+    await client.listGroupMembers('g1', 'u&1')
+    expect(sent.map((it) => it.path)).toEqual(['/api/admin/groups/g1/members', '/api/admin/groups/g1/members?after=u%261'])
+  })
+
+  test('a group comes with its version, and one without fails', async () => {
+    const group = { id: 'g1', name: 'Sales', description: null, members: 0, serviceProviders: [] }
+    await expect(recording(() => json(group, 200, '"3"')).client.getGroup('g1')).resolves.toEqual({ group, version: '"3"' })
+    await expect(recording(() => json(group)).client.getGroup('g1')).rejects.toThrow('version')
+    await expect(recording(() => empty()).client.changeGroup('g1', { name: 'Sales' }, '"3"')).rejects.toThrow('version')
+  })
+
+  test('lists come out of their envelope, and a new group answers its id', async () => {
+    const summary = { id: 'g1', name: 'Sales', description: null, members: 2 }
+    await expect(recording(() => json({ groups: [summary] })).client.listGroups()).resolves.toEqual([summary])
+    await expect(recording(() => json({ groups: [summary] })).client.listAssignedGroups('s1')).resolves.toEqual([summary])
+    await expect(recording(() => json({ id: 'g1' }, 201)).client.createGroup({ name: 'Sales' })).resolves.toBe('g1')
+  })
+})
+
 describe('users', () => {
   test('a search sends the whole address in the body, not the URL, and answers the hits', async () => {
     const hit = { id: 'a1', role: 'USER', status: 'ACTIVE' }

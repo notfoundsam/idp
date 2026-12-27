@@ -33,6 +33,13 @@ fun inviteBody(
 
 fun searchBody(email: String) = """{"email":"$email"}"""
 
+fun groupsBody(vararg ids: Any?) = """{"groupIds":[${ids.joinToString(",") { if (it == null) "null" else "\"$it\"" }}]}"""
+
+fun groupBody(
+    name: String,
+    description: String? = null,
+) = """{"name":"$name","description":${description?.let { "\"$it\"" }}}"""
+
 fun usersBody(vararg ids: Any?) = """{"userIds":[${ids.joinToString(",") { if (it == null) "null" else "\"$it\"" }}]}"""
 
 /** The values `SpSettings` starts with, unless a test names others. */

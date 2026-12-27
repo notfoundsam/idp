@@ -21,6 +21,7 @@ export const ROLES: readonly Role[] = ['USER', 'TENANT_ADMIN']
 export const USERS = ['admin', 'users'] as const
 export const POLICY = ['admin', 'policy'] as const
 export const SERVICE_PROVIDERS = ['admin', 'service-providers'] as const
+export const GROUPS = ['admin', 'groups'] as const
 export const SIGNING_KEYS = ['admin', 'signing-keys'] as const
 export const AUDIT = ['admin', 'audit'] as const
 
@@ -68,7 +69,7 @@ export const NAME_ID_FORMATS: readonly SpSettings['nameIdFormat'][] = ['PERSISTE
 export const SIGNED_PARTS: readonly SpSettings['signedPart'][] = ['ASSERTION', 'RESPONSE', 'BOTH']
 export const SIGNATURE_ALGORITHMS: readonly SpSettings['signatureAlgorithm'][] = ['RSA_PSS_SHA256', 'RSA_SHA256']
 export const ATTRIBUTES: readonly SamlAttribute[] = ['EMAIL', 'DISPLAY_NAME', 'PHONE']
-export const TARGET_TYPES: readonly AuditTargetType[] = ['USER', 'SERVICE_PROVIDER', 'SIGNING_KEY', 'TENANT']
+export const TARGET_TYPES: readonly AuditTargetType[] = ['USER', 'GROUP', 'SERVICE_PROVIDER', 'SIGNING_KEY', 'TENANT']
 
 export const nameIdFormatOf = (t: ConsoleTranslate, format: SpSettings['nameIdFormat']) => t(`nameId.${format}` as const)
 
@@ -189,6 +190,37 @@ export const assignedUsersKey = (id: string) => [...SERVICE_PROVIDERS, id, 'user
 export function useAssignedUsers(id: Ref<string>) {
   const { admin } = useConsole()
   return useQuery({ queryKey: computed(() => assignedUsersKey(id.value)), queryFn: () => admin.listAssignedUsers(id.value) })
+}
+
+export const assignedGroupsKey = (id: string) => [...SERVICE_PROVIDERS, id, 'groups'] as const
+
+export function useAssignedGroups(id: Ref<string>) {
+  const { admin } = useConsole()
+  return useQuery({ queryKey: computed(() => assignedGroupsKey(id.value)), queryFn: () => admin.listAssignedGroups(id.value) })
+}
+
+export function useGroups() {
+  const { admin } = useConsole()
+  return useQuery({ queryKey: GROUPS, queryFn: () => admin.listGroups() })
+}
+
+/** Read once per visit, like the policy: the form keeps the version it was read with. */
+export function useGroup(id: Ref<string>) {
+  const { admin } = useConsole()
+  return useQuery({ queryKey: [...GROUPS, id] as const, queryFn: () => admin.getGroup(id.value), refetchOnWindowFocus: false })
+}
+
+export const groupMembersKey = (id: string) => [...GROUPS, id, 'members'] as const
+
+export function useGroupMembers(id: Ref<string>) {
+  const { admin } = useConsole()
+  return useInfiniteQuery({
+    queryKey: computed(() => groupMembersKey(id.value)),
+    queryFn: ({ pageParam }) => admin.listGroupMembers(id.value, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next ?? undefined,
+    refetchOnWindowFocus: false,
+  })
 }
 
 export function useSigningKeys() {

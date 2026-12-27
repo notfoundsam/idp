@@ -3,6 +3,7 @@ package idp.app.web
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.LoginPressureService
 import idp.authentication.application.TrustedDeviceService
+import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.PasswordService
@@ -24,6 +25,12 @@ class AuthenticationConfiguration {
         keys: KeyHierarchy,
         audit: AuditLog,
     ) = IdentityService(transaction, keys, audit, OutboxPublisher())
+
+    @Bean
+    fun groupService(
+        transaction: TenantTransaction,
+        audit: AuditLog,
+    ) = GroupService(transaction, audit)
 
     @Bean
     fun totpService(

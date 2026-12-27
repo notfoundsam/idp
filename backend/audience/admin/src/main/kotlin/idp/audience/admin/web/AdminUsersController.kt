@@ -66,6 +66,20 @@ data class AssignedServiceProviderResponse(
     val name: String,
 )
 
+/** [direct] and [groups] say how the user gets in: assigned themselves, as a member of the named groups, or both. */
+data class ReachedServiceProviderResponse(
+    val id: UUID,
+    val entityId: String,
+    val name: String,
+    val direct: Boolean,
+    val groups: List<String>,
+)
+
+data class GroupOfUserResponse(
+    val id: UUID,
+    val name: String,
+)
+
 /** The IP and the details of a record stay out of the card, see `docs/security/authorization.md`. */
 data class UserEventResponse(
     val id: UUID,
@@ -83,7 +97,8 @@ class UserCardResponse(
     val name: String?,
     val role: UserRole,
     val status: UserStatus,
-    val serviceProviders: List<AssignedServiceProviderResponse>,
+    val serviceProviders: List<ReachedServiceProviderResponse>,
+    val groups: List<GroupOfUserResponse>,
     val events: List<UserEventResponse>,
 )
 
@@ -99,7 +114,16 @@ private fun UserCard.response() =
         name,
         user.role,
         user.status,
-        serviceProviders.map { AssignedServiceProviderResponse(it.id, it.entityId, it.name) },
+        access.map {
+            ReachedServiceProviderResponse(
+                it.serviceProvider.id,
+                it.serviceProvider.entityId,
+                it.serviceProvider.name,
+                it.direct,
+                it.groups,
+            )
+        },
+        groups.map { (id, name) -> GroupOfUserResponse(id, name) },
         events.map { it.response(products) },
     )
 

@@ -68,6 +68,8 @@ object ArchitectureRules {
             "ScheduledLocks" to listOf("sharedkernel"),
             "Users" to listOf("identity"),
             "UserProfiles" to listOf("identity"),
+            "Groups" to listOf("identity"),
+            "GroupMembers" to listOf("identity"),
             "Invitations" to listOf("identity"),
             "PasswordResets" to listOf("identity"),
             "EmailChanges" to listOf("identity"),
@@ -86,6 +88,7 @@ object ArchitectureRules {
             "ServiceProviders" to listOf("federation"),
             "SpAcsEndpoints" to listOf("federation"),
             "SpAssignments" to listOf("federation"),
+            "SpGroupAssignments" to listOf("federation"),
             "SamlRequests" to listOf("federation"),
             "SamlRequestIds" to listOf("federation"),
             "SubjectIdentifiers" to listOf("federation"),
@@ -130,6 +133,11 @@ object ArchitectureRules {
             "audience.admin.application.command.ResendInvitation" to "gives no access the invitation did not give",
             "audience.admin.application.command.UnassignUsers" to "takes access away",
             "audience.admin.application.command.StartKeyRotation" to "publishes the next key, which signs nothing until completed",
+            "audience.admin.application.command.CreateGroup" to
+                "opens nothing until it has members and services, and each of those needs a fresh login",
+            "audience.admin.application.command.ChangeGroup" to "changes a name, and no access",
+            "audience.admin.application.command.RemoveGroupMembers" to "takes access away",
+            "audience.admin.application.command.UnassignGroups" to "takes access away",
         )
 
     /** Names below the root package of the messages of `admin` that every plan may send, and why. */
@@ -145,6 +153,9 @@ object ArchitectureRules {
             "audience.admin.application.command.EraseUser" to "the right to erasure holds on every plan",
             "audience.admin.application.command.RemoveServiceProvider" to "protective: an SP no longer trusted gets no more assertions",
             "audience.admin.application.command.UnassignUsers" to "protective: takes access away",
+            "audience.admin.application.command.DeleteGroup" to "protective: takes the access of its members away",
+            "audience.admin.application.command.RemoveGroupMembers" to "protective: takes access away",
+            "audience.admin.application.command.UnassignGroups" to "protective: takes access away",
             "audience.admin.application.command.ResetPolicy" to "leaves a policy saved under a former plan",
             "audience.admin.application.command.StartKeyRotation" to "keeps the signing key of every plan fresh",
             "audience.admin.application.command.CompleteKeyRotation" to "keeps the signing key of every plan fresh",
@@ -155,6 +166,10 @@ object ArchitectureRules {
             "audience.admin.application.query.GetServiceProvider" to "reads only",
             "audience.admin.application.query.GetAssignedUsers" to "reads only",
             "audience.admin.application.query.ListSigningKeys" to "reads only",
+            "audience.admin.application.query.ListGroups" to "reads only",
+            "audience.admin.application.query.GetGroup" to "reads only",
+            "audience.admin.application.query.ListGroupMembers" to "reads only",
+            "audience.admin.application.query.GetAssignedGroups" to "reads only",
             "audience.admin.application.query.ReadJournal" to "reads only",
             "audience.admin.application.query.GetEntitlements" to "tells the console what the plan gives",
         )

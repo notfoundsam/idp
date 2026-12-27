@@ -1,0 +1,82 @@
+<script setup lang="ts">
+import type { AssignedUser } from '@idp/api-client'
+import { Button, useI18n } from '@idp/ui'
+import { useMutation } from '@tanstack/vue-query'
+import { ref } from 'vue'
+import ProblemMessage from '../../components/ProblemMessage.vue'
+import { CONSOLE_TEXTS } from '../../i18n'
+import UserMarks from './UserMarks.vue'
+
+/**
+ * Users by ID, since no list shows an address. The checked ones go to [save] at once, which tells the outcome: this list
+ * is gone once nobody is left in it.
+ */
+const props = defineProps<{ users: readonly AssignedUser[]; submitLabel: string; save: (ids: string[]) => Promise<unknown> }>()
+const emit = defineEmits<{ started: [] }>()
+const { t } = useI18n(CONSOLE_TEXTS)
+
+const checked = ref<string[]>([])
+const saving = useMutation({
+  mutationFn: (ids: string[]) => props.save(ids),
+  onSuccess: () => {
+    checked.value = []
+  },
+})
+
+function submit() {
+  emit('started')
+  saving.mutate(checked.value)
+}
+</script>
+
+<template>
+  <form class="console-form" data-testid="revoke-form" @submit.prevent="submit">
+    <ul class="listed-users">
+      <li v-for="user in users" :key="user.id" class="listed-user" data-testid="assigned-user">
+        <input :id="`revoke-${user.id}`" v-model="checked" type="checkbox" name="revoke" :value="user.id" />
+        <span class="listed-user__text">
+          <label :for="`revoke-${user.id}`" class="listed-user__id">{{ t('service.user', { id: user.id }) }}</label>
+          <UserMarks :role="user.role" :status="user.status">
+            <RouterLink :to="{ name: 'user', params: { id: user.id } }">{{ t('service.card') }}</RouterLink>
+          </UserMarks>
+        </span>
+      </li>
+    </ul>
+    <ProblemMessage :error="saving.error.value" />
+    <div class="console-actions">
+      <Button type="submit" :loading="saving.isPending.value" :disabled="checked.length === 0">{{ submitLabel }}</Button>
+    </div>
+  </form>
+</template>
+
+<style scoped>
+.listed-users {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.listed-user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.listed-user__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.listed-user__id {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+</style>

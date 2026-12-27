@@ -241,7 +241,7 @@ private fun ServiceProviderView.response() =
         enabled,
     )
 
-private fun UserListRequest.ids(): List<UUID> {
+internal fun UserListRequest.ids(): List<UUID> {
     if (userIds.isEmpty() || userIds.size > MAX_USERS_PER_CALL) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
     return userIds.map { it ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST) }
 }

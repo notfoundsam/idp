@@ -74,6 +74,7 @@ describe('the shell', () => {
         label: 'Administration',
         links: [
           ['Users', '/console/admin/users'],
+          ['Groups', '/console/admin/groups'],
           ['Services', '/console/admin/service-providers'],
           ['Signing keys', '/console/admin/signing-keys'],
           ['Policy', '/console/admin/policy'],
@@ -94,6 +95,7 @@ describe('the shell', () => {
       role: 'USER',
       status: 'ACTIVE',
       serviceProviders: [],
+      groups: [],
       events: [],
     })
     const wrapper = await start(page)

@@ -53,6 +53,17 @@ const ADMIN_OPERATIONS: Operation[] = [
   'listAssignedUsers',
   'assignUsers',
   'unassignUsers',
+  'listGroups',
+  'createGroup',
+  'getGroup',
+  'changeGroup',
+  'deleteGroup',
+  'listGroupMembers',
+  'addGroupMembers',
+  'removeGroupMembers',
+  'listAssignedGroups',
+  'assignGroups',
+  'unassignGroups',
   'listSigningKeys',
   'startKeyRotation',
   'completeKeyRotation',
@@ -68,6 +79,7 @@ const cardWith = (overrides: Partial<UserCard> = {}): UserCard => ({
   role: 'USER',
   status: 'ACTIVE',
   serviceProviders: [],
+  groups: [],
   events: [],
   ...overrides,
 })
@@ -105,6 +117,7 @@ describe('the admin pages', () => {
     const links = wrapper.get('[data-testid="admin-nav"]').findAll('a')
     expect(links.map((it) => [it.text(), it.attributes('href')])).toEqual([
       ['Users', '/console/admin/users'],
+      ['Groups', '/console/admin/groups'],
       ['Services', '/console/admin/service-providers'],
       ['Signing keys', '/console/admin/signing-keys'],
       ['Policy', '/console/admin/policy'],
@@ -284,7 +297,15 @@ describe('the card of a user', () => {
       'getUser',
       cardWith({
         name: 'Carol',
-        serviceProviders: [{ id: 'sp', entityId: 'https://sp.example/saml', name: 'Wiki' }],
+        serviceProviders: [
+          { id: 'sp', entityId: 'https://sp.example/saml', name: 'Wiki', direct: true, groups: [] },
+          { id: 'sp2', entityId: 'https://mail.example/saml', name: 'Mail', direct: false, groups: ['Board', 'Sales'] },
+          { id: 'sp3', entityId: 'https://hr.example/saml', name: 'HR', direct: true, groups: ['Sales'] },
+        ],
+        groups: [
+          { id: 'g1', name: 'Board' },
+          { id: 'g2', name: 'Sales' },
+        ],
         events: [
           { id: 'e2', occurredAt: '2026-11-03T09:00:00Z', action: 'user.blocked', actorType: 'USER', actorId: 'someone', actorName: null },
           { id: 'e1', occurredAt: '2026-11-03T08:00:00Z', action: 'login.succeeded', actorType: 'USER', actorId: ID, actorName: null },
@@ -297,6 +318,15 @@ describe('the card of a user', () => {
     expect(wrapper.get('[data-testid="user-email"]').text()).toBe('carol@acme.test')
     expect(wrapper.get('h1').text()).toBe('carol@acme.test')
     expect(wrapper.text()).toContain('Carol')
+    expect(wrapper.findAll('[data-testid="way-in"]').map((it) => it.text())).toEqual([
+      'Assigned directly',
+      'Through Board, Sales',
+      'Assigned directly and through Sales',
+    ])
+    expect(wrapper.findAll('[data-testid="group-of-user"] a').map((it) => it.attributes('href'))).toEqual([
+      '/console/admin/groups/g1',
+      '/console/admin/groups/g2',
+    ])
     expect(wrapper.get('[data-testid="user-role"]').text()).toBe('User')
     expect(wrapper.get('[data-testid="user-status"]').text()).toBe('Active')
     expect(wrapper.get('[data-testid="service-provider"]').text()).toContain('Wiki')
@@ -316,6 +346,7 @@ describe('the card of a user', () => {
       'Sessions',
       'Lost factors',
       'Services',
+      'Groups',
       'Recent events',
       'Danger zone',
     ])
@@ -335,7 +366,7 @@ describe('the card of a user', () => {
     const page = await adminAt(`/admin/users/${ID}`)
     page.answer(
       'getUser',
-      cardWith({ name: markup, serviceProviders: [{ id: 'sp', entityId: 'https://sp.example/saml', name: `<b>Wiki</b>${markup}` }] }),
+      cardWith({ name: markup, serviceProviders: [{ id: 'sp', entityId: 'https://sp.example/saml', name: `<b>Wiki</b>${markup}`, direct: true, groups: [] }] }),
     )
     const wrapper = await start(page)
     expect(wrapper.text()).toContain(markup)

@@ -53,6 +53,10 @@ test.describe('axe', () => {
     await expect(page.getByTestId(/^(service-provider-item|no-service-providers)$/).first()).toBeVisible()
     await expectAccessible(page)
 
+    await page.getByRole('link', { name: 'Groups' }).click()
+    await expect(page.getByTestId(/^(group-item|no-groups)$/).first()).toBeVisible()
+    await expectAccessible(page)
+
     await page.getByRole('link', { name: 'Signing keys' }).click()
     await expect(page.getByTestId('signing-key').first()).toBeVisible()
     await expectAccessible(page)
@@ -67,7 +71,7 @@ test.describe('axe', () => {
 
     await page.getByRole('link', { name: 'Plan', exact: true }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/plan`)
-    await expect(page.getByTestId('plan-feature')).toHaveCount(4)
+    await expect(page.getByTestId('plan-feature')).toHaveCount(5)
     await expectAccessible(page)
   })
 })

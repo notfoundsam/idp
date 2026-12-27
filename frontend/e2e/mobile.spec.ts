@@ -47,7 +47,7 @@ async function opened(page: Page, origin: string, path: string, shown: Locator) 
  * form on a plan that has it and the explanation of Hub on one that lacks it. A tenant that may connect services has one, which the
  * test connected.
  */
-async function everyPageFits(page: Page, origin: string, admin: string, service?: string) {
+async function everyPageFits(page: Page, origin: string, admin: string, service?: string, group?: string) {
   await page.setViewportSize(NARROW)
   await opened(page, origin, '', page.getByTestId('totp-status'))
   await opened(page, origin, 'sessions', page.getByTestId('session'))
@@ -89,6 +89,8 @@ async function everyPageFits(page: Page, origin: string, admin: string, service?
     await fitsWidth(page)
     await expectAccessible(page)
   }
+  await opened(page, origin, 'admin/groups', page.getByTestId(/^(group-item|no-groups)$/))
+  if (group !== undefined) await opened(page, origin, `admin/groups/${group}`, page.getByTestId('assigned-user'))
   await opened(page, origin, 'admin/signing-keys', page.getByTestId('signing-key'))
   await opened(page, origin, 'admin/policy', page.getByRole('heading', { level: 2 }))
   await opened(page, origin, 'admin/audit', page.getByTestId(/^(audit-entry|no-audit-entries)$/))
@@ -127,6 +129,7 @@ test('on a phone an admin signs in with the password and TOTP, finds a user thro
   const sp = uniqueSp()
   let user = ''
   let service = ''
+  let group = ''
   try {
     service = await registerSp(page, sp.name, sp.entityId)
     const invited = await api(page, 'POST', '/api/admin/users', { email: target, role: 'USER' })
@@ -159,10 +162,16 @@ test('on a phone an admin signs in with the password and TOTP, finds a user thro
     await expect(page.getByTestId('user-status')).toHaveText('Blocked')
     await expect(danger.getByRole('button', { name: 'Unblock' })).toBeVisible()
 
-    await everyPageFits(page, ACME, MOBILE_ADMIN, sp.name)
+    const created = await api(page, 'POST', '/api/admin/groups', { name: `A group with quite a long name ${sp.name}` })
+    expect(created.status).toBe(201)
+    group = (JSON.parse(created.body) as { id: string }).id
+    expect((await api(page, 'POST', `/api/admin/groups/${group}/members`, { userIds: [user] })).status).toBe(204)
+
+    await everyPageFits(page, ACME, MOBILE_ADMIN, sp.name, group)
   } finally {
     // Asserting here would hide the failure of the test behind one of the cleanup.
     if (user !== '') await contextApi(context, 'DELETE', `/api/admin/users/${user}`).catch(() => undefined)
+    if (group !== '') await contextApi(context, 'DELETE', `/api/admin/groups/${group}`).catch(() => undefined)
     if (service !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${service}`).catch(() => undefined)
   }
 })
@@ -181,6 +190,7 @@ test('on a phone the admin of a FREE tenant opens the Plan page from the drawer 
     /Managing users.*In Hub/,
     /Your own policy.*In Hub/,
     /Your own services.*In Hub/,
+    /Groups.*In Hub/,
     /Own address.*Included/,
   ])
   await expect(page.getByTestId('plan-users')).toHaveAttribute('data-state', 'danger')

@@ -24,9 +24,11 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Time and ID of a journal cursor | `GET /api/admin/audit` | An ISO 8601 instant and a UUID | `400` |
 | Session timeouts of the policy | `PUT /api/admin/policy` | Idle 300 to 3,600 seconds, absolute from the idle one up to 86,400 (`TenantPolicy`) | `422` |
 | Page of the journal | `GET /api/admin/audit` | `limit` 1 to 100, 50 when left out | `400` |
-| `If-Match` | Policy, its reset (`POST /api/admin/policy/reset`), SP settings | A quoted version of at most 18 digits | `428` without it, `412` for another version or another form |
-| Users of an assignment | `POST .../users`, `.../users/removal` | 1 to 500 UUIDs, none null | `400` |
+| `If-Match` | Policy, its reset (`POST /api/admin/policy/reset`), SP settings, a group | A quoted version of at most 18 digits | `428` without it, `412` for another version or another form |
+| Users of an assignment or a group | `POST .../users`, `.../members` and their `/removal` | 1 to 500 UUIDs, none null | `400` |
 | Name of an SP | Upload | 1 to 200 characters after trimming | `422` |
+| Name and description of a group | `POST`, `PUT /api/admin/groups` | A name of 1 to 200 characters after trimming, unique in the tenant whatever its case. A description of at most 500. No control characters (`Group`) | `422`, `409` for a taken name |
+| Groups of an assignment | `POST .../groups`, `.../groups/removal` | 1 to 500 UUIDs, none null | `400` |
 | Name of a user | `PUT /api/product/users` | 1 to 200 characters after trimming, no control characters (`IdentityService.ensureUser`) | `422` |
 | Token of a product | `Authorization` on `/api/product/*` | At most 4,096 characters, a JWT with `ES256`, a `kid` of its issuer, the origin of the tenant as the only audience, `iat` and `exp` at most 5 minutes apart (`ProductTokens`) | `401` without a reason |
 | Subject of a user | `DELETE /api/product/users/{subject}` | Any string, compared with the subjects of the calling product | `404` |

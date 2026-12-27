@@ -12,9 +12,9 @@ type PlainNotice =
   | 'notice.rotationStarted'
   | 'notice.rotationCompleted'
 
-type NamedNotice = 'notice.invited' | 'notice.erased' | 'notice.connected' | 'notice.removed'
+type NamedNotice = 'notice.groupCreated' | 'notice.groupDeleted' | 'notice.invited' | 'notice.erased' | 'notice.connected' | 'notice.removed'
 
-type CountedNotice = 'notice.assigned' | 'notice.revoked'
+type CountedNotice = 'notice.joined' | 'notice.left' | 'notice.assigned' | 'notice.revoked'
 
 /** What a change tells the admin, kept as a key with its values, so that it shows in the language of the page. */
 export type AdminNotice =
