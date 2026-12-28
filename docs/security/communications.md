@@ -6,7 +6,7 @@ Every connection of the production environment, who opens it, how it is protecte
 
 - The private subnets have no route to the internet. A task reaches only the security groups its rules name and AWS through the interface endpoints of `interface_endpoints` and the gateway endpoint of S3 (`modules/network`).
 - Every connection is TLS 1.2 or 1.3. Every client but the load balancers verifies the certificate and its name, and trusts for an internal host one issuer alone: the internal CA of `modules/pki`, the RDS roots of the region or the roots of Amazon Trust Services. The images carry no trust store of their own.
-- No user sets the address of a connection the services open, see [Addresses a user gives](#addresses-a-user-gives).
+- One kind of address comes from a user: that of a service in which `worker` keeps the accounts of a tenant, see [Addresses a user gives](#addresses-a-user-gives).
 
 ## Into the environment
 
@@ -54,11 +54,13 @@ The canary alone runs outside the VPC and calls Secrets Manager at its public re
 
 ## External services
 
-The application relies on AWS alone at runtime: CloudFront, WAF, ACM, S3, the load balancers, ECS on Fargate with Cloud Map, Aurora, ElastiCache, KMS, Secrets Manager, ECR, CloudWatch, X-Ray and SES, and for the canary Lambda and EventBridge Scheduler. GitHub Actions reaches the accounts only through OIDC for releases and Terraform, and Terraform downloads the RDS and Amazon Trust Services roots at plan time. No service calls anything outside AWS.
+The application relies on AWS alone at runtime: CloudFront, WAF, ACM, S3, the load balancers, ECS on Fargate with Cloud Map, Aurora, ElastiCache, KMS, Secrets Manager, ECR, CloudWatch, X-Ray and SES, and for the canary Lambda and EventBridge Scheduler. GitHub Actions reaches the accounts only through OIDC for releases and Terraform, and Terraform downloads the RDS and Amazon Trust Services roots at plan time. The one connection out of AWS is that of `worker` to the services a tenant connected, below.
 
 ## Addresses a user gives
 
-No user chooses where a service connects. The addresses come from configuration that Terraform sets: the database, Valkey, the collector, the KMS region and SES. A tenant chooses none of them:
+An admin of a tenant chooses one kind of address: that of the SCIM API of a service in which the IdP keeps the accounts of its users ([ADR-019](../adr/019-outbound-scim.md)). `worker` alone calls it, through `GuardedHttp`: HTTPS on port 443, the certificate and its name verified against the public roots of the JVM, no redirect, and every address behind the name must be public. The name could answer otherwise a moment later, so in AWS an egress proxy has to resolve and check it again before the first tenant connects a service. Until that proxy exists `worker` has no route out, and such a call fails.
+
+Every other address comes from configuration that Terraform sets: the database, Valkey, the collector, the KMS region and SES. A tenant chooses none of them:
 
 - **SAML.** Metadata of an SP is uploaded as a file, never fetched from a URL. The IdP never connects to an ACS URL: the browser posts the response there.
 - **Mail.** The address of a user is a recipient, and every message goes to SES. Links in a mail use the stored host of the tenant, never the request.

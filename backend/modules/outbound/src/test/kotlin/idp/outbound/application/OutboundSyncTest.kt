@@ -326,6 +326,28 @@ class OutboundSyncTest :
             }
         }
 
+        test("a service with a problem and nobody to send is asked whether it works again") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val ada = user(ADA)
+                    val sp = connected(server)
+                    server.answer = { ScimAnswer(401) }
+                    assign(sp, ada)
+                    changed()
+                    unassign(sp, ada)
+                    changed()
+                    clock.offset += Duration.ofMinutes(2)
+                    run()
+                    view(sp).problem shouldBe ProvisioningProblem.UNAUTHORIZED
+
+                    server.answer = { null }
+                    clock.offset += Duration.ofHours(1)
+                    run()
+                    view(sp).run { listOf(problem, working) } shouldBe listOf(null, false)
+                }
+            }
+        }
+
         test("a service that asks to wait is not asked before") {
             FakeScimServer().use { server ->
                 Outbound().run {

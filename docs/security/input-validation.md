@@ -36,6 +36,9 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | SCIM filter | `filter` | One `eq` on `userName`, `emails.value`, `externalId` or `displayName`, the value in quotes or without (`ScimFilter`) | `400` with `invalidFilter` |
 | External ID | SCIM | 1 to 256 characters, no control characters | `400` with `invalidValue` |
 | Name and life of a directory token | `POST /api/admin/directory/tokens` | 1 to 100 characters, 1 to 365 days | `422` |
+| Address of a service | `PUT /api/admin/service-providers/{id}/provisioning` | At most 2,048 characters: `https` on port 443 to a name with a dot whose last label starts with a letter, so no IP address in any spelling, without user info, query, fragment and `..` (`ServiceUrl`). `worker` checks the addresses behind the name before each call (`GuardedHttp`) | `422`, then the problem `NOT_ALLOWED` |
+| Token of a service | The same request, always with the address | 1 to 4,096 printable ASCII characters, no spaces | `422` |
+| Answer of a service | SCIM calls of `worker` | At most 256 KiB in 15 seconds, no redirect followed. Read are the status, `Retry-After`, `patch.supported`, `totalResults`, and `id` and `userName` of an account. An ID has at most 512 characters and stays one percent-encoded segment of a path (`ScimClient`) | A problem of the connection or the account, never the answer itself |
 | File of a user import | `POST /api/admin/user-imports` | A form of at most 2 MiB and 16 KiB, a file of 1 byte to 2 MiB. The name and the type of the part are never read | `413`, `415`, `422`, `400` without a file |
 | Content of a user import | The same file, read by `worker` | CSV in strict UTF-8, separated by commas or semicolons, 1 to 10,000 rows. The header names `email`, and maybe `name` and `groups`, and nothing else (`CsvFile`, `ImportFile`) | The import becomes `REFUSED` with a reason |
 | Row of a user import | The same file | The rules of an address, a name and a group name above, at most 50 groups, no address twice | The row changes nothing and is reported |
@@ -76,7 +79,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 
 ## Upload of SP metadata
 
-`POST /api/admin/service-providers` is the only upload.
+`POST /api/admin/service-providers` takes the metadata.
 
 - **Form:** `multipart/form-data` with the parts `name` and `metadata`. Another content type answers `415`, a missing part `400`. The file name and the content type of the part are never read: what the bytes are is decided by parsing them.
 - **Type:** SAML 2.0 metadata of one Service Provider: XML that validates against the SAML metadata schema and whose root is one `EntityDescriptor` with an `SPSSODescriptor`. Aggregates, other roles and other formats are refused. No extension is expected, since the name is ignored.

@@ -1,5 +1,6 @@
 package idp.audience.admin
 
+import idp.audience.admin.application.command.ActivateProvisioning
 import idp.audience.admin.application.command.AddGroupMembers
 import idp.audience.admin.application.command.AssignGroups
 import idp.audience.admin.application.command.AssignUsers
@@ -7,7 +8,9 @@ import idp.audience.admin.application.command.BlockUser
 import idp.audience.admin.application.command.CancelUserImport
 import idp.audience.admin.application.command.ChangeGroup
 import idp.audience.admin.application.command.ChangeSpSettings
+import idp.audience.admin.application.command.CheckProvisioning
 import idp.audience.admin.application.command.CompleteKeyRotation
+import idp.audience.admin.application.command.ConnectProvisioning
 import idp.audience.admin.application.command.CreateDirectoryToken
 import idp.audience.admin.application.command.CreateGroup
 import idp.audience.admin.application.command.DeleteGroup
@@ -17,9 +20,11 @@ import idp.audience.admin.application.command.EndAllSessions
 import idp.audience.admin.application.command.EndUserSessions
 import idp.audience.admin.application.command.EraseUser
 import idp.audience.admin.application.command.InviteUser
+import idp.audience.admin.application.command.PauseProvisioning
 import idp.audience.admin.application.command.PromoteToAdmin
 import idp.audience.admin.application.command.RegisterServiceProvider
 import idp.audience.admin.application.command.RemoveGroupMembers
+import idp.audience.admin.application.command.RemoveProvisioning
 import idp.audience.admin.application.command.RemoveServiceProvider
 import idp.audience.admin.application.command.ResendInvitation
 import idp.audience.admin.application.command.ResetMfa
@@ -28,6 +33,7 @@ import idp.audience.admin.application.command.RevokeDirectoryToken
 import idp.audience.admin.application.command.SavePolicy
 import idp.audience.admin.application.command.StartKeyRotation
 import idp.audience.admin.application.command.StartUserImport
+import idp.audience.admin.application.command.SyncProvisioning
 import idp.audience.admin.application.command.UnassignGroups
 import idp.audience.admin.application.command.UnassignUsers
 import idp.audience.admin.application.command.UnblockUser
@@ -40,6 +46,7 @@ import idp.audience.admin.application.query.GetEntitlements
 import idp.audience.admin.application.query.GetGroup
 import idp.audience.admin.application.query.GetLatestUserImport
 import idp.audience.admin.application.query.GetPolicy
+import idp.audience.admin.application.query.GetProvisioning
 import idp.audience.admin.application.query.GetServiceProvider
 import idp.audience.admin.application.query.GetUserCard
 import idp.audience.admin.application.query.ListGroupMembers
@@ -93,6 +100,13 @@ object AdminSecurityConfig : SecurityConfig {
             GetAssignedUsers::class to MANAGE_SERVICE_PROVIDERS,
             AssignUsers::class to MANAGE_SERVICE_PROVIDERS,
             UnassignUsers::class to MANAGE_SERVICE_PROVIDERS,
+            GetProvisioning::class to MANAGE_SERVICE_PROVIDERS,
+            ActivateProvisioning::class to MANAGE_SERVICE_PROVIDERS,
+            CheckProvisioning::class to MANAGE_SERVICE_PROVIDERS,
+            ConnectProvisioning::class to MANAGE_SERVICE_PROVIDERS,
+            PauseProvisioning::class to MANAGE_SERVICE_PROVIDERS,
+            RemoveProvisioning::class to MANAGE_SERVICE_PROVIDERS,
+            SyncProvisioning::class to MANAGE_SERVICE_PROVIDERS,
             ListSigningKeys::class to MANAGE_SIGNING_KEYS,
             StartKeyRotation::class to MANAGE_SIGNING_KEYS,
             CompleteKeyRotation::class to MANAGE_SIGNING_KEYS,

@@ -9,12 +9,14 @@ import idp.audience.admin.application.query.EntitlementsResponse
 import idp.audience.admin.web.ImportIssueKind
 import idp.audience.admin.web.ImportReason
 import idp.audience.admin.web.ImportStatus
+import idp.audience.admin.web.ProvisioningFault
 import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.identity.application.ImportProblem
 import idp.identity.application.UserImportReason
 import idp.identity.application.UserImportService
 import idp.identity.application.UserImportStatus
+import idp.outbound.application.ProvisioningProblem
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.tenant.Feature
@@ -65,6 +67,11 @@ private const val DISCONNECTION = "/api/admin/directory/disconnection"
 private const val IMPORTS = "/api/admin/user-imports"
 private const val CONFIRMATION = "/api/admin/user-imports/{id}/confirmation"
 private const val CANCELLATION = "/api/admin/user-imports/{id}/cancellation"
+private const val PROVISIONING = "/api/admin/service-providers/{id}/provisioning"
+private const val PROVISIONING_CHECK = "/api/admin/service-providers/{id}/provisioning/check"
+private const val ACTIVATION = "/api/admin/service-providers/{id}/provisioning/activation"
+private const val PAUSE = "/api/admin/service-providers/{id}/provisioning/pause"
+private const val FULL_SYNC = "/api/admin/service-providers/{id}/provisioning/sync"
 private const val KEYS = "/api/admin/signing-keys"
 private const val ROTATION = "/api/admin/signing-keys/rotation"
 private const val COMPLETION = "/api/admin/signing-keys/rotation/completion"
@@ -119,6 +126,7 @@ class AdminContractTest :
             requestFields(PUT, POLICY) shouldBe setOf("mfaForUsers", "passkeyRequired", "sessionIdleSeconds", "sessionAbsoluteSeconds")
             requestFields(PUT, SP_SETTINGS) shouldBe setOf("nameIdFormat", "signedPart", "signatureAlgorithm", "attributes")
             requestFields(POST, SP_USERS) shouldBe setOf("userIds")
+            requestFields(PUT, PROVISIONING) shouldBe setOf("url", "token")
             requestFields(POST, SP_REMOVAL) shouldBe setOf("userIds")
             requestFields(POST, GROUPS) shouldBe setOf("name", "description")
             requestFields(POST, TOKENS) shouldBe setOf("name", "days")
@@ -305,6 +313,65 @@ class AdminContractTest :
             Browser(application).get(IMPORTS).conforms(GET, IMPORTS).status shouldBe 401
             environment.age(admin)
             browser.multipart(IMPORTS, usersForm("email\n")).conforms(POST, IMPORTS).status shouldBe 403
+        }
+
+        test("provisioning conforms in every state, also when refused") {
+            val (browser, admin) = admin("contract-provisioner")
+            val (ordinary, user) = member("contract-provisioned")
+            val content = TestSp("https://contract-scim-${UUID.randomUUID()}.example/saml").metadata().toByteArray()
+            val sp = browser.multipart(SPS, metadataForm("Provisioned", content)).json().text("id")
+            browser.post(SP_USERS.of(sp), usersBody(user)).status shouldBe 204
+            val body = """{"url":"https://service.example/scim","token":"secret"}"""
+
+            fun read() =
+                browser
+                    .get(PROVISIONING.of(sp))
+                    .conforms(GET, PROVISIONING)
+                    .also { it.status shouldBe 200 }
+                    .json()
+            read().run { get("connection").isNull to get("people").asInt() } shouldBe (true to 1)
+            val calls = listOf(PROVISIONING_CHECK, ACTIVATION, PAUSE, FULL_SYNC)
+            calls.forEach { browser.post(it.of(sp)).conforms(POST, it).status shouldBe 404 }
+            browser.delete(PROVISIONING.of(sp)).conforms(DELETE, PROVISIONING).status shouldBe 404
+            browser.put(PROVISIONING.of(sp), "{}").conforms(PUT, PROVISIONING).status shouldBe 400
+            browser.put(PROVISIONING.of(sp), body.replace("https", "http")).conforms(PUT, PROVISIONING).status shouldBe 422
+            browser.put(PROVISIONING.of(UUID.randomUUID()), body).conforms(PUT, PROVISIONING).status shouldBe 404
+
+            browser.put(PROVISIONING.of(sp), body).conforms(PUT, PROVISIONING).status shouldBe 204
+            read()
+            browser.post(ACTIVATION.of(sp)).conforms(POST, ACTIVATION).status shouldBe 409
+            browser.post(FULL_SYNC.of(sp)).conforms(POST, FULL_SYNC).status shouldBe 409
+            environment.sql.update(
+                "UPDATE ${environment.acme.table("scim_connections")} SET checked_at = now(), problem = 'TLS', problem_since = now()",
+            )
+            environment.sql.update(
+                "INSERT INTO ${environment.acme.table("scim_accounts")} (sp_id, user_id, active, revision, problem, problem_step) " +
+                    "VALUES (?, ?, false, 0, 'REFUSED', 'CREATE')",
+                UUID.fromString(sp),
+                user,
+            )
+            read().get("connection").get("problems").size() shouldBe 1
+            listOf(ACTIVATION, FULL_SYNC, PAUSE, PROVISIONING_CHECK).forEach {
+                browser.post(it.of(sp)).conforms(POST, it).status shouldBe
+                    204
+            }
+
+            ordinary.get(PROVISIONING.of(sp)).conforms(GET, PROVISIONING).status shouldBe 403
+            Browser(application).get(PROVISIONING.of(sp)).conforms(GET, PROVISIONING).status shouldBe 401
+            browser.get(PROVISIONING.of(UUID.randomUUID())).conforms(GET, PROVISIONING).status shouldBe 404
+            browser.get(PROVISIONING.of("nonsense")).conforms(GET, PROVISIONING).status shouldBe 400
+            environment.age(admin)
+            browser.put(PROVISIONING.of(sp), body).conforms(PUT, PROVISIONING).status shouldBe 403
+            calls.forEach { browser.post(it.of(sp)).conforms(POST, it).status shouldBe 403 }
+            browser.delete(PROVISIONING.of(sp)).conforms(DELETE, PROVISIONING).status shouldBe 403
+        }
+
+        test("the problems of provisioning in the contract are those of the code") {
+            fun enumOf(schema: String) = contract.schema(schema)["properties"].asMap()["problem"].asMap()["enum"]
+
+            enumOf("ProvisioningState") shouldBe ProvisioningProblem.entries.map { it.name } + null
+            enumOf("AccountProblem") shouldBe ProvisioningProblem.entries.map { it.name }
+            ProvisioningFault.entries.map { it.name } shouldBe ProvisioningProblem.entries.map { it.name }
         }
 
         test("the reasons, states and problems of an import in the contract are those of the code") {

@@ -25,15 +25,15 @@ export function useFeature(feature: Feature) {
 
 /**
  * Whether the console shows each feature of the API: those with pages, and `CUSTOM_SUBDOMAIN`, which the Plan page lists although an
- * operator sets the address. The others are not built yet, so nothing shows them. A new feature fails vue-tsc here until someone decides
- * how to show it.
+ * operator sets the address. A feature without pages yet is `false`, so nothing shows it. A new one fails vue-tsc here until someone
+ * decides how to show it.
  */
 const SHOWN = {
   CONSOLE_USERS: true,
   CUSTOM_POLICY: true,
   CUSTOM_APPS: true,
   GROUPS: true,
-  OUTBOUND_SCIM: false,
+  OUTBOUND_SCIM: true,
   DIRECTORY_IMPORT: true,
   CUSTOM_SUBDOMAIN: true,
 } as const satisfies { readonly [F in Feature]: boolean }

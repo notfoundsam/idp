@@ -26,6 +26,9 @@ private val VARIABLES =
         "limits" to "For now, checking passwords and codes is limited for new devices.",
         "attempts" to "12",
         "accounts" to "3",
+        "service" to "Wiki of Acme",
+        "since" to "2026-12-24 10:00",
+        "reason" to "it does not answer",
     )
 
 class MailTemplatesTest :
@@ -50,6 +53,7 @@ class MailTemplatesTest :
             MailTemplate.OPERATOR_ENROLMENT,
             MailTemplate.OPERATOR_ALERT,
             MailTemplate.LOGIN_PRESSURE,
+            MailTemplate.PROVISIONING_BROKEN,
         ).forEach { template ->
             test("$template carries the link in both bodies") {
                 val mail = templates.render(template, VARIABLES)

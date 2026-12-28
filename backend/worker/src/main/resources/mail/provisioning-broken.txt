@@ -1,0 +1,7 @@
+{{tenant}} keeps the accounts of your users in the service "{{service}}". Since {{since}} UTC it cannot: {{reason}}.
+
+Until this works again nobody new gets an account there, and whoever leaves your organisation keeps theirs. Deactivate them in the service yourself if it cannot wait.
+
+Look at the connection and try it again in the console: {{link}}
+
+It goes on by itself once the service answers. Every active admin of {{tenant}} gets this mail, once for each outage.

@@ -75,7 +75,7 @@ test.describe('axe', () => {
 
     await page.getByRole('link', { name: 'Plan', exact: true }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/plan`)
-    await expect(page.getByTestId('plan-feature')).toHaveCount(6)
+    await expect(page.getByTestId('plan-feature')).toHaveCount(7)
     await expectAccessible(page)
   })
 })

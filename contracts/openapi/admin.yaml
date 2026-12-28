@@ -973,6 +973,184 @@ paths:
           $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/admin/service-providers/{id}/provisioning:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getProvisioning
+      summary: >-
+        The connection over which the IdP keeps the accounts of users in the service, and how far it is
+      responses:
+        "200":
+          description: The connection, null without one
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Provisioning"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ServiceProviderNotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    put:
+      operationId: connectProvisioning
+      summary: >-
+        Set the SCIM 2.0 address of the service and the token it takes. Both are tried in the background. Another address stops the sync and forgets the accounts, so the admin turns it on again
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProvisioningConnection"
+      responses:
+        "204":
+          description: The address is stored and will be tried
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "404":
+          $ref: "#/components/responses/ServiceProviderNotFound"
+        "409":
+          description: The Service Provider belongs to a product
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          description: The address is no `https` address with a public name on port 443, or the token holds spaces or is too long
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      operationId: removeProvisioning
+      summary: >-
+        Remove the connection. The accounts stay in the service as they are, and the IdP forgets them
+      responses:
+        "204":
+          description: The connection is gone
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          description: The tenant has no such Service Provider, or it has no connection
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/service-providers/{id}/provisioning/check:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: checkProvisioning
+      summary: >-
+        Try the address and the token once more, in the background
+      responses:
+        "204":
+          description: They will be tried
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "404":
+          description: The tenant has no such Service Provider, or it has no connection
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/service-providers/{id}/provisioning/activation:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: activateProvisioning
+      summary: >-
+        Turn the sync on. From here on everybody with access to the service has an account in it
+      responses:
+        "204":
+          description: The sync is on
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "404":
+          description: The tenant has no such Service Provider, or it has no connection
+        "409":
+          description: The service did not answer to its token yet
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/service-providers/{id}/provisioning/pause:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: pauseProvisioning
+      summary: >-
+        Turn the sync off. The accounts stay in the service as they are, also those of users who leave meanwhile
+      responses:
+        "204":
+          description: The sync is off
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          description: The tenant has no such Service Provider, or it has no connection
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/service-providers/{id}/provisioning/sync:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: syncProvisioning
+      summary: >-
+        Send every account again
+      responses:
+        "204":
+          description: A full sync runs in the background
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "404":
+          description: The tenant has no such Service Provider, or it has no connection
+        "409":
+          description: The sync is off
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/admin/directory:
     get:
       operationId: getDirectory
@@ -1550,6 +1728,87 @@ components:
           description: >-
             CSV in UTF-8, at most 2 MiB and 10,000 rows. The header names the columns: `email`, and if wanted `name` and `groups`, which
             holds names separated by `;`
+    ProvisioningConnection:
+      type: object
+      additionalProperties: false
+      required: [url, token]
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+          description: Where the service takes SCIM 2.0 calls, such as `https://api.example.com/scim/v2`
+        token:
+          type: string
+          maxLength: 4096
+          description: The bearer token of the service. No answer ever holds it
+    Provisioning:
+      type: object
+      additionalProperties: false
+      required: [connection, people]
+      properties:
+        connection:
+          oneOf:
+            - $ref: "#/components/schemas/ProvisioningState"
+            - type: "null"
+        people:
+          type: integer
+          description: How many users have access to the service and are not blocked, so they have an account in it while the sync is on
+    ProvisioningState:
+      type: object
+      additionalProperties: false
+      required: [url, enabled, checkedAt, problem, problemSince, syncedAt, working, accounts, problemCount, problems]
+      properties:
+        url:
+          type: [string, "null"]
+        enabled:
+          type: boolean
+        checkedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the service answered to this address and token. Null together with `problem` while they are being tried
+        problem:
+          type: [string, "null"]
+          description: >-
+            Why the last call of the service failed. `UNREACHABLE` for no connection or no answer in time, `TLS` for a certificate that
+            does not hold, `NOT_ALLOWED` for an address in a private network, `UNAUTHORIZED` for the token, `NOT_FOUND` for the path,
+            `THROTTLED` and `SERVER_ERROR` as the service says, `NOT_SCIM` for an answer that is none of SCIM, `REFUSED` when it refuses
+            one account after another
+          enum: [UNREACHABLE, TLS, NOT_ALLOWED, UNAUTHORIZED, NOT_FOUND, THROTTLED, SERVER_ERROR, NOT_SCIM, REFUSED, CONFLICT, NOT_DELETED, null]
+        problemSince:
+          type: [string, "null"]
+          format: date-time
+        syncedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When everything was last as wanted
+        working:
+          type: boolean
+          description: A sync runs or waits for its next try
+        accounts:
+          type: integer
+          description: The active accounts the IdP keeps in the service
+        problemCount:
+          type: integer
+        problems:
+          type: array
+          description: The first 100 accounts that are not as wanted
+          items:
+            $ref: "#/components/schemas/AccountProblem"
+    AccountProblem:
+      type: object
+      additionalProperties: false
+      required: [userId, problem]
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: The user may be erased since
+        problem:
+          type: string
+          description: >-
+            As for the connection. `REFUSED` when the service takes this account not, `CONFLICT` when the address belongs to an account
+            that cannot be taken over, `NOT_DELETED` when the service only deactivated the account of an erased user
+          enum: [UNREACHABLE, TLS, NOT_ALLOWED, UNAUTHORIZED, NOT_FOUND, THROTTLED, SERVER_ERROR, NOT_SCIM, REFUSED, CONFLICT, NOT_DELETED]
     LatestUserImport:
       type: object
       additionalProperties: false

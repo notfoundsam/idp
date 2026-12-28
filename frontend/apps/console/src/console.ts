@@ -51,6 +51,12 @@ export const routes = [
             component: () => import('./admin/service-providers/ServiceProviderView.vue'),
             props: true,
           },
+          {
+            path: 'service-providers/:id/provisioning',
+            name: 'provisioning',
+            component: () => import('./admin/service-providers/provisioning/ProvisioningView.vue'),
+            props: true,
+          },
           { path: 'signing-keys', name: 'signing-keys', component: () => import('./admin/service-providers/SigningKeysView.vue') },
           { path: 'audit', name: 'audit', component: () => import('./admin/audit/AuditView.vue') },
           { path: 'plan', name: 'plan', component: () => import('./admin/plan/PlanView.vue') },

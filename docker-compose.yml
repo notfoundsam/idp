@@ -132,6 +132,21 @@ services:
       - traefik.http.services.sp.loadbalancer.server.scheme=https
       - traefik.http.services.sp.loadbalancer.serverstransport=self-signed-backend@file
 
+  # A service that takes accounts of users over SCIM, which worker calls once an admin of a tenant connected it.
+  scim:
+    image: node:24.24.0-alpine
+    command: ["node", "/scim/server.mjs"]
+    init: true
+    environment:
+      SCIM_TOKEN: local-scim-token
+    volumes:
+      - ./dev-tools/scim:/scim:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   dashboard:
     image: b4bz/homer:v26.12.2
     volumes:
@@ -216,6 +231,8 @@ services:
       OPENBAO_ADDRESS: http://openbao:8200
       OPENBAO_TOKEN: local-dev-token
       SALES_CONTACT: ${SALES_CONTACT:-mailto:sales@idp.test}
+      # A service of a tenant may be the one of the compose network, see worker.
+      EGRESS_ALLOW_LOCAL: "true"
     volumes:
       - ./backend/app/build/libs/app.jar:/app/service.jar:ro
     ports:

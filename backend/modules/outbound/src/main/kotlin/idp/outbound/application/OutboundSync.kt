@@ -117,8 +117,9 @@ class OutboundSync(
         turn: Long,
     ) {
         if (federation.serviceProvider(spId)?.enabled != true) return skip(spId, turn)
-        val (service, work) = begin(spId, turn) ?: return
+        val (service, work, troubled) = begin(spId, turn) ?: return
         val progress = Progress(left = work.size > turnSize)
+        if (work.isEmpty() && troubled) probe(service, progress)
         val end = clock.instant().plus(turnTime)
         for (item in work.take(turnSize)) {
             if (stopping || clock.instant() >= end) {
@@ -129,6 +130,19 @@ class OutboundSync(
             if (progress.stopped != null) break
         }
         finish(spId, turn, progress)
+    }
+
+    /** With nobody to send, no call would tell whether the service works again. */
+    private fun probe(
+        service: ScimService,
+        progress: Progress,
+    ) {
+        try {
+            client.check(service)
+            progress.done()
+        } catch (failure: ServiceFailure) {
+            progress.stopped = failure
+        }
     }
 
     private class Progress(
@@ -154,7 +168,7 @@ class OutboundSync(
     private fun begin(
         spId: UUID,
         turn: Long,
-    ): Pair<ScimService, List<Work>>? =
+    ): Triple<ScimService, List<Work>, Boolean>? =
         transaction.execute { dsl ->
             val connection = connections.lock(dsl, spId)?.takeIf { it.awaits(turn) } ?: return@execute null
             connections.save(dsl, connection.apply { begin() })
@@ -162,7 +176,7 @@ class OutboundSync(
             val access = federation.peopleOf(spId)
             val standings = identity.standings(access + known.map { it.userId })
             accounts.markErased(dsl, spId, known.map { it.userId }.filterNot(standings::containsKey), clock.instant())
-            serviceOf(connection) to workOf(known, standings, access)
+            Triple(serviceOf(connection), workOf(known, standings, access), connection.problem != null)
         }
 
     /** False when another turn or the admin took over. */
@@ -354,6 +368,7 @@ class OutboundSync(
                     stopped != null ->
                         now.plus(connection.failed(stopped.problem, stopped.retryAfter, now)).also {
                             connection.next()
+                            if (connection.warn(now)) outbound.announceProblem(dsl, connection)
                             log.info("The sync of {} stops for now with {}", spId, stopped.problem)
                         }
                     progress.left || connection.dirty -> now.also { connection.next() }

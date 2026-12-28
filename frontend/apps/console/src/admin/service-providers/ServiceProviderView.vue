@@ -272,6 +272,10 @@ function confirmRemoval() {
         />
       </Section>
 
+      <Section v-if="!product" :title="t('provisioning.section')" :description="t('provisioning.sectionDescription')">
+        <RouterLink :to="{ name: 'provisioning', params: { id: current.id } }" data-testid="provisioning-link">{{ t('provisioning.open') }}</RouterLink>
+      </Section>
+
       <Section v-if="!product" :title="t('page.dangerZone')" danger>
         <DangerRow :description="t('service.removeDescription')">
           <ConfirmDialog

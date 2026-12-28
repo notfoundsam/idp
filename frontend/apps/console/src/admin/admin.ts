@@ -206,6 +206,23 @@ export function useAssignedGroups(id: Ref<string>) {
   return useQuery({ queryKey: computed(() => assignedGroupsKey(id.value)), queryFn: () => admin.listAssignedGroups(id.value) })
 }
 
+export const provisioningKey = (id: string) => [...SERVICE_PROVIDERS, id, 'provisioning'] as const
+
+/** Read again while `worker` tries the address or brings the accounts up to date. */
+export function useProvisioning(id: Ref<string>) {
+  const { admin } = useConsole()
+  return useQuery({
+    queryKey: computed(() => provisioningKey(id.value)),
+    queryFn: () => admin.getProvisioning(id.value),
+    refetchInterval: ({ state }) => {
+      const connection = state.data?.connection ?? null
+      if (connection === null) return false
+      if (connection.checkedAt === null && connection.problem === null) return CHECKING_MS
+      return connection.enabled && connection.working ? APPLYING_MS : false
+    },
+  })
+}
+
 export function useGroups() {
   const { admin } = useConsole()
   return useQuery({ queryKey: GROUPS, queryFn: () => admin.listGroups() })

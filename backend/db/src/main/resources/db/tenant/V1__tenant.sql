@@ -395,7 +395,7 @@ CREATE INDEX subject_identifiers_user_id ON subject_identifiers (user_id);
 
 -- The accounts of users the IdP keeps in a service over SCIM. url and token are null for a product, whose address the catalog holds and
 -- whose calls the IdP signs. checked_at is null until this address answered to this token. Of the sync, one event is on its way while
--- queued, turn is the number it has to carry, and dirty tells it that something changed since it began. version moves with the admin.
+-- queued, turn is the number it has to carry, and dirty tells it that something changed since it began. warned_at is when the admins heard of the problem. version moves with the admin.
 CREATE TABLE scim_connections (
     sp_id            uuid PRIMARY KEY REFERENCES service_providers (id) ON DELETE CASCADE,
     url              text,
@@ -405,6 +405,7 @@ CREATE TABLE scim_connections (
     checked_at       timestamptz,
     problem          text,
     problem_since    timestamptz,
+    warned_at        timestamptz,
     failures         integer     NOT NULL,
     synced_at        timestamptz,
     queued           boolean     NOT NULL,

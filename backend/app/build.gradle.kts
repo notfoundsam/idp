@@ -18,6 +18,7 @@ dependencies {
     implementation(project(":modules:federation"))
     implementation(project(":modules:audit"))
     implementation(project(":modules:catalog"))
+    implementation(project(":modules:outbound"))
     implementation(project(":audience:login"))
     implementation(project(":audience:account"))
     implementation(project(":audience:admin"))

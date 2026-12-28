@@ -183,6 +183,11 @@ class OutboundService(
         NewEvent(OutboundEvents.AGGREGATE, connection.spId, connection.turn, OutboundEvents.SYNC_DUE, availableAt = at),
     )
 
+    internal fun announceProblem(
+        dsl: DSLContext,
+        connection: Connection,
+    ) = outbox.publish(dsl, NewEvent(OutboundEvents.AGGREGATE, connection.spId, connection.turn, OutboundEvents.BROKEN))
+
     private fun announceCheck(
         dsl: DSLContext,
         connection: Connection,

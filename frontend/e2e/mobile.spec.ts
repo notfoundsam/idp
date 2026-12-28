@@ -88,6 +88,10 @@ async function everyPageFits(page: Page, origin: string, admin: string, service?
     await expect(page.getByTestId('sp-entity-id')).toBeVisible()
     await fitsWidth(page)
     await expectAccessible(page)
+    await page.getByTestId('provisioning-link').tap()
+    await expect(page.getByRole('heading', { level: 1, name: 'Accounts in the service' })).toBeVisible()
+    await fitsWidth(page)
+    await expectAccessible(page)
   }
   await opened(page, origin, 'admin/groups', page.getByTestId(/^(group-item|no-groups)$/))
   if (group !== undefined) await opened(page, origin, `admin/groups/${group}`, page.getByTestId('assigned-user'))
@@ -193,6 +197,7 @@ test('on a phone the admin of a FREE tenant opens the Plan page from the drawer 
     /Your own policy.*In Hub/,
     /Your own services.*In Hub/,
     /Groups.*In Hub/,
+    /Accounts in services.*In Hub/,
     /Your directory.*In Hub/,
     /Own address.*Included/,
   ])

@@ -15,6 +15,7 @@
     { "uri": "/console/admin/users/0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41", "file": "/console/index.html", "cache": "pages" },
     { "uri": "/console/admin/groups/3f1c9a52-6b0d-4e8a-9c47-1d2e5f8a7b36", "file": "/console/index.html", "cache": "pages" },
     { "uri": "/console/admin/users/import", "file": "/console/index.html", "cache": "pages" },
+    { "uri": "/console/admin/service-providers/3f1c9a52-6b0d-4e8a-9c47-1d2e5f8a7b36/provisioning", "file": "/console/index.html", "cache": "pages" },
     { "uri": "/console/admin/directory", "file": "/console/index.html", "cache": "pages" },
     { "uri": "/console/admin/plan", "file": "/console/index.html", "cache": "pages" },
     { "uri": "/console/signed-out", "file": "/console/index.html", "cache": "pages" },

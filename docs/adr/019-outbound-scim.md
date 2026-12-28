@@ -13,6 +13,7 @@ Accepted.
 - **The wanted state, not the change:** an event says only that something changed. A turn compares everybody with access against the accounts the IdP knows and closes the difference. The first sync, a change, an upgrade, the night and an admin who asks run the same code.
 - **Apart from all other work:** the calls have a dispatcher and threads of their own in `worker`, and none is made inside a transaction. `app` calls nobody.
 - **A failing service fails no event:** the connection notes the reason and waits from a minute up to an hour, `Retry-After` heard. One account that is refused is skipped until the user changes, the night or an admin. Ten in a row count as a fault of the service.
+- **The admins hear of an outage:** one mail each after 24 hours without a call that worked, once for each outage.
 - **Pausing changes nothing in the service:** nor does a downgrade, a suspended tenant or a removed connection. Whoever leaves meanwhile keeps the account until the sync is on again.
 - **Another address needs the token again,** and the accounts known at the old one are forgotten.
 - **One place calls an address a user gave:** `GuardedHttp`. It takes `https` on port 443 to a public name, follows no redirect, and limits the time and the size of an answer. Of an answer only the status, one of our reasons and the ID of the account are kept, the ID sealed.

@@ -454,6 +454,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/service-providers/{id}/provisioning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The connection over which the IdP keeps the accounts of users in the service, and how far it is */
+        get: operations["getProvisioning"];
+        /** Set the SCIM 2.0 address of the service and the token it takes. Both are tried in the background. Another address stops the sync and forgets the accounts, so the admin turns it on again */
+        put: operations["connectProvisioning"];
+        post?: never;
+        /** Remove the connection. The accounts stay in the service as they are, and the IdP forgets them */
+        delete: operations["removeProvisioning"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/service-providers/{id}/provisioning/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try the address and the token once more, in the background */
+        post: operations["checkProvisioning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/service-providers/{id}/provisioning/activation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn the sync on. From here on everybody with access to the service has an account in it */
+        post: operations["activateProvisioning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/service-providers/{id}/provisioning/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn the sync off. The accounts stay in the service as they are, also those of users who leave meanwhile */
+        post: operations["pauseProvisioning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/service-providers/{id}/provisioning/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send every account again */
+        post: operations["syncProvisioning"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/directory": {
         parameters: {
             query?: never;
@@ -750,6 +847,57 @@ export interface components {
              * @description CSV in UTF-8, at most 2 MiB and 10,000 rows. The header names the columns: `email`, and if wanted `name` and `groups`, which holds names separated by `;`
              */
             file: string;
+        };
+        ProvisioningConnection: {
+            /** @description Where the service takes SCIM 2.0 calls, such as `https://api.example.com/scim/v2` */
+            url: string;
+            /** @description The bearer token of the service. No answer ever holds it */
+            token: string;
+        };
+        Provisioning: {
+            connection: components["schemas"]["ProvisioningState"] | null;
+            /** @description How many users have access to the service and are not blocked, so they have an account in it while the sync is on */
+            people: number;
+        };
+        ProvisioningState: {
+            url: string | null;
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description When the service answered to this address and token. Null together with `problem` while they are being tried
+             */
+            checkedAt: string | null;
+            /**
+             * @description Why the last call of the service failed. `UNREACHABLE` for no connection or no answer in time, `TLS` for a certificate that does not hold, `NOT_ALLOWED` for an address in a private network, `UNAUTHORIZED` for the token, `NOT_FOUND` for the path, `THROTTLED` and `SERVER_ERROR` as the service says, `NOT_SCIM` for an answer that is none of SCIM, `REFUSED` when it refuses one account after another
+             * @enum {string|null}
+             */
+            problem: "UNREACHABLE" | "TLS" | "NOT_ALLOWED" | "UNAUTHORIZED" | "NOT_FOUND" | "THROTTLED" | "SERVER_ERROR" | "NOT_SCIM" | "REFUSED" | "CONFLICT" | "NOT_DELETED" | null;
+            /** Format: date-time */
+            problemSince: string | null;
+            /**
+             * Format: date-time
+             * @description When everything was last as wanted
+             */
+            syncedAt: string | null;
+            /** @description A sync runs or waits for its next try */
+            working: boolean;
+            /** @description The active accounts the IdP keeps in the service */
+            accounts: number;
+            problemCount: number;
+            /** @description The first 100 accounts that are not as wanted */
+            problems: components["schemas"]["AccountProblem"][];
+        };
+        AccountProblem: {
+            /**
+             * Format: uuid
+             * @description The user may be erased since
+             */
+            userId: string;
+            /**
+             * @description As for the connection. `REFUSED` when the service takes this account not, `CONFLICT` when the address belongs to an account that cannot be taken over, `NOT_DELETED` when the service only deactivated the account of an erased user
+             * @enum {string}
+             */
+            problem: "UNREACHABLE" | "TLS" | "NOT_ALLOWED" | "UNAUTHORIZED" | "NOT_FOUND" | "THROTTLED" | "SERVER_ERROR" | "NOT_SCIM" | "REFUSED" | "CONFLICT" | "NOT_DELETED";
         };
         LatestUserImport: {
             latest: components["schemas"]["UserImport"] | null;
@@ -2334,6 +2482,258 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["ServiceProviderNotFound"];
+            413: components["responses"]["TooLarge"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getProvisioning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection, null without one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Provisioning"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["ServiceProviderNotFound"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    connectProvisioning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProvisioningConnection"];
+            };
+        };
+        responses: {
+            /** @description The address is stored and will be tried */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["PaidRefused"];
+            404: components["responses"]["ServiceProviderNotFound"];
+            /** @description The Service Provider belongs to a product */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            413: components["responses"]["TooLarge"];
+            /** @description The address is no `https` address with a public name on port 443, or the token holds spaces or is too long */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    removeProvisioning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection is gone */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Refused"];
+            /** @description The tenant has no such Service Provider, or it has no connection */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            413: components["responses"]["TooLarge"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    checkProvisioning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description They will be tried */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["PaidRefused"];
+            /** @description The tenant has no such Service Provider, or it has no connection */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            413: components["responses"]["TooLarge"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    activateProvisioning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sync is on */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["PaidRefused"];
+            /** @description The tenant has no such Service Provider, or it has no connection */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The service did not answer to its token yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            413: components["responses"]["TooLarge"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    pauseProvisioning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sync is off */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Refused"];
+            /** @description The tenant has no such Service Provider, or it has no connection */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            413: components["responses"]["TooLarge"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    syncProvisioning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A full sync runs in the background */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["PaidRefused"];
+            /** @description The tenant has no such Service Provider, or it has no connection */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The sync is off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];

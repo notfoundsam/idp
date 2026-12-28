@@ -19,6 +19,8 @@ import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
 import idp.worker.handlers.OutboundCallHandler
 import idp.worker.handlers.OutboundRequestHandler
+import idp.worker.handlers.ProvisioningMailHandler
+import idp.worker.mail.MailDispatcher
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -76,6 +78,15 @@ class OutboundConfiguration {
         tenancy: TenancyService,
         sync: OutboundSync,
     ) = OutboundCallHandler(OutboundEvents.CHECK_DUE, tenancy, sync::check)
+
+    @Bean
+    fun provisioningMailHandler(
+        outbound: OutboundService,
+        federation: FederationService,
+        identity: IdentityService,
+        tenancy: TenancyService,
+        mail: MailDispatcher,
+    ) = ProvisioningMailHandler(outbound, federation, identity, tenancy, mail)
 
     @Bean
     fun outboundUserChanged(outbound: OutboundService) = OutboundRequestHandler(IdentityEvents.CHANGED, outbound)
