@@ -160,6 +160,16 @@ class OutboundService(
             }
         }
 
+    /** The products that failed at the last turn and are tried again. One that is paused, stopped or not held any more is none of them. */
+    fun failingProducts(): List<ProductFailure> =
+        transaction.execute { dsl ->
+            connections.failing(dsl).mapNotNull { connection ->
+                federation.serviceProvider(connection.spId)?.productId?.let {
+                    ProductFailure(it, checkNotNull(connection.problem), checkNotNull(connection.problemSince))
+                }
+            }
+        }
+
     /** Something changed that a service may have to learn of. What it was, the sync finds out. */
     fun request(spId: UUID) {
         transaction.execute { dsl ->

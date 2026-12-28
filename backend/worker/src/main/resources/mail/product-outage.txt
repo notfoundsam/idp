@@ -1,0 +1,9 @@
+The IdP keeps the accounts of tenants in the product "{{product}}". Since {{since}} UTC it cannot: {{reason}}.
+
+Tenants affected so far: {{tenants}}
+
+Until this works again nobody new gets an account there, and whoever leaves a tenant keeps theirs. The admins of a tenant cannot repair it.
+
+Look at the product in ops: {{link}}
+
+It goes on by itself once the product answers. Every active operator of {{host}} gets this mail, once for each outage, and again after a day at the earliest if it reached another tenant.

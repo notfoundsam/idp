@@ -369,6 +369,8 @@ CREATE TABLE catalog_products (
     -- Where the product takes the accounts of its users from the IdP, null for one that does not.
     scim_url              text,
     suspended_at          timestamptz,
+    -- When the operators last heard that it takes no accounts, null while it does. `worker` alone writes it.
+    outage_told_at        timestamptz,
     version               bigint      NOT NULL DEFAULT 0,
     created_at            timestamptz NOT NULL
 );
@@ -450,7 +452,7 @@ GRANT UPDATE (approved_at) ON catalog_change_approvals TO ops_runtime;
 GRANT SELECT, INSERT ON catalog_products, catalog_product_keys TO worker_runtime;
 GRANT UPDATE (
     name, acs_url, signing_certificates, authn_requests_signed, released_attributes, signed_part, signature_algorithm, scim_url,
-    suspended_at, version
+    suspended_at, outage_told_at, version
 ) ON catalog_products TO worker_runtime;
 GRANT SELECT ON catalog_changes, catalog_change_approvals TO worker_runtime;
 GRANT UPDATE (status, failure, version) ON catalog_changes TO worker_runtime;

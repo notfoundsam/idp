@@ -27,6 +27,8 @@ private val VARIABLES =
         "attempts" to "12",
         "accounts" to "3",
         "service" to "Wiki of Acme",
+        "product" to "Wiki of Acme",
+        "tenants" to "12",
         "since" to "2026-12-24 10:00",
         "reason" to "it does not answer",
     )
@@ -54,6 +56,7 @@ class MailTemplatesTest :
             MailTemplate.OPERATOR_ALERT,
             MailTemplate.LOGIN_PRESSURE,
             MailTemplate.PROVISIONING_BROKEN,
+            MailTemplate.PRODUCT_OUTAGE,
         ).forEach { template ->
             test("$template carries the link in both bodies") {
                 val mail = templates.render(template, VARIABLES)

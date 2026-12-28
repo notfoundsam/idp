@@ -70,7 +70,7 @@ A `PATCH` holds operations `replace` with a `path` for the same attributes, for 
 The calls for one tenant come one after another, several tenants at once. Answer within 15 seconds.
 
 - `429` or `503` with `Retry-After` slow the IdP down for this tenant, up to an hour.
-- `401`, `404` on `/Users`, a timeout, a wrong certificate and ten refused accounts in a row stop the tenant for a while: a minute at first, an hour at most. After a day its admins get a mail.
+- `401`, `404` on `/Users`, a timeout, a wrong certificate and ten refused accounts in a row stop the tenant for a while: a minute at first, an hour at most. After an hour the operators of the platform get a mail, after a day the admins of the tenant.
 - `400` or another `4xx` skips the one account until the user changes, until the night or until an admin asks. A `5xx` skips it too, and it is tried again within the hour.
 
 Every call can come twice. Nothing is lost while you are down: the IdP compares what it wants with what it knows and sends the difference.
