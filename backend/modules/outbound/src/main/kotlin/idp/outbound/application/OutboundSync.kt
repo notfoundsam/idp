@@ -24,6 +24,7 @@ import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.crypto.DerivedKey
 import idp.sharedkernel.crypto.FieldContext
 import idp.sharedkernel.crypto.KeyHierarchy
+import idp.sharedkernel.domain.ServiceUrl
 import idp.sharedkernel.tenant.TenantTransaction
 import org.slf4j.LoggerFactory
 import java.time.Clock
@@ -54,6 +55,7 @@ class OutboundSync(
     private val identity: IdentityService,
     private val federation: FederationService,
     private val outbound: OutboundService,
+    private val products: ProductServices,
     egress: Egress,
     private val clock: Clock = Clock.systemUTC(),
     private val turnSize: Int = 50,
@@ -80,7 +82,10 @@ class OutboundSync(
         version: Long,
     ) {
         val service =
-            transaction.execute { dsl -> connections.find(dsl, spId)?.takeIf { it.version == version }?.let(::serviceOf) } ?: return
+            transaction.execute { dsl ->
+                connections.find(dsl, spId)?.takeIf { it.version == version }?.let { serviceOf(it, product = null) }
+            }
+                ?: return
         val outcome =
             try {
                 Result.success(client.check(service))
@@ -116,32 +121,47 @@ class OutboundSync(
         spId: UUID,
         turn: Long,
     ) {
-        if (federation.serviceProvider(spId)?.enabled != true) return skip(spId, turn)
-        val (service, work, troubled) = begin(spId, turn) ?: return
-        val progress = Progress(left = work.size > turnSize)
-        if (work.isEmpty() && troubled) probe(service, progress)
+        val sp = federation.serviceProvider(spId)?.takeIf { it.enabled } ?: return skip(spId, turn)
+        val product = sp.productId?.let { products.of(it) ?: return skip(spId, turn) }
+        val start = begin(spId, turn, product) ?: return
+        val progress = Progress(left = start.work.size > turnSize)
+        val service = if (start.probes) probe(start.service, spId, turn, progress) else start.service
         val end = clock.instant().plus(turnTime)
-        for (item in work.take(turnSize)) {
+        for (item in start.work.take(turnSize)) {
+            if (progress.stopped != null) break
             if (stopping || clock.instant() >= end) {
                 progress.left = true
                 break
             }
             if (!take(service, spId, turn, item, progress)) return
-            if (progress.stopped != null) break
         }
         finish(spId, turn, progress)
     }
 
-    /** With nobody to send, no call would tell whether the service works again. */
+    private class Start(
+        val service: ScimService,
+        val work: List<Work>,
+        /** Nobody checked the address yet, or it failed and no account to send would tell whether it works again. */
+        val probes: Boolean,
+    )
+
     private fun probe(
         service: ScimService,
+        spId: UUID,
+        turn: Long,
         progress: Progress,
-    ) {
+    ): ScimService {
         try {
-            client.check(service)
+            val patches = client.check(service)
             progress.done()
+            transaction.execute { dsl ->
+                val connection = connections.lock(dsl, spId)?.takeIf { it.awaits(turn) } ?: return@execute
+                connections.save(dsl, connection.apply { checked(patches, clock.instant()) })
+            }
+            return service.patching(patches)
         } catch (failure: ServiceFailure) {
             progress.stopped = failure
+            return service
         }
     }
 
@@ -168,15 +188,23 @@ class OutboundSync(
     private fun begin(
         spId: UUID,
         turn: Long,
-    ): Triple<ScimService, List<Work>, Boolean>? =
+        product: ProductService?,
+    ): Start? =
         transaction.execute { dsl ->
             val connection = connections.lock(dsl, spId)?.takeIf { it.awaits(turn) } ?: return@execute null
+            // Checked when it came into the catalog, by the rules of the environment it came in.
+            if (product != null &&
+                connection.follow(checkNotNull(ServiceUrl.parse(product.url, local = true)))
+            ) {
+                accounts.deleteAll(dsl, spId)
+            }
             connections.save(dsl, connection.apply { begin() })
             val known = accounts.of(dsl, spId)
             val access = federation.peopleOf(spId)
             val standings = identity.standings(access + known.map { it.userId })
             accounts.markErased(dsl, spId, known.map { it.userId }.filterNot(standings::containsKey), clock.instant())
-            Triple(serviceOf(connection), workOf(known, standings, access), connection.problem != null)
+            val work = workOf(known, standings, access)
+            Start(serviceOf(connection, product), work, connection.checkedAt == null || (work.isEmpty() && connection.problem != null))
         }
 
     /** False when another turn or the admin took over. */
@@ -291,7 +319,8 @@ class OutboundSync(
         user: ScimUser,
     ): Outcome {
         client.create(service, user)?.let { return Outcome.Kept(it) }
-        val id = client.find(service, user.email)?.takeUnless { holdsAnother(spId, userId, it) }
+        val known = if (service.product) client.findBySubject(service, user.externalId) else null
+        val id = (known ?: client.find(service, user.email))?.takeUnless { holdsAnother(spId, userId, it) }
         if (id == null) throw ServiceFailure(ProvisioningProblem.CONFLICT, stops = false)
         return if (client.update(service, id, user)) Outcome.Kept(id, linked = true) else Outcome.Vanished
     }
@@ -384,10 +413,15 @@ class OutboundSync(
         }
     }
 
-    private fun serviceOf(connection: Connection): ScimService {
+    private fun serviceOf(
+        connection: Connection,
+        product: ProductService?,
+    ): ScimService {
+        val url = checkNotNull(connection.url)
+        if (product != null) return ScimService(url, product.token, connection.patches, product = true)
         val sealed = checkNotNull(connection.tokenCiphertext) { "The connection of ${connection.spId} has no token" }
         val token = cipher().decrypt(sealed, FieldContext(TOKEN_FIELD, connection.spId)).decodeToString()
-        return ScimService(checkNotNull(connection.url), token, connection.patches)
+        return ScimService(url, token, connection.patches)
     }
 
     private fun remoteIdOf(account: Account): String? =

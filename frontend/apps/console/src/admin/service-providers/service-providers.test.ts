@@ -109,7 +109,7 @@ describe('a product of the platform', () => {
     expect(wrapper.get('[data-testid="product-note"]').text()).toBe(en('service.productNote'))
     expect(wrapper.get('[data-testid="product-stopped"]').text()).toBe(en('service.stopped'))
     expect(hasButton(wrapper, en('services.remove'))).toBe(false)
-    expect(has(wrapper, '[data-testid="provisioning-link"]')).toBe(false)
+    expect(has(wrapper, '[data-testid="provisioning-link"]')).toBe(true)
     expect(has(wrapper, '[data-testid="pick-form"]')).toBe(true)
   })
 

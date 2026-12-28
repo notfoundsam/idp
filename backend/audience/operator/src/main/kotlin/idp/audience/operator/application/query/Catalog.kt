@@ -44,6 +44,7 @@ data class ProductSettingsResponse(
     val attributes: List<String>,
     val signedPart: String,
     val signatureAlgorithm: String,
+    val scimUrl: String?,
 )
 
 data class ProductKeyResponse(
@@ -97,6 +98,7 @@ private fun ProductSettings.response() =
         attributes.map { it.name }.sorted(),
         signedPart.name,
         signatureAlgorithm.name,
+        scimUrl,
     )
 
 private fun ProductView.response() =

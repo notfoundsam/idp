@@ -1032,6 +1032,11 @@ export interface components {
             signedPart: "ASSERTION" | "RESPONSE" | "BOTH";
             /** @enum {string} */
             signatureAlgorithm: "RSA_PSS_SHA256" | "RSA_SHA256";
+            /**
+             * Format: uri
+             * @description Where the product takes the accounts of its users from the IdP, see `docs/product-scim.md`. `https` with a public name on port 443, without a query. Null for a product that takes none
+             */
+            scimUrl: string | null;
         };
         Product: {
             /** Format: uuid */

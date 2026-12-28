@@ -26,6 +26,10 @@ An account with the same `userName` that is there already is taken over: from th
 
 A change reaches the service within a minute, and a first sync of 10,000 users takes a few minutes, as fast as the service answers.
 
+## Our own products
+
+A service that came with the platform needs no address and no token: open it, then **Set up accounts**, and turn it on. A product that takes no accounts says so on the same page. The rest is as above, except that you cannot change the address, and when the product does not answer there is nothing for you to mend.
+
 ## When something is wrong
 
 | The console says | What to do |

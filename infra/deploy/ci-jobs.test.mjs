@@ -71,6 +71,10 @@ test('the files of the web server run the frontend, whose tests check them', () 
   assert.equal(jobsFor(['infra/web/nginx.conf.template']).frontend, true)
 })
 
+test('the local SCIM service runs the frontend, which tests its token check, and the e2e tests', () => {
+  assert.deepEqual(jobsFor(['dev-tools/scim/token.mjs']), { ...NOTHING, frontend: true, e2e: true, codeql: ['javascript-typescript'] })
+})
+
 test('the headers and caching of the pages run the backend too, whose tests of ops compare its pages with them', () => {
   for (const path of ['infra/web/security-headers.json', 'infra/web/spa-routes.json']) {
     assert.equal(jobsFor([path]).backend, true, path)

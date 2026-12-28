@@ -33,7 +33,7 @@ A map of the code: where things live and how a request moves through them. Decis
 
 ## A request in `app`
 
-1. **Filters**, in order: `ClientVersionFilter` (`426` for an outdated frontend), `RequestSizeFilter`, `TenantFilter`, `SessionFilter`, `DeviceFilter`, then `CsrfFilter` and `SamlThrottleFilter`, `ProductAuthenticationFilter` on `/api/product/*` and `ScimAuthenticationFilter` on `/api/scim/*`.
+1. **Filters**, in order: `ClientVersionFilter` (`426` for an outdated frontend), `RequestSizeFilter`, `TenantFilter`, `SessionFilter`, `DeviceFilter`, then `CsrfFilter` and `SamlThrottleFilter`, `ProductAuthenticationFilter` on `/api/product/*` but the public keys of the IdP and `ScimAuthenticationFilter` on `/api/scim/*`.
 2. **Tenant:** `TenantFilter` looks up the full `Host` in `platform.tenant_domains` through a cache. Only an `ACTIVE` tenant passes, and its id and entitlements (plan, grants, limit overrides) are bound to `TenantContext` for the rest of the request. In AWS that `Host` is the one of the viewer, which CloudFront passes on to the ALB (`modules/edge`).
 3. **Session:** `SessionFilter` reads the session cookie and calls `AuthenticationService.resolveSession` in the tenant's schema. A found session puts a `Principal` into the security context. Without a cookie the database is not touched. It leaves out `/api/scim/*`, where `ScimAuthenticationFilter` asks `DirectoryTokenService` for the token, checks the plan and reads the body of up to 1 MiB, and `/api/product/*`, where `ProductAuthenticationFilter` hands the token to `ProductAuthentication` of `catalog` and makes the product the `Principal`.
 4. **Device:** `DeviceFilter` binds the `__Host-device` token and its hash to `DeviceContext`, and lookups use only the hash. A missing cookie or a value the IdP never issued makes an unknown device. The trusted devices of the token are read in one query on the first question, by a login step or a limit, and kept for the request, so console and account requests never read them. A token of another tenant finds no row in this tenant's schema. `DeviceLookups` remembers tokens without a row for a minute and stops looking up an address that sent many, see [limits.md](security/limits.md).
@@ -112,6 +112,8 @@ The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` f
 4. **Failure:** a fault of the service stops the turn, and the next one waits from a minute up to an hour. A fault of one account is noted and holds up nobody. Neither fails the event.
 5. **Night:** `OutboundJob` requests a sync of every connection and tries again what was refused.
 6. **Mail:** a service that failed for a day publishes `outbound.broken` once, and `ProvisioningMailHandler` tells the admins.
+
+A product of ours has no token and no address of an admin. `OutboundSync` asks `ProductServices` for both at every turn, outside a transaction, and `SignedProductServices` of `worker` composes them: whether the tenant holds the product from `tenancy`, the SCIM URL from `ProductAccounts` of `catalog`, and a JWT signed with `SigningKeys`. When the URL is another one than that of the last turn, the accounts known so far go. `tenant.products_changed` requests a sync, so a product that moved or runs again needs nobody. `app` publishes the public keys at `/api/product/keys`. [product-scim.md](product-scim.md) is for the teams of the products.
 
 `app` stores the connections through `AdminProvisioningController` and tries none itself: `outbound.check_due` has `worker` do it.
 

@@ -317,7 +317,14 @@ class OperatorConfiguration(
         platform: PlatformTransaction,
         audit: AuditLog,
         clock: Clock,
-    ) = CatalogService(platform, audit, OutboxPublisher(clock), requiredApprovals, changeDelay, clock)
+        environment: Environment,
+        @Value("\${idp.egress.allow-local}") localServices: Boolean,
+    ): CatalogService {
+        check(!(localServices && environment.acceptsProfiles(Profiles.of("prod | staging")))) {
+            "Local addresses are refused as services in a deployed profile"
+        }
+        return CatalogService(platform, audit, OutboxPublisher(clock), requiredApprovals, changeDelay, clock, localServices)
+    }
 
     @Bean
     fun submitCatalogChangeHandler(

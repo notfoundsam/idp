@@ -58,7 +58,7 @@ The application relies on AWS alone at runtime: CloudFront, WAF, ACM, S3, the lo
 
 ## Addresses a user gives
 
-An admin of a tenant chooses one kind of address: that of the SCIM API of a service in which the IdP keeps the accounts of its users ([ADR-019](../adr/019-outbound-scim.md)). `worker` alone calls it, through `GuardedHttp`: HTTPS on port 443, the certificate and its name verified against the public roots of the JVM, no redirect, and every address behind the name must be public. The name could answer otherwise a moment later, so in AWS an egress proxy has to resolve and check it again before the first tenant connects a service. Until that proxy exists `worker` has no route out, and such a call fails.
+An admin of a tenant chooses one kind of address: that of the SCIM API of a service in which the IdP keeps the accounts of its users ([ADR-019](../adr/019-outbound-scim.md)). Operators choose the same for a product of ours, with approvals and a delay. `worker` alone calls either, through `GuardedHttp`: HTTPS on port 443, the certificate and its name verified against the public roots of the JVM, no redirect, and every address behind the name must be public. The name could answer otherwise a moment later, so in AWS an egress proxy has to resolve and check it again before the first tenant connects a service. Until that proxy exists `worker` has no route out, and such a call fails.
 
 Every other address comes from configuration that Terraform sets: the database, Valkey, the collector, the KMS region and SES. A tenant chooses none of them:
 

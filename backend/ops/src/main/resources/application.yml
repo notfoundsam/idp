@@ -76,6 +76,9 @@ idp:
     offboarding-grace: P30D
   client-ip:
     trusted-header: ${CLIENT_IP_HEADER:}
+  egress:
+    # Products that take accounts over plain HTTP and at private names, as for worker. A deployed profile refuses it.
+    allow-local: ${EGRESS_ALLOW_LOCAL:false}
   kms:
     new-keys: ${KMS_NEW_KEYS}
     platform-kek-uri: ${PLATFORM_KEK_URI}

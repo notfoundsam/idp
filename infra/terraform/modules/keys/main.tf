@@ -14,6 +14,25 @@ resource "aws_kms_alias" "platform" {
   target_key_id = aws_kms_key.platform.key_id
 }
 
+# What the IdP signs its calls to our products with. KMS rotates no asymmetric key, so a rotation adds one to var.signing_keys.
+resource "aws_kms_key" "signing" {
+  for_each = toset(var.signing_keys)
+
+  description              = "${var.name} signing key ${each.key}: tokens for the calls to our products"
+  customer_master_key_spec = "ECC_NIST_P256"
+  key_usage                = "SIGN_VERIFY"
+  multi_region             = true
+  deletion_window_in_days  = 30
+  policy                   = var.signing_key_policy
+}
+
+resource "aws_kms_alias" "signing" {
+  for_each = aws_kms_key.signing
+
+  name          = "alias/${var.name}-signing-${each.key}"
+  target_key_id = each.value.key_id
+}
+
 resource "aws_secretsmanager_secret" "throttle_ip_hmac_key" {
   name                    = "${var.name}/app/throttle-ip-hmac-key"
   description             = "HMAC key of client IPs in Valkey counter names, THROTTLE_IP_HMAC_KEY of app"

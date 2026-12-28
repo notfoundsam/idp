@@ -62,6 +62,25 @@ class ProductSettingsTest :
             ).forEach { shouldThrow<InvalidProduct> { ProductSettings("Wiki", it).checked() }.message!! shouldContain "ACS URL" }
         }
 
+        test("a SCIM URL is public https without a slash at the end, and a local one only where the environment is") {
+            val wiki = ProductSettings("Wiki", ACS)
+
+            wiki.copy(scimUrl = " https://wiki.test/scim/v2/ ").checked().scimUrl shouldBe "https://wiki.test/scim/v2"
+            listOf(
+                "",
+                "http://wiki.test/scim",
+                "https://wiki.test:8443/scim",
+                "https://127.0.0.1/scim",
+                "https://wiki/scim",
+                "https://user@wiki.test/scim",
+                "https://wiki.test/scim?tenant=1",
+                "https://wiki.test/scim#x",
+            ).forEach {
+                shouldThrow<InvalidProduct> { wiki.copy(scimUrl = it).checked() }.message!! shouldContain "SCIM URL"
+            }
+            wiki.copy(scimUrl = "http://scim:8080/scim/v2").checked(localServices = true).scimUrl shouldBe "http://scim:8080/scim/v2"
+        }
+
         test("a certificate comes back as the Base64 of its DER, whatever its line breaks, and once") {
             val plain = certificate("RSA", 2048, "SHA256withRSA")
             val wrapped = plain.chunked(64).joinToString("\r\n")

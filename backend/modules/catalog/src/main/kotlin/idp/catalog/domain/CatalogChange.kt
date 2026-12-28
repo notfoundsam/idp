@@ -53,7 +53,15 @@ internal class CatalogChange(
             settings: ProductSettings,
             key: ProductKey?,
             now: Instant,
-        ) = pending(CatalogChangeKind.REGISTER, author, now, entityId = checkedEntityId(entityId), wanted = settings.checked(), key = key)
+            localServices: Boolean = false,
+        ) = pending(
+            CatalogChangeKind.REGISTER,
+            author,
+            now,
+            entityId = checkedEntityId(entityId),
+            wanted = settings.checked(localServices),
+            key = key,
+        )
 
         fun update(
             author: UUID,
@@ -61,7 +69,8 @@ internal class CatalogChange(
             settings: ProductSettings,
             resume: Boolean,
             now: Instant,
-        ) = pending(CatalogChangeKind.UPDATE, author, now, product, wanted = settings.checked(), resume = resume)
+            localServices: Boolean = false,
+        ) = pending(CatalogChangeKind.UPDATE, author, now, product, wanted = settings.checked(localServices), resume = resume)
 
         fun addKey(
             author: UUID,

@@ -90,6 +90,10 @@ ops_encrypts_only() {
       bao write transit/decrypt/platform-contacts ciphertext="$cipher"
 }
 
+signing_keys_published() {
+  curl -s --cacert "$CA" --resolve "acme.$IDP_DOMAIN:443:127.0.0.1" "https://acme.$IDP_DOMAIN/api/product/keys" | grep -q '"alg":"ES256"'
+}
+
 platform_migrated() {
   [ "$(docker compose exec -T postgres psql -U postgres -d idp -tAc 'select count(*) from platform.flyway_schema_history where success')" -gt 0 ]
 }
@@ -182,6 +186,7 @@ check "the SCIM service answers to its token alone" scim_service_answers
 check "valkey" docker compose exec -T valkey valkey-cli ping
 check "openbao transit round trip" transit_roundtrip
 check "ops token cannot decrypt" ops_encrypts_only
+check "signing keys of the IdP are published" signing_keys_published
 check "app health" health app
 check "worker health" health worker
 check "ops health" health ops

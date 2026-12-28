@@ -5,6 +5,7 @@ dependencies {
     implementation(project(":modules:identity"))
     implementation(project(":modules:federation"))
     implementation(project(":modules:audit"))
+    implementation(project(":modules:catalog"))
     implementation(project(":modules:outbound"))
     compileOnly(libs.spring.web)
 }

@@ -1,6 +1,7 @@
 package idp.catalog.application
 
 import idp.sharedkernel.domain.DomainRuleViolation
+import idp.sharedkernel.domain.ServiceUrl
 import java.io.ByteArrayInputStream
 import java.net.URI
 import java.net.URISyntaxException
@@ -52,9 +53,14 @@ data class ProductSettings(
     val attributes: Set<ReleasedAttribute> = emptySet(),
     val signedPart: SignedPart = SignedPart.ASSERTION,
     val signatureAlgorithm: SignatureAlgorithm = SignatureAlgorithm.RSA_PSS_SHA256,
+    /** Where the product takes the accounts of its users from the IdP. Null for one that does not. */
+    val scimUrl: String? = null,
 ) {
-    /** Refuses what no tenant may get, and brings the rest to one form, so equal settings compare equal. */
-    fun checked(): ProductSettings {
+    /**
+     * Refuses what no tenant may get, and brings the rest to one form, so equal settings compare equal. [localServices] takes a
+     * [scimUrl] of a local network.
+     */
+    fun checked(localServices: Boolean = false): ProductSettings {
         val trimmed = name.trim()
         if (trimmed.isEmpty() || trimmed.length > MAX_NAME_LENGTH) {
             throw InvalidProduct("A product needs a name of up to $MAX_NAME_LENGTH characters")
@@ -66,7 +72,11 @@ data class ProductSettings(
             throw InvalidProduct("A product has at most $MAX_CERTIFICATES signing certificates")
         }
         if (authnRequestsSigned && signingCertificates.isEmpty()) throw InvalidProduct("Signed requests need a signing certificate")
-        return copy(name = trimmed, signingCertificates = signingCertificates.map(::checkedCertificate).distinct())
+        return copy(
+            name = trimmed,
+            signingCertificates = signingCertificates.map(::checkedCertificate).distinct(),
+            scimUrl = scimUrl?.let { checkedScimUrl(it, localServices) },
+        )
     }
 
     /** The browser carries the Response there, so anything but https would hand the assertion to a script or the network. */
@@ -83,6 +93,13 @@ data class ProductSettings(
             uri.rawUserInfo == null &&
             uri.rawFragment == null
     }
+
+    private fun checkedScimUrl(
+        raw: String,
+        local: Boolean,
+    ): String =
+        ServiceUrl.parse(raw, local)?.value
+            ?: throw InvalidProduct("A SCIM URL must be an https URL with a public name, on port 443 and without a query")
 
     /** PEM, as an operator pastes it, or the Base64 of the DER, as metadata and a stored setting hold it. */
     private fun checkedCertificate(encoded: String): String {

@@ -139,6 +139,7 @@ services:
     init: true
     environment:
       SCIM_TOKEN: local-scim-token
+      IDP_DOMAIN: ${IDP_DOMAIN:-idp.test}
     volumes:
       - ./dev-tools/scim:/scim:ro
     healthcheck:
@@ -228,6 +229,7 @@ services:
       THROTTLE_MULTIPLIER: ${THROTTLE_MULTIPLIER:-100}
       CLIENT_IP_HEADER: CloudFront-Viewer-Address
       KMS_NEW_KEYS: hcvault
+      SIGNING_KEY_URIS: hcvault://transit/platform-signing
       OPENBAO_ADDRESS: http://openbao:8200
       OPENBAO_TOKEN: local-dev-token
       SALES_CONTACT: ${SALES_CONTACT:-mailto:sales@idp.test}
@@ -261,6 +263,7 @@ services:
       TENANTS_BASE_DOMAIN: ${IDP_DOMAIN:-idp.test}
       KMS_NEW_KEYS: hcvault
       PLATFORM_KEK_URI: hcvault://transit/platform-contacts
+      SIGNING_KEY_URIS: hcvault://transit/platform-signing
       OPENBAO_ADDRESS: http://openbao:8200
       OPENBAO_TOKEN: local-dev-token
       MAIL_HOST: mail
@@ -326,6 +329,8 @@ services:
       PLATFORM_KEK_URI: hcvault://transit/platform-contacts
       OPENBAO_ADDRESS: http://openbao:8200
       OPENBAO_TOKEN: local-ops-token
+      # A product may take accounts at the service of the compose network, see worker.
+      EGRESS_ALLOW_LOCAL: "true"
     volumes:
       - ./backend/ops/build/libs/ops.jar:/app/service.jar:ro
       - ./frontend/apps/ops/dist:/srv/ops-web:ro
@@ -434,6 +439,7 @@ services:
       - ./contracts:/app/contracts:ro
       - ./infra/web:/app/infra/web:ro
       - ./infra/deploy:/app/infra/deploy:ro
+      - ./dev-tools/scim:/app/dev-tools/scim:ro
       - idp-frontend-node-modules:/app/frontend/node_modules
       - idp-corepack-cache:/root/.cache/node/corepack
       - idp-web:/srv/web

@@ -62,6 +62,7 @@ class AppApplicationTest :
                 "--VALKEY_URL=redis://127.0.0.1:1",
                 "--THROTTLE_IP_HMAC_KEY=test-key",
                 "--KMS_NEW_KEYS=hcvault",
+                "--SIGNING_KEY_URIS=hcvault://transit/signing",
                 "--OPENBAO_ADDRESS=http://127.0.0.1:1",
             )
 

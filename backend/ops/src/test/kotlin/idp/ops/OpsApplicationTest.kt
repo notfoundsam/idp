@@ -126,6 +126,13 @@ class OpsApplicationTest :
             }
         }
 
+        "a deployed ops takes no local address as the one of a product" {
+            val failure =
+                shouldThrow<Exception> { environment.runDeployed("prod", *environment.tlsArguments, "--EGRESS_ALLOW_LOCAL=true") }
+
+            NestedExceptionUtils.getMostSpecificCause(failure).message.shouldNotBeNull() shouldContain "Local addresses are refused"
+        }
+
         listOf("0", "-1").forEach { count ->
             "ops does not start when a request would need $count approvals" {
                 val failure = shouldThrow<Exception> { runApplication<OpsApplication>(*arguments, "--OPS_REQUIRED_APPROVALS=$count") }

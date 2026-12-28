@@ -37,8 +37,11 @@ private val TENANTS =
 private val TIMEOUT: Duration = Duration.ofMinutes(2)
 private val POLL_INTERVAL: Duration = Duration.ofMillis(100)
 
-/** A product of the platform with nothing behind its addresses: the e2e tests answer there themselves. `acme` holds it, `globex` does not. */
+/** A product of the platform with nothing behind its pages: the e2e tests answer there themselves. `acme` holds it, `globex` does not. */
 private const val PRODUCT = "Handbook"
+
+/** Where `dev-tools/scim` plays the product and keeps its accounts, only inside the compose network. */
+private const val PRODUCT_SCIM = "http://scim:8080/handbook/scim/v2"
 
 /** The private half is in `frontend/e2e/support/product.ts`, which calls the API as the backend of the product. */
 private val PRODUCT_KEY =
@@ -65,13 +68,21 @@ class LocalSeed(
     @Value("\${idp.kms.platform-kek-uri}") platformKekUri: String,
     @Value("\${idp.tenants.base-domain}") private val baseDomain: String,
     @Value("\${idp.ops.change-delay}") changeDelay: Duration,
+    @Value("\${idp.egress.allow-local}") private val localServices: Boolean,
     kms: KeyManagementService,
     private val tenancy: TenancyService,
 ) : ApplicationRunner {
     private val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
     private val operator = operatorJournalTenancy(platform, kms, platformKekUri, baseDomain, changeDelay)
     private val catalog =
-        CatalogService(platform, OperatorAuditService(platform), OutboxPublisher(), LOCAL_REQUIRED_APPROVALS, Duration.ZERO)
+        CatalogService(
+            platform,
+            OperatorAuditService(platform),
+            OutboxPublisher(),
+            LOCAL_REQUIRED_APPROVALS,
+            Duration.ZERO,
+            localServices = localServices,
+        )
 
     /** A tenant that exists already is left as it is, whatever was changed on it since. */
     override fun run(args: ApplicationArguments) {
@@ -90,7 +101,13 @@ class LocalSeed(
     private fun product(): UUID {
         fun registered() = catalog.products().find { it.settings.name == PRODUCT }?.id
         registered()?.let { return it }
-        val settings = ProductSettings(PRODUCT, "https://handbook.$baseDomain/acs", attributes = setOf(ReleasedAttribute.EMAIL))
+        val settings =
+            ProductSettings(
+                PRODUCT,
+                "https://handbook.$baseDomain/acs",
+                attributes = setOf(ReleasedAttribute.EMAIL),
+                scimUrl = PRODUCT_SCIM.takeIf { localServices },
+            )
         platform.execute {
             val change = catalog.submitRegister("https://handbook.$baseDomain/saml", settings, PRODUCT_KEY, PRODUCT_AUTHOR)
             catalog.approveChange(change, PRODUCT_APPROVER, counts = EVERY_APPROVAL_COUNTS)

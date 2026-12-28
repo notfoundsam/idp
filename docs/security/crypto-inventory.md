@@ -7,7 +7,7 @@ Every key, algorithm and certificate the IdP uses, what each may protect, and ho
 - **One purpose per key.** A key protects one kind of data. Where one secret serves several purposes, each purpose takes its own HKDF-SHA-256 output with the purpose and the tenant in the info, so the secret itself encrypts nothing.
 - **Generation.** Keys of the application come from `SecureRandom`, KEKs from the KMS. No key is derived from a password or a UUID.
 - **Storage.** A KEK never leaves the KMS: AWS KMS keys live in its HSMs, OpenBao transit keys are created without `exportable`. Every other key is stored only wrapped by the key above it, and unwrapped only in memory for at most the cache TTL of `KeyHierarchy`, 5 minutes.
-- **Access.** `app`, `worker` and the recovery run of `migrator` after a restore may call `Decrypt` on tenant KEKs, and only `worker` and the recovery run may delete one. `ops` and the CLI may only `Encrypt` with the platform KEK, which only `worker` decrypts. Each service has an IAM role or OpenBao token of its own. In AWS the key policies deny everybody else these calls, see `infra/terraform/README.md`, section Rights in AWS.
+- **Access.** `app`, `worker` and the recovery run of `migrator` after a restore may call `Decrypt` on tenant KEKs, and only `worker` and the recovery run may delete one. `ops` and the CLI may only `Encrypt` with the platform KEK, which only `worker` decrypts. Only `worker` signs with the signing keys of the IdP, and `app` reads their public halves. Each service has an IAM role or OpenBao token of its own. In AWS the key policies deny everybody else these calls, see `infra/terraform/README.md`, section Rights in AWS.
 - **Cryptoperiod.** A KEK gets a new version every year. The application keys below the KEK live as long as their owner: rotating the tenant key is outside the first version, see [key-compromise-runbook.md](key-compromise-runbook.md).
 - **Destruction.** Destroying a key is how data is erased: a user key goes with the user, the tenant KEKs with the tenant. AWS KMS waits 7 days before it deletes key material.
 - **Compromise.** See [key-compromise-runbook.md](key-compromise-runbook.md).
@@ -37,6 +37,7 @@ Every key, algorithm and certificate the IdP uses, what each may protect, and ho
 | Valkey AUTH token | 64 random letters and digits | Access of `app` to ElastiCache | Secrets Manager `<env>/valkey/auth-token`, write-only for Terraform, `VALKEY_PASSWORD` of `app` | By `modules/keys` | By raising `credential_versions.valkey_auth_token`. ElastiCache accepts the previous token beside it until a person sets the new one alone, see `infra/terraform/README.md` | By that `SET` once `app` runs on the new token |
 | Logins of the synthetic users | A password and a TOTP secret each | Sign-in of the release smoke test and of the canary to the tenant `release-smoke` | Secrets Manager `<env>/release/smoke-login` and `<env>/canary/login`, which Terraform creates empty | By a person, see [release.md](../release.md#the-synthetic-tenant) | By a change of the password or TOTP of the user, written into the secret | With the environment |
 | SAML signing keys | RSA-3072, PKCS#8 | Responses of a tenant. Signatures use RSA-PSS with SHA-256, or `rsa-sha256` where an SP is set to it, never SHA-1 | `saml_signing_keys`, wrapped by the key above | By `worker` while provisioning | By the tenant admin: a new key is published in metadata first and signs once the rotation completes, the old one is deleted then | With the tenant KEK, a rotated key when the rotation completes |
+| Signing keys of the IdP | ECDSA P-256 | The tokens `worker` calls the SCIM API of our products with, and nothing else | KMS, `alias/<env>-signing-<number>`, `SIGNING_KEY_URIS` of `app` and `worker`. The public halves at `/api/product/keys` of every tenant | By `modules/keys` as multi-Region keys without a replica and with the key policy of `modules/iam`, locally by `dev-tools/openbao/init.sh` | By a person, see [below](#rotating-a-signing-key-of-the-idp). The KMS rotates no asymmetric key | 30 days after it left the list |
 | Keys of products | ECDSA P-256, at most two per product | The tokens the backend of a product calls the API with, and nothing else | The public half in `platform.catalog_product_keys`. The private half with the product, never here, see [product-api.md](../product-api.md) | By the product, registered by a catalog change | By adding the new key and revoking the old one | Revoked at once by any operator, out of the cache of `app` within 30 seconds |
 
 ## Other algorithms
@@ -53,6 +54,7 @@ Every key, algorithm and certificate the IdP uses, what each may protect, and ho
 | TOTP | HMAC-SHA-1 with a 160-bit secret, an ASVS exception | `TotpCredential` |
 | Passkey signatures | Verification of ES256, EdDSA and RS256, for users of a tenant and for operators of `ops`, whose relying party is `ops.<domain>`. Operator passkeys are discoverable, with user verification and no attestation | `PasskeyVerifier` of `shared-kernel` |
 | Tokens of products | Verification of ES256 alone, by a key of the catalog, through Nimbus JOSE + JWT | `ProductTokens` |
+| Tokens for products | `ES256`, signed in the KMS. `r` and `s` are taken out of the DER that AWS answers | `SigningKeys`, `AwsPlatformSigner`, `OpenBaoPlatformSigner` |
 | SAML signatures | RSA-PSS with SHA-256 by default, `rsa-sha256` per SP, SHA-256 digests, exclusive C14N, through OpenSAML and Apache Santuario | `SignatureAlgorithm` |
 | Field encryption | AES-256-GCM through Tink, the field and the row in the associated data. The field names, the HKDF info and purposes and the key version are part of what is stored, so `FieldNamesTest` of each context and `KnownAnswerTest` pin them | `FieldCipher` |
 | Transport | TLS 1.2 or 1.3. A client of an internal service checks the name and trusts one CA alone | Every connection, see [data-protection.md](data-protection.md) and `infra/terraform/README.md` |
@@ -73,6 +75,19 @@ Every key, algorithm and certificate the IdP uses, what each may protect, and ho
 ## Rotating a KEK
 
 The KMS rotates a KEK by itself: AWS KMS through `EnableKeyRotation` with 365 days, OpenBao through `auto_rotate_period` of `8760h`. Both adapters set it when they create a key. The URI stays, the tenant key stays wrapped as it is, and old versions keep decrypting, so nothing is wrapped or encrypted again.
+
+## Rotating a signing key of the IdP
+
+A URI names one key for good, so a rotation is another key. Once a year, and at once when somebody else could sign:
+
+1. Add a number at the end of `signing_keys` in the variables of the environment, such as `["1", "2"]`, apply, and release `app` and `worker`. Both keys are published, the first still signs.
+2. Wait until every task of `app` is replaced and 5 minutes more, the time a product keeps the keys.
+3. Put the new one first, `["2", "1"]`, apply and release. From here on it signs.
+4. After 10 minutes take the old one out, `["2"]`, apply and release. The KMS deletes it 30 days later, and until then `CancelKeyDeletion` brings it back.
+
+When the right to sign was in the wrong hands, close that path first: put back the output `signing_key_policy` of `infra/terraform`. Then do the steps without the wait of the second. A product that has not read the new key yet answers `401` for up to 30 seconds, and the sync goes on after a minute. A token signed before lives 5 minutes.
+
+A move to another KMS is the same, with keys of both in the list: both adapters have to be configured until the old one left it.
 
 ## Moving tenants to another KMS
 

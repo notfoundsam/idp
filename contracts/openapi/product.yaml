@@ -4,8 +4,8 @@ info:
   version: 1.0.0
   description: >-
     How the backend of one of our products brings its users to a tenant and lets them go. It lives on the domain of the tenant, so the
-    same call to another domain is about another tenant. Every call carries a JWT that the product signs with its own private key, see
-    `docs/product-api.md`. No cookie counts here and no session opens these paths. A body needs a `Content-Length`: a chunked one gets
+    same call to another domain is about another tenant. Every call but the one for the public keys of the IdP carries a JWT that the product signs with its own
+    private key, see `docs/product-api.md`. No cookie counts here and no session opens these paths. A body needs a `Content-Length`: a chunked one gets
     411. A tenant that is not active answers 403 or 404 without a body.
 security:
   - productToken: []
@@ -86,6 +86,27 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/NotReady"
+  /api/product/keys:
+    get:
+      operationId: signingKeys
+      summary: The public keys the IdP signs its own calls to a product with
+      description: >-
+        A JWK set, the same at the domain of every tenant. The IdP calls the SCIM URL of a product with a JWT whose `kid` is one of
+        these, see `docs/product-scim.md`. A new key is here before it signs.
+      security: []
+      responses:
+        "200":
+          description: The keys, which may be kept as long as `Cache-Control` says
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SigningKeys"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 components:
   securitySchemes:
     productToken:
@@ -118,6 +139,39 @@ components:
         status:
           type: string
           enum: [INVITED, ACTIVE, BLOCKED]
+    SigningKeys:
+      type: object
+      additionalProperties: false
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: "#/components/schemas/SigningKey"
+    SigningKey:
+      type: object
+      additionalProperties: false
+      required: [kid, x, y, kty, crv, alg, use]
+      properties:
+        kid:
+          type: string
+          description: The thumbprint of RFC 7638
+        x:
+          type: string
+        y:
+          type: string
+        kty:
+          type: string
+          enum: [EC]
+        crv:
+          type: string
+          enum: [P-256]
+        alg:
+          type: string
+          enum: [ES256]
+        use:
+          type: string
+          enum: [sig]
     UserLimitReached:
       type: object
       additionalProperties: false

@@ -32,6 +32,7 @@ dependencies {
     testImplementation(testFixtures(project(":modules:catalog")))
     testImplementation(testFixtures(project(":modules:federation")))
     testImplementation(libs.spring.test)
+    testImplementation(libs.nimbus.jose.jwt)
     testImplementation(libs.testcontainers)
     testImplementation(libs.webauthn4j.test)
     testImplementation(libs.webauthn4j.core)

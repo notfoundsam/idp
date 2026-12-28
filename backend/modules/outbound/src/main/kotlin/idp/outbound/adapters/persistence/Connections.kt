@@ -4,7 +4,7 @@ import idp.db.jooq.tenant.tables.ScimConnections.SCIM_CONNECTIONS
 import idp.db.jooq.tenant.tables.records.ScimConnectionsRecord
 import idp.outbound.application.ProvisioningProblem
 import idp.outbound.domain.Connection
-import idp.outbound.domain.ServiceUrl
+import idp.sharedkernel.domain.ServiceUrl
 import org.jooq.DSLContext
 import java.time.Instant
 import java.time.OffsetDateTime

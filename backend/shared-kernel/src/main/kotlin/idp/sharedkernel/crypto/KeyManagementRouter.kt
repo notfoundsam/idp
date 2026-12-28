@@ -10,17 +10,17 @@ class KeyManagementRouter(
     override fun wrap(
         kekUri: String,
         plaintext: ByteArray,
-    ): ByteArray = adapterOf(kekUri).wrap(kekUri, plaintext)
+    ): ByteArray = adapters.adapterOf(kekUri).wrap(kekUri, plaintext)
 
     override fun unwrap(
         kekUri: String,
         wrapped: ByteArray,
-    ): ByteArray = adapterOf(kekUri).unwrap(kekUri, wrapped)
+    ): ByteArray = adapters.adapterOf(kekUri).unwrap(kekUri, wrapped)
 
-    override fun destroy(kekUri: String) = adapterOf(kekUri).destroy(kekUri)
+    override fun destroy(kekUri: String) = adapters.adapterOf(kekUri).destroy(kekUri)
+}
 
-    private fun adapterOf(kekUri: String): KeyManagementService {
-        val scheme = kekUri.substringBefore("://", missingDelimiterValue = "")
-        return requireNotNull(adapters[scheme]) { "Unsupported KEK URI scheme: $scheme" }
-    }
+internal fun <T : Any> Map<String, T>.adapterOf(keyUri: String): T {
+    val scheme = keyUri.substringBefore("://", missingDelimiterValue = "")
+    return requireNotNull(this[scheme]) { "Unsupported key URI scheme: $scheme" }
 }

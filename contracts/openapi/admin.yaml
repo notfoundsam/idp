@@ -1069,6 +1069,8 @@ paths:
           $ref: "#/components/responses/PaidRefused"
         "404":
           description: The tenant has no such Service Provider, or it has no connection
+        "409":
+          description: The Service Provider belongs to a product, which every sync tries
         "413":
           $ref: "#/components/responses/TooLarge"
         "426":
@@ -1094,7 +1096,7 @@ paths:
         "404":
           description: The tenant has no such Service Provider, or it has no connection
         "409":
-          description: The service did not answer to its token yet
+          description: The service did not answer to its token yet, or the product takes no accounts
         "413":
           $ref: "#/components/responses/TooLarge"
         "426":
@@ -1744,8 +1746,14 @@ components:
     Provisioning:
       type: object
       additionalProperties: false
-      required: [connection, people]
+      required: [address, connection, people]
       properties:
+        address:
+          type: string
+          enum: [ADMIN, PRODUCT, NONE]
+          description: >-
+            Who says where the accounts go. `ADMIN` gives an address and a token, `PRODUCT` is one of our products, which is turned on
+            without either, and `NONE` a product that takes no accounts, at least now
         connection:
           oneOf:
             - $ref: "#/components/schemas/ProvisioningState"
@@ -1760,6 +1768,7 @@ components:
       properties:
         url:
           type: [string, "null"]
+          description: Null for a product until its first sync
         enabled:
           type: boolean
         checkedAt:

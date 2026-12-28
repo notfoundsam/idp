@@ -143,6 +143,8 @@ module "keys" {
 
   name                         = local.name
   platform_kek_policy          = module.iam.platform_kek_policy
+  signing_key_policy           = module.iam.signing_key_policy
+  signing_keys                 = var.signing_keys
   throttle_ip_hmac_key_version = lookup(var.credential_versions, "throttle_ip_hmac_key", 1)
   origin_header_version        = lookup(var.credential_versions, "origin_header", 1)
   valkey_auth_token_version    = lookup(var.credential_versions, "valkey_auth_token", 1)
@@ -153,6 +155,7 @@ module "iam" {
 
   name                       = local.name
   platform_kek_arn           = module.keys.platform_kek_arn
+  signing_key_arns           = module.keys.signing_key_arns
   erasure_journal_bucket_arn = module.erasure_journal.bucket_arn
   database_resource_id       = module.data.database_resource_id
   mail                       = { identity_arn = module.mail.identity_arn, from = module.mail.from }
@@ -185,6 +188,7 @@ locals {
         VALKEY_URL       = module.valkey.url
         VALKEY_TLS_CA    = module.valkey.tls_ca_pem
         CLIENT_IP_HEADER = module.edge.client_ip_header
+        SIGNING_KEY_URIS = module.keys.signing_key_uris
       }
       secrets = {
         VALKEY_PASSWORD      = module.keys.valkey_auth_token_secret_arn
@@ -194,6 +198,7 @@ locals {
     worker = {
       environment = merge(local.erasure_journal, {
         PLATFORM_KEK_URI = module.keys.platform_kek_uri
+        SIGNING_KEY_URIS = module.keys.signing_key_uris
         MAIL_SES_REGION  = var.region
         MAIL_FROM        = module.mail.from
       })

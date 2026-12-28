@@ -5,6 +5,8 @@ import idp.app.login.LoginEnvironment
 import idp.app.login.MultipartForm
 import idp.app.login.Reply
 import idp.app.login.text
+import idp.app.product.Products
+import idp.audience.admin.application.query.AccountsAddress
 import idp.audience.admin.application.query.EntitlementsResponse
 import idp.audience.admin.web.ImportIssueKind
 import idp.audience.admin.web.ImportReason
@@ -341,6 +343,13 @@ class AdminContractTest :
             read()
             browser.post(ACTIVATION.of(sp)).conforms(POST, ACTIVATION).status shouldBe 409
             browser.post(FULL_SYNC.of(sp)).conforms(POST, FULL_SYNC).status shouldBe 409
+            val product = Products(environment, application).ready("Contract product")
+            val silent = environment.acme.acting { application.getBean(FederationService::class.java).runningProduct(product.id) }
+            listOf(ACTIVATION to POST, PROVISIONING to PUT).forEach { (path, method) ->
+                val reply = if (method == PUT) browser.put(path.of(silent!!), body) else browser.post(path.of(silent!!))
+                reply.conforms(method, path).status shouldBe 409
+            }
+            browser.get(PROVISIONING.of(silent!!)).conforms(GET, PROVISIONING).status shouldBe 200
             environment.sql.update(
                 "UPDATE ${environment.acme.table("scim_connections")} SET checked_at = now(), problem = 'TLS', problem_since = now()",
             )
@@ -370,6 +379,8 @@ class AdminContractTest :
             fun enumOf(schema: String) = contract.schema(schema)["properties"].asMap()["problem"].asMap()["enum"]
 
             enumOf("ProvisioningState") shouldBe ProvisioningProblem.entries.map { it.name } + null
+            contract.schema("Provisioning")["properties"].asMap()["address"].asMap()["enum"] shouldBe
+                AccountsAddress.entries.map { it.name }
             enumOf("AccountProblem") shouldBe ProvisioningProblem.entries.map { it.name }
             ProvisioningFault.entries.map { it.name } shouldBe ProvisioningProblem.entries.map { it.name }
         }

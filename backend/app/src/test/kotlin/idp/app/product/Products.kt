@@ -12,6 +12,7 @@ import org.springframework.context.ConfigurableApplicationContext
 import java.net.http.HttpRequest
 
 const val PRODUCT_USERS = "/api/product/users"
+const val PRODUCT_KEYS = "/api/product/keys"
 
 fun userBody(
     email: String,
@@ -49,6 +50,11 @@ class Products(
         )
         return product
     }
+
+    fun takesAccounts(
+        product: TestProduct,
+        url: String?,
+    ) = sql.update("UPDATE platform.catalog_products SET scim_url = ? WHERE id = ?", url, product.id)
 
     /** The tenant holds the product, and `worker` has not been there yet. */
     fun give(

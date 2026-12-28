@@ -12,6 +12,7 @@ import { useChange } from '../../../queries'
 import { hasStatus, journalOf, provisioningKey, useProvisioning, useServiceProvider } from '../../admin'
 import { useEntitlements, useFeature } from '../../entitlements'
 import HubAction from '../../hub/HubAction.vue'
+import ActivateDialog from './ActivateDialog.vue'
 import ConnectionForm from './ConnectionForm.vue'
 
 const props = defineProps<{ id: string }>()
@@ -23,26 +24,33 @@ const service = computed(() => provider.data.value?.serviceProvider)
 const read = useProvisioning(id)
 const queries = useQueryClient()
 const connection = computed(() => read.data.value?.connection ?? null)
+/** Where the accounts go says an admin, or the platform for one of its products, or nobody for a product that takes none. */
+const address = computed(() => read.data.value?.address ?? 'ADMIN')
 const people = computed(() => read.data.value?.people ?? 0)
 const entitlements = useEntitlements()
 const provisions = useFeature('OUTBOUND_SCIM')
 
-type State = 'CHECKING' | 'FAILED' | 'READY' | 'PAUSED' | 'BROKEN' | 'WORKING' | 'DONE'
+type State = 'UNAVAILABLE' | 'CHECKING' | 'FAILED' | 'READY' | 'PAUSED' | 'BROKEN' | 'WORKING' | 'DONE'
 
 const state = computed<State | null>(() => {
   const it = connection.value
   if (it === null) return null
-  if (it.checkedAt === null && it.problem === null) return 'CHECKING'
+  if (address.value === 'NONE') return 'UNAVAILABLE'
+  // Nobody typed the address of a product, so its first sync tries it.
+  const typed = address.value === 'ADMIN'
+  if (typed && it.checkedAt === null && it.problem === null) return 'CHECKING'
   if (it.enabled) return it.problem !== null ? 'BROKEN' : it.working ? 'WORKING' : 'DONE'
-  if (it.checkedAt === null) return 'FAILED'
-  return it.accounts > 0 || it.syncedAt !== null ? 'PAUSED' : 'READY'
+  if (typed && it.checkedAt === null) return 'FAILED'
+  return !typed || it.accounts > 0 || it.syncedAt !== null ? 'PAUSED' : 'READY'
 })
-const VARIANTS = { CHECKING: 'info', FAILED: 'danger', READY: 'info', PAUSED: 'warning', BROKEN: 'danger', WORKING: 'info', DONE: 'success' } as const
+const VARIANTS = { UNAVAILABLE: 'warning', CHECKING: 'info', FAILED: 'danger', READY: 'info', PAUSED: 'warning', BROKEN: 'danger', WORKING: 'info', DONE: 'success' } as const
 
 /** What the service did, said of the whole service. A single refused account reads otherwise. */
 const problem = computed(() => {
   const it = connection.value?.problem ?? null
   if (it === null) return ''
+  // Its admin cannot mend a product, so the reason would only puzzle them.
+  if (address.value !== 'ADMIN') return t('provisioning.productFails')
   return it === 'REFUSED' || it === 'CONFLICT' || it === 'NOT_DELETED' ? t('provisioning.refusesAll') : t(`provisioning.problem.${it}` as const)
 })
 const statusText = computed(() => {
@@ -93,8 +101,8 @@ const columns = computed<DataColumn<AccountProblem>[]>(() => [
   <Banner v-if="hasStatus(read.error.value, 404)" variant="danger" data-testid="no-such-service-provider">{{ t('service.missing') }}</Banner>
   <template v-else>
     <PageHeader :title="t('provisioning.title')" :description="service ? t('provisioning.description', { name: service.name }) : undefined">
-      <template v-if="entitlements.data.value && !provisions && connection === null" #actions>
-        <HubAction :label="t('provisioning.connect')" reason="OUTBOUND_SCIM" variant="primary" />
+      <template v-if="entitlements.data.value && !provisions && connection === null && address !== 'NONE'" #actions>
+        <HubAction :label="t(address === 'ADMIN' ? 'provisioning.connect' : 'provisioning.activate')" reason="OUTBOUND_SCIM" variant="primary" />
       </template>
     </PageHeader>
 
@@ -103,20 +111,24 @@ const columns = computed<DataColumn<AccountProblem>[]>(() => [
       <p v-if="read.isPending.value && !read.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
       <ProblemMessage v-if="!provisions" :error="refused" />
 
-      <Section v-if="read.isSuccess.value && connection === null" :title="t('provisioning.about')" :description="t('provisioning.aboutDescription')">
+      <Section v-if="read.isSuccess.value && connection === null && address === 'NONE'" :title="t('provisioning.about')">
+        <p data-testid="provisioning-none">{{ t('provisioning.takesNone') }}</p>
+      </Section>
+      <Section v-else-if="read.isSuccess.value && connection === null" :title="t('provisioning.about')" :description="t(address === 'ADMIN' ? 'provisioning.aboutDescription' : 'provisioning.aboutProduct')">
         <ul class="provisioning-rules">
           <li>{{ t('provisioning.ruleWho', { count: people }) }}</li>
           <li>{{ t('provisioning.ruleData') }}</li>
           <li>{{ t('provisioning.ruleLeave') }}</li>
           <li>{{ t('provisioning.ruleErase') }}</li>
         </ul>
-        <ConnectionForm v-if="provisions" url="" :error="connect.error.value" :pending="connect.isPending.value" @save="(it) => connect.mutate(it)" />
+        <ActivateDialog v-if="provisions && address === 'PRODUCT'" :people="people" :action="() => activate.mutateAsync(undefined)" />
+        <ConnectionForm v-else-if="provisions" url="" :error="connect.error.value" :pending="connect.isPending.value" @save="(it) => connect.mutate(it)" />
       </Section>
 
       <Section v-if="connection" :title="t('provisioning.connection')">
         <Banner :variant="VARIANTS[state ?? 'CHECKING']" data-testid="provisioning-status" :data-status="state">{{ statusText }}</Banner>
         <DescriptionList>
-          <div>
+          <div v-if="address === 'ADMIN'">
             <dt>{{ t('provisioning.url') }}</dt>
             <dd><code class="provisioning-value" data-testid="provisioning-url">{{ connection.url }}</code></dd>
           </div>
@@ -132,32 +144,17 @@ const columns = computed<DataColumn<AccountProblem>[]>(() => [
 
         <div v-if="entitlements.data.value" class="console-actions">
           <template v-if="provisions">
-            <ConfirmDialog
-              v-if="state === 'READY' || state === 'PAUSED'"
-              :title="t('provisioning.activateTitle')"
-              :confirm-label="t('provisioning.activateConfirm')"
-              :action="() => activate.mutateAsync(undefined)"
-            >
-              <template #trigger>
-                <Button variant="primary">{{ t('provisioning.activate') }}</Button>
-              </template>
-              <p>{{ t('provisioning.activateConsequence', { count: people }) }}</p>
-              <p>{{ t('provisioning.takeover') }}</p>
-              <template #error="{ error }">
-                <Banner v-if="hasStatus(error, 409)" variant="danger">{{ t('provisioning.movedOn') }}</Banner>
-                <ProblemMessage v-else :error="error" />
-              </template>
-            </ConfirmDialog>
-            <Button v-if="state !== 'CHECKING' && state !== 'WORKING'" :loading="check.isPending.value" @click="check.mutate(undefined)">{{ t('provisioning.check') }}</Button>
-            <Button v-if="connection.enabled && state !== 'WORKING'" :loading="sync.isPending.value" @click="sync.mutate(undefined)">{{ t('provisioning.sync') }}</Button>
-            <Dialog :open="changing" :title="t('provisioning.change')" :description="t('provisioning.changeDescription')" @update:open="openChange">
+            <ActivateDialog v-if="state === 'READY' || state === 'PAUSED'" :people="people" :action="() => activate.mutateAsync(undefined)" />
+            <Button v-if="address === 'ADMIN' && state !== 'CHECKING' && state !== 'WORKING'" :loading="check.isPending.value" @click="check.mutate(undefined)">{{ t('provisioning.check') }}</Button>
+            <Button v-if="connection.enabled && state !== 'WORKING' && state !== 'UNAVAILABLE'" :loading="sync.isPending.value" @click="sync.mutate(undefined)">{{ t('provisioning.sync') }}</Button>
+            <Dialog v-if="address === 'ADMIN'" :open="changing" :title="t('provisioning.change')" :description="t('provisioning.changeDescription')" @update:open="openChange">
               <template #trigger>
                 <Button>{{ t('provisioning.change') }}</Button>
               </template>
               <ConnectionForm :url="connection.url ?? ''" :error="connect.error.value" :pending="connect.isPending.value" @save="(it) => connect.mutate(it)" />
             </Dialog>
           </template>
-          <HubAction v-else-if="!connection.enabled" :label="t('provisioning.activate')" reason="OUTBOUND_SCIM" variant="primary" />
+          <HubAction v-else-if="!connection.enabled && address !== 'NONE'" :label="t('provisioning.activate')" reason="OUTBOUND_SCIM" variant="primary" />
           <ConfirmDialog
             v-if="connection.enabled"
             :title="t('provisioning.pauseTitle')"
@@ -206,7 +203,7 @@ const columns = computed<DataColumn<AccountProblem>[]>(() => [
       </Section>
 
       <Section v-if="connection" :title="t('page.dangerZone')" danger>
-        <DangerRow :description="t('provisioning.removeDescription')">
+        <DangerRow :description="t(address === 'ADMIN' ? 'provisioning.removeDescription' : 'provisioning.removeProduct')">
           <ConfirmDialog
             :title="t('provisioning.removeTitle')"
             :confirm-label="t('provisioning.removeConfirm')"

@@ -25,10 +25,11 @@ fun catalogKey(): String {
 fun catalogSettings(
     name: String,
     acsUrl: String = "https://wiki.example/acs",
+    scimUrl: String? = null,
 ): String =
     """
     {"name":"$name","acsUrl":"$acsUrl","signingCertificates":[],"authnRequestsSigned":false,"attributes":["EMAIL"],
-     "signedPart":"ASSERTION","signatureAlgorithm":"RSA_PSS_SHA256"}
+     "signedPart":"ASSERTION","signatureAlgorithm":"RSA_PSS_SHA256","scimUrl":${scimUrl?.let { "\"$it\"" }}}
     """.trimIndent()
 
 fun catalogRegistration(name: String): String =
@@ -132,6 +133,27 @@ class CatalogOpsApiTest :
             change(id).get("vetoReason").asString() shouldBe "not our address"
             environment.audit().joinToString { it["details"].toString() } shouldNotContain "not our address"
             product("Corrected")!!.get("settings").get("acsUrl").asString() shouldBe "https://wiki.example/acs"
+        }
+
+        test("the SCIM URL is a setting like any other: named at every change, seen by the approvers, and refused unless public") {
+            val id = registered("Accounts").get("id").asString()
+
+            fun update(settings: String) = """{"kind":"UPDATE","productId":"$id","settings":$settings}"""
+
+            product("Accounts")!!.get("settings").get("scimUrl").isNull shouldBe true
+            listOf("http://wiki.example/scim", "https://10.0.0.1/scim", "https://wiki.example:8443/scim").forEach {
+                author.post(CHANGES, update(catalogSettings("Accounts", scimUrl = it))).status shouldBe 422
+            }
+            author.post(CHANGES, update(catalogSettings("Accounts").replace(""","scimUrl":null""", ""))).status shouldBe 400
+            val change = submitted(update(catalogSettings("Accounts", scimUrl = "https://wiki.example/scim/v2/")))
+            change(change).run {
+                get("from").get("scimUrl").isNull shouldBe true
+                get("to").get("scimUrl").asString() shouldBe "https://wiki.example/scim/v2"
+            }
+            approver.post("$CHANGES/$change/approve").status shouldBe 204
+            apply(change) shouldBe ScheduledOutcome.APPLIED
+
+            product("Accounts")!!.get("settings").get("scimUrl").asString() shouldBe "https://wiki.example/scim/v2"
         }
 
         test("one operator who is no approver stops a product and revokes its key at once") {

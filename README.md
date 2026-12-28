@@ -57,6 +57,7 @@ make clean       # removes the containers and the data
 | [docs/directory.md](docs/directory.md) | Connecting Entra ID, Okta or another directory to a tenant |
 | [docs/provisioning.md](docs/provisioning.md) | Keeping the accounts of users in the services of a tenant |
 | [docs/product-api.md](docs/product-api.md) | The API for the backends of our products: the token, the calls and the retries |
+| [docs/product-scim.md](docs/product-scim.md) | How one of our products takes the accounts of its users from the IdP |
 | [docs/testing.md](docs/testing.md) | Test layers, tools, fixtures and the acceptance criteria |
 | [docs/release.md](docs/release.md) | Releasing and rolling back an environment |
 | [docs/portability.md](docs/portability.md) | Moving the keys to another KMS and the platform off AWS |

@@ -5,6 +5,7 @@ import idp.app.login.Browser
 import idp.app.login.GLOBEX
 import idp.app.login.LoginEnvironment
 import idp.app.login.text
+import idp.app.product.Products
 import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.outbound.application.OutboundEvents
@@ -40,6 +41,7 @@ class AdminProvisioningApiTest :
         val application = environment.start("--idp.tenants.cache-ttl=0s")
         val acme = environment.acme
         val federation = application.getBean(FederationService::class.java)
+        val products = Products(environment, application)
 
         afterSpec { application.close() }
 
@@ -72,7 +74,9 @@ class AdminProvisioningApiTest :
             val sp = service()
             acme.acting { federation.assign(sp, listOf(member), Actor.System) }
 
-            browser.read(sp).run { get("connection").isNull to get("people").asInt() } shouldBe (true to 1)
+            browser.read(sp).run {
+                listOf(text("address"), get("connection").isNull, get("people").asInt()) shouldBe listOf("ADMIN", true, 1)
+            }
             browser.put(path(sp), body()).status shouldBe 204
             browser.read(sp).get("connection").run {
                 text("url") shouldBe SERVICE
@@ -94,6 +98,45 @@ class AdminProvisioningApiTest :
                 .filter { it.actor == Actor.User(admin) && it.target == AuditTarget.serviceProvider(sp) }
                 .map { it.action } shouldBe
                 listOf("removed", "paused", "sync_requested", "enabled", "connected").map { "provisioning.$it" }
+        }
+
+        test("a product is turned on without an address, and takes none from an admin") {
+            val (browser, admin) = admin("product-owner")
+            val board = products.ready("Board")
+            products.takesAccounts(board, "https://board.example/scim")
+            val sp = checkNotNull(acme.acting { federation.runningProduct(board.id) })
+
+            browser.read(sp).run { text("address") to get("connection").isNull } shouldBe ("PRODUCT" to true)
+            browser.put(path(sp), body()).status shouldBe 409
+            browser.post(path(sp, "/activation")).status shouldBe 204
+            browser.post(path(sp, "/check")).status shouldBe 409
+            browser.read(sp).get("connection").run {
+                listOf("enabled", "working").map { get(it).asBoolean() } shouldBe listOf(true, true)
+                get("url").isNull shouldBe true
+            }
+            events(sp) shouldBe listOf(OutboundEvents.SYNC_DUE)
+            listOf("/sync", "/pause").forEach { browser.post(path(sp, it)).status shouldBe 204 }
+            browser.delete(path(sp)).status shouldBe 204
+
+            with(environment) { application.audit() }
+                .filter { it.actor == Actor.User(admin) && it.target == AuditTarget.serviceProvider(sp) }
+                .map { it.action } shouldBe listOf("removed", "paused", "sync_requested", "enabled").map { "provisioning.$it" }
+        }
+
+        test("a product that takes no accounts, or is stopped, is not turned on, and says so") {
+            val (browser, _) = admin("product-refused")
+            val notes = products.ready("Notes")
+            val sp = checkNotNull(acme.acting { federation.runningProduct(notes.id) })
+
+            browser.read(sp).text("address") shouldBe "NONE"
+            browser.post(path(sp, "/activation")).status shouldBe 409
+
+            products.takesAccounts(notes, "https://notes.example/scim")
+            browser.read(sp).text("address") shouldBe "PRODUCT"
+            environment.sql.update("UPDATE platform.catalog_products SET suspended_at = now() WHERE id = ?", notes.id)
+            browser.read(sp).text("address") shouldBe "NONE"
+            browser.post(path(sp, "/activation")).status shouldBe 409
+            browser.read(sp).get("connection").isNull shouldBe true
         }
 
         test("no answer and no line of the journal holds the token") {

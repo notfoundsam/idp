@@ -38,7 +38,7 @@ class ConnectionPaused(
     spId: UUID,
 ) : Conflict("The connection of Service Provider $spId is paused")
 
-/** Its address and its calls are the platform's. */
+/** Its address and its token are the platform's, and every turn uses those of now. */
 class ConnectedByProduct(
     spId: UUID,
 ) : Conflict("Service Provider $spId belongs to a product")

@@ -1,4 +1,4 @@
-package idp.outbound.domain
+package idp.sharedkernel.domain
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.datatest.withData

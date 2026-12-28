@@ -2,6 +2,7 @@ package idp.outbound.domain
 
 import idp.outbound.application.ConnectionNotChecked
 import idp.outbound.application.ProvisioningProblem
+import idp.sharedkernel.domain.ServiceUrl
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -76,6 +77,19 @@ internal class Connection(
         return moved
     }
 
+    /**
+     * Follows the address of a product. True when it is another one: then nothing known of the accounts holds. The sync stays on, as the
+     * operators who moved the product answer for the new address.
+     */
+    fun follow(url: ServiceUrl): Boolean {
+        if (url == this.url) return false
+        this.url = url
+        checkedAt = null
+        syncedAt = null
+        clearProblem()
+        return true
+    }
+
     fun recheck() {
         checkedAt = null
         clearProblem()
@@ -95,8 +109,9 @@ internal class Connection(
         now: Instant,
     ) = note(problem, now)
 
-    fun enable() {
-        if (checkedAt == null) throw ConnectionNotChecked(spId)
+    /** Nobody gave the address of a [product], so there is nothing to try before, and its first turn checks it. */
+    fun enable(product: Boolean = false) {
+        if (checkedAt == null && !product) throw ConnectionNotChecked(spId)
         enabled = true
     }
 

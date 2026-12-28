@@ -8,7 +8,7 @@ locals {
   account = data.aws_caller_identity.current.account_id
   kms     = "arn:${data.aws_partition.current.partition}:kms:${data.aws_region.current.region}:${local.account}"
 
-  # The platform KEK is created with a policy that names these roles, so nothing here may wait for the key.
+  # The platform KEK and the signing keys are created with policies that name these roles, so nothing here may wait for a key.
   tasks      = ["app", "worker", "ops", "cli", "migrator", "recovery"]
   role_names = { for task in local.tasks : task => "${var.name}-${task}-task" }
   # Known before the roles exist, so the key policies in kms.tf show in the plan.
@@ -33,7 +33,9 @@ locals {
   # A tenant KEK appears at runtime, so no ARN names it here: worker attaches the policy tenant_kek of kms.tf to each one it
   # creates, and that policy grants the rights on the key. IAM holds the calls that name no key, and those on aliases.
   allowed = {
-    app = []
+    app = [
+      { sid = "PublicSigningKeys", actions = ["kms:GetPublicKey"], resources = var.signing_key_arns },
+    ]
     worker = [
       { sid = "CreateTenantKeks", actions = ["kms:CreateKey", "kms:ListAliases"], resources = ["*"] },
       # KMS sets this role up again with every multi-Region key, on the rights of the caller.
@@ -46,6 +48,8 @@ locals {
       { sid = "DescribeKeys", actions = ["kms:DescribeKey"], resources = ["${local.kms}:key/*"] },
       { sid = "TenantKekAliases", actions = ["kms:CreateAlias", "kms:DeleteAlias"], resources = [local.tenant_kek_aliases] },
       { sid = "PlatformKekDecrypt", actions = ["kms:Decrypt"], resources = [var.platform_kek_arn] },
+      # A token names its key by the thumbprint of the public one.
+      { sid = "SignCallsToProducts", actions = ["kms:GetPublicKey", "kms:Sign"], resources = var.signing_key_arns },
       { sid = "ErasureJournalPut", actions = ["s3:PutObject"], resources = ["${var.erasure_journal_bucket_arn}/*"] },
       # The documentation of SES names both actions for SendEmail, which carries a finished message here.
       {

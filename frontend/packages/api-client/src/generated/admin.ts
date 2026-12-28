@@ -855,11 +855,17 @@ export interface components {
             token: string;
         };
         Provisioning: {
+            /**
+             * @description Who says where the accounts go. `ADMIN` gives an address and a token, `PRODUCT` is one of our products, which is turned on without either, and `NONE` a product that takes no accounts, at least now
+             * @enum {string}
+             */
+            address: "ADMIN" | "PRODUCT" | "NONE";
             connection: components["schemas"]["ProvisioningState"] | null;
             /** @description How many users have access to the service and are not blocked, so they have an account in it while the sync is on */
             people: number;
         };
         ProvisioningState: {
+            /** @description Null for a product until its first sync */
             url: string | null;
             enabled: boolean;
             /**
@@ -2621,6 +2627,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The Service Provider belongs to a product, which every sync tries */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
@@ -2654,7 +2667,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The service did not answer to its token yet */
+            /** @description The service did not answer to its token yet, or the product takes no accounts */
             409: {
                 headers: {
                     [name: string]: unknown;

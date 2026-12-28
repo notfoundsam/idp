@@ -1,8 +1,12 @@
 package idp.audience.admin.application.command
 
+import idp.catalog.application.ProductAccounts
+import idp.federation.application.FederationService
+import idp.federation.application.ServiceProviderNotFound
 import idp.outbound.application.OutboundService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
+import idp.sharedkernel.domain.Conflict
 import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.RequiresFreshAuthentication
 import idp.sharedkernel.tenant.Feature
@@ -48,11 +52,21 @@ class ActivateProvisioning(
 
 class ActivateProvisioningHandler(
     private val outbound: OutboundService,
+    private val federation: FederationService,
+    private val products: ProductAccounts,
 ) : MessageHandler<ActivateProvisioning, Unit> {
     override val messageType = ActivateProvisioning::class
 
-    override fun handle(message: ActivateProvisioning) = outbound.enable(message.spId, currentAdmin(), clientIp())
+    override fun handle(message: ActivateProvisioning) {
+        val sp = federation.serviceProvider(message.spId) ?: throw ServiceProviderNotFound(message.spId)
+        sp.productId?.let { products.scimUrl(it) ?: throw ProductTakesNoAccounts(sp.id) }
+        outbound.enable(sp.id, currentAdmin(), clientIp())
+    }
 }
+
+class ProductTakesNoAccounts(
+    spId: UUID,
+) : Conflict("The product behind Service Provider $spId takes no accounts")
 
 /** Whoever leaves while it is off keeps their account in the service, so an old login is not enough. */
 class PauseProvisioning(

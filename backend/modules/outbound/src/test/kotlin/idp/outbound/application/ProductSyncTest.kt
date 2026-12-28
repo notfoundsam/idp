@@ -1,0 +1,191 @@
+package idp.outbound.application
+
+import idp.outbound.ADMIN
+import idp.outbound.Outbound
+import idp.outbound.testing.FakeScimServer
+import idp.outbound.testing.ScimAnswer
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import java.time.Duration
+import java.util.UUID
+
+private const val ADA = "ada@acme.test"
+private const val BOB = "bob@acme.test"
+
+private fun FakeScimServer.activeOnes(): Set<String> = accounts().filterValues { it.path("active").asBoolean() }.keys
+
+/** One of our products, turned on for [users] without an address or a token. */
+private fun Outbound.enabledProduct(
+    server: FakeScimServer,
+    vararg users: UUID,
+): UUID {
+    val sp = product()
+    takesAccounts(sp, server)
+    assign(sp, *users)
+    acting { service.enable(sp, ADMIN) }
+    run()
+    return sp
+}
+
+class ProductSyncTest :
+    FunSpec({
+        test("a product is turned on with nothing to type, and its first turn tries it") {
+            FakeScimServer(patches = false).use { server ->
+                Outbound().run {
+                    val ada = user(ADA, "Ada")
+                    val sp = enabledProduct(server, ada)
+
+                    server.calls.map { "${it.method} ${it.path.substringBefore('?')}" } shouldBe
+                        listOf("GET /ServiceProviderConfig", "GET /Users", "POST /Users")
+                    view(sp).run { listOf(enabled, working, problem, activeAccounts) } shouldBe listOf(true, false, null, 1)
+                    view(sp).checkedAt.shouldNotBeNull()
+                    audit.changes.map { it.action }.filter { it.startsWith("provisioning.") } shouldBe
+                        listOf("provisioning.enabled", "provisioning.account_created")
+
+                    rename(ada, "Countess")
+                    changed()
+                    server.count("PATCH") shouldBe 0
+                    server.count("PUT") shouldBe 1
+                }
+            }
+        }
+
+        test("every turn takes the token of now, and none is kept") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val ada = user(ADA)
+                    val sp = enabledProduct(server, ada)
+                    takesAccounts(sp, server, token = "next")
+                    server.accepts = { it == "next" }
+
+                    rename(ada, "Ada")
+                    changed()
+
+                    view(sp).problem.shouldBeNull()
+                    sql.queryForObject("SELECT token_ciphertext FROM ${table("scim_connections")}", ByteArray::class.java).shouldBeNull()
+                }
+            }
+        }
+
+        test("a product that does not answer is tried again, and starts once it does") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    server.answer = { ScimAnswer(404) }
+                    val sp = enabledProduct(server, user(ADA))
+                    view(sp).run { enabled to problem } shouldBe (true to ProvisioningProblem.NOT_FOUND)
+                    server.count("POST") shouldBe 0
+
+                    server.answer = { null }
+                    clock.offset += Duration.ofMinutes(2)
+                    run()
+
+                    view(sp).problem.shouldBeNull()
+                    server.activeOnes() shouldBe setOf(ADA)
+                }
+            }
+        }
+
+        test("whom the product brought itself it knows by the subject, also under an address they had before") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val ada = user(ADA)
+                    val bob = user(BOB)
+                    val sp = product()
+                    takesAccounts(sp, server)
+                    val subjects = acting { listOf(ada, bob).map { federation.admit(sp, it, ADMIN) } }
+                    val known = server.add("former@acme.test", attributes = mapOf("externalId" to subjects.first()))
+                    val sameName = server.add(BOB)
+
+                    acting { service.enable(sp, ADMIN) }
+                    run()
+
+                    server.accounts().mapValues { it.value.path("id").asString() } shouldBe mapOf(ADA to known, BOB to sameName)
+                    server.accounts().map { it.value.path("externalId").asString() }.toSet() shouldBe subjects.toSet()
+                    provisioned() shouldBe listOf("linked", "linked")
+                    view(sp).problemCount shouldBe 0
+                }
+            }
+        }
+
+        test("another address of the product forgets the accounts and goes on there by itself") {
+            FakeScimServer().use { old ->
+                FakeScimServer().use { new ->
+                    Outbound().run {
+                        val ada = user(ADA)
+                        val sp = enabledProduct(old, ada)
+                        old.calls.clear()
+
+                        takesAccounts(sp, new)
+                        changed()
+
+                        new.activeOnes() shouldBe setOf(ADA)
+                        old.calls.shouldBeEmpty()
+                        view(sp).run { listOf(enabled, activeAccounts, url) } shouldBe listOf(true, 1, new.url)
+                    }
+                }
+            }
+        }
+
+        test("a product that takes no accounts any more is left alone, and hears of everything once it does again") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val ada = user(ADA)
+                    val sp = enabledProduct(server, ada)
+                    products.clear()
+                    server.calls.clear()
+
+                    unassign(sp, ada)
+                    changed()
+
+                    server.calls.shouldBeEmpty()
+                    due().shouldBeEmpty()
+                    view(sp).run { listOf(enabled, working, problem) } shouldBe listOf(true, false, null)
+
+                    takesAccounts(sp, server)
+                    changed()
+                    server.activeOnes().shouldBeEmpty()
+                }
+            }
+        }
+
+        test("a stopped product is not called, and one that is not there cannot be turned on") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val sp = product(running = false)
+                    takesAccounts(sp, server)
+
+                    acting { service.enable(sp, ADMIN) }
+                    run()
+
+                    server.calls.shouldBeEmpty()
+                    shouldThrow<ConnectionNotFound> { acting { service.enable(UUID.randomUUID(), ADMIN) } }
+                }
+            }
+        }
+
+        test("an admin pauses, sends again and removes it as any other, and tries no address") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val ada = user(ADA)
+                    val sp = enabledProduct(server, ada)
+                    shouldThrow<ConnectedByProduct> { acting { service.checkAgain(sp) } }
+
+                    acting { service.syncAgain(sp, ADMIN) }
+                    run()
+                    server.count("PATCH") shouldBe 1
+
+                    acting { service.pause(sp, ADMIN) }
+                    unassign(sp, ada)
+                    changed()
+                    server.activeOnes() shouldBe setOf(ADA)
+
+                    acting { service.remove(sp, ADMIN) }
+                    acting { service.connection(sp) }.shouldBeNull()
+                }
+            }
+        }
+    })

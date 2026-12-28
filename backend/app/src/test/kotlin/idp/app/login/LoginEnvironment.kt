@@ -81,6 +81,7 @@ class LoginEnvironment {
     val owner = database.owner()
     val sql = JdbcTemplate(owner)
     private val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
+    val signingKey = TestOpenBao.signingKey()
     val acme = tenant(ACME)
     val globex = tenant(GLOBEX)
 
@@ -129,6 +130,7 @@ class LoginEnvironment {
             "--spring.datasource.password=app_runtime",
             "--THROTTLE_ENABLED=$throttled",
             "--KMS_NEW_KEYS=hcvault",
+            "--SIGNING_KEY_URIS=$signingKey",
             "--OPENBAO_ADDRESS=${TestOpenBao.address}",
             "--OPENBAO_TOKEN=${TestOpenBao.TOKEN}",
             *overrides,

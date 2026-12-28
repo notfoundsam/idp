@@ -8,8 +8,20 @@ variable "platform_kek_arn" {
   type        = string
 
   validation {
-    condition     = can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]+$", var.platform_kek_arn))
+    condition     = can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/(mrk-)?[0-9a-f-]+$", var.platform_kek_arn))
     error_message = "The ARN of a KMS key, not of an alias."
+  }
+}
+
+variable "signing_key_arns" {
+  description = "The signing keys from modules/keys: worker signs with them, app reads the public ones."
+  type        = list(string)
+
+  validation {
+    condition = length(var.signing_key_arns) > 0 && alltrue([
+      for arn in var.signing_key_arns : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/(mrk-)?[0-9a-f-]+$", arn))
+    ])
+    error_message = "At least one ARN of a KMS key, not of an alias."
   }
 }
 

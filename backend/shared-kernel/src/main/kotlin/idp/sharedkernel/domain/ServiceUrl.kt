@@ -1,4 +1,4 @@
-package idp.outbound.domain
+package idp.sharedkernel.domain
 
 import java.net.URI
 import java.net.URISyntaxException
@@ -9,9 +9,9 @@ private const val HTTPS_PORT = 443
 /** The last label of a public name starts with a letter, and that of `127.1`, `2130706433` or `0x7f.1` does not. */
 private val HOST = Regex("""([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?""", RegexOption.IGNORE_CASE)
 
-/** Where a service takes SCIM calls, without a slash at the end. The one address of the IdP that a user gives. */
+/** Where a service takes SCIM calls, without a slash at the end. An admin gives it for a service of theirs, an operator for a product. */
 @JvmInline
-internal value class ServiceUrl private constructor(
+value class ServiceUrl private constructor(
     val value: String,
 ) {
     val host: String get() = URI(value).host

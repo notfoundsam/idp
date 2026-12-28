@@ -24,6 +24,7 @@ const rows = computed(() =>
   [
     { key: 'name', label: 'Name', value: (it: OpsProductSettings) => it.name },
     { key: 'acs', label: 'ACS URL', value: (it: OpsProductSettings) => it.acsUrl },
+    { key: 'scim', label: 'SCIM URL', value: (it: OpsProductSettings) => it.scimUrl ?? 'none' },
     { key: 'attributes', label: 'Attributes it gets', value: (it: OpsProductSettings) => listed(it.attributes) },
     { key: 'signed-part', label: 'Signed part', value: (it: OpsProductSettings) => it.signedPart },
     { key: 'algorithm', label: 'Signature', value: (it: OpsProductSettings) => it.signatureAlgorithm },

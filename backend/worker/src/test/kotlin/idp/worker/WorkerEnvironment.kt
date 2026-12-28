@@ -36,6 +36,7 @@ class WorkerEnvironment {
     val jdbc = JdbcTemplate(owner)
     val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
     val platformKekUri = kms.createKey("platform-${UUID.randomUUID()}")
+    val signingKey = TestOpenBao.signingKey()
     val erasureJournal: Path = Files.createTempDirectory("erasures").resolve("journal")
 
     init {
@@ -55,6 +56,7 @@ class WorkerEnvironment {
             "--TENANTS_BASE_DOMAIN=$BASE_DOMAIN",
             "--MAIL_FROM=no-reply@$BASE_DOMAIN",
             "--KMS_NEW_KEYS=hcvault",
+            "--SIGNING_KEY_URIS=$signingKey",
             "--PLATFORM_KEK_URI=$platformKekUri",
             "--OPENBAO_ADDRESS=${TestOpenBao.address}",
             "--OPENBAO_TOKEN=${TestOpenBao.TOKEN}",

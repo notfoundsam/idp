@@ -217,7 +217,8 @@ export function useProvisioning(id: Ref<string>) {
     refetchInterval: ({ state }) => {
       const connection = state.data?.connection ?? null
       if (connection === null) return false
-      if (connection.checkedAt === null && connection.problem === null) return CHECKING_MS
+      // Nobody tries a product but its sync, so one that is paused has nothing to wait for.
+      if (state.data?.address === 'ADMIN' && connection.checkedAt === null && connection.problem === null) return CHECKING_MS
       return connection.enabled && connection.working ? APPLYING_MS : false
     },
   })

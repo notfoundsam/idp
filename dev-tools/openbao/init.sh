@@ -43,6 +43,9 @@ bao secrets list | grep -q '^transit/' || bao secrets enable transit >/dev/null
 bao write -f transit/keys/platform-contacts >/dev/null
 bao write transit/keys/platform-contacts/config auto_rotate_period=8760h >/dev/null
 
+# The key the IdP signs its calls to our products with, by Terraform in production too. Making it again changes nothing.
+bao write -f transit/keys/platform-signing type=ecdsa-p256 >/dev/null
+
 # `ops` stores contacts and never reads them, so its token stops at `Encrypt` as its IAM role does in production.
 bao policy write ops - >/dev/null <<'RULES'
 path "transit/keys/platform-contacts" { capabilities = ["read"] }

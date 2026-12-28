@@ -135,6 +135,7 @@ describe('the form of a product', () => {
     fill('#name', ' Board ')
     fill('#entity-id', 'https://board.test')
     fill('#acs-url', 'https://board.test/acs')
+    fill('#scim-url', ' https://board.test/scim/v2 ')
     await check('attribute-DISPLAY_NAME')
     fill('#signed-part', 'BOTH')
     fill('#certificates', `${pemOf('AAAA')}\n${pemOf('BBBB')}`)
@@ -154,6 +155,7 @@ describe('the form of a product', () => {
           attributes: ['DISPLAY_NAME'],
           signedPart: 'BOTH',
           signatureAlgorithm: 'RSA_PSS_SHA256',
+          scimUrl: 'https://board.test/scim/v2',
         },
       },
     ])
@@ -171,7 +173,7 @@ describe('the form of a product', () => {
 
   test('for other settings starts from those of now, and only a suspended product can run again', async () => {
     const page = await signedInAt(`/products/${PRODUCT_ID}/settings`)
-    const settings = { ...SETTINGS, signingCertificates: ['AAAA'] }
+    const settings = { ...SETTINGS, signingCertificates: ['AAAA'], scimUrl: 'https://wiki.test/scim' }
     page.answer('getProduct', productOf({ settings, suspendedAt: '2026-12-22T08:00:00Z' }))
     page.answer('submitCatalogChange', refused(409), { id: 'c1' })
     page.answer('getCatalogChange', catalogChangeOf({ id: 'c1', resume: true }))
@@ -207,12 +209,14 @@ describe('the form of a product', () => {
 describe('a change of a product', () => {
   test('shows from and to with what differs marked, and certificates by their fingerprint', async () => {
     const page = await signedInAt('/catalog-changes/c1')
-    page.answer('getCatalogChange', catalogChangeOf({ id: 'c1', to: { ...SETTINGS, acsUrl: 'https://evil.test/acs', signingCertificates: [btoa('abc')] } }))
+    page.answer('getCatalogChange', catalogChangeOf({ id: 'c1', to: { ...SETTINGS, acsUrl: 'https://evil.test/acs', signingCertificates: [btoa('abc')], scimUrl: 'https://evil.test/scim' } }))
     page.answer('listOperators', operatorsWith(true))
     await page.start()
     expect(textOf('settings-acs')).toContain('https://wiki.test/acs')
     expect(textOf('settings-acs')).toContain('https://evil.test/acs')
     expect(testIds('settings-acs')[0]?.className).toContain('differs')
+    expect(textOf('settings-scim')).toContain('none')
+    expect(textOf('settings-scim')).toContain('https://evil.test/scim')
     expect(testIds('settings-name')[0]?.className).not.toContain('differs')
     expect(textOf('settings-certificates')).toContain('BA:78:16:BF')
   })

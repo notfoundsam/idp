@@ -2,7 +2,7 @@
 
 How the backend of one of our products brings its users to a tenant of the IdP, and lets them go. The contract is `contracts/openapi/product.yaml`, the decisions are in [ADR-017](adr/017-product-catalog.md).
 
-The users then sign in to the product through SAML, as to any other service. This API only says who may.
+The users then sign in to the product through SAML, as to any other service. This API only says who may. [product-scim.md](product-scim.md) is the other direction: the IdP tells the product who is there, and who left.
 
 ## Before the first call
 
@@ -64,7 +64,7 @@ DELETE /api/product/users/{subject}
 
 `204` takes the access to this product away, also when it was gone already. The user stays in the tenant and in its other services, and an open session of the product is the product's own to end. Giving access again brings back the same `subject`.
 
-An admin of the tenant can give and take the access too, and the product is not told. The admin can also let a whole group into the product. A member of it still gets in after your `DELETE`, because that is the decision of the admin and not of the product.
+An admin of the tenant can give and take the access too, and the product hears of it only over [SCIM](product-scim.md), where it takes that and the admin turned it on. The admin can also let a whole group into the product. A member of it still gets in after your `DELETE`, because that is the decision of the admin and not of the product.
 
 ## Other answers
 

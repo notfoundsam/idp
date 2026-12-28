@@ -366,6 +366,8 @@ CREATE TABLE catalog_products (
     released_attributes   text[]      NOT NULL,
     signed_part           text        NOT NULL CHECK (signed_part IN ('ASSERTION', 'RESPONSE', 'BOTH')),
     signature_algorithm   text        NOT NULL CHECK (signature_algorithm IN ('RSA_PSS_SHA256', 'RSA_SHA256')),
+    -- Where the product takes the accounts of its users from the IdP, null for one that does not.
+    scim_url              text,
     suspended_at          timestamptz,
     version               bigint      NOT NULL DEFAULT 0,
     created_at            timestamptz NOT NULL
@@ -447,8 +449,8 @@ GRANT UPDATE (approved_at) ON catalog_change_approvals TO ops_runtime;
 
 GRANT SELECT, INSERT ON catalog_products, catalog_product_keys TO worker_runtime;
 GRANT UPDATE (
-    name, acs_url, signing_certificates, authn_requests_signed, released_attributes, signed_part, signature_algorithm, suspended_at,
-    version
+    name, acs_url, signing_certificates, authn_requests_signed, released_attributes, signed_part, signature_algorithm, scim_url,
+    suspended_at, version
 ) ON catalog_products TO worker_runtime;
 GRANT SELECT ON catalog_changes, catalog_change_approvals TO worker_runtime;
 GRANT UPDATE (status, failure, version) ON catalog_changes TO worker_runtime;
