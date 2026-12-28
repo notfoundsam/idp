@@ -147,11 +147,17 @@ jobs:
           node -e 'import(process.argv[1])' "$RUNNER_TEMP/canary/canary.mjs"
 
   # The local environment of dev-tools/README.md, set up on the runner as on a laptop: tenants in /etc/hosts, the mkcert CA trusted.
+  # The specs run one at a time, because they share the tenant acme, so each machine runs half of them against its own environment.
   e2e:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
+    name: e2e (${{ matrix.shard }})
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       COMPOSE_FILE: docker-compose.yml:dev-tools/ci-ports.yml
     steps:
@@ -161,11 +167,13 @@ jobs:
           distribution: corretto
           java-version: "25"
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # Beside the build of the jars. Whatever is missing after it, `make up` and `make test-e2e` pull themselves.
+      - run: nohup docker compose --profile e2e pull --quiet --ignore-buildable > "$RUNNER_TEMP/pull.log" 2>&1 &
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends mkcert
       - run: make dns-mapping setup-ssl
       - run: make up
       - run: make smoke
-      - run: make test-e2e
+      - run: make test-e2e SHARD=${{ matrix.shard }}/2
       # Tells what holds the ports when Traefik finds one taken.
       - if: failure()
         run: |
@@ -176,7 +184,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: frontend/e2e/playwright-report/
           retention-days: 7
 

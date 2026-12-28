@@ -162,7 +162,7 @@ test-e2e: frontend-install
 	dev-tools/simplesamlphp/fetch-idp-metadata.sh
 	cp "$${CAROOT:-$$(mkcert -CAROOT)}/rootCA.pem" dev-tools/certs/rootCA.pem
 	dev-tools/e2e-invitation.sh
-	docker compose run --rm e2e
+	docker compose run --rm e2e test $(if $(SHARD),--shard=$(SHARD))
 
 # Runs one scenario of dev-tools/k6 against `make up-observability`, for example `make load SCENARIO=saml DURATION=1m`. k6 trusts the
 # mkcert CA, as Node does in test-e2e.
