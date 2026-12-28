@@ -40,6 +40,7 @@ enum class DerivedKey(
     AUDIT("audit"),
     SAML_SIGNING("saml-signing"),
     USER_IMPORT("user-import"),
+    OUTBOUND("outbound"),
 }
 
 class UserKeyNotFoundException(

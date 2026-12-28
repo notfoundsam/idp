@@ -4,11 +4,18 @@ import com.zaxxer.hikari.HikariDataSource
 import idp.audit.application.AuditService
 import idp.audit.application.OperatorAuditService
 import idp.catalog.application.CatalogEvents
+import idp.federation.application.FederationEvents
+import idp.federation.application.FederationService
+import idp.federation.spMetadata
 import idp.identity.application.IdentityEvents
 import idp.operators.application.OperatorEvents
+import idp.outbound.application.OutboundService
+import idp.outbound.testing.FakeScimServer
+import idp.outbound.testing.ScimAnswer
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.crypto.FieldCipher
+import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.erasure.ErasureJournal
 import idp.sharedkernel.erasure.adapter.FileErasureJournal
 import idp.sharedkernel.migration.TenantSchema
@@ -126,6 +133,54 @@ class WorkerApplicationTest :
                 pool.dataSourceProperties["socketTimeout"].toString() shouldBe "90"
                 // What the driver made of it, in milliseconds.
                 pool.connection.use { it.networkTimeout shouldBe 90_000 }
+            }
+        }
+
+        "a deployed worker takes no local address as a service of a customer" {
+            shouldThrowAny { environment.runDeployed("staging", "--idp.mail.ses-region=eu-central-1", "--EGRESS_ALLOW_LOCAL=true").close() }
+                .let(NestedExceptionUtils::getMostSpecificCause)
+                .message shouldContain "refused as services"
+        }
+
+        "services that do not answer hold up no other event" {
+            val environment = WorkerEnvironment()
+            FakeScimServer().use { server ->
+                runApplication<WorkerApplication>(*environment.arguments, "--EGRESS_ALLOW_LOCAL=true").use { context ->
+                    val tenant = environment.database.tenantSchema()
+                    val kek = environment.kms.createKey("tenant-${UUID.randomUUID()}")
+                    environment.jdbc.update(
+                        "INSERT INTO platform.tenants (id, name, status, plan, kek_uri) VALUES (?, 'Acme', 'ACTIVE', 'HUB', ?)",
+                        tenant,
+                        kek,
+                    )
+                    val admin = Actor.User(UUID.randomUUID())
+                    server.answer = { ScimAnswer(503, delayMillis = 5_000) }
+                    TenantContext.with(TenantContext(tenant, kek)) {
+                        context.getBean(KeyHierarchy::class.java).createTenantKey()
+                        repeat(6) {
+                            val sp =
+                                context
+                                    .getBean(FederationService::class.java)
+                                    .registerServiceProvider("Wiki $it", spMetadata("https://$it.test").toByteArray(), admin)
+                            context.getBean(OutboundService::class.java).connect(sp, server.url, "token", admin)
+                        }
+                    }
+                    eventually(5.seconds) { server.calls.size shouldBe 4 }
+
+                    TenantContext.with(TenantContext(tenant, kek)) {
+                        val group = context.getBean(FederationService::class.java)
+                        group.removeServiceProvider(group.serviceProviders().first().id, admin)
+                    }
+
+                    eventually(2.seconds) {
+                        environment.jdbc.queryForObject(
+                            "SELECT status FROM platform.outbox WHERE event_type = ?",
+                            String::class.java,
+                            FederationEvents.SP_REMOVED,
+                        ) shouldBe "DONE"
+                    }
+                    server.calls.size shouldBe 4
+                }
             }
         }
 

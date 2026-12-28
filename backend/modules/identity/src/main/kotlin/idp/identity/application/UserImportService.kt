@@ -268,6 +268,7 @@ class UserImportService(
     ) {
         private val issues = mutableListOf<UserImportIssue>()
         private val groupsByName = HashMap<String, Group?>()
+        private val joinedGroups = mutableSetOf<UUID>()
         private var newUsers = 0
         private var refused = 0
 
@@ -288,6 +289,7 @@ class UserImportService(
                     row.groups.forEach { join(id, row, it) }
                 }
             }
+            joinedGroups.forEach { groupService.announceMembers(dsl, it) }
             return before.copy(
                 done = before.done + rows.size,
                 newUsers = before.newUsers + newUsers,
@@ -308,6 +310,7 @@ class UserImportService(
             row: ImportRow,
         ) {
             if (row.name != null && identity.rename(dsl, user.id, row.name)) {
+                identity.announceChange(dsl, user.id, user.version)
                 audit.recordChange(AuditRecord(admin, PROFILE_UPDATED, AuditTarget.user(user.id)))
             }
             identity.inviteAgainIfExpired(dsl, user, admin, ip = null)
@@ -322,7 +325,7 @@ class UserImportService(
             when {
                 group == null -> issues += UserImportIssue(row.number, ImportProblem.GROUP_LIMIT, name)
                 group.managed -> issues += UserImportIssue(row.number, ImportProblem.MANAGED_GROUP, name)
-                else -> groupService.join(dsl, group.id, userId, admin)
+                groupService.join(dsl, group.id, userId, admin) -> joinedGroups += group.id
             }
         }
     }

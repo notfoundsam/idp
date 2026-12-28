@@ -259,6 +259,8 @@ services:
       OPS_SECURITY_ALERT_EMAIL: security@ops.test
       ERASURE_JOURNAL_FILE: /var/lib/idp/erasures/journal
       LOCAL_SP_METADATA: /fixtures/sp-metadata.xml
+      # Services of a tenant may listen on the compose network without TLS.
+      EGRESS_ALLOW_LOCAL: "true"
     depends_on:
       <<: *java-depends-on
       erasures-init:

@@ -9,6 +9,9 @@ object FederationEvents {
 
     /** Its entity ID is free again, so a product that waited for it can come. */
     const val SP_REMOVED = "service_provider.removed"
+
+    /** Users or groups were let in or out, or its product was stopped or runs again. Once for each call. */
+    const val SP_ACCESS_CHANGED = "service_provider.access_changed"
 }
 
 /** The same answer for a subject of another Service Provider, so a product learns of nobody it was not told of. */

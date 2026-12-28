@@ -1,5 +1,6 @@
 package idp.architecture
 
+import com.tngtech.archunit.base.DescribedPredicate.describe
 import com.tngtech.archunit.base.DescribedPredicate.not
 import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage
@@ -24,7 +25,7 @@ import idp.sharedkernel.security.SecurityConfig
 
 /** Every rule takes the root package, so the same rule runs on the code and on its fixture. */
 object ArchitectureRules {
-    val contexts = listOf("tenancy", "identity", "authentication", "federation", "audit", "operators", "catalog")
+    val contexts = listOf("tenancy", "identity", "authentication", "federation", "audit", "operators", "catalog", "outbound")
     val audiences = listOf("login", "account", "admin", "operator", "product", "scim")
 
     val contextGraph =
@@ -36,6 +37,7 @@ object ArchitectureRules {
             "catalog" to emptySet(),
             "authentication" to setOf("identity"),
             "federation" to setOf("authentication", "identity"),
+            "outbound" to setOf("identity", "federation"),
         )
 
     /** Tables shared by design list `sharedkernel` as an owner. Every jOOQ table must appear here. */
@@ -94,6 +96,8 @@ object ArchitectureRules {
             "SamlRequests" to listOf("federation"),
             "SamlRequestIds" to listOf("federation"),
             "SubjectIdentifiers" to listOf("federation"),
+            "ScimConnections" to listOf("outbound"),
+            "ScimAccounts" to listOf("outbound"),
         )
 
     /** Names below the root package. Reaching a message without a principal is a decision, so it is written down here. */
@@ -308,6 +312,22 @@ object ArchitectureRules {
             .should()
             .dependOnClassesThat()
             .resideInAPackage("software.amazon..")
+
+    /** Whoever opens a connection of its own passes the check of the address and the proxy by. OpenBao is an address of configuration. */
+    private fun outgoingHttp(root: String): ArchRule =
+        noClasses()
+            .that()
+            .resideInAPackage("$root..")
+            .and()
+            .resideOutsideOfPackages("$root.outbound.adapters.http..", "$root.sharedkernel.crypto.adapter..", "$root.healthcheck..")
+            .should()
+            .dependOnClassesThat(
+                resideInAPackage("java.net.http..").or(
+                    describe("are a connection of a URL") {
+                        it.name == "java.net.URLConnection" || it.name == "java.net.HttpURLConnection"
+                    },
+                ),
+            )
 
     private fun contextsIgnoreAudiences(root: String): ArchRule =
         noClasses()
@@ -647,6 +667,7 @@ object ArchitectureRules {
             "sharedkernelindependent" to ::sharedKernelIndependent,
             "domainpurity" to ::domainPurity,
             "awssdk" to ::awsSdk,
+            "outgoinghttp" to ::outgoingHttp,
             "contextsignoreaudiences" to ::contextsIgnoreAudiences,
             "audienceisolation" to partsMayBeEmpty(::audienceIsolation),
             "deployableaudiences" to partsMayBeEmpty(::deployableAudiences),

@@ -69,6 +69,8 @@ private val SCANNED_ELSEWHERE =
     mapOf(
         "tenant_requests" to "OpsAccessBoundaryTest, TenantProvisioningProcessTest",
         "operator_audit" to "OpsAccessBoundaryTest",
+        "scim_connections" to "OutboundServiceTest",
+        "scim_accounts" to "OutboundServiceTest",
     )
 
 /** Tables that hold neither a secret nor a personal value, whatever happens, and what they hold instead. */

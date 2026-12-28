@@ -1,0 +1,101 @@
+package idp.worker
+
+import idp.federation.application.FederationEvents
+import idp.federation.application.FederationService
+import idp.identity.application.GroupEvents
+import idp.identity.application.IdentityEvents
+import idp.identity.application.IdentityService
+import idp.outbound.application.Egress
+import idp.outbound.application.OutboundEvents
+import idp.outbound.application.OutboundService
+import idp.outbound.application.OutboundSync
+import idp.sharedkernel.audit.AuditLog
+import idp.sharedkernel.crypto.KeyHierarchy
+import idp.sharedkernel.observability.Failures
+import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.scheduling.TenantCleanup
+import idp.sharedkernel.tenant.TenantTransaction
+import idp.tenancy.application.TenancyEvents
+import idp.tenancy.application.TenancyService
+import idp.worker.handlers.OutboundCallHandler
+import idp.worker.handlers.OutboundRequestHandler
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.core.env.Environment
+import org.springframework.core.env.Profiles
+
+/** The accounts of users in the services of a tenant, which `worker` alone calls. */
+@Configuration(proxyBeanMethods = false)
+class OutboundConfiguration {
+    @Bean
+    fun egress(
+        environment: Environment,
+        @Value("\${idp.egress.proxy}") proxy: String,
+        @Value("\${idp.egress.allow-local}") allowLocal: Boolean,
+    ) = Egress(proxy, allowLocal, deployed = environment.acceptsProfiles(Profiles.of("prod | staging")))
+
+    @Bean
+    fun outboundService(
+        transaction: TenantTransaction,
+        keys: KeyHierarchy,
+        audit: AuditLog,
+        federation: FederationService,
+        egress: Egress,
+    ) = OutboundService(transaction, keys, audit, OutboxPublisher(), federation, egress)
+
+    @Bean
+    fun outboundSync(
+        transaction: TenantTransaction,
+        keys: KeyHierarchy,
+        audit: AuditLog,
+        identity: IdentityService,
+        federation: FederationService,
+        outbound: OutboundService,
+        egress: Egress,
+    ) = OutboundSync(transaction, keys, audit, identity, federation, outbound, egress)
+
+    @Bean
+    fun erasedAccountsCleanup(outbound: OutboundService): TenantCleanup = outbound.cleanup
+
+    @Bean
+    fun outboundJob(
+        tenancy: TenancyService,
+        outbound: OutboundService,
+        failures: Failures,
+    ) = OutboundJob(tenancy, outbound, failures)
+
+    @Bean
+    fun outboundSyncHandler(
+        tenancy: TenancyService,
+        sync: OutboundSync,
+    ) = OutboundCallHandler(OutboundEvents.SYNC_DUE, tenancy, sync::turn, sync::skip)
+
+    @Bean
+    fun outboundCheckHandler(
+        tenancy: TenancyService,
+        sync: OutboundSync,
+    ) = OutboundCallHandler(OutboundEvents.CHECK_DUE, tenancy, sync::check)
+
+    @Bean
+    fun outboundUserChanged(outbound: OutboundService) = OutboundRequestHandler(IdentityEvents.CHANGED, outbound)
+
+    @Bean
+    fun outboundEmailChanged(outbound: OutboundService) = OutboundRequestHandler(IdentityEvents.EMAIL_CHANGED, outbound)
+
+    @Bean
+    fun outboundUserErased(outbound: OutboundService) = OutboundRequestHandler(IdentityEvents.ERASED, outbound)
+
+    @Bean
+    fun outboundMembersChanged(outbound: OutboundService) = OutboundRequestHandler(GroupEvents.MEMBERS_CHANGED, outbound)
+
+    @Bean
+    fun outboundEntitlementsChanged(outbound: OutboundService) = OutboundRequestHandler(TenancyEvents.ENTITLEMENTS_CHANGED, outbound)
+
+    @Bean
+    fun outboundTenantResumed(outbound: OutboundService) = OutboundRequestHandler(TenancyEvents.RESUMED, outbound)
+
+    @Bean
+    fun outboundAccessChanged(outbound: OutboundService) =
+        OutboundRequestHandler(FederationEvents.SP_ACCESS_CHANGED) { outbound.request(it.aggregateId) }
+}

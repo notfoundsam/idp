@@ -9,6 +9,9 @@ object TenancyEvents {
     const val APPROVED = "tenant.approved"
     const val SUSPENDED = "tenant.suspended"
 
+    /** Work that a suspended tenant did not get goes on. */
+    const val RESUMED = "tenant.resumed"
+
     /** Waits in the outbox until the end of the waiting period. */
     const val OFFBOARDING_STARTED = "tenant.offboarding_started"
     const val ADMIN_REINVITE_REQUESTED = "tenant.admin_reinvite_requested"

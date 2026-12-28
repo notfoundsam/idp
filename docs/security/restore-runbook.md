@@ -42,6 +42,8 @@ These commands follow the reference of the AWS CLI and have not run against AWS.
 
 ## 3. Apply the erasures again
 
+The services a tenant connected hear of the erasures again within a day: the next night finds the accounts of users who are gone and deletes them. What the services learned after the backup was taken stays there. An account created since is found again by its address when its user comes back, and else its admin removes it in the service. A name or an address changed since is sent again when an admin asks for a sync of the service.
+
 In a tenant with a user to erase, this also ends an import of users the backup left open, since its file may name them. The admin uploads it again.
 
 Run `migrator` once with `REAPPLY_ERASURES=true`. In AWS that is the one-off task `recovery` from the output `one_off_tasks` of `infra/terraform`, which runs the image of `migrator` with these settings and a task role of its own: only that role may list the journal and destroy KEKs, and a release of `migrator` cannot. Elsewhere it needs, beside its usual settings:

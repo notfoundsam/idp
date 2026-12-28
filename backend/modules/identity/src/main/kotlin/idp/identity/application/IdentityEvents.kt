@@ -7,6 +7,16 @@ object IdentityEvents {
     const val EMAIL_CHANGE_REQUESTED = "user.email_change_requested"
     const val EMAIL_CHANGED = "user.email_changed"
 
+    /** What a service knows of the user changed: the name, the address of one who was only invited, or whether they are blocked. */
+    const val CHANGED = "user.changed"
+
     /** `worker` writes the IDs to the erasure journal, which a restore of the database does not roll back. */
     const val ERASED = "user.erased"
+}
+
+object GroupEvents {
+    const val AGGREGATE = "group"
+
+    /** Once for each call, however many came or went. A group that was deleted lost all of them. */
+    const val MEMBERS_CHANGED = "group.members_changed"
 }

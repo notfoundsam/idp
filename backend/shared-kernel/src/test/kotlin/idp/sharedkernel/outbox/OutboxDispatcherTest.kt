@@ -87,6 +87,8 @@ private class Outbox {
         vararg handlers: EventHandler,
         batchSize: Int = 100,
         source: DataSource = worker,
+        only: Set<String> = emptySet(),
+        except: Set<String> = emptySet(),
     ) = OutboxDispatcher(
         PlatformTransaction(source),
         IdempotentHandler(TenantTransaction(source)),
@@ -97,6 +99,8 @@ private class Outbox {
         RETRY_DELAY,
         MAX_ATTEMPTS,
         Failures(registry),
+        only,
+        except,
     )
 
     fun failures(): Double =
@@ -668,6 +672,51 @@ class OutboxDispatcherTest :
                     dispatcher(handler).dispatch()
 
                     handler.seen.map { it.correlationId }.toSet() shouldHaveSize 2
+                }
+            }
+        }
+
+        context("two dispatchers that share the outbox") {
+            test("each takes its own events, and leaves the others where they are") {
+                Outbox().run {
+                    publish(a, event("call"))
+                    publish(a, event("created"))
+                    publish(b, event("call"))
+                    val calls = Recording(eventType = "call")
+                    val rest = Recording()
+                    val calling = dispatcher(calls, batchSize = 1, only = setOf("call"))
+
+                    dispatcher(rest, except = setOf("call")).dispatch() shouldBe 1
+                    List(3) { calling.dispatch() } shouldBe listOf(1, 1, 0)
+
+                    rest.seen.map { it.eventType } shouldBe listOf("created")
+                    calls.seen.map { it.tenantId }.toSet() shouldBe setOf(a, b)
+                    owner.query("SELECT count(*) FROM platform.outbox WHERE status = 'DONE'") shouldBe "3"
+                }
+            }
+
+            test("a handler nobody would ever call is refused at the start") {
+                Outbox().run {
+                    shouldThrow<IllegalArgumentException> { dispatcher(Recording(), only = setOf("call")) }
+                    shouldThrow<IllegalArgumentException> { dispatcher(Recording(eventType = "call"), except = setOf("call")) }
+                }
+            }
+
+            test("the lag of the calls is apart") {
+                Outbox().run {
+                    publish(a, event("call"))
+                    publish(a, event("created"))
+                    val now = clock.instant()
+                    owner.update("UPDATE platform.outbox SET available_at = '${now.minusSeconds(600)}' WHERE event_type = 'call'")
+                    owner.update("UPDATE platform.outbox SET available_at = '${now.minusSeconds(60)}' WHERE event_type = 'created'")
+                    val metrics = OutboxMetrics(platform, clock, calling = setOf("call"))
+                    val registry = SimpleMeterRegistry()
+
+                    metrics.bindTo(registry)
+
+                    metrics.lag().toSeconds() shouldBe 60
+                    metrics.callingLag().toSeconds() shouldBe 600
+                    (registry.get("idp.outbound.lag").gauge().value() >= 600) shouldBe true
                 }
             }
         }

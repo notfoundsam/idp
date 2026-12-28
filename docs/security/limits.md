@@ -75,6 +75,7 @@ Postgres counts these, so they hold without Valkey and with `THROTTLE_ENABLED=fa
 | Tokens for the directory | 5, each for at most 365 days | `422` |
 | Imports of users that did not end | 1, given up a day after its last step | `409` |
 | Users an import brings in | 100 every 10 seconds, so the invitations stay within the rate of the mail service | The rest waits for the next batch |
+| Calls of the services of a tenant | One turn of a connection at a time, of at most 50 accounts and a minute, on 4 threads for all tenants in each `worker`. A call has 15 seconds, 5 of them to connect, and 256 KiB for its answer | The next turn. A service that fails waits from 1 minute up to an hour |
 
 A flow lives for 15 minutes and is one of the few rows an anonymous caller can add. The others are the challenge of a passkey, which needs a flow and expires in 5 minutes, and the event and the audit row of a reset request, which only the limits by caller bound. The tenant limit on starting flows lets in 90,000 in that time, so with Valkey up this limit cannot be reached, and nobody can shut logins out by filling it. It exists for the time Valkey is down, when it bounds the rows. Then a botnet can fill it, and every login of that tenant waits until flows expire. Other tenants do not notice, since each counts its own schema.
 

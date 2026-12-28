@@ -392,3 +392,42 @@ CREATE TABLE subject_identifiers (
 );
 
 CREATE INDEX subject_identifiers_user_id ON subject_identifiers (user_id);
+
+-- The accounts of users the IdP keeps in a service over SCIM. url and token are null for a product, whose address the catalog holds and
+-- whose calls the IdP signs. checked_at is null until this address answered to this token. Of the sync, one event is on its way while
+-- queued, turn is the number it has to carry, and dirty tells it that something changed since it began. version moves with the admin.
+CREATE TABLE scim_connections (
+    sp_id            uuid PRIMARY KEY REFERENCES service_providers (id) ON DELETE CASCADE,
+    url              text,
+    token_ciphertext bytea,
+    enabled          boolean     NOT NULL,
+    patches          boolean     NOT NULL,
+    checked_at       timestamptz,
+    problem          text,
+    problem_since    timestamptz,
+    failures         integer     NOT NULL,
+    synced_at        timestamptz,
+    queued           boolean     NOT NULL,
+    dirty            boolean     NOT NULL,
+    turn             bigint      NOT NULL,
+    version          bigint      NOT NULL DEFAULT 0,
+    CHECK ((url IS NULL) = (token_ciphertext IS NULL))
+);
+
+-- No foreign key to users: the row outlives an erased user until the service deleted the account, and erased_at limits how long. The ID
+-- is null for an account the service would not create. revision is the one of the user the last call was about, and problem is what
+-- became of its step.
+CREATE TABLE scim_accounts (
+    sp_id                uuid    NOT NULL REFERENCES scim_connections (sp_id) ON DELETE CASCADE,
+    user_id              uuid    NOT NULL,
+    remote_id_ciphertext bytea,
+    active               boolean NOT NULL,
+    revision             bigint  NOT NULL,
+    problem              text,
+    problem_step         text,
+    erased_at            timestamptz,
+    PRIMARY KEY (sp_id, user_id),
+    CHECK ((problem IS NULL) = (problem_step IS NULL))
+);
+
+CREATE INDEX scim_accounts_erased_at ON scim_accounts (erased_at) WHERE erased_at IS NOT NULL;

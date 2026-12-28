@@ -1862,6 +1862,7 @@ class TenancyServiceTest :
 
                     ops.resume(tenant, OPERATOR)
                     statusOf(tenant) shouldBe TenantStatus.ACTIVE
+                    events(tenant).takeLast(2) shouldBe listOf(TenancyEvents.SUSPENDED, TenancyEvents.RESUMED)
                 }
             }
 
