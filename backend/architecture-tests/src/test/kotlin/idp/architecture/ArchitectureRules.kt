@@ -185,6 +185,9 @@ object ArchitectureRules {
             "audience.admin.application.query.ListGroupMembers" to "reads only",
             "audience.admin.application.query.GetAssignedGroups" to "reads only",
             "audience.admin.application.query.ReadJournal" to "reads only",
+            "audience.admin.application.query.GetProvisioning" to "reads only",
+            "audience.admin.application.command.PauseProvisioning" to "stops what an admin started under a former plan",
+            "audience.admin.application.command.RemoveProvisioning" to "protective: a service no longer trusted gets no more users",
             "audience.admin.application.query.GetEntitlements" to "tells the console what the plan gives",
         )
 
@@ -328,6 +331,15 @@ object ArchitectureRules {
                     },
                 ),
             )
+
+    /** A service of a customer answers when it likes, and only `worker` has the threads and the way out of the network for that. */
+    private fun callingOnlyInWorker(root: String): ArchRule =
+        noClasses()
+            .that()
+            .resideOutsideOfPackages("$root.worker..", "$root.outbound..")
+            .should()
+            .dependOnClassesThat()
+            .haveNameMatching("""${Regex.escape(root)}\.outbound\.application\.OutboundSync(\$.*)?""")
 
     private fun contextsIgnoreAudiences(root: String): ArchRule =
         noClasses()
@@ -668,6 +680,7 @@ object ArchitectureRules {
             "domainpurity" to ::domainPurity,
             "awssdk" to ::awsSdk,
             "outgoinghttp" to ::outgoingHttp,
+            "callingonlyinworker" to ::callingOnlyInWorker,
             "contextsignoreaudiences" to ::contextsIgnoreAudiences,
             "audienceisolation" to partsMayBeEmpty(::audienceIsolation),
             "deployableaudiences" to partsMayBeEmpty(::deployableAudiences),

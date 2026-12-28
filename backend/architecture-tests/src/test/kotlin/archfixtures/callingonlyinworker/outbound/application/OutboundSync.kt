@@ -1,0 +1,3 @@
+package archfixtures.callingonlyinworker.outbound.application
+
+class OutboundSync

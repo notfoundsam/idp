@@ -60,6 +60,9 @@ idp:
     max-metadata-upload: 160KB
     # The largest upload: a file of users of 2 MiB with the framing of the form.
     max-upload-size: 2064KB
+  egress:
+    # Services of a tenant over plain HTTP and at private names, as for worker. A deployed profile refuses it.
+    allow-local: ${EGRESS_ALLOW_LOCAL:false}
   # An https: or mailto: link the console offers for a feature the plan lacks, none when blank.
   sales-contact: ${SALES_CONTACT:}
   client-ip:

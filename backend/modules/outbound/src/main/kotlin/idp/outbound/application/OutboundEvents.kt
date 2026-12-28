@@ -15,6 +15,9 @@ object OutboundEvents {
     /** The address and the token are to be tried. Carries the version of the connection. */
     const val CHECK_DUE = "outbound.check_due"
 
+    /** The service failed for a day, once for each time it does. `worker` mails the admins. */
+    const val BROKEN = "outbound.broken"
+
     /** Handled apart from every other event, since a service answers when it likes. */
     val CALLING: Set<String> = setOf(SYNC_DUE, CHECK_DUE)
 }

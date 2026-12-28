@@ -111,8 +111,11 @@ The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` f
 3. **Turn:** `OutboundSync.turn` compares everybody with access against the rows of `scim_accounts` and takes up to 50 accounts or a minute, those who leave first. It decides again for each user right before the call, and each call stands between two transactions. Then it publishes the next turn, or ends.
 4. **Failure:** a fault of the service stops the turn, and the next one waits from a minute up to an hour. A fault of one account is noted and holds up nobody. Neither fails the event.
 5. **Night:** `OutboundJob` requests a sync of every connection and tries again what was refused.
+6. **Mail:** a service that failed for a day publishes `outbound.broken` once, and `ProvisioningMailHandler` tells the admins.
 
-The number of the turn is the version of its event, so a repeated or late one does nothing. [ADR-019](adr/019-outbound-scim.md) gives the rules and the reasons.
+`app` stores the connections through `AdminProvisioningController` and tries none itself: `outbound.check_due` has `worker` do it.
+
+The number of the turn is the version of its event, so a repeated or late one does nothing. [ADR-019](adr/019-outbound-scim.md) gives the rules and the reasons, and [provisioning.md](provisioning.md) is for the admins of customers.
 
 ## Frontend
 

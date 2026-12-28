@@ -104,6 +104,21 @@ class ConnectionTest :
             connection.problem.shouldBeNull()
         }
 
+        test("the admins hear of a problem once it lasted a day, once, and again of the next one") {
+            val connection = running()
+
+            fun failing(at: Instant) = connection.failed(ProvisioningProblem.TLS, retryAfter = null, at).let { connection.warn(at) }
+
+            failing(NOW) shouldBe false
+            failing(NOW.plus(Duration.ofHours(23))) shouldBe false
+            failing(NOW.plus(Duration.ofHours(24))) shouldBe true
+            failing(NOW.plus(Duration.ofDays(3))) shouldBe false
+            connection.worked()
+            connection.warn(NOW.plus(Duration.ofDays(3))) shouldBe false
+            failing(NOW.plus(Duration.ofDays(4))) shouldBe false
+            failing(NOW.plus(Duration.ofDays(5))) shouldBe true
+        }
+
         test("a service that names a time is heard, never beyond an hour") {
             running().failed(ProvisioningProblem.THROTTLED, Duration.ofMinutes(10), NOW) shouldBe Duration.ofMinutes(10)
             running().failed(ProvisioningProblem.THROTTLED, Duration.ofSeconds(5), NOW) shouldBe Duration.ofMinutes(1)

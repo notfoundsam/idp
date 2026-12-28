@@ -8,6 +8,7 @@ import java.util.UUID
 
 private val FIRST_WAIT: Duration = Duration.ofMinutes(1)
 private val LONGEST_WAIT: Duration = Duration.ofHours(1)
+private val WARN_AFTER: Duration = Duration.ofDays(1)
 
 /**
  * How the IdP reaches the accounts of one Service Provider, and how far it is with them. At most one event of a sync is on its way, the
@@ -22,6 +23,7 @@ internal class Connection(
     checkedAt: Instant? = null,
     problem: ProvisioningProblem? = null,
     problemSince: Instant? = null,
+    warnedAt: Instant? = null,
     failures: Int = 0,
     syncedAt: Instant? = null,
     queued: Boolean = false,
@@ -42,6 +44,8 @@ internal class Connection(
     var problem = problem
         private set
     var problemSince = problemSince
+        private set
+    var warnedAt = warnedAt
         private set
     var failures = failures
         private set
@@ -164,6 +168,14 @@ internal class Connection(
         return maxOf(usual, retryAfter ?: Duration.ZERO).coerceAtMost(LONGEST_WAIT)
     }
 
+    /** True once for each problem that lasted [WARN_AFTER]: whoever leaves meanwhile keeps their account, and an admin should know. */
+    fun warn(now: Instant): Boolean {
+        val since = problemSince ?: return false
+        if (warnedAt != null || since.plus(WARN_AFTER) > now) return false
+        warnedAt = now
+        return true
+    }
+
     private fun note(
         problem: ProvisioningProblem,
         now: Instant,
@@ -175,6 +187,7 @@ internal class Connection(
     private fun clearProblem() {
         problem = null
         problemSince = null
+        warnedAt = null
         failures = 0
     }
 }

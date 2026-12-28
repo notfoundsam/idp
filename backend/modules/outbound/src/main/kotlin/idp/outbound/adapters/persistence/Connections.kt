@@ -73,6 +73,7 @@ internal class Connections {
             .set(SCIM_CONNECTIONS.CHECKED_AT, connection.checkedAt?.utc())
             .set(SCIM_CONNECTIONS.PROBLEM, connection.problem?.name)
             .set(SCIM_CONNECTIONS.PROBLEM_SINCE, connection.problemSince?.utc())
+            .set(SCIM_CONNECTIONS.WARNED_AT, connection.warnedAt?.utc())
             .set(SCIM_CONNECTIONS.FAILURES, connection.failures)
             .set(SCIM_CONNECTIONS.SYNCED_AT, connection.syncedAt?.utc())
             .set(SCIM_CONNECTIONS.QUEUED, connection.queued)
@@ -102,6 +103,7 @@ internal class Connections {
             row.checkedAt?.toInstant(),
             row.problem?.let(ProvisioningProblem::valueOf),
             row.problemSince?.toInstant(),
+            row.warnedAt?.toInstant(),
             row.failures!!,
             row.syncedAt?.toInstant(),
             row.queued!!,

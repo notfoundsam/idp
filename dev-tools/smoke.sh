@@ -147,6 +147,15 @@ grafana_health() {
   curl -s --cacert "$CA" --resolve grafana.$IDP_DOMAIN:443:127.0.0.1 https://grafana.$IDP_DOMAIN/api/health | grep -q '"database": "ok"'
 }
 
+# From the network of worker, with the token an admin would type in and with another one.
+scim_service_answers() {
+  scim_status() {
+    docker compose exec -T scim node -e \
+      "fetch('http://scim:8080/scim/v2/Users', { headers: { Authorization: 'Bearer $1' } }).then((it) => console.log(it.status))"
+  }
+  [ "$(scim_status local-scim-token)" = "200" ] && [ "$(scim_status wrong)" = "401" ]
+}
+
 wait_for_routes
 
 check "http redirects to https" http_redirects
@@ -169,6 +178,7 @@ check "/ leads to the console" root_leads_to_console
 check "nginx serves the routes of spa-routes.json" spa_routes_on_nginx
 check "platform schema migrated" platform_migrated
 check "runtime role connects" runtime_role_connects
+check "the SCIM service answers to its token alone" scim_service_answers
 check "valkey" docker compose exec -T valkey valkey-cli ping
 check "openbao transit round trip" transit_roundtrip
 check "ops token cannot decrypt" ops_encrypts_only

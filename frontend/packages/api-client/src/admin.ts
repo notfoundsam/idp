@@ -28,6 +28,10 @@ export type CreatedDirectoryToken = Schemas['CreatedDirectoryToken']
 export type UserImport = Schemas['UserImport']
 export type UserImportReport = Schemas['UserImportReport']
 export type UserImportIssue = Schemas['UserImportIssue']
+export type Provisioning = Schemas['Provisioning']
+export type ProvisioningState = Schemas['ProvisioningState']
+export type ProvisioningConnection = Schemas['ProvisioningConnection']
+export type AccountProblem = Schemas['AccountProblem']
 export type SigningKey = Schemas['SigningKey']
 export type AuditTargetType = Schemas['AuditTargetType']
 export type AuditEntry = Schemas['AuditEntry']
@@ -175,6 +179,13 @@ export function createAdminClient(options: ClientOptions) {
     listAssignedGroups: async (id: string) => (await call<Schemas['Groups']>('GET', sp(id, '/groups'))).groups,
     assignGroups: (id: string, groupIds: string[]) => call<undefined>('POST', sp(id, '/groups'), { groupIds }),
     unassignGroups: (id: string, groupIds: string[]) => call<undefined>('POST', sp(id, '/groups/removal'), { groupIds }),
+    getProvisioning: (id: string) => call<Provisioning>('GET', sp(id, '/provisioning')),
+    connectProvisioning: (id: string, request: ProvisioningConnection) => call<undefined>('PUT', sp(id, '/provisioning'), request),
+    checkProvisioning: (id: string) => call<undefined>('POST', sp(id, '/provisioning/check')),
+    activateProvisioning: (id: string) => call<undefined>('POST', sp(id, '/provisioning/activation')),
+    pauseProvisioning: (id: string) => call<undefined>('POST', sp(id, '/provisioning/pause')),
+    syncProvisioning: (id: string) => call<undefined>('POST', sp(id, '/provisioning/sync')),
+    removeProvisioning: (id: string) => call<undefined>('DELETE', sp(id, '/provisioning')),
     getDirectory: () => call<Directory>('GET', '/api/admin/directory'),
     /** The answer alone holds the value of the token. */
     createDirectoryToken: (request: DirectoryTokenRequest) => call<CreatedDirectoryToken>('POST', '/api/admin/directory/tokens', request),

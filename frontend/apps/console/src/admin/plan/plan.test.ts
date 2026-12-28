@@ -36,6 +36,7 @@ describe('the Plan page', () => {
       ['CUSTOM_POLICY', 'In Hub'],
       ['CUSTOM_APPS', 'In Hub'],
       ['GROUPS', 'In Hub'],
+      ['OUTBOUND_SCIM', 'In Hub'],
       ['DIRECTORY_IMPORT', 'In Hub'],
       ['CUSTOM_SUBDOMAIN', 'In Hub'],
     ])
@@ -47,7 +48,7 @@ describe('the Plan page', () => {
     expect(page.calls.map((it) => it.operation).sort()).toEqual(['getEntitlements', 'getSessions'])
   })
 
-  test('on HUB shows the implemented features included, and none of those not built yet', async () => {
+  test('on HUB shows every feature included', async () => {
     const { wrapper } = await planOf(HUB)
     expect(wrapper.get('[data-testid="plan-name"]').text()).toBe('Hub')
     expect(features(wrapper)).toEqual([
@@ -55,10 +56,10 @@ describe('the Plan page', () => {
       ['CUSTOM_POLICY', 'included'],
       ['CUSTOM_APPS', 'included'],
       ['GROUPS', 'included'],
+      ['OUTBOUND_SCIM', 'included'],
       ['DIRECTORY_IMPORT', 'included'],
       ['CUSTOM_SUBDOMAIN', 'included'],
     ])
-    for (const hidden of ['OUTBOUND_SCIM']) expect(wrapper.html()).not.toContain(hidden)
   })
 
   test('shows a feature granted on top of FREE as included, and not one the console does not know', async () => {
@@ -68,6 +69,7 @@ describe('the Plan page', () => {
       ['CUSTOM_POLICY', 'In Hub'],
       ['CUSTOM_APPS', 'included'],
       ['GROUPS', 'In Hub'],
+      ['OUTBOUND_SCIM', 'In Hub'],
       ['DIRECTORY_IMPORT', 'In Hub'],
       ['CUSTOM_SUBDOMAIN', 'included'],
     ])

@@ -64,6 +64,7 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
     /Your own policy.*In Hub/,
     /Your own services.*In Hub/,
     /Groups.*In Hub/,
+    /Accounts in services.*In Hub/,
     /Your directory.*In Hub/,
     /Own address.*Included/,
   ])

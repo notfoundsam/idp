@@ -259,7 +259,7 @@ describe('the admin pages', () => {
 
 describe('the features', () => {
   test('of the console are those it has pages for, out of every feature of the API', () => {
-    expect(SHOWN_FEATURES).toEqual(['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', 'GROUPS', 'DIRECTORY_IMPORT', 'CUSTOM_SUBDOMAIN'])
+    expect(SHOWN_FEATURES).toEqual(['CONSOLE_USERS', 'CUSTOM_POLICY', 'CUSTOM_APPS', 'GROUPS', 'OUTBOUND_SCIM', 'DIRECTORY_IMPORT', 'CUSTOM_SUBDOMAIN'])
     expect(HUB.features).toEqual(expect.arrayContaining([...SHOWN_FEATURES]))
   })
 

@@ -109,6 +109,31 @@ describe('an import of users', () => {
   })
 })
 
+describe('provisioning', () => {
+  test('is read, connected, checked, turned on, paused, synced and removed below its service', async () => {
+    const answers = [json({ connection: null, people: 3 })]
+    const { client, sent } = recording(() => answers.shift() ?? empty())
+    await expect(client.getProvisioning('a/1')).resolves.toEqual({ connection: null, people: 3 })
+    await client.connectProvisioning('a/1', { url: 'https://service.example/scim', token: 'secret' })
+    await client.checkProvisioning('a/1')
+    await client.activateProvisioning('a/1')
+    await client.pauseProvisioning('a/1')
+    await client.syncProvisioning('a/1')
+    await client.removeProvisioning('a/1')
+    const path = '/api/admin/service-providers/a%2F1/provisioning'
+    expect(sent.map((it) => `${it.init.method} ${it.path}`)).toEqual([
+      `GET ${path}`,
+      `PUT ${path}`,
+      `POST ${path}/check`,
+      `POST ${path}/activation`,
+      `POST ${path}/pause`,
+      `POST ${path}/sync`,
+      `DELETE ${path}`,
+    ])
+    expect(sent[1]?.init.body).toBe('{"url":"https://service.example/scim","token":"secret"}')
+  })
+})
+
 describe('users', () => {
   test('a search sends the whole address in the body, not the URL, and answers the hits', async () => {
     const hit = { id: 'a1', role: 'USER', status: 'ACTIVE' }

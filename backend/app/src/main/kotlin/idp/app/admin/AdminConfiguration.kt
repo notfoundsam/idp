@@ -2,6 +2,7 @@ package idp.app.admin
 
 import idp.audience.admin.AdminSecurityConfig
 import idp.audience.admin.AdminThrottleConfig
+import idp.audience.admin.application.command.ActivateProvisioningHandler
 import idp.audience.admin.application.command.AddGroupMembersHandler
 import idp.audience.admin.application.command.AssignGroupsHandler
 import idp.audience.admin.application.command.AssignUsersHandler
@@ -9,7 +10,9 @@ import idp.audience.admin.application.command.BlockUserHandler
 import idp.audience.admin.application.command.CancelUserImportHandler
 import idp.audience.admin.application.command.ChangeGroupHandler
 import idp.audience.admin.application.command.ChangeSpSettingsHandler
+import idp.audience.admin.application.command.CheckProvisioningHandler
 import idp.audience.admin.application.command.CompleteKeyRotationHandler
+import idp.audience.admin.application.command.ConnectProvisioningHandler
 import idp.audience.admin.application.command.CreateDirectoryTokenHandler
 import idp.audience.admin.application.command.CreateGroupHandler
 import idp.audience.admin.application.command.DeleteGroupHandler
@@ -19,9 +22,11 @@ import idp.audience.admin.application.command.EndAllSessionsHandler
 import idp.audience.admin.application.command.EndUserSessionsHandler
 import idp.audience.admin.application.command.EraseUserHandler
 import idp.audience.admin.application.command.InviteUserHandler
+import idp.audience.admin.application.command.PauseProvisioningHandler
 import idp.audience.admin.application.command.PromoteToAdminHandler
 import idp.audience.admin.application.command.RegisterServiceProviderHandler
 import idp.audience.admin.application.command.RemoveGroupMembersHandler
+import idp.audience.admin.application.command.RemoveProvisioningHandler
 import idp.audience.admin.application.command.RemoveServiceProviderHandler
 import idp.audience.admin.application.command.ResendInvitationHandler
 import idp.audience.admin.application.command.ResetMfaHandler
@@ -30,6 +35,7 @@ import idp.audience.admin.application.command.RevokeDirectoryTokenHandler
 import idp.audience.admin.application.command.SavePolicyHandler
 import idp.audience.admin.application.command.StartKeyRotationHandler
 import idp.audience.admin.application.command.StartUserImportHandler
+import idp.audience.admin.application.command.SyncProvisioningHandler
 import idp.audience.admin.application.command.UnassignGroupsHandler
 import idp.audience.admin.application.command.UnassignUsersHandler
 import idp.audience.admin.application.command.UnblockUserHandler
@@ -42,6 +48,7 @@ import idp.audience.admin.application.query.GetEntitlementsHandler
 import idp.audience.admin.application.query.GetGroupHandler
 import idp.audience.admin.application.query.GetLatestUserImportHandler
 import idp.audience.admin.application.query.GetPolicyHandler
+import idp.audience.admin.application.query.GetProvisioningHandler
 import idp.audience.admin.application.query.GetServiceProviderHandler
 import idp.audience.admin.application.query.GetUserCardHandler
 import idp.audience.admin.application.query.ListGroupMembersHandler
@@ -55,6 +62,7 @@ import idp.audience.admin.web.AdminDirectoryController
 import idp.audience.admin.web.AdminEntitlementsController
 import idp.audience.admin.web.AdminGroupsController
 import idp.audience.admin.web.AdminPolicyController
+import idp.audience.admin.web.AdminProvisioningController
 import idp.audience.admin.web.AdminServiceProvidersController
 import idp.audience.admin.web.AdminUserImportsController
 import idp.audience.admin.web.AdminUsersController
@@ -67,6 +75,8 @@ import idp.identity.application.DirectoryTokenService
 import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.identity.application.UserImportService
+import idp.outbound.application.Egress
+import idp.outbound.application.OutboundService
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
 import idp.sharedkernel.crypto.KeyHierarchy
@@ -77,6 +87,8 @@ import idp.sharedkernel.throttle.ThrottleConfig
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.core.env.Environment
+import org.springframework.core.env.Profiles
 
 @Configuration(proxyBeanMethods = false)
 class AdminConfiguration {
@@ -274,6 +286,51 @@ class AdminConfiguration {
         commands: CommandBus,
         queries: QueryBus,
     ) = AdminUserImportsController(commands, queries)
+
+    /** Only stores connections and announces them: `worker` alone calls a service, so the way out of the network is not named here. */
+    @Bean
+    fun outboundService(
+        transaction: TenantTransaction,
+        keys: KeyHierarchy,
+        audit: AuditService,
+        federation: FederationService,
+        environment: Environment,
+        @Value("\${idp.egress.allow-local}") allowLocal: Boolean,
+    ): OutboundService {
+        val egress = Egress(proxy = null, allowLocal, deployed = environment.acceptsProfiles(Profiles.of("prod | staging")))
+        return OutboundService(transaction, keys, audit, OutboxPublisher(), federation, egress)
+    }
+
+    @Bean
+    fun getProvisioningHandler(
+        outbound: OutboundService,
+        federation: FederationService,
+        identity: IdentityService,
+    ) = GetProvisioningHandler(outbound, federation, identity)
+
+    @Bean
+    fun activateProvisioningHandler(outbound: OutboundService) = ActivateProvisioningHandler(outbound)
+
+    @Bean
+    fun checkProvisioningHandler(outbound: OutboundService) = CheckProvisioningHandler(outbound)
+
+    @Bean
+    fun connectProvisioningHandler(outbound: OutboundService) = ConnectProvisioningHandler(outbound)
+
+    @Bean
+    fun pauseProvisioningHandler(outbound: OutboundService) = PauseProvisioningHandler(outbound)
+
+    @Bean
+    fun removeProvisioningHandler(outbound: OutboundService) = RemoveProvisioningHandler(outbound)
+
+    @Bean
+    fun syncProvisioningHandler(outbound: OutboundService) = SyncProvisioningHandler(outbound)
+
+    @Bean
+    fun adminProvisioningController(
+        commands: CommandBus,
+        queries: QueryBus,
+    ) = AdminProvisioningController(commands, queries)
 
     @Bean
     fun readJournalHandler(
