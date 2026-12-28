@@ -30,7 +30,7 @@ private fun FakeScimServer.activeOnes(): Set<String> = accounts().filterValues {
 
 private fun FakeScimServer.nameOf(email: String): String = accounts().getValue(email).path("displayName").asString()
 
-private fun ScimCall.isOf(userName: String): Boolean = body?.path("userName")?.asString() == userName
+internal fun ScimCall.isOf(userName: String): Boolean = body?.path("userName")?.asString() == userName
 
 class OutboundSyncTest :
     FunSpec({

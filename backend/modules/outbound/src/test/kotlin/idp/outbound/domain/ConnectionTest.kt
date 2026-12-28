@@ -120,6 +120,35 @@ class ConnectionTest :
             failing(NOW.plus(Duration.ofDays(5))) shouldBe true
         }
 
+        test("errors for single accounts are a failure of their own, until something worked or nobody is asked any more") {
+            val connection = running().apply { request() }
+            connection.failure().shouldBeNull()
+
+            connection.erred(NOW)
+            connection.retry()
+            connection.erred(NOW.plusSeconds(60))
+
+            connection.problem.shouldBeNull()
+            connection.failure()?.run { problem to since } shouldBe (ProvisioningProblem.SERVER_ERROR to NOW)
+            connection.worked()
+            connection.failure().shouldBeNull()
+            connection.erred(NOW)
+            connection.rest()
+            connection.failure().shouldBeNull()
+        }
+
+        test("what failed first is told, and a problem of a service that is left alone is none") {
+            val connection = running().apply { request() }
+            connection.failed(ProvisioningProblem.TLS, retryAfter = null, NOW)
+            connection.erred(NOW.plusSeconds(60))
+            connection.failure()?.run { problem to since } shouldBe (ProvisioningProblem.TLS to NOW)
+
+            connection.retry()
+            connection.failure()?.problem shouldBe ProvisioningProblem.SERVER_ERROR
+            connection.rest()
+            connection.failure().shouldBeNull()
+        }
+
         test("a service that names a time is heard, never beyond an hour") {
             running().failed(ProvisioningProblem.THROTTLED, Duration.ofMinutes(10), NOW) shouldBe Duration.ofMinutes(10)
             running().failed(ProvisioningProblem.THROTTLED, Duration.ofSeconds(5), NOW) shouldBe Duration.ofMinutes(1)

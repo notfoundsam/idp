@@ -171,6 +171,7 @@ class OutboundSync(
         var worked = false
         var stopped: ServiceFailure? = null
         var retry = false
+        var erred = false
         private var inARow = 0
 
         fun done() {
@@ -181,6 +182,7 @@ class OutboundSync(
         fun failed(failure: ServiceFailure) {
             if (failure.stops || ++inARow == FAILURES_IN_A_ROW) stopped = failure
             if (failure.problem.passes) retry = true
+            if (failure.problem == ProvisioningProblem.SERVER_ERROR) erred = true
         }
     }
 
@@ -391,7 +393,11 @@ class OutboundSync(
             val connection = connections.lock(dsl, spId)?.takeIf { it.awaits(turn) } ?: return@execute
             val now = clock.instant()
             val stopped = progress.stopped
-            if (progress.worked) connection.worked()
+            if (progress.worked) {
+                connection.worked()
+            } else if (progress.erred) {
+                connection.erred(now)
+            }
             val next =
                 when {
                     stopped != null ->

@@ -138,6 +138,20 @@ class ProductOutagesTest :
             }
         }
 
+        test("a failure that begins anew whenever something else worked is told once a day") {
+            Catalog().run {
+                val wiki = product()
+                report(failing(wiki, minutes = 90)) shouldHaveSize 1
+
+                report(failing(wiki, minutes = 1)).shouldBeEmpty()
+                clock.offset += Duration.ofHours(2)
+                report(failing(wiki, minutes = 90)).shouldBeEmpty()
+
+                clock.offset += Duration.ofHours(23)
+                report(failing(wiki, minutes = 90)) shouldHaveSize 1
+            }
+        }
+
         test("each product is told by itself, and one that is stopped, takes no accounts or is gone is not") {
             Catalog().run {
                 val names = listOf("Wiki", "Board", "Stopped", "Silent")

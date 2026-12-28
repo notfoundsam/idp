@@ -160,13 +160,15 @@ class OutboundService(
             }
         }
 
-    /** The products that failed at the last turn and are tried again. One that is paused, stopped or not held any more is none of them. */
+    /**
+     * The products that fail and are tried again, also those that answer too few accounts with an error to count as down for the admins:
+     * a product of ours has no reason to. One that is paused, stopped or not held any more is none of them.
+     */
     fun failingProducts(): List<ProductFailure> =
         transaction.execute { dsl ->
             connections.failing(dsl).mapNotNull { connection ->
-                federation.serviceProvider(connection.spId)?.productId?.let {
-                    ProductFailure(it, checkNotNull(connection.problem), checkNotNull(connection.problemSince))
-                }
+                val failure = connection.failure() ?: return@mapNotNull null
+                federation.serviceProvider(connection.spId)?.productId?.let { ProductFailure(it, failure.problem, failure.since) }
             }
         }
 

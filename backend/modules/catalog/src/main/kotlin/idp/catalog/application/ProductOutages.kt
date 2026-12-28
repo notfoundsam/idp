@@ -36,15 +36,15 @@ class ProductOutages(
     private val outages = Outages()
 
     /**
-     * [failures] are those of every tenant now, so a product without one works again. A failure counts once it lasted [TELL_AFTER]. An
-     * outage is told once, and again when it reached another tenant since, [TELL_AGAIN_AFTER] at the earliest: tenants find out one by
-     * one, as somebody changes there.
+     * [failures] are those of every tenant now, so a product without any, however short, works again. A failure counts once it lasted
+     * [TELL_AFTER]. An outage is told once, and again when it reached another tenant since or began anew there, [TELL_AGAIN_AFTER] at
+     * the earliest: tenants find out one by one, as somebody changes there.
      */
     fun report(failures: List<AccountsFailure>) {
         val now = clock.instant()
         val lasting = failures.filter { it.since <= now - TELL_AFTER }.groupBy { it.productId }
         transaction.execute { dsl ->
-            outages.endAllBut(dsl, lasting.keys)
+            outages.endAllBut(dsl, failures.map { it.productId }.toSet())
             lasting.forEach { (productId, failing) ->
                 val latest = failing.maxOf { it.since } + TELL_AFTER
                 val told = outages.tell(dsl, productId, now, now - TELL_AGAIN_AFTER, latest) ?: return@forEach

@@ -127,6 +127,51 @@ class ProductSyncTest :
             }
         }
 
+        test("a product that answers a few accounts with an error fails for the operators, and the admins see the accounts alone") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    fun failing() = acting { service.failingProducts() }
+                    val sp = enabledProduct(server)
+                    server.answer = { if (it.method == "POST") ScimAnswer(500) else null }
+                    assign(sp, user(ADA), user(BOB))
+                    changed()
+
+                    val since = failing().single().run { since.also { problem shouldBe ProvisioningProblem.SERVER_ERROR } }
+                    view(sp).run { problem to problemCount } shouldBe (null to 2)
+                    clock.offset += Duration.ofHours(2)
+                    run()
+                    failing().single().since shouldBe since
+
+                    server.answer = { if (it.method == "POST" && it.isOf(ADA)) ScimAnswer(500) else null }
+                    clock.offset += Duration.ofHours(2)
+                    take(due().single())
+                    failing().shouldBeEmpty()
+
+                    clock.offset += Duration.ofHours(2)
+                    run()
+                    (failing().single().since > since) shouldBe true
+                    products.clear()
+                    clock.offset += Duration.ofHours(2)
+                    run()
+                    failing().shouldBeEmpty()
+                }
+            }
+        }
+
+        test("a product that refuses an account is right to, and does not fail") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val sp = enabledProduct(server)
+                    server.answer = { if (it.method == "POST") ScimAnswer(400) else null }
+                    assign(sp, user(ADA))
+                    changed()
+
+                    view(sp).problemCount shouldBe 1
+                    acting { service.failingProducts() }.shouldBeEmpty()
+                }
+            }
+        }
+
         test("a service that a tenant connected itself is no product, however it fails") {
             FakeScimServer().use { server ->
                 Outbound().run {
