@@ -9,7 +9,7 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 - `backend/` — Kotlin, Spring Boot, Gradle multi-project. The root package is `idp`.
 - `frontend/` — Vue 3, pnpm workspace.
 - `contracts/openapi/` — API contracts, one per audience.
-- `infra/` — Terraform for AWS in `terraform/` (see its `README.md`), release scripts in `deploy/`, static file headers and routes in `web/`, images of the database bootstrap and the collector.
+- `infra/` — Terraform for AWS in `terraform/` (see its `README.md`), release scripts in `deploy/`, static file headers and routes in `web/`, images of the database bootstrap, the collector and the egress proxy.
 
 ## Architecture rules
 
@@ -19,7 +19,7 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 - `audience/operator` is built only into `ops`, the other audiences only into `app`. `worker` and `migrator` never depend on `audience`.
 - `backend/db` owns all migrations and jOOQ code. A table is accessed only from its owner's `adapters/persistence`.
 - The AWS SDK is used only in the `adapter.aws` packages of `shared-kernel`, so the services stay portable (`docs/portability.md`).
-- An address that a user gives is called only through `GuardedHttp` of `outbound`, in `worker`, outside a transaction, and by an event in `OutboundEvents.CALLING`, which has threads of its own (ADR-019).
+- An address that a user gives is called only through `GuardedHttp` of `outbound`, in `worker`, outside a transaction, and by an event in `OutboundEvents.CALLING`, which has threads of its own. In AWS it leaves through the egress proxy, the only way to the internet, and nothing else may use it (ADR-019).
 - These rules live in `backend/architecture-tests`. A new rule needs a fixture with a violation, and a new table needs an entry in `tableOwners`.
 
 ## Conventions

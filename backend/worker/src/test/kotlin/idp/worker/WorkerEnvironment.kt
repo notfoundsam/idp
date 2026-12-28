@@ -81,6 +81,7 @@ class WorkerEnvironment {
             *database.deployed(),
             "--idp.provisioner.url=${database.verifiedUrl}&options=-c%20role%3Didp_owner",
             "--idp.provisioner.password=",
+            "--EGRESS_PROXY=http://egress-proxy.idp.internal:4750",
             "--spring.profiles.active=$profile",
             *extra,
         )

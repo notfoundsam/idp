@@ -17,6 +17,7 @@ How the platform would leave AWS: what replaces each AWS service, what already r
 | Static files | S3 behind CloudFront | nginx with a shared volume | Runs as is, locally already |
 | Erasure journal | S3 with Object Lock | An S3-compatible store with Object Lock, or a protected file | Needs work |
 | Telemetry | The collector of `infra/otel-collector` into CloudWatch and X-Ray | The same collector into Loki, Tempo and Prometheus | Needs another collector config |
+| Way out to the services of tenants | The egress proxy of `infra/egress-proxy` on ECS (`modules/egress`) | The same image in a network that `worker` reaches | Runs as is |
 | Audit of the cloud | CloudTrail and the alarms of `modules/alarms` | The audit device of OpenBao and alerts on it | Needs work |
 | Availability alarms and events | The alarms of `modules/alarms` on the metrics of the load balancers, ECS, RDS and ElastiCache, and the events of RDS, ElastiCache and AWS Health | Alerts on the metrics of the ingress, the orchestrator, Postgres and Valkey | Needs work |
 | Certificate of the collector | The CA of `modules/pki` | A CA of the installation | Needs work |

@@ -8,7 +8,7 @@ FRONTEND := docker compose run --rm frontend corepack pnpm
 GRADLE := cd backend && ./gradlew
 TERRAFORM := docker compose run --rm terraform
 TERRAFORM_ROOTS := bootstrap environments/staging environments/production
-TERRAFORM_TESTED_MODULES := modules/alarms modules/app modules/canary modules/cluster modules/data modules/edge modules/erasure-journal modules/iam modules/mail modules/network modules/pki modules/registry \
+TERRAFORM_TESTED_MODULES := modules/alarms modules/app modules/canary modules/cluster modules/data modules/edge modules/egress modules/erasure-journal modules/iam modules/mail modules/network modules/pki modules/registry \
   modules/release modules/static modules/telemetry modules/valkey
 TFLINT := docker compose run --rm tflint --config /repo/infra/terraform/.tflint.hcl
 
@@ -119,7 +119,7 @@ PLATFORM ?= linux/arm64
 
 checkout-image-sboms:
 	mkdir -p build/sbom
-	for name in db-bootstrap otel-collector backend; do \
+	for name in db-bootstrap otel-collector egress-proxy backend; do \
 	  if [ "$$name" = backend ]; then source="--target java backend"; else source="infra/$$name"; fi; \
 	  docker build --platform $(PLATFORM) --tag "idp-scan/$$name" $$source \
 	    && docker save --output build/sbom/image.tar "idp-scan/$$name" \

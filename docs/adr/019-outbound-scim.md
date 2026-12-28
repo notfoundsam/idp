@@ -18,6 +18,7 @@ Accepted.
 - **Another address needs the token again,** and the accounts known at the old one are forgotten.
 - **A product of ours needs nothing typed:** its SCIM URL is a setting of the catalog ([ADR-017](017-product-catalog.md)), read at every turn, and the admin only turns it on. Another URL reaches every tenant by itself: the accounts known at the old one are forgotten, and the sync goes on at the new one. A product without a URL, one that is stopped and one the tenant holds no more are not called.
 - **The IdP signs its calls to a product:** an `ES256` JWT with the origin of the tenant as `iss`, the SCIM URL as `aud` and 5 minutes to live, made for each turn. The key is in the KMS, `worker` alone signs with it, and every tenant publishes the public ones at `/api/product/keys`. They are a list: the first signs, all are published, so a new one is known before it signs.
+- **Out of AWS through a proxy:** `worker` reaches the internet only through Smokescreen, two small tasks in the public subnets, which refuses every address that is not public and connects to the one it checked. The private subnets keep no route out, and a deployed `worker` does not start without the proxy.
 - **One place calls an address a user gave:** `GuardedHttp`. It takes `https` on port 443 to a public name, follows no redirect, and limits the time and the size of an answer. Of an answer only the status, one of our reasons and the ID of the account are kept, the ID sealed.
 
 ## Rationale
@@ -31,5 +32,7 @@ A service of a customer may answer after 15 seconds or never. In the one dispatc
 A deactivation can be undone and a deletion cannot, and most losses of access are a mistake in a group or a change of the team. An erasure is the one case where the person asked for more.
 
 A shared token for a product would be one secret for every tenant that holds it, stored here and there, and replaced by hand on both sides at once. A signature needs nothing agreed on but the address, names the tenant itself, and is of no use at another product. Each product signs its calls to the IdP the same way.
+
+A check of the address in `worker` alone leaves a gap: between the check and the connection the name can answer differently. Only whoever connects can close it, which a security group, a NAT gateway or a DNS firewall does not. Smokescreen exists for this and is maintained by a company that depends on it, where a proxy of our own would be security code to look after, and Squid needs its list of ranges written by hand. The proxy of AWS Network Firewall costs hundreds of dollars a month for a few calls.
 
 The address of a service is the first one a user chooses for this system to connect to. Whoever could change it without the token could have the token sent to themselves, and whoever chose a private one could reach what no request from outside does.

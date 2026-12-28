@@ -75,8 +75,8 @@ variable "services" {
   }))
 
   validation {
-    condition     = toset(keys(var.services)) == toset(["app", "worker", "ops", "otel-collector"])
-    error_message = "The services are app, worker, ops and otel-collector, and a service left out has no alarm."
+    condition     = toset(keys(var.services)) == toset(["app", "worker", "ops", "otel-collector", "egress-proxy"])
+    error_message = "The services are app, worker, ops, otel-collector and egress-proxy, and a service left out has no alarm."
   }
 }
 

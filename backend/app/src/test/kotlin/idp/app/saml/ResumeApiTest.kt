@@ -21,6 +21,7 @@ import idp.federation.authnRequest
 import idp.federation.requestedContext
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
+import idp.sharedkernel.tenant.Plan
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -132,6 +133,17 @@ class ResumeApiTest :
                 entry.actor shouldBe Actor.User(member)
                 entry.target shouldBe AuditTarget.user(member)
                 entry.details shouldBe mapOf("sp_id" to spId.toString())
+            }
+
+            test("gets in on FREE too, also into a service the tenant connected itself while it was on HUB") {
+                environment.entitle(environment.acme, Plan.FREE)
+                val downgraded = environment.start("--idp.tenants.cache-ttl=0s")
+                try {
+                    Browser(downgraded).signedIn().samlResponse() shouldContain SUCCESS
+                } finally {
+                    downgraded.close()
+                    environment.entitle(environment.acme, Plan.HUB)
+                }
             }
 
             test("gets the class and the time of the login it made") {

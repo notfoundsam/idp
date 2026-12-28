@@ -20,6 +20,7 @@ A map of the code: where things live and how a request moves through them. Decis
 | `infra/terraform` | AWS environments, see `infra/terraform/README.md` |
 | `infra/db-bootstrap` | The image of the database bootstrap in AWS |
 | `infra/otel-collector` | The image of the OpenTelemetry Collector in AWS, see `docs/security/logging.md` |
+| `infra/egress-proxy` | The image of the proxy through which `worker` calls the services of tenants in AWS, see `docs/security/communications.md` |
 | `dev-tools`, `docker-compose.yml` | Local environment, see `dev-tools/README.md` |
 
 ## Deployables
@@ -116,6 +117,8 @@ The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` f
 A product of ours has no token and no address of an admin. `OutboundSync` asks `ProductServices` for both at every turn, outside a transaction, and `SignedProductServices` of `worker` composes them: whether the tenant holds the product from `tenancy`, the SCIM URL from `ProductAccounts` of `catalog`, and a JWT signed with `SigningKeys`. When the URL is another one than that of the last turn, the accounts known so far go. `tenant.products_changed` requests a sync, so a product that moved or runs again needs nobody. `app` publishes the public keys at `/api/product/keys`. [product-scim.md](product-scim.md) is for the teams of the products.
 
 `app` stores the connections through `AdminProvisioningController` and tries none itself: `outbound.check_due` has `worker` do it.
+
+In AWS every call leaves through the egress proxy of `infra/egress-proxy`, which checks the address in place of `worker`, see [communications.md](security/communications.md#addresses-a-user-gives).
 
 The number of the turn is the version of its event, so a repeated or late one does nothing. [ADR-019](adr/019-outbound-scim.md) gives the rules and the reasons, and [provisioning.md](provisioning.md) is for the admins of customers.
 

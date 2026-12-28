@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 export const SERVICES = ['app', 'worker', 'ops']
 export const ONE_OFFS = ['migrator', 'cli']
 const BACKEND_IMAGES = ['app', 'worker', 'ops', 'migrator']
-const INFRA_IMAGES = ['db-bootstrap', 'otel-collector']
+const INFRA_IMAGES = ['db-bootstrap', 'otel-collector', 'egress-proxy']
 
 const text = (value) => typeof value === 'string' && value !== ''
 

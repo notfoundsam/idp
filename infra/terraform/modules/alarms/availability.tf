@@ -72,12 +72,13 @@ locals {
   }
 
   # app and ops have a load balancer that counts their healthy tasks, the other services are counted by Container Insights.
-  services_without_alb = ["otel-collector", "worker"]
+  # Without the proxy only the accounts in the services of tenants stand still, and nobody is kept from a login.
+  services_without_alb = { "otel-collector" = "critical", worker = "critical", "egress-proxy" = "warning" }
 
   no_task_alarms = {
-    for service in local.services_without_alb : "${service}-no-task" => {
+    for service, severity in local.services_without_alb : "${service}-no-task" => {
       description = "No task of ${service} runs."
-      severity    = "critical"
+      severity    = severity
       namespace   = "ECS/ContainerInsights"
       metric      = "RunningTaskCount"
       dimensions  = { ClusterName = var.cluster_name, ServiceName = var.services[service].name }
@@ -92,7 +93,7 @@ locals {
 
   # No value is left to the alarm on no task.
   below_desired_alarms = {
-    for service in local.services_without_alb : "${service}-below-desired" => {
+    for service in keys(local.services_without_alb) : "${service}-below-desired" => {
       description = "Fewer tasks of ${service} run than the ${var.services[service].desired_count} it should have, for 5 minutes. The events of the ECS service name the cause."
       severity    = "warning"
       namespace   = "ECS/ContainerInsights"
