@@ -1,34 +1,9 @@
-import type { APIRequestContext } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { api, contextApi, registerSp, uniqueSp } from './support/admin'
 import { acceptInvitation, ACME, atConsole, CONSOLE, enrollTotp, PROVISIONING_ADMIN } from './support/login'
 import { productToken } from './support/product'
+import { accountOf, HANDBOOK, handbookAccount, handbookIdOf, SERVICE, SERVICE_TOKEN } from './support/scim'
 import { expect, test } from './support/test'
-
-/** The service of the compose network, which only `worker` and this container reach. */
-const SERVICE = 'http://scim:8080/scim/v2'
-const TOKEN = 'local-scim-token'
-
-interface Account {
-  id: string
-  active: boolean
-  externalId: string
-}
-
-/** What the product `Handbook` of the compose network keeps for `acme`, which it takes for tokens of the IdP alone. */
-const HANDBOOK = 'http://scim:8080/handbook'
-
-async function handbookAccount(request: APIRequestContext, email: string): Promise<Account | null> {
-  const answer = await request.get(`${HANDBOOK}/accounts?tenant=${encodeURIComponent(ACME)}`, { headers: { Authorization: `Bearer ${TOKEN}` } })
-  return ((await answer.json()) as (Account & { userName: string })[]).find((it) => it.userName === email) ?? null
-}
-
-async function accountOf(request: APIRequestContext, email: string): Promise<Account | null> {
-  const answer = await request.get(`${SERVICE}/Users?filter=${encodeURIComponent(`userName eq "${email}"`)}`, {
-    headers: { Authorization: `Bearer ${TOKEN}` },
-  })
-  return ((await answer.json()) as { Resources: Account[] }).Resources[0] ?? null
-}
 
 test('the accounts in a service follow who is let in, who is not any more and who is erased', async ({ page, request, context }) => {
   test.setTimeout(150_000)
@@ -58,7 +33,7 @@ test('the accounts in a service follow who is let in, who is not any more and wh
     await page.getByRole('button', { name: 'Change the connection' }).click()
     const dialog = page.getByRole('dialog', { name: 'Change the connection' })
     await expect(dialog.getByLabel('SCIM address')).toHaveValue(SERVICE)
-    await dialog.getByLabel('Token').fill(TOKEN)
+    await dialog.getByLabel('Token').fill(SERVICE_TOKEN)
     await dialog.getByRole('button', { name: 'Save and try it' }).click()
     await expect(status).toHaveAttribute('data-status', 'READY', { timeout: 20_000 })
     expect(await accountOf(request, email)).toBeNull()
@@ -80,8 +55,7 @@ test('the accounts in a service follow who is let in, who is not any more and wh
     expect((await api(page, 'GET', `/api/admin/audit?targetType=USER&targetId=${user}`)).body).toContain('provisioning.account_deleted')
 
     await test.step('a product of the platform needs neither an address nor a token', async () => {
-      const providers = JSON.parse((await api(page, 'GET', '/api/admin/service-providers')).body) as { serviceProviders: { id: string; name: string }[] }
-      handbook = providers.serviceProviders.find((it) => it.name === 'Handbook')?.id ?? ''
+      handbook = await handbookIdOf(page)
       const reader = `handbook-${randomBytes(4).toString('hex')}@acme.test`
       user = (JSON.parse((await api(page, 'POST', '/api/admin/users', { email: reader, role: 'USER' })).body) as { id: string }).id
       expect((await api(page, 'POST', `/api/admin/service-providers/${handbook}/users`, { userIds: [user] })).status).toBe(204)
@@ -109,7 +83,7 @@ test('the keys of the IdP are public, and the product believes nothing else', as
   expect(published.headers()['cache-control']).toContain('max-age=300')
   expect(((await published.json()) as { keys: object[] }).keys).toHaveLength(1)
 
-  for (const token of [TOKEN, 'a.b.c', productToken('handbook', `${HANDBOOK}/scim/v2`)]) {
+  for (const token of [SERVICE_TOKEN, 'a.b.c', productToken('handbook', `${HANDBOOK}/scim/v2`)]) {
     const answer = await request.get(`${HANDBOOK}/scim/v2/Users`, { headers: { Authorization: `Bearer ${token}` } })
     expect(answer.status()).toBe(401)
   }

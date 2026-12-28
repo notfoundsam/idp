@@ -4,8 +4,8 @@ Every connection of the production environment, who opens it, how it is protecte
 
 ## Rules
 
-- The private subnets have no route to the internet. A task reaches only the security groups its rules name and AWS through the interface endpoints of `interface_endpoints` and the gateway endpoint of S3 (`modules/network`).
-- Every connection is TLS 1.2 or 1.3. Every client but the load balancers verifies the certificate and its name, and trusts for an internal host one issuer alone: the internal CA of `modules/pki`, the RDS roots of the region or the roots of Amazon Trust Services. The images carry no trust store of their own.
+- The private subnets have no route to the internet. A task reaches only the security groups its rules name and AWS through the interface endpoints of `interface_endpoints` and the gateway endpoint of S3 (`modules/network`). The egress proxy alone runs in the public subnets, and `worker` alone reaches it (`modules/egress`).
+- Every connection is TLS 1.2 or 1.3, but the `CONNECT` of `worker` to the egress proxy, which names a host and carries the TLS of the service inside. Every client but the load balancers verifies the certificate and its name, and trusts for an internal host one issuer alone: the internal CA of `modules/pki`, the RDS roots of the region or the roots of Amazon Trust Services. The images carry no trust store of their own.
 - One kind of address comes from a user: that of a service in which `worker` keeps the accounts of a tenant, see [Addresses a user gives](#addresses-a-user-gives).
 
 ## Into the environment
@@ -32,6 +32,8 @@ Operators log in to `ops` itself, on the internal ALB, whose pages come from `op
 | The database bootstrap | Aurora | Postgres with TLS, `verify-full`, as the master user | The same root |
 | `app` | ElastiCache Valkey on 6379 | `rediss://` with the AUTH token | The roots of Amazon Trust Services in `VALKEY_TLS_CA` |
 | `app`, `worker`, `ops`, the CLI | The collector at `otel-collector.idp.internal:4318` | OTLP over HTTPS | The internal CA in `OTLP_TLS_CA`, the bundle `otlp` of every exporter |
+| `worker` | The egress proxy at `egress-proxy.idp.internal:4750` | `CONNECT` over HTTP, and in it the TLS of the service from end to end | Nothing of the proxy: whoever posed as it could only break the connection or see the name of the host, and the certificate of the service is checked by `worker` |
+| The egress proxy | Services of tenants and our products | TCP on 443 to a public address it checked itself | It opens no TLS |
 | ECS in the task of `worker` | `worker` on `localhost:8081` | HTTP | Its own health check inside the task. The security group of `worker` admits nothing |
 
 The deployed profiles refuse a server of `app` or `ops` without TLS, an OTLP endpoint without TLS or without `OTLP_TLS_CA` (`TlsGuard`), and a login to Postgres with a password or without `verify-full` (`DatabaseLogin`). See [the TLS of Postgres and Valkey](../../infra/terraform/README.md#tls-to-postgres) for the database and the cache.
@@ -54,11 +56,15 @@ The canary alone runs outside the VPC and calls Secrets Manager at its public re
 
 ## External services
 
-The application relies on AWS alone at runtime: CloudFront, WAF, ACM, S3, the load balancers, ECS on Fargate with Cloud Map, Aurora, ElastiCache, KMS, Secrets Manager, ECR, CloudWatch, X-Ray and SES, and for the canary Lambda and EventBridge Scheduler. GitHub Actions reaches the accounts only through OIDC for releases and Terraform, and Terraform downloads the RDS and Amazon Trust Services roots at plan time. The one connection out of AWS is that of `worker` to the services a tenant connected, below.
+The application relies on AWS alone at runtime: CloudFront, WAF, ACM, S3, the load balancers, ECS on Fargate with Cloud Map, Aurora, ElastiCache, KMS, Secrets Manager, ECR, CloudWatch, X-Ray and SES, and for the canary Lambda and EventBridge Scheduler. GitHub Actions reaches the accounts only through OIDC for releases and Terraform, and Terraform downloads the RDS and Amazon Trust Services roots at plan time. The one connection out of AWS is that of `worker` through the egress proxy to the services a tenant connected, below.
 
 ## Addresses a user gives
 
-An admin of a tenant chooses one kind of address: that of the SCIM API of a service in which the IdP keeps the accounts of its users ([ADR-019](../adr/019-outbound-scim.md)). Operators choose the same for a product of ours, with approvals and a delay. `worker` alone calls either, through `GuardedHttp`: HTTPS on port 443, the certificate and its name verified against the public roots of the JVM, no redirect, and every address behind the name must be public. The name could answer otherwise a moment later, so in AWS an egress proxy has to resolve and check it again before the first tenant connects a service. Until that proxy exists `worker` has no route out, and such a call fails.
+An admin of a tenant chooses one kind of address: that of the SCIM API of a service in which the IdP keeps the accounts of its users ([ADR-019](../adr/019-outbound-scim.md)). Operators choose the same for a product of ours, with approvals and a delay. `worker` alone calls either, through `GuardedHttp`: HTTPS on port 443, the certificate and its name verified against the public roots of the JVM, no redirect, and every address behind the name must be public.
+
+The name could answer otherwise a moment later, so in AWS `worker` checks no address and hands the name to the egress proxy, Smokescreen in the image of `infra/egress-proxy`. It resolves the name once, refuses it when no address is public, and connects to the very address it checked, so an answer that changes in between gains nothing. Refused are the private and shared ranges, loopback, link-local with the metadata addresses of AWS, their spellings in IPv6, and the proxy itself. Two tasks run in the public subnets, take connections from `worker` alone, reach port 443 alone and hold no rights in AWS. A deployed `worker` does not start without `EGRESS_PROXY`.
+
+A tenant chooses its services, so no list of hosts can stand in the proxy. A `worker` in the wrong hands could therefore send what it reads to a server on the internet through it. What it connected to stays in `/<env>/egress-proxy` for a year, and `worker` can change none of it.
 
 Every other address comes from configuration that Terraform sets: the database, Valkey, the collector, the KMS region and SES. A tenant chooses none of them:
 
@@ -67,7 +73,7 @@ Every other address comes from configuration that Terraform sets: the database, 
 - **Keys.** `worker` creates the KEK of a tenant and stores its URI. The scheme of the URI selects an adapter, whose address is configuration.
 - **Host.** The `Host` of a request selects a tenant among the stored domains and opens no connection.
 
-Without a route out and with egress to named groups alone, a fault that took an address from a request could still reach nothing outside these lists.
+Without a route out and with egress to named groups alone, a fault in `app`, `ops` or `migrator` that took an address from a request could still reach nothing outside these lists, and one in `worker` only public addresses.
 
 ## Local
 

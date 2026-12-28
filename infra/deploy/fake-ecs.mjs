@@ -8,7 +8,7 @@ export const config = {
   platform: 'linux/arm64',
   infra_image_tag: '0.1.0',
   repositories: Object.fromEntries(
-    ['app', 'worker', 'ops', 'migrator', 'db-bootstrap', 'otel-collector'].map((name) => [name, `${REGISTRY}/${name}`]),
+    ['app', 'worker', 'ops', 'migrator', 'db-bootstrap', 'otel-collector', 'egress-proxy'].map((name) => [name, `${REGISTRY}/${name}`]),
   ),
   services: Object.fromEntries(['app', 'worker', 'ops'].map((name) => [name, { service: name, family: `idp-test-${name}` }])),
   tasks: Object.fromEntries(

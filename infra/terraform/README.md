@@ -6,7 +6,7 @@ Terraform for staging and production. Each environment lives in an AWS account o
 |---|---|
 | `bootstrap/` | The state bucket with its KMS key, the GitHub OIDC provider and the roles GitHub Actions assume. Applied once per account by hand |
 | `environments/<env>/` | The root of an environment: network, ECR, static bucket, ECS cluster, internal CA, telemetry, alarms, canary, database, Valkey, keys, erasure journal, mail and the services. The output `services` holds what each service gets beside the database |
-| `modules/network` | VPC without a route to the internet, AWS services through VPC endpoints, a security group per workload, the public ALB and the internal one of `ops` |
+| `modules/network` | VPC whose private subnets have no route to the internet, AWS services through VPC endpoints, a security group per workload, the public ALB and the internal one of `ops` |
 | `modules/app` | The services `app`, `worker` and `ops`, the one-off tasks `migrator`, `recovery` and `cli`, their execution roles, the rules of `app` on the public listener and the listener of `ops` on the internal ALB |
 | `modules/iam` | The task role of each task and the key policies of the platform KEK, the signing keys and tenant KEKs |
 | `modules/registry` | ECR repositories with immutable tags |
@@ -17,6 +17,7 @@ Terraform for staging and production. Each environment lives in an AWS account o
 | `modules/cluster` | The ECS cluster and the private DNS namespace `idp.internal` |
 | `modules/pki` | The internal CA and the server certificate it issues to the collector, its key in Secrets Manager |
 | `modules/telemetry` | The OpenTelemetry Collector of `infra/otel-collector`, the log groups of OTLP and of spans with their retention, Transaction Search of X-Ray and the read policy of the on-call engineers |
+| `modules/egress` | The proxy of `infra/egress-proxy` in the public subnets, the one way of `worker` to the services of tenants, see `docs/security/communications.md` |
 | `modules/alarms` | The CloudTrail trail of the account with its bucket and log group, the alarms on the metrics of the services and of AWS, on the trail and on the WAF, the events of RDS, ElastiCache and AWS Health, and the topics they notify |
 | `modules/data` | Aurora PostgreSQL, a writer and a reader in two zones, and its bootstrap task, see `infra/db-bootstrap` |
 | `modules/valkey` | ElastiCache Valkey with TLS and the AUTH token of `modules/keys`, reachable from `app` alone |
@@ -33,7 +34,7 @@ The region and the domain are variables, and only the `*.example` files hold pla
 1. In the account of the environment, apply `bootstrap/` with a copy of `terraform.tfvars.example`. Its state stays local: it holds no secret, and every resource in it can be imported again.
 2. In GitHub, create the environments `<env>-infra` for the `terraform` role and `<env>` for the `deploy` role, both with required reviewers and with the deployment branch `main` alone. The OIDC trust checks only the environment, so this rule and the ref check of `Deploy` and `Rollback` keep a branch with a changed workflow away from the roles. A token of one environment cannot assume the role of the other. Give `<env>` the variables `AWS_REGION` and `AWS_DEPLOY_ROLE_ARN`, the ARN of the role named by the output `deploy_role_name`.
 3. Write `environments/<env>/backend.hcl` from `backend.hcl.example` with the outputs of the bootstrap, and `terraform.tfvars` from its example. Then `terraform -chdir=environments/<env> init -backend-config=backend.hcl`.
-4. Apply `module.registry` alone with `-target`, build `infra/db-bootstrap` and `infra/otel-collector` for ARM64, and push them to ECR under `infra_image_tag`. Create the certificates as the section Edge describes, then apply the environment. For a later `infra_image_tag` see [Images of infra](#images-of-infra).
+4. Apply `module.registry` alone with `-target`, build `infra/db-bootstrap`, `infra/otel-collector` and `infra/egress-proxy` for ARM64, and push them to ECR under `infra_image_tag`. Create the certificates as the section Edge describes, then apply the environment. For a later `infra_image_tag` see [Images of infra](#images-of-infra).
 5. Create the records of the output `dkim_records` at the DNS host, which verify the domain at SES, and request production access for SES in the region of the environment. Until both are done SES sends only to verified addresses, and no invitation reaches a customer.
 6. Run the `owner` step of the database bootstrap, below.
 7. Run the workflow `Deploy` with `skip-smoke`, which only the first release of an environment may set. It runs `migrator`, the other step of the bootstrap, and replaces the revisions that the apply gave the services.
@@ -138,12 +139,12 @@ The workflow `Deploy` of `.github/workflows/deploy.yml` releases to the GitHub e
 
 ### Images of infra
 
-`infra_image_tag` names the images of `infra/db-bootstrap` and `infra/otel-collector`. Tags in ECR are immutable, so a change to one of them needs a new tag:
+`infra_image_tag` names the images of `infra/db-bootstrap`, `infra/otel-collector` and `infra/egress-proxy`. Tags in ECR are immutable, so a change to one of them needs a new tag:
 
-1. Build both for ARM64 from `main` and push them to ECR under the new tag.
-2. Set the tag as `infra_image_tag` of the environment and apply. Terraform rolls out the collector and registers the bootstrap with the new image.
+1. Build all three for ARM64 from `main` and push them to ECR under the new tag.
+2. Set the tag as `infra_image_tag` of the environment and apply. Terraform rolls out the collector and the proxy and registers the bootstrap with the new image.
 
-Push first. A release pushes a missing tag itself, but it does not roll out the collector: an apply before the push fails to pull the image, the circuit breaker returns to the old one, and nothing deploys the new one later.
+Push first. A release pushes a missing tag itself, but it does not roll out the collector or the proxy: an apply before the push fails to pull the image, the circuit breaker returns to the old one, and nothing deploys the new one later.
 
 ## Rights in AWS
 
@@ -334,9 +335,9 @@ Only the on-call engineers read telemetry, through the policy of the output `tel
 | `elb-5xx`, `target-5xx` | `HTTPCode_ELB_5XX_Count` and `HTTPCode_Target_5XX_Count` of the public ALB | More than 10 in 5 minutes, critical |
 | `app-no-healthy-target`, `ops-no-healthy-target` | `HealthyHostCount` of the target group of `app` and of `ops` | No healthy target, or no value, for 2 minutes; critical for `app`, a warning for `ops` |
 | `app-unhealthy-target` | `UnHealthyHostCount` of the target group of `app` | An unhealthy target for 5 minutes |
-| `worker-no-task`, `otel-collector-no-task` | `RunningTaskCount` of Container Insights | No task, or no value, for 3 minutes, critical |
-| `worker-below-desired`, `otel-collector-below-desired` | `RunningTaskCount` of Container Insights | Fewer tasks than the desired count for 5 minutes |
-| `app-cpu`, `worker-cpu`, `ops-cpu`, `otel-collector-cpu` | `CPUUtilization` of the ECS service | Above 80% for 15 minutes |
+| `worker-no-task`, `otel-collector-no-task`, `egress-proxy-no-task` | `RunningTaskCount` of Container Insights | No task, or no value, for 3 minutes; critical, a warning for `egress-proxy`, without which only the accounts in the services of tenants stand still |
+| `worker-below-desired`, `otel-collector-below-desired`, `egress-proxy-below-desired` | `RunningTaskCount` of Container Insights | Fewer tasks than the desired count for 5 minutes |
+| `app-cpu`, `worker-cpu`, `ops-cpu`, `otel-collector-cpu`, `egress-proxy-cpu` | `CPUUtilization` of the ECS service | Above 80% for 15 minutes |
 | `database-<n>-cpu`, of each instance of Aurora like the four below | `CPUUtilization` | Above 80% for 15 minutes |
 | `database-<n>-local-storage` | `FreeLocalStorage`, for sorts and temporary tables. The volume of the data grows by itself | Below 2 GiB, critical |
 | `database-<n>-free-memory` | `FreeableMemory` | Below 512 MiB for 15 minutes |

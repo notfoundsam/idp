@@ -73,6 +73,20 @@ module "telemetry" {
   collector_tls      = module.pki.certificates["otel-collector"]
 }
 
+# The way of worker to the services of tenants, and of nothing else, see docs/security/communications.md.
+module "egress" {
+  source = "../../modules/egress"
+
+  name                  = local.name
+  cluster_arn           = module.cluster.cluster_arn
+  namespace_id          = module.cluster.namespace_id
+  namespace             = module.cluster.namespace
+  public_subnet_ids     = module.network.public_subnet_ids
+  security_group_ids    = module.network.security_group_ids
+  image                 = "${module.registry.repository_urls["egress-proxy"]}:${var.infra_image_tag}"
+  log_tampering_actions = module.telemetry.log_tampering_actions
+}
+
 module "alarms" {
   source = "../../modules/alarms"
 
@@ -89,7 +103,7 @@ module "alarms" {
   log_tampering_actions     = module.telemetry.log_tampering_actions
   waf                       = module.edge.waf_metrics
   cluster_name              = module.cluster.cluster_name
-  services                  = merge(module.app.services, { "otel-collector" = module.telemetry.collector_service })
+  services                  = merge(module.app.services, { "otel-collector" = module.telemetry.collector_service, "egress-proxy" = module.egress.service })
   alb_arn_suffixes          = { public = module.network.alb_arn_suffix, ops = module.network.ops_alb_arn_suffix }
   target_group_arn_suffixes = module.app.target_group_arn_suffixes
   valkey_node_ids           = module.valkey.node_ids
@@ -199,6 +213,7 @@ locals {
       environment = merge(local.erasure_journal, {
         PLATFORM_KEK_URI = module.keys.platform_kek_uri
         SIGNING_KEY_URIS = module.keys.signing_key_uris
+        EGRESS_PROXY     = module.egress.url
         MAIL_SES_REGION  = var.region
         MAIL_FROM        = module.mail.from
       })

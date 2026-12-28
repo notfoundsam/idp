@@ -39,7 +39,13 @@ class OutboundConfiguration {
         environment: Environment,
         @Value("\${idp.egress.proxy}") proxy: String,
         @Value("\${idp.egress.allow-local}") allowLocal: Boolean,
-    ) = Egress(proxy, allowLocal, deployed = environment.acceptsProfiles(Profiles.of("prod | staging")))
+    ): Egress {
+        val deployed = environment.acceptsProfiles(Profiles.of("prod | staging"))
+        check(proxy.isNotBlank() || !deployed) {
+            "EGRESS_PROXY is missing: a deployed worker calls services of customers only through the proxy, which checks their addresses"
+        }
+        return Egress(proxy, allowLocal, deployed)
+    }
 
     @Bean
     fun outboundService(

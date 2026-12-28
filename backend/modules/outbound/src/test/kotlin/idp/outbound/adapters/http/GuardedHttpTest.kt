@@ -1,9 +1,5 @@
 package idp.outbound.adapters.http
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
-import com.sun.net.httpserver.HttpsConfigurator
-import com.sun.net.httpserver.HttpsServer
 import idp.outbound.application.Egress
 import idp.outbound.application.ProvisioningProblem
 import idp.sharedkernel.testing.TestCa
@@ -13,62 +9,16 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.net.UnknownHostException
-import java.security.KeyFactory
-import java.security.KeyStore
-import java.security.cert.CertificateFactory
-import java.security.spec.PKCS8EncodedKeySpec
 import java.time.Duration
-import java.util.Base64
-import java.util.concurrent.Executors
-import javax.net.ssl.KeyManagerFactory
-import javax.net.ssl.SSLContext
 import kotlin.concurrent.thread
 import kotlin.time.measureTime
 import kotlin.time.toKotlinDuration
 
 private val LOCAL = Egress(proxy = null, allowLocal = true, deployed = false)
 private val GUARDED = Egress(proxy = null, allowLocal = false, deployed = false)
-
-private fun HttpServer.serving(handler: (HttpExchange) -> Unit): HttpServer =
-    apply {
-        executor = Executors.newCachedThreadPool()
-        createContext("/") { exchange ->
-            handler(exchange)
-            exchange.close()
-        }
-        start()
-    }
-
-private fun plainServer(handler: (HttpExchange) -> Unit): HttpServer =
-    HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).serving(handler)
-
-private fun tlsServer(
-    ca: TestCa,
-    name: String,
-): HttpServer {
-    val (certificate, key) = ca.issue(name)
-    val der = Base64.getMimeDecoder().decode(key.lines().filterNot { it.startsWith("-----") }.joinToString(""))
-    val store =
-        KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null)
-            setKeyEntry(
-                "server",
-                KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(der)),
-                charArrayOf(),
-                arrayOf(CertificateFactory.getInstance("X.509").generateCertificate(certificate.byteInputStream())),
-            )
-        }
-    val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, charArrayOf()) }
-    val context = SSLContext.getInstance("TLS").apply { init(managers.keyManagers, null, null) }
-    return HttpsServer
-        .create(InetSocketAddress("127.0.0.1", 0), 0)
-        .apply { httpsConfigurator = HttpsConfigurator(context) }
-        .serving { it.sendResponseHeaders(204, -1) }
-}
 
 class GuardedHttpTest :
     FunSpec({

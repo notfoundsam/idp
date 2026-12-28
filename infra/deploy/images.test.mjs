@@ -25,7 +25,7 @@ test('each backend image is built from its jar for the platform of ECS and pushe
 
 test('an image the registry holds already stays, so a rerun pushes nothing twice', async () => {
   const calls = []
-  const held = new Set([`${REGISTRY}/idp-test/db-bootstrap`])
+  const held = new Set([`${REGISTRY}/idp-test/db-bootstrap`, `${REGISTRY}/idp-test/egress-proxy`])
 
   const pushed = await pushImages(infraImages(config), {
     tag: config.infra_image_tag,
@@ -72,7 +72,7 @@ test('options name the set, and only infra takes no tag', () => {
 test('the scan of a release covers every image that runs after it, the backend of the release and infra/ of the settings', () => {
   assert.deepEqual(releasedImages(config, '2026.11.9.8'), [
     ...['app', 'worker', 'ops', 'migrator'].map((name) => ({ name, reference: `${REGISTRY}/idp-test/${name}:2026.11.9.8` })),
-    ...['db-bootstrap', 'otel-collector'].map((name) => ({ name, reference: `${REGISTRY}/idp-test/${name}:0.1.0` })),
+    ...['db-bootstrap', 'otel-collector', 'egress-proxy'].map((name) => ({ name, reference: `${REGISTRY}/idp-test/${name}:0.1.0` })),
   ])
   assert.throws(() => releasedImages(config, 'latest; rm'), /Unusable/)
 })

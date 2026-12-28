@@ -20,7 +20,7 @@ variable "availability_zones" {
 }
 
 variable "interface_endpoints" {
-  description = "AWS services the tasks reach through interface endpoints. The VPC has no route to the internet."
+  description = "AWS services the tasks reach through interface endpoints. The private subnets have no route to the internet."
   type        = list(string)
   default     = ["ecr.api", "ecr.dkr", "logs", "secretsmanager", "kms", "sts", "email", "xray"]
 }
@@ -28,7 +28,7 @@ variable "interface_endpoints" {
 variable "services" {
   description = "Workloads that get a security group of their own, which other modules add rules to."
   type        = list(string)
-  default     = ["app", "worker", "ops", "migrator", "db-bootstrap", "otel-collector"]
+  default     = ["app", "worker", "ops", "migrator", "db-bootstrap", "otel-collector", "egress-proxy"]
 }
 
 variable "deletion_protection" {

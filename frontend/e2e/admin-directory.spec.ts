@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { api, contextApi, registerSp, uniqueSp } from './support/admin'
 import { ACME, acceptInvitation, atConsole, CONSOLE, DIRECTORY_ADMIN, enrollTotp, newBrowser } from './support/login'
 import { authnRequest, responseTo, serveAcs, type TestSp } from './support/saml'
+import { accountOf, handbookAccount, handbookIdOf, provisionedAt } from './support/scim'
 import { expect, test } from './support/test'
 
 const PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp'
@@ -19,8 +20,9 @@ function directoryOf(request: APIRequestContext, token: string) {
   return { call, patch }
 }
 
-test('a directory brings in a user, whose group opens a service, and locks them out when they leave', async ({ page, request, browser, context }) => {
-  test.setTimeout(120_000)
+/** The whole hub in one go: what the directory says ends in the accounts of a service and of a product. */
+test('a directory brings in a user, whose group opens a service and a product with an account in each, and locks them out when they leave', async ({ page, request, browser, context }) => {
+  test.setTimeout(180_000)
   await acceptInvitation(page, request, DIRECTORY_ADMIN)
   await enrollTotp(page)
   await atConsole(page, DIRECTORY_ADMIN)
@@ -30,9 +32,13 @@ test('a directory brings in a user, whose group opens a service, and locks them 
   const service: TestSp = { entityId: sp.entityId, acs: `${sp.entityId}/acs` }
   let user = ''
   let provider = ''
+  let handbook = ''
 
   try {
     provider = await registerSp(page, sp.name, sp.entityId)
+    await provisionedAt(page, provider)
+    handbook = await handbookIdOf(page)
+    expect((await api(page, 'POST', `/api/admin/service-providers/${handbook}/provisioning/activation`)).status).toBe(204)
     await page.getByTestId('admin-nav').getByRole('link', { name: 'Directory' }).click()
     await expect(page.getByTestId('scim-address')).toHaveText(`${ACME}/api/scim/v2`)
     await page.getByRole('button', { name: 'Create a token' }).click()
@@ -58,6 +64,13 @@ test('a directory brings in a user, whose group opens a service, and locks them 
     await page.getByRole('button', { name: 'Let the group in' }).click()
     await expect(page.getByTestId('linked')).toHaveText(new RegExp(sp.name))
 
+    expect((await api(page, 'POST', `/api/admin/service-providers/${handbook}/groups`, { groupIds: [group] })).status).toBe(204)
+    // Before the first login, so the account waits for the person.
+    const accounts = async () => [await accountOf(request, email), await handbookAccount(request, email)].map((it) => it?.active)
+    await expect.poll(accounts, { timeout: 40_000 }).toEqual([true, true])
+    const [inService, inProduct] = [await accountOf(request, email), await handbookAccount(request, email)]
+    expect(inService?.externalId).not.toBe(inProduct?.externalId)
+
     const employee = await newBrowser(browser)
     await acceptInvitation(employee.page, request, email)
     await enrollTotp(employee.page)
@@ -70,6 +83,7 @@ test('a directory brings in a user, whose group opens a service, and locks them 
     await employee.page.goto(authnRequest(ACME, service).url)
     await expect(employee.page).toHaveURL(/\/login\/\?flow=/)
     await employee.context.close()
+    await expect.poll(accounts, { timeout: 40_000 }).toEqual([false, false])
 
     await page.goto(`${CONSOLE}admin/users/${user}`)
     await expect(page.getByTestId('user-status')).toHaveText('Blocked')
@@ -89,6 +103,7 @@ test('a directory brings in a user, whose group opens a service, and locks them 
   } finally {
     // Asserting here would hide the failure of the test behind one of the cleanup.
     await contextApi(context, 'POST', '/api/admin/directory/disconnection').catch(() => undefined)
+    if (handbook !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${handbook}/provisioning`).catch(() => undefined)
     if (user !== '') await contextApi(context, 'DELETE', `/api/admin/users/${user}`).catch(() => undefined)
     if (provider !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${provider}`).catch(() => undefined)
   }

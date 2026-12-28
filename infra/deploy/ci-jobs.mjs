@@ -17,7 +17,7 @@ const PATHS = {
     CONTRACTS,
     COMPOSE,
     /^dev-tools\/(postgres|simplesamlphp|aws-emulator)\//,
-    /^infra\/(otel-collector|db-bootstrap)\//,
+    /^infra\/(otel-collector|db-bootstrap|egress-proxy)\//,
     /^infra\/web\/(security-headers|spa-routes)\.json$/,
   ],
   frontend: [/^frontend\//, CONTRACTS, COMPOSE, /^infra\/web\//, /^dev-tools\/scim\//],

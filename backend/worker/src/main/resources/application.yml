@@ -104,7 +104,7 @@ idp:
   outbound:
     threads: 4
   egress:
-    # The way out to the services of customers. Without one worker connects by itself, as locally.
+    # The way out to the services of customers. Without one worker connects by itself, as locally, and a deployed profile refuses it.
     proxy: ${EGRESS_PROXY:}
     # Plain HTTP and private addresses as services, for the local environment. A deployed profile refuses it.
     allow-local: ${EGRESS_ALLOW_LOCAL:false}

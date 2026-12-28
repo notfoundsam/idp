@@ -126,6 +126,7 @@ variables {
     worker           = { name = "worker", desired_count = 2 }
     ops              = { name = "ops", desired_count = 1 }
     "otel-collector" = { name = "otel-collector", desired_count = 2 }
+    "egress-proxy"   = { name = "egress-proxy", desired_count = 2 }
   }
   alb_arn_suffixes = {
     public = "app/idp-test-public/1111111111111111"
@@ -239,6 +240,8 @@ run "the_services_alarm_on_missing_tasks_and_on_their_cpu" {
       } == {
       "worker-no-task"               = "critical RunningTaskCount Minimum LessThanThreshold 1 60x3/3 breaching"
       "otel-collector-no-task"       = "critical RunningTaskCount Minimum LessThanThreshold 1 60x3/3 breaching"
+      "egress-proxy-no-task"         = "warning RunningTaskCount Minimum LessThanThreshold 1 60x3/3 breaching"
+      "egress-proxy-below-desired"   = "warning RunningTaskCount Minimum LessThanThreshold 2 60x5/5 notBreaching"
       "worker-below-desired"         = "warning RunningTaskCount Minimum LessThanThreshold 2 60x5/5 notBreaching"
       "otel-collector-below-desired" = "warning RunningTaskCount Minimum LessThanThreshold 2 60x5/5 notBreaching"
     }
@@ -251,7 +254,7 @@ run "the_services_alarm_on_missing_tasks_and_on_their_cpu" {
       key => "${alarm.tags["Severity"]} ${alarm.metric_name} ${alarm.statistic} ${alarm.comparison_operator} ${alarm.threshold} ${alarm.period}x${alarm.evaluation_periods}/${alarm.datapoints_to_alarm} ${alarm.treat_missing_data}"
       if alarm.namespace == "AWS/ECS"
       } == {
-      for service in ["app", "worker", "ops", "otel-collector"] :
+      for service in ["app", "worker", "ops", "otel-collector", "egress-proxy"] :
       "${service}-cpu" => "warning CPUUtilization Average GreaterThanThreshold 80 300x3/3 notBreaching"
     }
     error_message = "A service has no alarm on its CPU, or not on 80% for 15 minutes."
@@ -262,7 +265,7 @@ run "the_services_alarm_on_missing_tasks_and_on_their_cpu" {
       for key, alarm in aws_cloudwatch_metric_alarm.availability :
       jsonencode(alarm.dimensions) == jsonencode({ ClusterName = "idp-test", ServiceName = regex("^(.*)-(?:no-task|below-desired|cpu)$", key)[0] })
       if contains(["AWS/ECS", "ECS/ContainerInsights"], alarm.namespace)
-    ]) && length(aws_cloudwatch_metric_alarm.availability) == 27
+    ]) && length(aws_cloudwatch_metric_alarm.availability) == 30
     error_message = "An alarm names another cluster or service, or the alarms are not those of the ALBs, the services, Aurora and Valkey."
   }
 }

@@ -142,6 +142,14 @@ class WorkerApplicationTest :
                 .message shouldContain "refused as services"
         }
 
+        "a deployed worker starts only with the way out through the proxy" {
+            listOf("prod", "staging").forEach { profile ->
+                shouldThrowAny { environment.runDeployed(profile, "--MAIL_SES_REGION=eu-central-1", "--idp.egress.proxy=").close() }
+                    .let(NestedExceptionUtils::getMostSpecificCause)
+                    .message shouldContain "EGRESS_PROXY is missing"
+            }
+        }
+
         "services that do not answer hold up no other event" {
             val environment = WorkerEnvironment()
             FakeScimServer().use { server ->
