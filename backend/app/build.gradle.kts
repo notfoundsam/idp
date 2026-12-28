@@ -46,6 +46,8 @@ tasks.bootJar {
 
 // The contract tests read the contracts, so Gradle must rerun them when a contract changes.
 tasks.test {
+    // Each fork starts containers of its own, so more of them would take longer.
+    maxParallelForks = 2
     // The JDK HTTP client refuses to set Host otherwise.
     systemProperty("jdk.httpclient.allowRestrictedHeaders", "host")
     inputs.file(rootProject.file("../contracts/openapi/auth.yaml")).withPathSensitivity(PathSensitivity.RELATIVE)

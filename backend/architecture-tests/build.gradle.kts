@@ -18,4 +18,6 @@ tasks.test {
                 exclude("**/build/**")
             },
         ).withPathSensitivity(PathSensitivity.RELATIVE)
+        // Else a folder such as .kotlin, which only some machines have, keeps the result out of the build cache.
+        .ignoreEmptyDirectories()
 }

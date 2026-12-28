@@ -31,3 +31,8 @@ dependencies {
 tasks.bootJar {
     archiveFileName = "worker.jar"
 }
+
+tasks.test {
+    // Each fork starts containers of its own, so more of them would take longer.
+    maxParallelForks = 2
+}

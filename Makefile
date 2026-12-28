@@ -80,9 +80,11 @@ web-release: frontend-install
 	  corepack pnpm -r --filter '!e2e' --filter '!@idp/ops' --if-present build
 
 # The release scripts against fakes of S3, ECS and the IdP, in the image of the frontend with the packages of infra/deploy alone,
-# and the check that the roots of staging and production stay alike.
+# the check that the roots of staging and production stay alike, and the one that every module of the backend has a group in CI.
 test-deploy: deploy-install
-	docker compose run --rm --no-deps -v "$(CURDIR)/infra/terraform/environments:/app/infra/terraform/environments:ro" frontend \
+	docker compose run --rm --no-deps -v "$(CURDIR)/infra/terraform/environments:/app/infra/terraform/environments:ro" \
+	  -v "$(CURDIR)/.github/workflows:/app/.github/workflows:ro" \
+	  -v "$(CURDIR)/backend/settings.gradle.kts:/app/backend/settings.gradle.kts:ro" frontend \
 	  node --test '/app/infra/deploy/*.test.mjs'
 
 # infra/deploy is a pnpm project of its own, so the smoke test brings no package into the pages, see docs/release.md.
