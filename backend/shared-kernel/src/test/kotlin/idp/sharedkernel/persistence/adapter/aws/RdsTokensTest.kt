@@ -1,6 +1,7 @@
 package idp.sharedkernel.persistence.adapter.aws
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.ints.shouldBeInRange
 import io.kotest.matchers.maps.shouldContainAll
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
@@ -26,7 +27,9 @@ class RdsTokensTest :
                     .rawQuery
                     .split("&")
                     .associate { it.substringBefore("=") to URLDecoder.decode(it.substringAfter("="), Charsets.UTF_8) }
-            parameters shouldContainAll mapOf("Action" to "connect", "DBUser" to "app_runtime", "X-Amz-Expires" to "900")
+            parameters shouldContainAll mapOf("Action" to "connect", "DBUser" to "app_runtime")
+            // The SDK reads the clock twice, and a second that ends in between is missing.
+            parameters.getValue("X-Amz-Expires").toInt() shouldBeInRange 899..900
             parameters.getValue("X-Amz-Credential").split("/").drop(2) shouldBe listOf("eu-central-1", "rds-db", "aws4_request")
             token shouldNotContain SECRET
         }
