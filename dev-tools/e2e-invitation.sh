@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Gives the e2e tests fresh invitations, since each one works once. Every contact below is re-invited as an admin of its tenant, which
-# first creates the user and later turns it back into an invited admin without factors. The operator CLI requests the re-invites of
-# `acme` and `globex`, and the local approver of `worker` approves them as a second operator would. Older mails to an address go
-# first, so a test finds the new one. Mailpit keeps mail only until it is recreated, which this also covers. `globex` stays
-# on FREE with a user limit of 1, below the three admins it gets here, so a test finds it over the limit as after a downgrade, and
-# with the grant of its own address. That test erases `deputy@globex.test`, so it needs this run before each run. A request an earlier
-# run left pending is settled first, so it stops no request below. The operators of `ops` come from the `local-operators` command of
-# `worker`, which puts each address back to invited without passkeys, and `worker` mails each a new enrolment link.
+# first creates the user and later turns it back into an invited admin without factors. The `reinvite-local` command of `worker`
+# requests the re-invites of `acme` and `globex` and approves them as a second operator would, after it settled what an earlier run
+# left pending. Older mails to an address go first, so a test finds the new one. Mailpit keeps mail only until it is recreated, which
+# this also covers. `globex` stays on FREE with a user limit of 1, below the three admins it gets here, so a test finds it over the
+# limit as after a downgrade, and with the grant of its own address. That test erases `deputy@globex.test`, so it needs this run before
+# each run. The operators of `ops` come from the `local-operators` command of `worker`, which puts each address back to invited without
+# passkeys, and `worker` mails each a new enrolment link.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -58,24 +58,13 @@ await_reinvites() {
   exit 1
 }
 
-reinvite() {
-  local domain=$1 contact=$2 tenant
-  tenant="$(tenant_of "$domain")"
-  forget_mail "$contact"
-  cli request-reinvite "$tenant" "$contact"
-}
-
-# Each request starts a JVM of its own, so those of one call run side by side. A few at a time fit the runner of CI.
-reinvite_all() {
-  local domain=$1 contact pids=() pid
-  shift
-  for contact in "$@"; do
-    reinvite "$domain" "$contact" &
-    pids+=($!)
+# Requests and approves the re-invites of the addresses after each tenant id.
+reinvite_local() {
+  for argument in "$@"; do
+    [[ "$argument" != *@* ]] || forget_mail "$argument"
   done
-  for pid in "${pids[@]}"; do
-    wait "$pid"
-  done
+  docker compose run --rm --no-deps -e SPRING_MAIN_BANNER_MODE=off -e LOGGING_LEVEL_ROOT=WARN \
+    worker java -jar /app/service.jar reinvite-local "$@"
 }
 
 # The operators of the e2e specs of `ops`.
@@ -87,14 +76,6 @@ local_operators() {
     worker java -jar /app/service.jar local-operators "$@"
 }
 
-# A refusal here belongs to an earlier run, and the approver rejects what it refuses, so the run goes on.
-approve_local || true
-
-since="$(sql "select now()")"
-reinvite_all acme.$IDP_DOMAIN invitee@acme.test passkey@acme.test account@acme.test admin@acme.test
-reinvite_all acme.$IDP_DOMAIN services@acme.test mobile@acme.test axe@acme.test directory@acme.test import@acme.test provisioning@acme.test
-reinvite_all globex.$IDP_DOMAIN admin@globex.test deputy@globex.test mobile@globex.test
-
 # The target of an entitlement request is the whole state, so it names the grants globex keeps besides its own address.
 globex="$(tenant_of globex.$IDP_DOMAIN)"
 limit="$(sql "select value from platform.tenant_limit_overrides where tenant_id = '$globex' and limit_name = 'MAX_USERS'")"
@@ -105,9 +86,20 @@ if [ "$limit" != 1 ] || [ "$own_address" != 1 ]; then
   for feature in $features; do
     grants+=(--grant "$feature")
   done
+  # A request an earlier run left pending would stop this one. A refusal belongs to that run, and the approver rejects what it refuses.
+  if [ "$(sql "select count(*) from platform.tenant_requests where status = 'PENDING'")" != 0 ]; then
+    approve_local || true
+  fi
   cli request-entitlements "$globex" FREE "${grants[@]}" --limit MAX_USERS=1
+  approve_local
 fi
-approve_local
+
+acme="$(tenant_of acme.$IDP_DOMAIN)"
+acme_admins=(invitee@acme.test passkey@acme.test account@acme.test admin@acme.test services@acme.test mobile@acme.test axe@acme.test
+  directory@acme.test import@acme.test provisioning@acme.test)
+globex_admins=(admin@globex.test deputy@globex.test mobile@globex.test)
+since="$(sql "select now()")"
+reinvite_local "$acme" "${acme_admins[@]}" "$globex" "${globex_admins[@]}"
 await_reinvites "$since"
 
 local_operators operator@ops.test onboarding@ops.test approver@ops.test changes@ops.test reviewer@ops.test vetoer@ops.test scheduler@ops.test publisher@ops.test curator@ops.test
