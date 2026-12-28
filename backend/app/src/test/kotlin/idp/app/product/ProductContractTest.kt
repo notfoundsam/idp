@@ -1,5 +1,6 @@
 package idp.app.product
 
+import idp.app.login.Browser
 import idp.app.login.LoginEnvironment
 import idp.app.login.Reply
 import idp.app.login.text
@@ -68,6 +69,8 @@ class ProductContractTest :
             environment.entitle(environment.acme, Plan.FREE, limits = mapOf(Limit.MAX_USERS to 0))
             backend.ensure("grace@acme.test").conforms(PUT, PRODUCT_USERS, 409)
             environment.entitle(environment.acme, Plan.HUB)
+
+            Browser(application).get(PRODUCT_KEYS).conforms("GET", PRODUCT_KEYS, 200)
 
             backend.remove(subject).conforms(DELETE, USER, 204)
             backend.remove("nobody").conforms(DELETE, USER, 404)

@@ -1,5 +1,6 @@
 package idp.audience.operator.web
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import idp.audience.operator.application.command.ApproveCatalogChange
 import idp.audience.operator.application.command.CancelCatalogChange
 import idp.audience.operator.application.command.CatalogChangeKind
@@ -58,6 +59,8 @@ data class ProductSettingsBody(
     val attributes: Set<ProductAttribute>,
     val signedPart: ProductSignedPart,
     val signatureAlgorithm: ProductSignatureAlgorithm,
+    @param:JsonProperty(required = true)
+    val scimUrl: String?,
 ) {
     /** The names match one to one, as the contract test proves. */
     internal fun settings() =
@@ -69,6 +72,7 @@ data class ProductSettingsBody(
             attributes.map { ReleasedAttribute.valueOf(it.name) }.toSet(),
             SignedPart.valueOf(signedPart.name),
             SignatureAlgorithm.valueOf(signatureAlgorithm.name),
+            scimUrl,
         )
 }
 

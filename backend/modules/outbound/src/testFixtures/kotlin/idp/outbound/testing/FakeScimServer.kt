@@ -13,7 +13,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 
 private val json = JsonMapper.builder().build()
-private val FILTER = Regex("""userName eq "((?:[^"\\]|\\.)*)"""")
+private val FILTER = Regex("""(userName|externalId) eq "((?:[^"\\]|\\.)*)"""")
 
 /** [path] as it came, still encoded. */
 class ScimCall(
@@ -42,6 +42,10 @@ class FakeScimServer(
     /** Asked before each call. Null leaves the call to the server. */
     @Volatile
     var answer: (ScimCall) -> ScimAnswer? = { null }
+
+    /** Asked for the token of each call. */
+    @Volatile
+    var accepts: (String?) -> Boolean = { it == token }
 
     private val threads = Executors.newCachedThreadPool()
     private val server =
@@ -107,7 +111,7 @@ class FakeScimServer(
     }
 
     private fun serve(call: ScimCall): ScimAnswer {
-        if (call.token != token) return error(401)
+        if (!accepts(call.token)) return error(401)
         val path = call.path.substringBefore('?')
         if (path == "/ServiceProviderConfig") return ScimAnswer(200, """{"patch":{"supported":$patches}}""")
         if (path == "/Users") return if (call.method == "POST") create(call) else list(call)
@@ -124,13 +128,12 @@ class FakeScimServer(
 
     private fun list(call: ScimCall): ScimAnswer {
         val query = URLDecoder.decode(call.path.substringAfter('?', ""), Charsets.UTF_8)
-        val wanted =
-            FILTER
-                .find(query)
-                ?.groupValues
-                ?.get(1)
-                ?.replace(Regex("""\\(.)"""), "$1")
-        val found = accounts.values.filter { wanted == null || it.path("userName").asString().equals(wanted, ignoreCase = true) }
+        val (attribute, value) = FILTER.find(query)?.destructured ?: return listed(accounts.values)
+        val wanted = value.replace(Regex("""\\(.)"""), "$1")
+        return listed(accounts.values.filter { it.path(attribute).asString("").equals(wanted, ignoreCase = attribute == "userName") })
+    }
+
+    private fun listed(found: Collection<ObjectNode>): ScimAnswer {
         val body = json.createObjectNode().put("totalResults", found.size)
         body.putArray("Resources").addAll(found)
         return ScimAnswer(200, body.toString())
@@ -140,6 +143,7 @@ class FakeScimServer(
     private fun create(call: ScimCall): ScimAnswer {
         val account = checkNotNull(call.body) as ObjectNode
         if (accounts().keys.any { it.equals(account.path("userName").asString(), ignoreCase = true) }) return error(409)
+        if (accounts.values.any { it.has("externalId") && it.path("externalId") == account.path("externalId") }) return error(409)
         val id = UUID.randomUUID().toString()
         accounts[id] = account.put("id", id)
         return ScimAnswer(201, account.toString())

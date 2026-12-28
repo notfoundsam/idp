@@ -272,7 +272,7 @@ function confirmRemoval() {
         />
       </Section>
 
-      <Section v-if="!product" :title="t('provisioning.section')" :description="t('provisioning.sectionDescription')">
+      <Section :title="t('provisioning.section')" :description="t('provisioning.sectionDescription')">
         <RouterLink :to="{ name: 'provisioning', params: { id: current.id } }" data-testid="provisioning-link">{{ t('provisioning.open') }}</RouterLink>
       </Section>
 

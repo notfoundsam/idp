@@ -70,6 +70,8 @@ idp:
   kms:
     new-keys: ${KMS_NEW_KEYS}
     key-cache-ttl: 5m
+    # The keys the IdP proves itself to our products with, comma-separated. The first signs, all are published by app.
+    signing-key-uris: ${SIGNING_KEY_URIS}
     openbao:
       address: ${OPENBAO_ADDRESS:}
       token: ${OPENBAO_TOKEN:}

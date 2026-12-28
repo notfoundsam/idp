@@ -230,6 +230,7 @@ export const SETTINGS: OpsProduct['settings'] = {
   attributes: ['EMAIL'],
   signedPart: 'ASSERTION',
   signatureAlgorithm: 'RSA_PSS_SHA256',
+  scimUrl: null,
 }
 
 export function productOf(overrides: Partial<OpsProduct> = {}): OpsProduct {

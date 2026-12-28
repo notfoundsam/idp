@@ -126,6 +126,8 @@ class CatalogService(
     private val requiredApprovals: Int,
     private val changeDelay: Duration,
     private val clock: Clock = Clock.systemUTC(),
+    /** Lets a product take accounts at an address of a local environment. */
+    private val localServices: Boolean = false,
 ) {
     init {
         require(requiredApprovals >= 1) { "idp.ops.required-approvals must be at least 1, not $requiredApprovals" }
@@ -145,7 +147,7 @@ class CatalogService(
     ): UUID =
         transaction.execute { dsl ->
             val key = publicKey?.let(ProductKey::ofPem)
-            val change = CatalogChange.register(operatorOf(actor), entityId, settings, key, clock.stored())
+            val change = CatalogChange.register(operatorOf(actor), entityId, settings, key, clock.stored(), localServices)
             if (nameHeld(dsl, change)) throw ProductNameTaken()
             submit(dsl, change, ip)
         }
@@ -161,7 +163,7 @@ class CatalogService(
         transaction.execute { dsl ->
             val product = findProduct(dsl, productId)
             if (resume && product.suspendedAt == null) throw ForbiddenChange("Product $productId is not suspended")
-            val change = CatalogChange.update(operatorOf(actor), product, settings, resume, clock.stored())
+            val change = CatalogChange.update(operatorOf(actor), product, settings, resume, clock.stored(), localServices)
             if (!resume && change.wanted == product.settings) throw InvalidChange("The change leaves product $productId as it is")
             if (products.holdsName(dsl, checkNotNull(change.wanted).name, except = productId)) throw ProductNameTaken()
             submit(dsl, change, ip)

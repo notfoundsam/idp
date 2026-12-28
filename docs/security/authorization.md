@@ -19,7 +19,7 @@ Who may call which function, reach which data and read which field. A new messag
 | Anonymous | No session cookie, or one that resolves to no live session of the tenant | `app` |
 | `USER` | A live session in the tenant's schema. The role is read from the user on every request | `app` |
 | `TENANT_ADMIN` | The same, with the admin role | `app` |
-| `PRODUCT` | A JWT that the backend of one of our products signed for this tenant with its own key, on `/api/product/*` alone | `app` |
+| `PRODUCT` | A JWT that the backend of one of our products signed for this tenant with its own key, on `/api/product/*` alone, where only `/api/product/keys` needs none | `app` |
 | `DIRECTORY` | A token that an admin of the tenant created, not revoked and not ended, on `/api/scim/*` alone | `app` |
 | `Operator` | A live session of `ops`, opened with a passkey of an `ACTIVE` operator. The row is read on every request | `ops` |
 | `OperatorCli` | The caller IAM lets start the one-off container | `ops` CLI |
@@ -42,6 +42,7 @@ Who may call which function, reach which data and read which field. A new messag
 | `admin` | `admin.signing_keys` | `TENANT_ADMIN` | List the SAML signing keys, start and complete a rotation | Completing needs a login at most 10 minutes old |
 | `admin` | `admin.audit` | `TENANT_ADMIN` | Read the journal of the tenant, whole or about one target | |
 | `admin` | `admin.entitlements` | `TENANT_ADMIN` | Read the plan, features and limits of the tenant with the count of its invited and active users, and the sales contact of the platform | Free, so the console hides what the plan lacks. It hides only: every paid message is checked on the bus |
+| `product` | public | anyone | The public keys the IdP signs its calls to products with | Public by nature, the same for every tenant |
 | `product` | `product.users` | `PRODUCT` | Give a person access to the calling product, creating the user when there is none, and take it away | The tenant holds the product and it runs, otherwise `403 product_not_enabled`. No feature of the plan is needed, the user limit holds. A user who is there keeps name, role and status |
 | `scim` | `scim.provision` | `DIRECTORY` | Find, create, change and delete users and groups over SCIM | `DIRECTORY_IMPORT`, asked before the bus. Creates only the role `USER`. Changes no role, not the address of an admin, and never blocks the last one. Undoes no block by an admin. Groups an admin made are not reached |
 | `operator` | `tenants.read` | `Operator`, `OperatorCli` | Read a tenant, list and read requests | Newest first, at most 100 besides every scheduled one, which stays listed while it can be vetoed |

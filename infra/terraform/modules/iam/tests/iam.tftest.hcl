@@ -30,8 +30,12 @@ override_data {
 }
 
 variables {
-  name                       = "idp-test"
-  platform_kek_arn           = "arn:aws:kms:eu-central-1:111111111111:key/0b4f3c1e-7a52-4d9e-9a3c-5f0e2d8b6a41"
+  name             = "idp-test"
+  platform_kek_arn = "arn:aws:kms:eu-central-1:111111111111:key/mrk-0b4f3c1e7a524d9e9a3c5f0e2d8b6a41"
+  signing_key_arns = [
+    "arn:aws:kms:eu-central-1:111111111111:key/mrk-1c5f4d2f8b634e0f8b4d6f1f3e9c7b52",
+    "arn:aws:kms:eu-central-1:111111111111:key/mrk-2d6f5e3f9c744f1f9c5e7f2f4f0d8c63",
+  ]
   erasure_journal_bucket_arn = "arn:aws:s3:::idp-test-erasures-111111111111"
   mail = {
     identity_arn = "arn:aws:ses:eu-central-1:111111111111:identity/idp.example.com"
@@ -217,8 +221,9 @@ run "worker_creates_tenant_keks_and_decrypts_the_platform_kek" {
       "Allow kms:DescribeKey -> arn:aws:kms:eu-central-1:111111111111:key/*",
       "Allow kms:CreateAlias,kms:DeleteAlias -> arn:aws:kms:eu-central-1:111111111111:alias/tenant-*",
       "Allow kms:Decrypt -> ${var.platform_kek_arn}",
+      "Allow kms:GetPublicKey,kms:Sign -> ${join(",", sort(var.signing_key_arns))}",
     ])
-    error_message = "worker has other rights on keys in IAM than creating tenant KEKs, their aliases and decrypting with the platform KEK."
+    error_message = "worker has other rights on keys in IAM than creating tenant KEKs, their aliases, decrypting with the platform KEK and signing."
   }
 
   # KMS refuses worker a multi-Region key without it, and the condition keeps worker from every other service role.
@@ -339,15 +344,18 @@ run "a_wildcard_as_the_database_refused" {
   expect_failures = [var.database_resource_id]
 }
 
-run "a_release_of_migrator_and_app_hold_no_right_but_their_login" {
+run "migrator_holds_no_right_but_its_login_and_app_reads_public_keys_beside_it" {
   command = plan
 
   assert {
-    condition = alltrue([
-      for name in ["app", "migrator"] : toset(flatten([
+    condition = {
+      for name in ["app", "migrator"] : name => join(",", sort(distinct(flatten([
         for statement in data.aws_iam_policy_document.task[name].statement : tolist(statement.actions) if statement.effect == "Allow"
-      ])) == toset(["rds-db:connect"])
-    ])
+      ]))))
+      } == {
+      app      = "kms:GetPublicKey,rds-db:connect"
+      migrator = "rds-db:connect"
+    }
     error_message = "app or migrator gets another right in IAM: app decrypts through the policy of a tenant KEK, and a release needs no AWS call."
   }
 
@@ -508,6 +516,71 @@ run "the_platform_kek_is_only_encrypted_by_the_operator_and_decrypted_by_worker"
     condition     = !anytrue([for statement in data.aws_iam_policy_document.platform_kek.statement : statement.effect == "Allow" && statement.sid != "Account"])
     error_message = "The policy of the platform KEK grants a service directly: the grants live in IAM, where they name this key alone."
   }
+}
+
+run "worker_alone_signs_and_app_reads_the_public_keys" {
+  command = plan
+
+  assert {
+    condition = toset([
+      for statement in data.aws_iam_policy_document.task["app"].statement : "${statement.effect} ${join(",", sort(statement.actions))} -> ${join(",", sort(statement.resources))}"
+      if anytrue([for action in statement.actions : startswith(action, "kms:")])
+    ]) == toset(["Allow kms:GetPublicKey -> ${join(",", sort(var.signing_key_arns))}"])
+    error_message = "app may do more in IAM than read the public signing keys."
+  }
+
+  assert {
+    condition = [
+      for name in sort(keys(aws_iam_role.task)) : name
+      if anytrue([for statement in data.aws_iam_policy_document.task[name].statement : contains(statement.actions, "kms:Sign") && statement.effect == "Allow"])
+    ] == ["worker"]
+    error_message = "Another task than worker signs as the IdP."
+  }
+
+  assert {
+    condition = toset([
+      for statement in data.aws_iam_policy_document.signing_key.statement : format("%s: %s %s by %s if %s",
+        statement.sid,
+        statement.effect,
+        join(",", sort(statement.actions)),
+        join(";", sort([for principal in statement.principals : "${principal.type}=${join(",", sort(tolist(principal.identifiers)))}"])),
+        join(";", sort([for condition in statement.condition : "${condition.test} ${condition.variable} ${join(",", sort(condition.values))}"])),
+      )
+      ]) == toset([
+      "Account: Allow kms:* by AWS=arn:aws:iam::111111111111:root if ",
+      "SignByWorkerAlone: Deny kms:Sign by *=* if ArnNotEquals aws:PrincipalArn arn:aws:iam::111111111111:role/idp-test-worker-task",
+      "NoOperator: Deny kms:* by *=* if ArnEquals aws:PrincipalArn arn:aws:iam::111111111111:role/idp-test-cli-task,arn:aws:iam::111111111111:role/idp-test-ops-task",
+      "NoGrants: Deny kms:CreateGrant by *=* if ",
+      "NoReplicas: Deny kms:ReplicateKey,kms:UpdatePrimaryRegion by *=* if ",
+      "NoDeletionByServices: Deny kms:ScheduleKeyDeletion by *=* if ArnEquals aws:PrincipalArn arn:aws:iam::111111111111:role/idp-test-app-task,arn:aws:iam::111111111111:role/idp-test-cli-task,arn:aws:iam::111111111111:role/idp-test-migrator-task,arn:aws:iam::111111111111:role/idp-test-ops-task,arn:aws:iam::111111111111:role/idp-test-recovery-task,arn:aws:iam::111111111111:role/idp-test-worker-task",
+    ])
+    error_message = "The policy of a signing key lets another principal than worker sign, or its operators near it."
+  }
+
+  assert {
+    condition     = output.signing_key_policy == data.aws_iam_policy_document.signing_key.json
+    error_message = "The signing keys get another policy."
+  }
+}
+
+run "an_alias_refused_as_a_signing_key" {
+  command = plan
+
+  variables {
+    signing_key_arns = ["arn:aws:kms:eu-central-1:111111111111:alias/idp-test-signing-1"]
+  }
+
+  expect_failures = [var.signing_key_arns]
+}
+
+run "no_signing_key_refused" {
+  command = plan
+
+  variables {
+    signing_key_arns = []
+  }
+
+  expect_failures = [var.signing_key_arns]
 }
 
 run "the_operator_only_encrypts_with_the_platform_kek" {

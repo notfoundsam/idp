@@ -42,6 +42,8 @@ dependencies {
     testImplementation(libs.bouncycastle.pkix)
     testImplementation(libs.testcontainers)
     testImplementation(libs.webauthn4j.test)
+    // The other side of the tokens the IdP signs, so the tests do not trust the code that made them.
+    testImplementation(libs.nimbus.jose.jwt)
 
     testFixturesApi(platform(libs.spring.boot.bom))
     testFixturesApi(libs.postgresql)

@@ -8,7 +8,7 @@ Terraform for staging and production. Each environment lives in an AWS account o
 | `environments/<env>/` | The root of an environment: network, ECR, static bucket, ECS cluster, internal CA, telemetry, alarms, canary, database, Valkey, keys, erasure journal, mail and the services. The output `services` holds what each service gets beside the database |
 | `modules/network` | VPC without a route to the internet, AWS services through VPC endpoints, a security group per workload, the public ALB and the internal one of `ops` |
 | `modules/app` | The services `app`, `worker` and `ops`, the one-off tasks `migrator`, `recovery` and `cli`, their execution roles, the rules of `app` on the public listener and the listener of `ops` on the internal ALB |
-| `modules/iam` | The task role of each task and the key policies of the platform KEK and of tenant KEKs |
+| `modules/iam` | The task role of each task and the key policies of the platform KEK, the signing keys and tenant KEKs |
 | `modules/registry` | ECR repositories with immutable tags |
 | `modules/canary` | The Lambda of `infra/deploy/canary.mjs` that signs in to the synthetic tenant every 5 minutes, its schedule, role, log group, login secret and alarm |
 | `modules/release` | The rights of the role `deploy` and the SSM parameter `/<name>/release`, the settings that the release workflow reads first |
@@ -20,7 +20,7 @@ Terraform for staging and production. Each environment lives in an AWS account o
 | `modules/alarms` | The CloudTrail trail of the account with its bucket and log group, the alarms on the metrics of the services and of AWS, on the trail and on the WAF, the events of RDS, ElastiCache and AWS Health, and the topics they notify |
 | `modules/data` | Aurora PostgreSQL, a writer and a reader in two zones, and its bootstrap task, see `infra/db-bootstrap` |
 | `modules/valkey` | ElastiCache Valkey with TLS and the AUTH token of `modules/keys`, reachable from `app` alone |
-| `modules/keys` | The platform KEK and the generated secrets: the AUTH token of Valkey, the HMAC key of Throttle and the origin header of CloudFront. Its ephemeral resources keep it out of `make test-infra`, so the modules that use the secrets plan there |
+| `modules/keys` | The platform KEK, the keys the IdP signs its calls to our products with, and the generated secrets: the AUTH token of Valkey, the HMAC key of Throttle and the origin header of CloudFront. Its ephemeral resources keep it out of `make test-infra`, so the modules that use the secrets plan there |
 | `modules/erasure-journal` | The bucket of the erasure journal under Object Lock, see `docs/security/restore-runbook.md` |
 | `modules/mail` | The domain identity of SES with its DKIM keys and the one sender, whose right `modules/iam` gives to `worker` |
 
@@ -149,18 +149,18 @@ Push first. A release pushes a missing tag itself, but it does not roll out the 
 
 Each task runs as a task role of its own from `modules/iam`, apart from the execution role with which ECS pulls the image and reads the secrets of that task alone. The output `task_role_arns` names them, and so does CloudTrail for every call of a service.
 
-| Task | Platform KEK | Tenant KEKs | Erasure journal | Else |
-|---|---|---|---|---|
-| `app` | | `Decrypt` | | |
-| `worker` | `Decrypt` | `CreateKey` and `EnableKeyRotation` while provisioning or moving, `Encrypt`, `Decrypt`, aliases, `ScheduleKeyDeletion` at offboarding | `PutObject` | |
-| `ops` | `Encrypt` | | | |
-| `cli` | `Encrypt` | | | `GetCallerIdentity`, which AWS answers to anybody |
-| `migrator` | | | | |
-| `recovery` | | `Decrypt`, `DeleteAlias`, `ScheduleKeyDeletion` | `ListBucket` | |
+| Task | Platform KEK | Signing keys | Tenant KEKs | Erasure journal | Else |
+|---|---|---|---|---|---|
+| `app` | | `GetPublicKey` | `Decrypt` | | |
+| `worker` | `Decrypt` | `Sign`, `GetPublicKey` | `CreateKey` and `EnableKeyRotation` while provisioning or moving, `Encrypt`, `Decrypt`, aliases, `ScheduleKeyDeletion` at offboarding | `PutObject` | |
+| `ops` | `Encrypt` | | | | |
+| `cli` | `Encrypt` | | | | `GetCallerIdentity`, which AWS answers to anybody |
+| `migrator` | | | | | |
+| `recovery` | | | `Decrypt`, `DeleteAlias`, `ScheduleKeyDeletion` | `ListBucket` | |
 
-A tenant KEK appears at runtime, so no IAM policy can name it. `worker` attaches the policy of the output `tenant_kek_policy` of `modules/iam` to every key it creates, as `KMS_AWS_KEY_POLICY`, and that policy grants the rights in the table. IAM holds only the calls that name no key and those on the aliases `alias/tenant-*`. A change to the policy reaches only keys created afterwards, so older keys need `PutKeyPolicy` one by one. The platform KEK exists before the services, so IAM grants its rights by its ARN.
+A tenant KEK appears at runtime, so no IAM policy can name it. `worker` attaches the policy of the output `tenant_kek_policy` of `modules/iam` to every key it creates, as `KMS_AWS_KEY_POLICY`, and that policy grants the rights in the table. IAM holds only the calls that name no key and those on the aliases `alias/tenant-*`. A change to the policy reaches only keys created afterwards, so older keys need `PutKeyPolicy` one by one. The platform KEK and the signing keys exist before the services, so IAM grants their rights by ARN.
 
-Both kinds of KEK are multi-Region keys without a replica, so that a second region can open the backups copied to it, and their policies deny everybody `ReplicateKey` and `UpdatePrimaryRegion` until then ([ADR-009](../../docs/adr/009-aws-infrastructure.md)). For such a key `worker` also holds `iam:CreateServiceLinkedRole` for the one role that KMS sets up with it.
+Both kinds of KEK and the signing keys are multi-Region keys without a replica, so that a second region can open the backups copied to it, and their policies deny everybody `ReplicateKey` and `UpdatePrimaryRegion` until then ([ADR-009](../../docs/adr/009-aws-infrastructure.md)). For such a key `worker` also holds `iam:CreateServiceLinkedRole` for the one role that KMS sets up with it.
 
 The key policies let the account grant the rest through IAM, as the default policy does, and deny for everybody, the root user included:
 
@@ -168,6 +168,7 @@ The key policies let the account grant the rest through IAM, as the default poli
 - `Decrypt` of a tenant KEK beside `app`, `worker` and `recovery`, of the platform KEK beside `worker`.
 - `ScheduleKeyDeletion` of a tenant KEK beside `worker` and `recovery`, of the platform KEK to every task.
 - `ReEncrypt*` and `CreateGrant` on both.
+- `Sign` with a signing key beside `worker`, everything on it to `ops` and `cli`, `ScheduleKeyDeletion` to every task and `CreateGrant` to everybody.
 
 They match principals by `aws:PrincipalArn`, which still matches a role created again under the same name, where a principal in the policy would stop matching. Changing a key policy stays possible for the account and lands in CloudTrail.
 
@@ -263,6 +264,8 @@ The TLS key of the collector has no version to raise. The first apply in the las
 ## Platform KEK and erasure journal
 
 The platform KEK lives in KMS as `alias/<env>-platform` and rotates every 365 days, as `AwsKeyManagementService` rotates the KEKs of tenants. `worker`, `ops` and `migrator` get its URI as `PLATFORM_KEK_URI`, and its key policy comes from `modules/iam`.
+
+The signing keys live in KMS as `alias/<env>-signing-<number>`, one for each number in `signing_keys`. `app` and `worker` get their URIs in that order as `SIGNING_KEY_URIS`, where the first signs and all are published. KMS rotates no asymmetric key, so [a person does](../../docs/security/crypto-inventory.md#rotating-a-signing-key-of-the-idp).
 
 The erasure journal is the bucket `<env>-erasures-<account>` with versioning and Object Lock in COMPLIANCE mode, which `worker`, `migrator` and `recovery` get as `ERASURE_JOURNAL_BUCKET` and `ERASURE_JOURNAL_REGION`. Every version is locked for the backup retention of RDS plus 15 days, 45 in all, and the lifecycle removes it after that. The bucket policy refuses deletes to everybody, so no role can hide an entry behind a delete marker.
 

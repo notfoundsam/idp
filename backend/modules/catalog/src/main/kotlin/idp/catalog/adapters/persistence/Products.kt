@@ -144,6 +144,7 @@ internal class Products {
                     .toTypedArray(),
             CATALOG_PRODUCTS.SIGNED_PART to settings.signedPart.name,
             CATALOG_PRODUCTS.SIGNATURE_ALGORITHM to settings.signatureAlgorithm.name,
+            CATALOG_PRODUCTS.SCIM_URL to settings.scimUrl,
         )
 
     private fun select(
@@ -170,6 +171,7 @@ internal class Products {
                 row.releasedAttributes!!.map { ReleasedAttribute.valueOf(it!!) }.toSet(),
                 SignedPart.valueOf(row.signedPart!!),
                 SignatureAlgorithm.valueOf(row.signatureAlgorithm!!),
+                row.scimUrl,
             ),
             record.get(KEYS).map { StoredKey(it.value1()!!, it.value2()!!, it.value3()!!.toInstant()) },
             row.suspendedAt?.toInstant(),

@@ -393,9 +393,10 @@ CREATE TABLE subject_identifiers (
 
 CREATE INDEX subject_identifiers_user_id ON subject_identifiers (user_id);
 
--- The accounts of users the IdP keeps in a service over SCIM. url and token are null for a product, whose address the catalog holds and
--- whose calls the IdP signs. checked_at is null until this address answered to this token. Of the sync, one event is on its way while
--- queued, turn is the number it has to carry, and dirty tells it that something changed since it began. warned_at is when the admins heard of the problem. version moves with the admin.
+-- The accounts of users the IdP keeps in a service over SCIM. A product has no token here, since the IdP signs one for each turn, and its
+-- url is the one of the catalog that the accounts are at. checked_at is null until this address answered. Of the sync, one event is on
+-- its way while queued, turn is the number it has to carry, and dirty tells it that something changed since it began. warned_at is when
+-- the admins heard of the problem. version moves with the admin.
 CREATE TABLE scim_connections (
     sp_id            uuid PRIMARY KEY REFERENCES service_providers (id) ON DELETE CASCADE,
     url              text,
@@ -412,7 +413,7 @@ CREATE TABLE scim_connections (
     dirty            boolean     NOT NULL,
     turn             bigint      NOT NULL,
     version          bigint      NOT NULL DEFAULT 0,
-    CHECK ((url IS NULL) = (token_ciphertext IS NULL))
+    CHECK (token_ciphertext IS NULL OR url IS NOT NULL)
 );
 
 -- No foreign key to users: the row outlives an erased user until the service deleted the account, and erased_at limits how long. The ID

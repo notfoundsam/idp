@@ -11,6 +11,7 @@ import idp.outbound.application.Egress
 import idp.outbound.application.OutboundEvents
 import idp.outbound.application.OutboundService
 import idp.outbound.application.OutboundSync
+import idp.outbound.application.ProductService
 import idp.outbound.testing.FakeScimServer
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
@@ -31,6 +32,7 @@ import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 val ADMIN = Actor.User(UUID.randomUUID())
@@ -72,7 +74,10 @@ class Outbound(
     val groups = GroupService(transaction, audit, clock)
     val federation = FederationService(transaction, keys, audit, identity, clock)
     val service = OutboundService(transaction, keys, audit, OutboxPublisher(clock), federation, egress, clock)
-    val sync = OutboundSync(transaction, keys, audit, identity, federation, service, egress, clock, turnSize, turnTime)
+
+    /** What `worker` answers for each product, by its ID. */
+    val products = ConcurrentHashMap<UUID, ProductService>()
+    val sync = OutboundSync(transaction, keys, audit, identity, federation, service, products::get, egress, clock, turnSize, turnTime)
     val tenant = database.tenantSchema().let { TenantContext(it, kms.createKey("tenant-${UUID.randomUUID()}")) }
 
     init {
@@ -109,6 +114,16 @@ class Outbound(
         val product = ProductSp(id, "https://$id.test", "Board", "https://$id.test/acs", emptyList(), false, SpSettings(), running)
         acting { federation.syncProducts({ listOf(product) }) { _, _ -> } }
         return acting { federation.serviceProviders() }.single { it.productId == id }.id
+    }
+
+    /** The product behind [spId] takes its accounts at [server] from now on. */
+    fun takesAccounts(
+        spId: UUID,
+        server: FakeScimServer,
+        token: String = TOKEN,
+    ) {
+        val id = checkNotNull(acting { federation.serviceProvider(spId) }?.productId)
+        products[id] = ProductService(server.url, token)
     }
 
     fun connect(

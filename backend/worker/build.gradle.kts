@@ -25,6 +25,7 @@ dependencies {
     testImplementation(testFixtures(project(":modules:federation")))
     testImplementation(testFixtures(project(":modules:outbound")))
     testImplementation(libs.micrometer.registry.otlp)
+    testImplementation(libs.nimbus.jose.jwt)
 }
 
 tasks.bootJar {

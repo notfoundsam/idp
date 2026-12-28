@@ -1592,7 +1592,7 @@ components:
     ProductSettings:
       type: object
       additionalProperties: false
-      required: [name, acsUrl, signingCertificates, authnRequestsSigned, attributes, signedPart, signatureAlgorithm]
+      required: [name, acsUrl, signingCertificates, authnRequestsSigned, attributes, signedPart, signatureAlgorithm, scimUrl]
       properties:
         name:
           type: string
@@ -1624,6 +1624,13 @@ components:
         signatureAlgorithm:
           type: string
           enum: [RSA_PSS_SHA256, RSA_SHA256]
+        scimUrl:
+          type: [string, "null"]
+          format: uri
+          maxLength: 2048
+          description: >-
+            Where the product takes the accounts of its users from the IdP, see `docs/product-scim.md`. `https` with a public name on
+            port 443, without a query. Null for a product that takes none
     Product:
       type: object
       additionalProperties: false

@@ -232,6 +232,33 @@ class CatalogServiceTest :
                 }
             }
 
+            test("sets a SCIM URL, moves it and takes it away") {
+                Board().run {
+                    val product = registered()
+                    listOf("https://wiki.test/scim", "https://wiki.test/scim/v2", null).forEach { url ->
+                        val id = ops.submitUpdate(product.id, WIKI.copy(scimUrl = url), resume = false, author)
+                        change(id).wanted?.scimUrl shouldBe url
+
+                        carryOut(id) shouldBe ScheduledOutcome.APPLIED
+
+                        product(product.id).settings.scimUrl shouldBe url
+                    }
+                }
+            }
+
+            test("submitted by a release that knew no SCIM URL still applies") {
+                Board().run {
+                    val product = registered()
+                    val id = ops.submitUpdate(product.id, MOVED, resume = false, author)
+                    sql.update("UPDATE platform.catalog_changes SET wanted = wanted - 'scimUrl', seen = seen - 'scimUrl' WHERE id = ?", id)
+
+                    change(id).wanted shouldBe MOVED
+                    carryOut(id) shouldBe ScheduledOutcome.APPLIED
+
+                    product(product.id).settings shouldBe MOVED
+                }
+            }
+
             test("is refused when it changes nothing, while one waits, and for an unknown product") {
                 Board().run {
                     val product = registered()

@@ -12,6 +12,7 @@ import idp.sharedkernel.bus.decorators.ThrottleDecorator
 import idp.sharedkernel.bus.decorators.TransactionDecorator
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.crypto.KeyManagementService
+import idp.sharedkernel.crypto.SigningKeys
 import idp.sharedkernel.crypto.adapter.KeyManagementSettings
 import idp.sharedkernel.security.SecurityConfig
 import idp.sharedkernel.tenant.PlatformTransaction
@@ -25,13 +26,22 @@ import java.time.Duration
 @Configuration(proxyBeanMethods = false)
 class BusConfiguration {
     @Bean
-    fun keyManagement(
+    fun keyManagementSettings(
         @Value("\${idp.kms.new-keys}") newKeys: String,
         @Value("\${idp.kms.openbao.address}") openBaoAddress: String,
         @Value("\${idp.kms.openbao.token}") openBaoToken: String,
         @Value("\${idp.kms.aws.region}") awsRegion: String,
         @Value("\${idp.kms.aws.key-policy}") awsKeyPolicy: String,
-    ): KeyManagementService = KeyManagementSettings(newKeys, openBaoAddress, openBaoToken, awsRegion, awsKeyPolicy).service()
+    ) = KeyManagementSettings(newKeys, openBaoAddress, openBaoToken, awsRegion, awsKeyPolicy)
+
+    @Bean
+    fun keyManagement(settings: KeyManagementSettings): KeyManagementService = settings.service()
+
+    @Bean
+    fun signingKeys(
+        settings: KeyManagementSettings,
+        @Value("\${idp.kms.signing-key-uris}") uris: List<String>,
+    ): SigningKeys = settings.signingKeys(uris)
 
     @Bean
     fun keyHierarchy(

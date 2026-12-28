@@ -19,6 +19,7 @@ const ALGORITHMS: readonly OpsProductSettings['signatureAlgorithm'][] = ['RSA_PS
 const name = ref('')
 const entityId = ref('')
 const acsUrl = ref('')
+const scimUrl = ref('')
 const attributes = ref<OpsProductSettings['attributes']>([])
 const signedPart = ref<OpsProductSettings['signedPart']>('ASSERTION')
 const signatureAlgorithm = ref<OpsProductSettings['signatureAlgorithm']>('RSA_PSS_SHA256')
@@ -46,6 +47,7 @@ async function submit() {
     attributes: [...attributes.value],
     signedPart: signedPart.value,
     signatureAlgorithm: signatureAlgorithm.value,
+    scimUrl: scimUrl.value.trim() || null,
   }
   const key = publicKey.value.trim()
   try {
@@ -68,6 +70,7 @@ onMounted(async () => {
     const now = await ops.client.getProduct(props.productId)
     name.value = now.settings.name
     acsUrl.value = now.settings.acsUrl
+    scimUrl.value = now.settings.scimUrl ?? ''
     attributes.value = [...now.settings.attributes]
     signedPart.value = now.settings.signedPart
     signatureAlgorithm.value = now.settings.signatureAlgorithm
@@ -111,6 +114,15 @@ onMounted(async () => {
       pattern="https://.+"
       maxlength="2048"
       required
+      autocomplete="off"
+    />
+    <Field
+      id="scim-url"
+      v-model="scimUrl"
+      label="SCIM URL"
+      hint="Whoever answers there learns of the users of every tenant that turns it on. Another address starts from no accounts. Optional"
+      type="url"
+      maxlength="2048"
       autocomplete="off"
     />
     <fieldset class="choices">

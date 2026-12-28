@@ -3,6 +3,7 @@ package idp.sharedkernel.testing
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
 import java.net.URI
+import java.util.UUID
 
 private const val OPENBAO_PORT = 8200
 private const val ROOT_TOKEN = "test-root-token"
@@ -25,6 +26,14 @@ object TestOpenBao {
     const val TOKEN = ROOT_TOKEN
 
     val address: URI by lazy { URI("http://${openbao.host}:${openbao.getMappedPort(OPENBAO_PORT)}") }
+
+    /** The URI of a new key of the IdP itself, as `dev-tools/openbao/init.sh` creates one. */
+    fun signingKey(type: String = "ecdsa-p256"): String {
+        val name = "signing-${UUID.randomUUID()}"
+        val created = openbao.execInContainer("bao", "write", "-f", "transit/keys/$name", "type=$type")
+        check(created.exitCode == 0) { created.stderr }
+        return "hcvault://transit/$name"
+    }
 
     /** What OpenBao does on its own schedule: a new version encrypts, the old ones still decrypt. */
     fun rotate(kekUri: String) {

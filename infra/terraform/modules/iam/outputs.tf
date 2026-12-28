@@ -8,6 +8,11 @@ output "platform_kek_policy" {
   value       = data.aws_iam_policy_document.platform_kek.json
 }
 
+output "signing_key_policy" {
+  description = "Key policy of the signing keys, for modules/keys."
+  value       = data.aws_iam_policy_document.signing_key.json
+}
+
 output "tenant_kek_policy" {
   description = "Key policy of every tenant KEK, KMS_AWS_KEY_POLICY of worker."
   value       = data.aws_iam_policy_document.tenant_kek.json

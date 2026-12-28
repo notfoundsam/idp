@@ -71,6 +71,7 @@ class TenantFilterTest :
                 "--spring.datasource.password=app_runtime",
                 "--THROTTLE_ENABLED=false",
                 "--KMS_NEW_KEYS=hcvault",
+                "--SIGNING_KEY_URIS=hcvault://transit/signing",
                 "--OPENBAO_ADDRESS=http://127.0.0.1:1",
             )
         val management = application.environment.getProperty("local.management.port")

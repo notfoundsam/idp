@@ -155,6 +155,7 @@ class ThrottleApplicationTest :
                 "--VALKEY_URL=$valkey",
                 "--THROTTLE_IP_HMAC_KEY=$ipHmacKey",
                 "--KMS_NEW_KEYS=hcvault",
+                "--SIGNING_KEY_URIS=hcvault://transit/signing",
                 "--OPENBAO_ADDRESS=${TestOpenBao.address}",
                 "--OPENBAO_TOKEN=${TestOpenBao.TOKEN}",
                 "--idp.throttle.default.capacity=$LIMIT",

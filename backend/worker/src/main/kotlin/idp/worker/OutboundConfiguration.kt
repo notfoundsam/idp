@@ -1,5 +1,6 @@
 package idp.worker
 
+import idp.catalog.application.ProductAccounts
 import idp.federation.application.FederationEvents
 import idp.federation.application.FederationService
 import idp.identity.application.GroupEvents
@@ -9,11 +10,14 @@ import idp.outbound.application.Egress
 import idp.outbound.application.OutboundEvents
 import idp.outbound.application.OutboundService
 import idp.outbound.application.OutboundSync
+import idp.outbound.application.ProductServices
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.crypto.KeyHierarchy
+import idp.sharedkernel.crypto.SigningKeys
 import idp.sharedkernel.observability.Failures
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.scheduling.TenantCleanup
+import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
@@ -47,6 +51,13 @@ class OutboundConfiguration {
     ) = OutboundService(transaction, keys, audit, OutboxPublisher(), federation, egress)
 
     @Bean
+    fun productServices(
+        platform: PlatformTransaction,
+        tenancy: TenancyService,
+        keys: SigningKeys,
+    ): ProductServices = SignedProductServices(ProductAccounts(platform), tenancy, keys)
+
+    @Bean
     fun outboundSync(
         transaction: TenantTransaction,
         keys: KeyHierarchy,
@@ -54,8 +65,9 @@ class OutboundConfiguration {
         identity: IdentityService,
         federation: FederationService,
         outbound: OutboundService,
+        products: ProductServices,
         egress: Egress,
-    ) = OutboundSync(transaction, keys, audit, identity, federation, outbound, egress)
+    ) = OutboundSync(transaction, keys, audit, identity, federation, outbound, products, egress)
 
     @Bean
     fun erasedAccountsCleanup(outbound: OutboundService): TenantCleanup = outbound.cleanup
@@ -102,6 +114,10 @@ class OutboundConfiguration {
 
     @Bean
     fun outboundEntitlementsChanged(outbound: OutboundService) = OutboundRequestHandler(TenancyEvents.ENTITLEMENTS_CHANGED, outbound)
+
+    /** A product took another address, runs again or is there at last. */
+    @Bean
+    fun outboundProductsChanged(outbound: OutboundService) = OutboundRequestHandler(TenancyEvents.PRODUCTS_CHANGED, outbound)
 
     @Bean
     fun outboundTenantResumed(outbound: OutboundService) = OutboundRequestHandler(TenancyEvents.RESUMED, outbound)

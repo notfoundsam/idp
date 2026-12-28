@@ -59,7 +59,7 @@ class ProvisioningMailTest :
         val federation = FederationService(transaction, keys, audit, identity)
         val egress = Egress(proxy = null, allowLocal = true, deployed = false)
         val outbound = OutboundService(transaction, keys, audit, OutboxPublisher(clock), federation, egress, clock)
-        val sync = OutboundSync(transaction, keys, audit, identity, federation, outbound, egress, clock)
+        val sync = OutboundSync(transaction, keys, audit, identity, federation, outbound, { null }, egress, clock)
         val contacts = FieldCipher.platform(kms, kms.createKey("platform-${UUID.randomUUID()}"))
         val tenancy = TenancyService(platform, audit, OutboxPublisher(), contacts, BASE_DOMAIN)
         val sender =

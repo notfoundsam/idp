@@ -142,6 +142,12 @@ variable "valkey_node_type" {
   default     = "cache.t4g.micro"
 }
 
+variable "signing_keys" {
+  description = "Names of the keys the IdP signs its calls to our products with. The first signs, all are published."
+  type        = list(string)
+  default     = ["1"]
+}
+
 variable "credential_versions" {
   description = "Version of each generated credential: valkey_auth_token, throttle_ip_hmac_key and origin_header. Raising one replaces it."
   type        = map(number)

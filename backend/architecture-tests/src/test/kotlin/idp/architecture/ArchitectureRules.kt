@@ -125,6 +125,7 @@ object ArchitectureRules {
             "audience.operator.application.command.FinishOperatorLogin",
             "audience.operator.application.command.BeginOperatorEnrolment",
             "audience.operator.application.command.FinishOperatorEnrolment",
+            "audience.product.application.query.GetSigningKeys",
         )
 
     /** Names below the root package of the commands of `admin` and `account` that take an old login, and why. */

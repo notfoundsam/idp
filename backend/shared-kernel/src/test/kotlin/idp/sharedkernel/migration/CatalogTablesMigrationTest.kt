@@ -81,7 +81,13 @@ class CatalogTablesMigrationTest :
                     ops.update("DELETE FROM platform.catalog_product_keys")
 
                     owner.query("SELECT count(*) FROM platform.catalog_product_keys") shouldBe "0"
-                    listOf("name = 'x'", "acs_url = 'https://evil.test'", "signing_certificates = '{x}'", "version = 1").forEach { change ->
+                    listOf(
+                        "name = 'x'",
+                        "acs_url = 'https://evil.test'",
+                        "scim_url = 'https://evil.test'",
+                        "signing_certificates = '{x}'",
+                        "version = 1",
+                    ).forEach { change ->
                         denied { ops.update("UPDATE platform.catalog_products SET $change") }
                     }
                     denied { ops.update(product("Other", "https://other.test")) }
@@ -121,7 +127,9 @@ class CatalogTablesMigrationTest :
 
                 worker.update(product(id = product))
                 worker.update(key(product))
-                worker.update("UPDATE platform.catalog_products SET acs_url = 'https://wiki.test/v2', suspended_at = NULL, version = 1")
+                worker.update(
+                    "UPDATE platform.catalog_products SET acs_url = 'https://wiki.test/v2', scim_url = 'x', suspended_at = NULL, version = 1",
+                )
                 worker.update("UPDATE platform.catalog_changes SET status = 'FAILED', failure = 'stale', version = 1")
 
                 denied { worker.update("UPDATE platform.catalog_products SET entity_id = 'x'") }

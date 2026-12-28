@@ -7,12 +7,16 @@ import idp.audience.product.ProductThrottleConfig
 import idp.audience.product.application.ProductAccess
 import idp.audience.product.application.command.EnsureProductUserHandler
 import idp.audience.product.application.command.RemoveProductUserHandler
+import idp.audience.product.application.query.GetSigningKeysHandler
 import idp.audience.product.web.ProductAdvice
 import idp.audience.product.web.ProductUsersController
+import idp.audience.product.web.SigningKeysController
 import idp.catalog.application.ProductAuthentication
 import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.CommandBus
+import idp.sharedkernel.bus.QueryBus
+import idp.sharedkernel.crypto.SigningKeys
 import idp.sharedkernel.security.SecurityConfig
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.throttle.RateLimiter
@@ -68,6 +72,12 @@ class ProductConfiguration {
         access: ProductAccess,
         federation: FederationService,
     ) = RemoveProductUserHandler(access, federation)
+
+    @Bean
+    fun getSigningKeysHandler(keys: SigningKeys) = GetSigningKeysHandler(keys)
+
+    @Bean
+    fun signingKeysController(queries: QueryBus) = SigningKeysController(queries)
 
     @Bean
     fun productUsersController(commands: CommandBus) = ProductUsersController(commands)

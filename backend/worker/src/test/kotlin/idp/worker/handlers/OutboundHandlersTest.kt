@@ -69,7 +69,7 @@ private class CallingWorker(
     val federation = FederationService(transaction, keys, audit, identity, clock)
     private val egress = Egress(proxy = null, allowLocal = true, deployed = false)
     val outbound = OutboundService(transaction, keys, audit, outbox, federation, egress, clock)
-    val sync = OutboundSync(transaction, keys, audit, identity, federation, outbound, egress, clock, turnSize = 2)
+    val sync = OutboundSync(transaction, keys, audit, identity, federation, outbound, { null }, egress, clock, turnSize = 2)
     private val contacts = FieldCipher.platform(kms, kms.createKey("platform-${UUID.randomUUID()}"))
     private val tenancy = TenancyService(platform, audit, outbox, contacts, "idp.test")
     private val id = database.tenantSchema()

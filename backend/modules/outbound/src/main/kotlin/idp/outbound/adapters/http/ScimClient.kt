@@ -1,7 +1,7 @@
 package idp.outbound.adapters.http
 
 import idp.outbound.application.ProvisioningProblem
-import idp.outbound.domain.ServiceUrl
+import idp.sharedkernel.domain.ServiceUrl
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
@@ -32,7 +32,11 @@ internal class ScimService(
     val token: String,
     /** From the configuration the service publishes. Without it an account is read, changed and written back whole. */
     val patches: Boolean = true,
-)
+    /** One of ours, which may know a user by their subject before the IdP ever called it. */
+    val product: Boolean = false,
+) {
+    fun patching(patches: Boolean) = ScimService(url, token, patches, product)
+}
 
 /** What a service learns of a user. Not a data class: `toString` must not print it. */
 internal class ScimUser(
@@ -82,13 +86,26 @@ internal class ScimClient(
     fun find(
         service: ScimService,
         email: String,
+    ): String? = find(service, "userName", email) { it.equals(email, ignoreCase = true) }
+
+    /** The account a product keeps for this subject, also under an address the user had before. */
+    fun findBySubject(
+        service: ScimService,
+        subject: String,
+    ): String? = find(service, "externalId", subject) { it == subject }
+
+    private fun find(
+        service: ScimService,
+        attribute: String,
+        value: String,
+        matches: (String) -> Boolean,
     ): String? {
-        val quoted = email.replace("\\", "\\\\").replace("\"", "\\\"")
-        val answer = call(service, "GET", "/Users?filter=" + encoded("userName eq \"$quoted\""))
+        val quoted = value.replace("\\", "\\\\").replace("\"", "\\\"")
+        val answer = call(service, "GET", "/Users?filter=" + encoded("$attribute eq \"$quoted\""))
         if (answer.status !in 200..299) throw refused(answer)
         return read(answer)
             .path("Resources")
-            .filter { it.path("userName").asString("").equals(email, ignoreCase = true) }
+            .filter { matches(it.path(attribute).asString("")) }
             .singleOrNull()
             ?.let(::idOf)
     }

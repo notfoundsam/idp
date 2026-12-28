@@ -6,7 +6,6 @@ import idp.outbound.adapters.persistence.Accounts
 import idp.outbound.adapters.persistence.Connections
 import idp.outbound.adapters.persistence.ErasedAccountsCleanup
 import idp.outbound.domain.Connection
-import idp.outbound.domain.ServiceUrl
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
@@ -14,6 +13,7 @@ import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.crypto.DerivedKey
 import idp.sharedkernel.crypto.FieldContext
 import idp.sharedkernel.crypto.KeyHierarchy
+import idp.sharedkernel.domain.ServiceUrl
 import idp.sharedkernel.outbox.NewEvent
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.scheduling.TenantCleanup
@@ -82,19 +82,29 @@ class OutboundService(
     }
 
     /** Tries the address and the token once more, for an admin who changed something at the service. */
-    fun checkAgain(spId: UUID) = change(spId) { dsl, connection -> announceCheck(dsl, connection.apply { recheck() }) }
+    fun checkAgain(spId: UUID) =
+        change(spId) { dsl, connection ->
+            if (isProduct(spId)) throw ConnectedByProduct(spId)
+            announceCheck(dsl, connection.apply { recheck() })
+        }
 
+    /** A product needs no [connect] before. */
     fun enable(
         spId: UUID,
         actor: Actor,
         ip: String? = null,
-    ) = change(spId) { dsl, connection ->
-        if (connection.enabled) return@change
-        connection.enable()
-        connection.requestNow()
-        connections.save(dsl, connection, byAdmin = true)
-        announceTurn(dsl, connection, clock.instant())
-        record(actor, ENABLED, spId, ip)
+    ) {
+        transaction.execute { dsl ->
+            val product = isProduct(spId)
+            if (product) connections.ensure(dsl, spId)
+            val connection = lock(dsl, spId)
+            if (connection.enabled) return@execute
+            connection.enable(product)
+            connection.requestNow()
+            connections.save(dsl, connection, byAdmin = true)
+            announceTurn(dsl, connection, clock.instant())
+            record(actor, ENABLED, spId, ip)
+        }
     }
 
     /** Whoever leaves meanwhile keeps their account until the sync is on again. */
@@ -195,6 +205,8 @@ class OutboundService(
         val version = connections.save(dsl, connection, byAdmin = true)
         outbox.publish(dsl, NewEvent(OutboundEvents.AGGREGATE, connection.spId, version, OutboundEvents.CHECK_DUE))
     }
+
+    private fun isProduct(spId: UUID): Boolean = federation.serviceProvider(spId)?.productId != null
 
     private fun change(
         spId: UUID,

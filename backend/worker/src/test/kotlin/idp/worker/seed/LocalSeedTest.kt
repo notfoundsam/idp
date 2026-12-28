@@ -39,7 +39,9 @@ class LocalSeedTest :
             val environment = WorkerEnvironment()
             val jdbc = environment.jdbc
             val spMetadata = "${System.getProperty("idp.simplesamlphp.config")}/sp-metadata.xml"
-            val arguments = environment.arguments + "--spring.profiles.active=local" + "--LOCAL_SP_METADATA=$spMetadata"
+            val arguments =
+                environment.arguments + "--spring.profiles.active=local" + "--LOCAL_SP_METADATA=$spMetadata" +
+                    "--EGRESS_ALLOW_LOCAL=true"
 
             fun tenants(): List<String> =
                 jdbc
@@ -177,6 +179,11 @@ class LocalSeedTest :
                         "entity_id" to "https://sp.idp.test/simplesaml/module.php/saml/sp/metadata/default-sp",
                         "attributes" to "{DISPLAY_NAME,EMAIL}",
                     )
+            }
+
+            test("the product takes its accounts at the local SCIM service") {
+                jdbc.queryForObject("SELECT scim_url FROM platform.catalog_products", String::class.java) shouldBe
+                    "http://scim:8080/handbook/scim/v2"
             }
 
             test("one product exists after the restarts too, and acme alone holds it") {

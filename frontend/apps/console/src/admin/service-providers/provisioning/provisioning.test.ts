@@ -33,6 +33,7 @@ const PROVIDER = {
 }
 
 const stateOf = (overrides: Partial<ProvisioningState> = {}): Provisioning => ({
+  address: 'ADMIN',
   connection: {
     url: URL,
     enabled: false,
@@ -48,7 +49,7 @@ const stateOf = (overrides: Partial<ProvisioningState> = {}): Provisioning => ({
   },
   people: 3,
 })
-const NONE: Provisioning = { connection: null, people: 3 }
+const NONE: Provisioning = { address: 'ADMIN', connection: null, people: 3 }
 const CHECKING = stateOf({ checkedAt: null })
 const DONE = stateOf({ enabled: true, accounts: 3, syncedAt: '2026-12-01T10:05:00Z' })
 
@@ -213,6 +214,63 @@ describe('the accounts in a service', () => {
     page.answer('getProvisioning', refused(404))
     mounted = await page.start()
     expect(text(mounted, 'no-such-service-provider')).toBe(en('service.missing'))
+  })
+
+  describe('of a product of the platform', () => {
+    const ofProduct = (state: Provisioning): Provisioning => ({ ...state, address: 'PRODUCT' })
+    const ON = ofProduct(stateOf({ url: null, enabled: true, checkedAt: null, working: true }))
+
+    test('are turned on without an address', async () => {
+      const { page, wrapper } = await open([ofProduct(NONE), ON])
+      page.answer('activateProvisioning', undefined)
+      expect(has(wrapper, 'connection-form')).toBe(false)
+      expect(wrapper.text()).toContain(en('provisioning.aboutProduct'))
+      await click(wrapper, en('provisioning.activate'))
+      expect(document.body.textContent).toContain(en('provisioning.activateConsequence', { count: 3 }))
+      await clickInBody(en('provisioning.activateConfirm'))
+      expect(page.called('activateProvisioning')[0]?.args).toEqual([ID])
+      expect(status(wrapper)).toBe('WORKING')
+    })
+
+    test('are paused, sent again and removed, and nobody tries or changes an address', async () => {
+      const { wrapper } = await open([ofProduct(DONE)])
+      expect(status(wrapper)).toBe('DONE')
+      expect(has(wrapper, 'provisioning-url')).toBe(false)
+      const shown = (['check', 'change', 'sync', 'pause', 'remove'] as const).filter((it) => hasButton(wrapper, en(`provisioning.${it}`)))
+      expect(shown).toEqual(['sync', 'pause', 'remove'])
+      expect(wrapper.text()).toContain(en('provisioning.removeProduct'))
+    })
+
+    test('paused before the first sync can be turned on again', async () => {
+      const { wrapper } = await open([ofProduct(stateOf({ url: null, checkedAt: null }))])
+      expect(status(wrapper)).toBe('PAUSED')
+      expect(hasButton(wrapper, en('provisioning.activate'))).toBe(true)
+    })
+
+    test('that fails say so without a reason the admin could do nothing about', async () => {
+      const { wrapper } = await open([ofProduct(stateOf({ enabled: true, checkedAt: null, problem: 'UNAUTHORIZED', problemSince: '2026-12-01T10:05:00Z' }))])
+      expect(status(wrapper)).toBe('BROKEN')
+      expect(text(wrapper, 'provisioning-status')).toContain(en('provisioning.productFails'))
+      expect(text(wrapper, 'provisioning-status')).not.toContain(en('provisioning.problem.UNAUTHORIZED'))
+    })
+
+    test('that takes none offer nothing, and say when it stopped taking them', async () => {
+      const { wrapper } = await open([{ ...NONE, address: 'NONE' }])
+      expect(text(wrapper, 'provisioning-none')).toBe(en('provisioning.takesNone'))
+      expect(hasButton(wrapper, en('provisioning.activate'))).toBe(false)
+      mounted?.unmount()
+
+      const later = await open([{ ...DONE, address: 'NONE' }])
+      expect(status(later.wrapper)).toBe('UNAVAILABLE')
+      expect(hasButton(later.wrapper, en('provisioning.sync'))).toBe(false)
+      expect(hasButton(later.wrapper, en('provisioning.pause'))).toBe(true)
+    })
+
+    test('on FREE offer Hub', async () => {
+      const { wrapper } = await open([ofProduct(NONE)], FREE)
+      expect(wrapper.get('[data-testid="hub-action"]').text()).toContain(en('provisioning.activate'))
+      expect(hasButton(wrapper, en('provisioning.activateConfirm'))).toBe(false)
+    })
   })
 
   test('in Russian', async () => {

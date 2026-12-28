@@ -6,6 +6,7 @@ import idp.audience.admin.application.command.ConnectProvisioning
 import idp.audience.admin.application.command.PauseProvisioning
 import idp.audience.admin.application.command.RemoveProvisioning
 import idp.audience.admin.application.command.SyncProvisioning
+import idp.audience.admin.application.query.AccountsAddress
 import idp.audience.admin.application.query.GetProvisioning
 import idp.outbound.application.ConnectionView
 import idp.outbound.application.ProvisioningProblem
@@ -63,6 +64,7 @@ data class ProvisioningStateResponse(
 )
 
 data class ProvisioningResponse(
+    val address: AccountsAddress,
     val connection: ProvisioningStateResponse?,
     val people: Int,
 )
@@ -94,7 +96,7 @@ class AdminProvisioningController(
     @GetMapping
     fun provisioning(
         @PathVariable id: UUID,
-    ) = queries.ask(GetProvisioning(id)).run { ProvisioningResponse(connection?.response(), people) }
+    ) = queries.ask(GetProvisioning(id)).run { ProvisioningResponse(address, connection?.response(), people) }
 
     @PutMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)

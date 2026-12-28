@@ -99,6 +99,100 @@ data "aws_iam_policy_document" "platform_kek" {
   }
 }
 
+# Whoever signs with these keys is the IdP to every product, so worker alone does. app publishes the public keys.
+data "aws_iam_policy_document" "signing_key" {
+  statement {
+    sid       = "Account"
+    effect    = "Allow"
+    actions   = ["kms:*"]
+    resources = ["*"]
+
+    principals {
+      type        = "AWS"
+      identifiers = [local.root]
+    }
+  }
+
+  statement {
+    sid       = "SignByWorkerAlone"
+    effect    = "Deny"
+    actions   = ["kms:Sign"]
+    resources = ["*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = [local.role_arns.worker]
+    }
+  }
+
+  statement {
+    sid       = "NoOperator"
+    effect    = "Deny"
+    actions   = ["kms:*"]
+    resources = ["*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:PrincipalArn"
+      values   = local.operator
+    }
+  }
+
+  statement {
+    sid       = "NoGrants"
+    effect    = "Deny"
+    actions   = ["kms:CreateGrant"]
+    resources = ["*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+  }
+
+  # A replica would have a key policy of its own, without these denies.
+  statement {
+    sid       = "NoReplicas"
+    effect    = "Deny"
+    actions   = ["kms:ReplicateKey", "kms:UpdatePrimaryRegion"]
+    resources = ["*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+  }
+
+  statement {
+    sid       = "NoDeletionByServices"
+    effect    = "Deny"
+    actions   = ["kms:ScheduleKeyDeletion"]
+    resources = ["*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:PrincipalArn"
+      values   = values(local.role_arns)
+    }
+  }
+}
+
 # KMS_AWS_KEY_POLICY of worker, which attaches it to every tenant KEK it creates. A tenant KEK appears at runtime, so the rights
 # of the services on it live here rather than in IAM. A change reaches only the keys created after it.
 data "aws_iam_policy_document" "tenant_kek" {

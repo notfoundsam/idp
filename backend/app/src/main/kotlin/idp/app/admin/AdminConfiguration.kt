@@ -69,6 +69,7 @@ import idp.audience.admin.web.AdminUsersController
 import idp.audience.admin.web.IfMatchAdvice
 import idp.audit.application.AuditService
 import idp.authentication.application.AuthenticationService
+import idp.catalog.application.ProductAccounts
 import idp.federation.application.FederationService
 import idp.identity.application.DirectoryService
 import idp.identity.application.DirectoryTokenService
@@ -82,6 +83,7 @@ import idp.sharedkernel.bus.QueryBus
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.security.SecurityConfig
+import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.throttle.ThrottleConfig
 import org.springframework.beans.factory.annotation.Value
@@ -306,10 +308,18 @@ class AdminConfiguration {
         outbound: OutboundService,
         federation: FederationService,
         identity: IdentityService,
-    ) = GetProvisioningHandler(outbound, federation, identity)
+        products: ProductAccounts,
+    ) = GetProvisioningHandler(outbound, federation, identity, products)
 
     @Bean
-    fun activateProvisioningHandler(outbound: OutboundService) = ActivateProvisioningHandler(outbound)
+    fun productAccounts(platform: PlatformTransaction) = ProductAccounts(platform)
+
+    @Bean
+    fun activateProvisioningHandler(
+        outbound: OutboundService,
+        federation: FederationService,
+        products: ProductAccounts,
+    ) = ActivateProvisioningHandler(outbound, federation, products)
 
     @Bean
     fun checkProvisioningHandler(outbound: OutboundService) = CheckProvisioningHandler(outbound)

@@ -2,6 +2,7 @@ package idp.outbound.domain
 
 import idp.outbound.application.ConnectionNotChecked
 import idp.outbound.application.ProvisioningProblem
+import idp.sharedkernel.domain.ServiceUrl
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull

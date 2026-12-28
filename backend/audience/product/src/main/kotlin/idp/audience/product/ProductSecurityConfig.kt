@@ -2,6 +2,7 @@ package idp.audience.product
 
 import idp.audience.product.application.command.EnsureProductUser
 import idp.audience.product.application.command.RemoveProductUser
+import idp.audience.product.application.query.GetSigningKeys
 import idp.sharedkernel.bus.Message
 import idp.sharedkernel.security.Permission
 import idp.sharedkernel.security.Role
@@ -22,6 +23,7 @@ object ProductSecurityConfig : SecurityConfig {
         mapOf(
             EnsureProductUser::class to OWN_USERS,
             RemoveProductUser::class to OWN_USERS,
+            GetSigningKeys::class to null,
         )
 
     override val roles: Map<Role, Set<Permission>> = mapOf(PRODUCT to setOf(OWN_USERS))

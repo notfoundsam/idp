@@ -8,6 +8,16 @@ output "platform_kek_uri" {
   value       = "aws-kms://${aws_kms_key.platform.arn}"
 }
 
+output "signing_key_arns" {
+  description = "The signing keys, for the task roles of modules/iam: worker signs, app only reads the public key."
+  value       = [for name in var.signing_keys : aws_kms_key.signing[name].arn]
+}
+
+output "signing_key_uris" {
+  description = "SIGNING_KEY_URIS of app and worker. The first signs, app publishes all."
+  value       = join(",", [for name in var.signing_keys : "aws-kms://${aws_kms_key.signing[name].arn}"])
+}
+
 output "origin_header_value" {
   description = "Value of the header that CloudFront sends the public ALB, for modules/edge."
   value       = data.aws_secretsmanager_secret_version.origin_header.secret_string

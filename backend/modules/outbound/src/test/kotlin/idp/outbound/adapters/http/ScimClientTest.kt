@@ -2,9 +2,9 @@ package idp.outbound.adapters.http
 
 import idp.outbound.application.Egress
 import idp.outbound.application.ProvisioningProblem
-import idp.outbound.domain.ServiceUrl
 import idp.outbound.testing.FakeScimServer
 import idp.outbound.testing.ScimAnswer
+import idp.sharedkernel.domain.ServiceUrl
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.datatest.withData

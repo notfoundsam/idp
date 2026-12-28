@@ -31,7 +31,9 @@ After a backend change run `make jars`, then `docker compose restart app`. The s
 docker compose exec scim node -e "fetch('http://scim:8080/scim/v2/Users', { headers: { Authorization: 'Bearer local-scim-token' } }).then((it) => it.json()).then((it) => console.log(it.Resources))"
 ```
 
-Only `EGRESS_ALLOW_LOCAL=true` of `app` and `worker` allows such an address, and the deployed profiles refuse that.
+The same service plays the product `Handbook` at `http://scim:8080/handbook/scim/v2`, where it takes only tokens the IdP signed and checks them with `dev-tools/scim/token.mjs`, the example for the teams of our products. What it keeps for `acme` is at `http://scim:8080/handbook/accounts?tenant=https://acme.idp.test`, with the same local token.
+
+Only `EGRESS_ALLOW_LOCAL=true` of `app`, `worker` and `ops` allows such an address, and the deployed profiles refuse that.
 
 Debug ports: `app` 5005, `worker` 5006, `ops` 5007. Postgres listens on `127.0.0.1:5432`.
 
@@ -102,7 +104,7 @@ A machine runs one environment: the compose project is `idp` in every checkout, 
 
 In the `local` profile `worker` requests the tenants `acme` and `globex` as `local-seed` and approves them as `local-seed-approver`, as two operators of `ops` would, then provisions them from the outbox event like any other tenant. `acme` starts on the plan `HUB`, so its admins see every paid part of the console, and `globex` on `FREE` with `CUSTOM_SUBDOMAIN` granted, so it keeps its address. A later start of `worker` leaves a tenant that exists as it is, whatever changed on it, so put `acme` back on `HUB` after trying another plan on it, see [Operator](#operator). `make up` returns after the tenants are active, because the health check of `worker` waits for it. A new or changed tenant reaches `app` within `idp.tenants.cache-ttl`, 30 seconds by default.
 
-Before the tenants it registers the product `Handbook` in the catalog, without the delay, and `acme` holds it while `globex` does not, so the console of `acme` shows a service that no admin changes. Nothing answers at the addresses of that product: the e2e tests answer there themselves, and call the product API with the key of `frontend/e2e/support/product.ts`, whose public half the seed registers. Each run leaves one `reader-*@acme.test` in `acme`.
+Before the tenants it registers the product `Handbook` in the catalog, without the delay, and `acme` holds it while `globex` does not, so the console of `acme` shows a service that no admin changes. `scim` takes the accounts of that product, and nothing answers at its pages: the e2e tests answer there themselves, and call the product API with the key of `frontend/e2e/support/product.ts`, whose public half the seed registers. Each run leaves one `reader-*@acme.test` in `acme`.
 
 `worker` then adds fixtures to `acme`, once, so a restart changes nothing:
 
@@ -224,4 +226,4 @@ make load SCENARIO=throttle              # 150 flows a second in globex, until T
 
 ## Secrets
 
-Every credential here is for local use only. OpenBao stores its data in a volume and is unsealed by `openbao-init` on every `up`, because keys must survive a restart as long as Postgres keeps data encrypted with them. Its token is `local-dev-token`, and `local-ops-token` given to `ops` can only encrypt with `platform-contacts`. Provisioning gives each tenant a KEK there and `openbao-init` creates the `platform-contacts` KEK, so wiping the OpenBao volume without Postgres leaves tenant keys and the contacts of tenant requests unreadable.
+Every credential here is for local use only. OpenBao stores its data in a volume and is unsealed by `openbao-init` on every `up`, because keys must survive a restart as long as Postgres keeps data encrypted with them. Its token is `local-dev-token`, and `local-ops-token` given to `ops` can only encrypt with `platform-contacts`. Provisioning gives each tenant a KEK there and `openbao-init` creates the `platform-contacts` KEK and the key `platform-signing`, with which the IdP signs its calls to products, so wiping the OpenBao volume without Postgres leaves tenant keys and the contacts of tenant requests unreadable.

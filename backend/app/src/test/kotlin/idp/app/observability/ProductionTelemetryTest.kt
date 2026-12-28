@@ -148,6 +148,7 @@ class ProductionTelemetryTest :
                 "--VALKEY_URL=redis://127.0.0.1:1",
                 "--THROTTLE_IP_HMAC_KEY=test-key",
                 "--KMS_NEW_KEYS=hcvault",
+                "--SIGNING_KEY_URIS=hcvault://transit/signing",
                 "--OPENBAO_ADDRESS=http://127.0.0.1:1",
                 "--OTLP_TLS_CA=$ca",
                 "--management.opentelemetry.tracing.export.otlp.endpoint=$endpoint/v1/traces",

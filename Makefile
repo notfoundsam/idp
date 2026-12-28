@@ -70,7 +70,7 @@ test-backend:
 test-frontend: frontend-install
 	$(FRONTEND) test
 	$(FRONTEND) -r --filter '!e2e' test
-	docker compose run --rm frontend node --test '/app/infra/web/*.test.mjs'
+	docker compose run --rm frontend node --test '/app/infra/web/*.test.mjs' '/app/dev-tools/scim/*.test.mjs'
 
 # The frontend of a release, built with its version into frontend/release for `release-assets.mjs stage`, as .github/workflows/deploy.yml does.
 # The pages of ops go into ops.jar instead, see ops-web.

@@ -36,6 +36,11 @@ class WrongKeyException(
     cause: Throwable? = null,
 ) : KeyManagementException("Material does not belong to key: $kekUri", cause)
 
+/** The key is there and is none that `ES256` signs with. */
+class UnsuitableKeyException(
+    keyUri: String,
+) : KeyManagementException("Not an ECDSA P-256 key: $keyUri")
+
 class KeyManagementUnavailableException(
     message: String,
     cause: Throwable? = null,
