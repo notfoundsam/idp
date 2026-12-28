@@ -72,6 +72,7 @@ The JSON encoder escapes line breaks and control characters, so a value cannot s
 | `idp.throttle.failures` | A failed call to Valkey, while limits are off | Any |
 | `idp.failures` by `source` and `tls` | A failure no code handles | Any. With `tls=true` as a critical one of its own |
 | `idp.outbox.lag` | How long the most overdue pending event has waited past its `available_at`. An event planned for later, as offboarding plans one 30 days ahead, does not count | Over 5 minutes, or no value |
+| `idp.outbound.lag` | The same for the events that call services of customers, which have threads of their own. Apart, since a slow service would else raise the alarm that rolls a release back | None |
 | `idp.outbox.dead` | Events that ran out of attempts | Any |
 | `idp.saml.certificate.expiry` | The earliest end of a published signing certificate, in seconds since the epoch, refreshed hourly by `worker` | Less than 30 days left |
 

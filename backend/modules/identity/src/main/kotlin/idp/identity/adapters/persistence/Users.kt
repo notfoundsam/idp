@@ -1,13 +1,16 @@
 package idp.identity.adapters.persistence
 
+import idp.db.jooq.tenant.tables.UserProfiles.USER_PROFILES
 import idp.db.jooq.tenant.tables.Users.USERS
 import idp.db.jooq.tenant.tables.records.UsersRecord
 import idp.identity.application.DirectoryState
+import idp.identity.application.UserStanding
 import idp.identity.domain.User
 import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserStatus
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.time.ZoneOffset
@@ -116,6 +119,22 @@ internal class Users {
             .where(USERS.ID.`in`(ids))
             .fetch { it.value1()!! }
             .toSet()
+
+    /** One array and not a list of values, of which a statement holds only so many. */
+    fun standings(
+        dsl: DSLContext,
+        ids: Collection<UUID>,
+    ): Map<UUID, UserStanding> =
+        dsl
+            .select(USERS.ID, USERS.STATUS, USERS.VERSION, USER_PROFILES.VERSION)
+            .from(USERS)
+            .leftJoin(USER_PROFILES)
+            .on(USER_PROFILES.USER_ID.eq(USERS.ID))
+            .where(USERS.ID.eq(DSL.any(*ids.toTypedArray())))
+            .fetch()
+            .associate { (id, status, version, profile) ->
+                id!! to UserStanding(status == UserStatus.BLOCKED.name, version!! + (profile ?: 0))
+            }
 
     fun externalIdsOf(
         dsl: DSLContext,

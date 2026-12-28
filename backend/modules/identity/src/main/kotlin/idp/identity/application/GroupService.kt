@@ -11,6 +11,8 @@ import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.domain.Conflict
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
+import idp.sharedkernel.outbox.NewEvent
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.persistence.VersionConflictException
 import idp.sharedkernel.tenant.TenantTransaction
 import org.jooq.DSLContext
@@ -79,6 +81,7 @@ class GroupService(
     private val transaction: TenantTransaction,
     private val audit: AuditLog,
     private val clock: Clock = Clock.systemUTC(),
+    private val outbox: OutboxPublisher = OutboxPublisher(clock),
 ) {
     private val groups = Groups()
     private val members = GroupMembers()
@@ -125,7 +128,7 @@ class GroupService(
     ) {
         transaction.execute { dsl ->
             val group = load(dsl, id).apply { ensureFree() }
-            groups.delete(dsl, id)
+            remove(dsl, group)
             record(DELETED, group, actor, ip)
         }
     }
@@ -139,10 +142,13 @@ class GroupService(
     ) {
         transaction.execute { dsl ->
             load(dsl, id).ensureFree()
-            userIds.distinct().forEach { userId ->
-                users.find(dsl, userId) ?: throw UserNotFound(userId)
-                if (members.add(dsl, id, userId, clock.instant())) recordMember(MEMBER_ADDED, id, userId, actor, ip)
-            }
+            val joined =
+                userIds.distinct().filter { userId ->
+                    users.find(dsl, userId) ?: throw UserNotFound(userId)
+                    members.add(dsl, id, userId, clock.instant())
+                }
+            joined.forEach { recordMember(MEMBER_ADDED, id, it, actor, ip) }
+            if (joined.isNotEmpty()) announceMembers(dsl, id)
         }
     }
 
@@ -154,9 +160,9 @@ class GroupService(
     ) {
         transaction.execute { dsl ->
             load(dsl, id).ensureFree()
-            userIds.distinct().forEach { userId ->
-                if (members.delete(dsl, id, userId)) recordMember(MEMBER_REMOVED, id, userId, actor, ip)
-            }
+            val left = userIds.distinct().filter { members.delete(dsl, id, it) }
+            left.forEach { recordMember(MEMBER_REMOVED, id, it, actor, ip) }
+            if (left.isNotEmpty()) announceMembers(dsl, id)
         }
     }
 
@@ -180,6 +186,9 @@ class GroupService(
                     limit,
                 ).mapNotNull { users.find(dsl, it)?.run { UserView(this.id, role, status, version, directoryState) } }
         }
+
+    /** Everybody in at least one of the groups. */
+    fun membersOf(groupIds: Collection<UUID>): Set<UUID> = transaction.execute { dsl -> members.of(dsl, groupIds) }
 
     /** The name of each group of the user, by ID. */
     fun groupsOf(userId: UUID): Map<UUID, String> = transaction.execute { dsl -> members.groupsOf(dsl, userId) }
@@ -232,7 +241,7 @@ class GroupService(
     ) {
         transaction.execute { dsl ->
             val group = loadManaged(dsl, id)
-            groups.delete(dsl, id)
+            remove(dsl, group)
             record(DELETED, group, actor, ip)
         }
     }
@@ -281,6 +290,7 @@ class GroupService(
         if (users.present(dsl, joining).size != joining.size) throw UnknownMember()
         joining.forEach { if (members.add(dsl, id, it, clock.instant())) recordMember(MEMBER_ADDED, id, it, actor, ip) }
         (before - after).forEach { if (members.delete(dsl, id, it)) recordMember(MEMBER_REMOVED, id, it, actor, ip) }
+        if (after != before) announceMembers(dsl, id)
     }
 
     /** The group of that name, made when there is none. Null when the tenant can have no more. */
@@ -297,13 +307,29 @@ class GroupService(
         return group
     }
 
+    /** False for a member. The caller announces the group once, after everybody it brings. */
     internal fun join(
         dsl: DSLContext,
         groupId: UUID,
         userId: UUID,
         actor: Actor,
+    ): Boolean =
+        members.add(dsl, groupId, userId, clock.instant()).also { joined ->
+            if (joined) recordMember(MEMBER_ADDED, groupId, userId, actor, ip = null)
+        }
+
+    internal fun announceMembers(
+        dsl: DSLContext,
+        groupId: UUID,
+    ) = outbox.publish(dsl, NewEvent(GroupEvents.AGGREGATE, groupId, 0, GroupEvents.MEMBERS_CHANGED))
+
+    private fun remove(
+        dsl: DSLContext,
+        group: Group,
     ) {
-        if (members.add(dsl, groupId, userId, clock.instant())) recordMember(MEMBER_ADDED, groupId, userId, actor, ip = null)
+        val hadMembers = members.count(dsl, group.id) > 0
+        groups.delete(dsl, group.id)
+        if (hadMembers) announceMembers(dsl, group.id)
     }
 
     private fun loadManaged(

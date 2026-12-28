@@ -9,7 +9,7 @@ A map of the code: where things live and how a request moves through them. Decis
 | `backend/shared-kernel` | Tenant context and transactions, bus, outbox, scheduling, crypto and KMS adapters, erasure journal, `AuditLog` port, test fixtures |
 | `backend/db` | Migrations in `db/platform` and `db/tenant`, generated jOOQ code |
 | `backend/healthcheck` | One Java class in the root of each service jar, which the containers run as their health check |
-| `backend/modules/<context>` | `tenancy`, `identity`, `authentication`, `federation`, `audit`, `operators`, `catalog`. Each has `domain`, `application/*Service` and `adapters/persistence`. `federation` also has the SAML endpoints in `adapters/saml` |
+| `backend/modules/<context>` | `tenancy`, `identity`, `authentication`, `federation`, `audit`, `operators`, `catalog`, `outbound`. Each has `domain`, `application/*Service` and `adapters/persistence`. `federation` also has the SAML endpoints in `adapters/saml`, and `outbound` the SCIM client in `adapters/http` |
 | `backend/audience/<audience>` | `login`, `account`, `admin`, `product`, `scim`, `operator`: commands, queries, controllers, `*SecurityConfig`, `*ThrottleConfig`, responses |
 | `backend/{app,ops,worker,migrator}` | Deployables, see below |
 | `backend/architecture-tests` | ArchUnit rules, the build graph and `tableOwners` |
@@ -28,7 +28,7 @@ A map of the code: where things live and how a request moves through them. Decis
 |---|---|---|
 | `app` | Audiences `login`, `account`, `admin`, `product`, `scim`, the web filters, the bus with Throttle, SAML endpoints | `app_runtime` |
 | `ops` | Audience `operator`, the bus without Throttle, the passkey login of operators, the operator UI packed into `ops.jar`, the operator CLI | `ops_runtime`, `platform` only |
-| `worker` | `OutboxDispatcher`, scheduled jobs, tenant provisioning and offboarding, mail, key rotation | `worker_runtime`, provisioning as `idp_owner` |
+| `worker` | Two `OutboxDispatcher`, scheduled jobs, tenant provisioning and offboarding, mail, the accounts in the services of tenants, key rotation | `worker_runtime`, provisioning as `idp_owner` |
 | `migrator` | Migrations, then `ReapplyErasuresJob` after a restore | `idp_owner` |
 
 ## A request in `app`
@@ -47,6 +47,7 @@ SAML endpoints (`SsoEndpoint`, `ResumeEndpoint`, `MetadataEndpoint`) skip the bu
 
 1. **Publish:** a service writes an event to `platform.outbox` through `OutboxPublisher`, in the same transaction as the change. Events carry IDs only, except the alerts of `ops`, which carry display names and a tenant's host, never an address, and `login.pressure`, which carries the exhausted budget, its steps and the time. An event may wait until its `availableAt`, as the offboarding grace and the scheduled changes of `ops` do.
 2. **Dispatch:** `OutboxDispatcher` picks up the event. `IdempotentHandler` runs the handler in a tenant transaction and records the event in that tenant's `processed_events`, so a repeat does nothing.
+   A second `OutboxDispatcher` takes the events in `OutboundEvents.CALLING` alone, one a claim on each of `idp.outbound.threads` threads, and the first leaves them out. They call services of customers, which answer when they like, so a service that hangs holds one of those threads and no mail.
 3. **Scheduled jobs:** every worker ticks `JobScheduler`, and a row in `scheduled_locks` lets only one of them run each due job. `TenantJobRunner` runs a job for each tenant in turn.
 
 Handlers and jobs call services directly, without the bus.
@@ -100,6 +101,18 @@ The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` f
 2. **Start:** an admin confirms, which makes it `APPLYING`.
 3. **Batches:** 100 rows in one transaction with the position and the event of the next batch, due 10 seconds later. An event at an older version does nothing, so a repeat or a batch cut off by an admin changes nobody.
 4. **End:** `DONE`, or `CANCELLED` by an admin, by a plan that no longer includes it, or a day without a step. The file goes with it.
+
+## Accounts in the services of a tenant
+
+`outbound` keeps the accounts of users in the services of a tenant over SCIM 2.0. `OutboundService` holds the connections and calls nobody. `OutboundSync` calls, and only `worker` has it:
+
+1. **Change:** `identity` publishes `user.changed`, `user.email_changed`, `user.erased` and `group.members_changed`, `federation` `service_provider.access_changed`. None says what changed.
+2. **Request:** `OutboundRequestHandler` marks each connection that is on and publishes one `outbound.sync_due`, unless one is on its way.
+3. **Turn:** `OutboundSync.turn` compares everybody with access against the rows of `scim_accounts` and takes up to 50 accounts or a minute, those who leave first. It decides again for each user right before the call, and each call stands between two transactions. Then it publishes the next turn, or ends.
+4. **Failure:** a fault of the service stops the turn, and the next one waits from a minute up to an hour. A fault of one account is noted and holds up nobody. Neither fails the event.
+5. **Night:** `OutboundJob` requests a sync of every connection and tries again what was refused.
+
+The number of the turn is the version of its event, so a repeated or late one does nothing. [ADR-019](adr/019-outbound-scim.md) gives the rules and the reasons.
 
 ## Frontend
 

@@ -385,7 +385,7 @@ class TenancyService(
     ) {
         transaction.execute { dsl ->
             val tenant = load(dsl, tenantId).apply { resume() }
-            tenants.save(dsl, tenant)
+            publish(dsl, tenant, tenants.save(dsl, tenant), TenancyEvents.RESUMED)
             audit.recordChange(AuditRecord(actor, RESUMED, AuditTarget.tenant(tenant.id), ip))
         }
     }

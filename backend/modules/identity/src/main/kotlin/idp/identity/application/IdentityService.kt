@@ -104,6 +104,12 @@ enum class DirectoryState {
     RELEASED,
 }
 
+/** [revision] grows with every change of the user or the profile, so whoever kept an older one missed something. */
+data class UserStanding(
+    val blocked: Boolean,
+    val revision: Long,
+)
+
 data class UserView(
     val id: UUID,
     val role: UserRole,
@@ -452,7 +458,7 @@ class IdentityService(
     ) {
         transaction.execute { dsl ->
             val others = otherActiveAdmins(dsl, userId)
-            users.save(dsl, load(dsl, userId).apply { block(others) })
+            announceChange(dsl, userId, users.save(dsl, load(dsl, userId).apply { block(others) }))
             audit.recordChange(AuditRecord(actor, BLOCKED, AuditTarget.user(userId), ip))
         }
     }
@@ -465,7 +471,7 @@ class IdentityService(
         transaction.execute { dsl ->
             val user = load(dsl, userId).apply { unblock() }
             ensureRoomForUser(dsl)
-            users.save(dsl, user)
+            announceChange(dsl, userId, users.save(dsl, user))
             audit.recordChange(AuditRecord(actor, UNBLOCKED, AuditTarget.user(userId), ip))
             if (user.status == UserStatus.INVITED) resendInvitation(userId, actor, ip)
         }
@@ -536,9 +542,13 @@ class IdentityService(
                 change.phone?.let { cipher.encrypt(it.toByteArray(), FieldContext(PHONE_FIELD, userId)) },
             )
             profiles.save(dsl, profile)
+            announceChange(dsl, userId, load(dsl, userId).version)
             audit.recordChange(AuditRecord(actor, PROFILE_UPDATED, AuditTarget.user(userId), ip))
         }
     }
+
+    /** Those of [userIds] the tenant has, without opening a field of theirs. */
+    fun standings(userIds: Collection<UUID>): Map<UUID, UserStanding> = transaction.execute { dsl -> users.standings(dsl, userIds) }
 
     fun user(id: UUID): UserView? = transaction.execute { dsl -> users.find(dsl, id)?.view() }
 
@@ -638,7 +648,13 @@ class IdentityService(
         return (limit - users.countInvitedOrActive(dsl)).coerceAtLeast(0)
     }
 
-    /** False when the user has this name already. */
+    internal fun announceChange(
+        dsl: DSLContext,
+        userId: UUID,
+        version: Long,
+    ) = outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, version, IdentityEvents.CHANGED))
+
+    /** False when the user has this name already. The caller announces the change, along with what else it changed. */
     internal fun rename(
         dsl: DSLContext,
         id: UUID,

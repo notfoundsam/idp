@@ -1,0 +1,30 @@
+# ADR-019: Accounts in the services of a tenant
+
+## Status
+
+Accepted.
+
+## Decision
+
+- **The IdP keeps the accounts:** for a Service Provider with a connection it creates, updates and deactivates accounts over SCIM 2.0. The feature is `OUTBOUND_SCIM`, and an admin turns it on for each service, after the service answered to its address and token.
+- **Everybody with access has an account:** directly or through a group, from the invitation on, so the account waits for the person. A service gets the address, the name, whether the account is active, and as `externalId` the persistent NameID of this Service Provider, never the ID of the user. No phone, groups or roles.
+- **Lost access deactivates:** so does a block. Access given again activates the same account. Only an erasure deletes, and where a service deletes nobody the account is deactivated and the admin sees it.
+- **An account that is there is taken over** by its `userName`, and follows the user from then on. Never one that belongs to another user of the tenant, whose address the new one has now.
+- **The wanted state, not the change:** an event says only that something changed. A turn compares everybody with access against the accounts the IdP knows and closes the difference. The first sync, a change, an upgrade, the night and an admin who asks run the same code.
+- **Apart from all other work:** the calls have a dispatcher and threads of their own in `worker`, and none is made inside a transaction. `app` calls nobody.
+- **A failing service fails no event:** the connection notes the reason and waits from a minute up to an hour, `Retry-After` heard. One account that is refused is skipped until the user changes, the night or an admin. Ten in a row count as a fault of the service.
+- **Pausing changes nothing in the service:** nor does a downgrade, a suspended tenant or a removed connection. Whoever leaves meanwhile keeps the account until the sync is on again.
+- **Another address needs the token again,** and the accounts known at the old one are forgotten.
+- **One place calls an address a user gave:** `GuardedHttp`. It takes `https` on port 443 to a public name, follows no redirect, and limits the time and the size of an answer. Of an answer only the status, one of our reasons and the ID of the account are kept, the ID sealed.
+
+## Rationale
+
+SAML tells a service who somebody is at the login and says nothing when they leave, so an account outlives its owner until somebody remembers. That is the gap this closes, and why whoever leaves goes first in every turn.
+
+An event that carried the change would have to come once and in order, and a lost one would leave the account of a leaver active without anybody noticing. Reading the wanted state makes a late, repeated or lost event harmless, at the price of comparing two lists of IDs, which takes milliseconds.
+
+A service of a customer may answer after 15 seconds or never. In the one dispatcher of `worker` it would hold up every mail of every tenant, and inside a transaction it would hold a connection to the database as long.
+
+A deactivation can be undone and a deletion cannot, and most losses of access are a mistake in a group or a change of the team. An erasure is the one case where the person asked for more.
+
+The address of a service is the first one a user chooses for this system to connect to. Whoever could change it without the token could have the token sent to themselves, and whoever chose a private one could reach what no request from outside does.

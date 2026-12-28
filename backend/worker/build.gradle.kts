@@ -18,10 +18,12 @@ dependencies {
     implementation(project(":modules:audit"))
     implementation(project(":modules:operators"))
     implementation(project(":modules:catalog"))
+    implementation(project(":modules:outbound"))
     runtimeOnly(libs.postgresql)
 
     testImplementation(testFixtures(project(":shared-kernel")))
     testImplementation(testFixtures(project(":modules:federation")))
+    testImplementation(testFixtures(project(":modules:outbound")))
     testImplementation(libs.micrometer.registry.otlp)
 }
 

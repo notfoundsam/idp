@@ -20,9 +20,10 @@ spring:
         socketTimeout: 90
   task:
     scheduling:
-      # The outbox and the jobs have a thread each, so a long provisioning does not hold back the cleanup.
+      # The outbox and the jobs have a thread each, so a long provisioning does not hold back the cleanup, and idp.outbound.threads
+      # come on top for the services of customers, so one that does not answer holds back neither.
       pool:
-        size: 2
+        size: 6
       shutdown:
         await-termination: true
         await-termination-period: 30s
@@ -98,6 +99,13 @@ idp:
     file: ${ERASURE_JOURNAL_FILE:}
   outbox:
     poll-interval: PT0.5S
+  outbound:
+    threads: 4
+  egress:
+    # The way out to the services of customers. Without one worker connects by itself, as locally.
+    proxy: ${EGRESS_PROXY:}
+    # Plain HTTP and private addresses as services, for the local environment. A deployed profile refuses it.
+    allow-local: ${EGRESS_ALLOW_LOCAL:false}
   jobs:
     tick-interval: PT1M
 

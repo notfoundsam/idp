@@ -167,7 +167,7 @@ class FederationService(
     private val requestTtl: Duration = Duration.ofMinutes(15),
     private val maxOpenRequests: Int = 100_000,
     private val outbox: OutboxPublisher = OutboxPublisher(clock),
-    private val groups: GroupService = GroupService(transaction, audit, clock),
+    private val groups: GroupService = GroupService(transaction, audit, clock, outbox),
 ) {
     private val identities = SamlIdentities()
     private val signingKeys = SigningKeys()
@@ -334,6 +334,7 @@ class FederationService(
             products.forEach { product -> settled(product.productId, bring(dsl, product, present[product.productId])) }
             (present - products.map { it.productId }.toSet()).values.filter { it.enabled }.forEach { sp ->
                 serviceProviders.disable(dsl, sp)
+                announceAccess(dsl, sp)
                 recordProduct(SP_PRODUCT_DISABLED, sp)
             }
         }
@@ -354,13 +355,14 @@ class FederationService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            load(dsl, spId)
-            userIds.distinct().forEach { userId ->
-                identity.user(userId) ?: throw UserNotFound(userId)
-                if (assignments.add(dsl, SpAssignment(spId, userId, clock.instant()))) {
-                    audit.recordChange(assignmentRecord(actor, SP_USER_ASSIGNED, spId, userId, ip))
+            val sp = load(dsl, spId)
+            val assigned =
+                userIds.distinct().filter { userId ->
+                    identity.user(userId) ?: throw UserNotFound(userId)
+                    assignments.add(dsl, SpAssignment(spId, userId, clock.instant()))
                 }
-            }
+            assigned.forEach { audit.recordChange(assignmentRecord(actor, SP_USER_ASSIGNED, spId, it, ip)) }
+            if (assigned.isNotEmpty()) announceAccess(dsl, sp)
         }
     }
 
@@ -371,12 +373,10 @@ class FederationService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            load(dsl, spId)
-            userIds.distinct().forEach { userId ->
-                if (assignments.delete(dsl, spId, userId)) {
-                    audit.recordChange(assignmentRecord(actor, SP_USER_UNASSIGNED, spId, userId, ip))
-                }
-            }
+            val sp = load(dsl, spId)
+            val unassigned = userIds.distinct().filter { assignments.delete(dsl, spId, it) }
+            unassigned.forEach { audit.recordChange(assignmentRecord(actor, SP_USER_UNASSIGNED, spId, it, ip)) }
+            if (unassigned.isNotEmpty()) announceAccess(dsl, sp)
         }
     }
 
@@ -395,9 +395,9 @@ class FederationService(
         actor: Actor,
         ip: String? = null,
     ): String =
-        transaction.execute { dsl ->
+        transaction.execute {
             assign(spId, listOf(userId), actor, ip)
-            subjects.valueOf(dsl, spId, userId, SubjectIdentifier.generate(random), clock.instant())
+            subjectOf(spId, userId)
         }
 
     /** Takes the assignment away. A group of the admin may still let the user in. The user keeps the [subject], so one admitted again is known by the same. */
@@ -421,13 +421,14 @@ class FederationService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            load(dsl, spId)
-            groupIds.distinct().forEach { groupId ->
-                groups.group(groupId) ?: throw GroupNotFound(groupId)
-                if (groupAssignments.add(dsl, spId, groupId, clock.instant())) {
-                    audit.recordChange(groupRecord(actor, SP_GROUP_ASSIGNED, spId, groupId, ip))
+            val sp = load(dsl, spId)
+            val assigned =
+                groupIds.distinct().filter { groupId ->
+                    groups.group(groupId) ?: throw GroupNotFound(groupId)
+                    groupAssignments.add(dsl, spId, groupId, clock.instant())
                 }
-            }
+            assigned.forEach { audit.recordChange(groupRecord(actor, SP_GROUP_ASSIGNED, spId, it, ip)) }
+            if (assigned.isNotEmpty()) announceAccess(dsl, sp)
         }
     }
 
@@ -438,12 +439,10 @@ class FederationService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            load(dsl, spId)
-            groupIds.distinct().forEach { groupId ->
-                if (groupAssignments.delete(dsl, spId, groupId)) {
-                    audit.recordChange(groupRecord(actor, SP_GROUP_UNASSIGNED, spId, groupId, ip))
-                }
-            }
+            val sp = load(dsl, spId)
+            val unassigned = groupIds.distinct().filter { groupAssignments.delete(dsl, spId, it) }
+            unassigned.forEach { audit.recordChange(groupRecord(actor, SP_GROUP_UNASSIGNED, spId, it, ip)) }
+            if (unassigned.isNotEmpty()) announceAccess(dsl, sp)
         }
     }
 
@@ -484,6 +483,16 @@ class FederationService(
         spId: UUID,
         userId: UUID,
     ): Boolean = assignments.exists(dsl, spId, userId) || spId in groupAssignments.spsOf(dsl, groups.groupsOf(userId).keys)
+
+    /** Everybody who gets in, directly or through a group. A blocked user is among them, and [signIn] does not ask about that either. */
+    fun peopleOf(spId: UUID): Set<UUID> =
+        transaction.execute { dsl -> assignments.usersOf(dsl, spId).toSet() + groups.membersOf(groupAssignments.groupsOf(dsl, spId)) }
+
+    /** What the Service Provider knows the user by for good, whichever NameID its Responses carry. Fixed the first time anybody asks. */
+    fun subjectOf(
+        spId: UUID,
+        userId: UUID,
+    ): String = transaction.execute { dsl -> subjects.valueOf(dsl, spId, userId, SubjectIdentifier.generate(random), clock.instant()) }
 
     fun assignedUsers(spId: UUID): List<UUID> = transaction.execute { dsl -> assignments.usersOf(dsl, spId) }
 
@@ -588,6 +597,11 @@ class FederationService(
         )
     }
 
+    private fun announceAccess(
+        dsl: DSLContext,
+        sp: ServiceProvider,
+    ) = outbox.publish(dsl, NewEvent(FederationEvents.SP_AGGREGATE, sp.id, sp.version, FederationEvents.SP_ACCESS_CHANGED))
+
     private fun assignmentRecord(
         actor: Actor,
         action: String,
@@ -630,6 +644,7 @@ class FederationService(
         if (!present.matches(product)) {
             val sp = ServiceProvider.ofProduct(present.id, product, present.version)
             serviceProviders.saveProduct(dsl, sp)
+            if (sp.enabled != present.enabled) announceAccess(dsl, sp)
             recordProduct(if (sp.enabled) SP_PRODUCT_CHANGED else SP_PRODUCT_DISABLED, sp)
         }
         return true

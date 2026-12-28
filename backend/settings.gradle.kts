@@ -37,6 +37,7 @@ include(
     ":modules:audit",
     ":modules:operators",
     ":modules:catalog",
+    ":modules:outbound",
     ":audience:login",
     ":audience:account",
     ":audience:admin",

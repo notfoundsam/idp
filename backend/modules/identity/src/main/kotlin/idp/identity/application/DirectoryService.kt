@@ -128,8 +128,10 @@ class DirectoryService(
             val others = identity.otherActiveAdmins(dsl, id)
             val user = visible(dsl, id)
             if (!user.managed) throw UserNotFound(id)
-            if (user.releaseByDirectory(others)) recordStop(dsl, user, actor, ip)
-            users.save(dsl, user)
+            val stopped = user.releaseByDirectory(others)
+            if (stopped) recordStop(dsl, user, actor, ip)
+            val version = users.save(dsl, user)
+            if (stopped) identity.announceChange(dsl, id, version)
             audit.recordChange(AuditRecord(actor, RELEASED, AuditTarget.user(id), ip))
         }
     }
@@ -189,6 +191,7 @@ class DirectoryService(
         val version = if (moved || user.directoryState != before || stopped || resumed) users.save(dsl, user) else user.version
         if (before == null) audit.recordChange(AuditRecord(actor, MANAGED, AuditTarget.user(id), ip))
         if (renamed || linked) audit.recordChange(AuditRecord(actor, CHANGED, AuditTarget.user(id), ip))
+        if (renamed || moved || stopped || resumed) identity.announceChange(dsl, id, version)
         if (moved) tellMoved(dsl, user, version, actor, ip)
         if (stopped) recordStop(dsl, user, actor, ip)
         if (resumed) audit.recordChange(AuditRecord(actor, UNBLOCKED, AuditTarget.user(id), ip))

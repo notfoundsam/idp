@@ -7,6 +7,7 @@ import idp.sharedkernel.observability.Failures
 import idp.sharedkernel.observability.LogFields
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantStatus
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.slf4j.LoggerFactory
@@ -30,6 +31,7 @@ private data class Claim(
 /**
  * A claim is a lease, not a held lock: a handler runs in a tenant transaction, which cannot share a connection with
  * the platform one. A worker that dies leaves the event to come back when the lease ends, and `attempts` counts that too.
+ * [only] or [except] split the events between dispatchers, so handlers that wait for others hold up nothing but themselves.
  */
 class OutboxDispatcher(
     private val platform: PlatformTransaction,
@@ -41,6 +43,8 @@ class OutboxDispatcher(
     private val retryDelay: Duration = Duration.ofSeconds(30),
     private val maxAttempts: Int = 8,
     private val failures: Failures = Failures(),
+    private val only: Set<String> = emptySet(),
+    private val except: Set<String> = emptySet(),
 ) {
     private val handlers = handlers.groupBy { it.eventType }
 
@@ -51,6 +55,8 @@ class OutboxDispatcher(
     init {
         val names = handlers.map { it.name }
         require(names.size == names.toSet().size) { "A handler name is its key in processed_events, so it must be unique: $names" }
+        val strangers = this.handlers.keys.filterNot { (only.isEmpty() || it in only) && it !in except }
+        require(strangers.isEmpty()) { "This dispatcher never takes $strangers" }
     }
 
     /** Returns how many events it ran, so a caller can drain the queue until it gets zero. */
@@ -82,7 +88,11 @@ class OutboxDispatcher(
     /** Takes turns by tenant: the n-th event of every tenant goes before the (n+1)-th event of any tenant. */
     private fun selectDue(dsl: DSLContext): List<Claim> {
         // Repeated outside the ranking: a row changed by another worker is rechecked against the outer conditions only.
-        val due = OUTBOX.STATUS.eq(PENDING).and(OUTBOX.AVAILABLE_AT.le(now()))
+        val due =
+            OUTBOX.STATUS
+                .eq(PENDING)
+                .and(OUTBOX.AVAILABLE_AT.le(now()))
+                .and(mine())
         val turn =
             DSL
                 .rowNumber()
@@ -126,6 +136,10 @@ class OutboxDispatcher(
                 )
             }
     }
+
+    private fun mine(): Condition =
+        (if (only.isEmpty()) DSL.noCondition() else OUTBOX.EVENT_TYPE.`in`(only))
+            .and(if (except.isEmpty()) DSL.noCondition() else OUTBOX.EVENT_TYPE.notIn(except))
 
     private fun deliver(claim: Claim) {
         val event = claim.event

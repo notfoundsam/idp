@@ -15,10 +15,11 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 
 - `backend/modules/<context>` holds bounded contexts. Their public API is `application/*Service`, read models and event types. They contain no commands, queries or controllers. The only exception is the SAML protocol adapter in `federation`.
 - `backend/audience/<audience>` owns commands, queries, controllers, `*SecurityConfig` and responses.
-- Direct calls between contexts follow the graph `federation → authentication → identity` and `federation → identity`. The audience or `worker` composes everything else.
+- Direct calls between contexts follow the graph `federation → authentication → identity`, `federation → identity` and `outbound → federation`, `outbound → identity`. The audience or `worker` composes everything else.
 - `audience/operator` is built only into `ops`, the other audiences only into `app`. `worker` and `migrator` never depend on `audience`.
 - `backend/db` owns all migrations and jOOQ code. A table is accessed only from its owner's `adapters/persistence`.
 - The AWS SDK is used only in the `adapter.aws` packages of `shared-kernel`, so the services stay portable (`docs/portability.md`).
+- An address that a user gives is called only through `GuardedHttp` of `outbound`, in `worker`, outside a transaction, and by an event in `OutboundEvents.CALLING`, which has threads of its own (ADR-019).
 - These rules live in `backend/architecture-tests`. A new rule needs a fixture with a violation, and a new table needs an entry in `tableOwners`.
 
 ## Conventions
@@ -48,7 +49,7 @@ A multi-tenant SAML Identity Provider for B2B customers. `docs/architecture.md` 
 - Database tests start from `TestDatabase.migrated()`, a clone of a template migrated once per test JVM. `TestDatabase.create()` gives an empty database and is only for tests of the migrations themselves.
 - `database.tenantSchema()` hands out a migrated tenant schema from a pool, and the test adds its `platform.tenants` row. Every clone hands out the same ids, so nothing outside Postgres may be keyed by a pooled tenant: give OpenBao keys random names, and give a tenant a random id when Valkey counts limits for it.
 - Under load the Docker VM can stall for seconds, and its clock then lags the host. A test that sets a time with SQL `now()` and checks it in the JVM depends on two clocks, so it sets such times from the test's clock.
-- `./gradlew check` fails when line coverage of `shared-kernel`, `identity`, `authentication`, `federation`, `operators`, `catalog` or an audience drops below 80%. Cover the line with a test, never exclude it.
+- `./gradlew check` fails when line coverage of `shared-kernel`, `identity`, `authentication`, `federation`, `operators`, `catalog`, `outbound` or an audience drops below 80%. Cover the line with a test, never exclude it.
 - A new tool or kind of test updates `docs/testing.md`.
 
 ## Infrastructure

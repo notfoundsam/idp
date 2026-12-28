@@ -157,6 +157,17 @@ internal class GroupMembers {
             .fetch { it.value1()!! }
             .toSet()
 
+    fun of(
+        dsl: DSLContext,
+        groupIds: Collection<UUID>,
+    ): Set<UUID> =
+        dsl
+            .selectDistinct(GROUP_MEMBERS.USER_ID)
+            .from(GROUP_MEMBERS)
+            .where(GROUP_MEMBERS.GROUP_ID.`in`(groupIds))
+            .fetch { it.value1()!! }
+            .toSet()
+
     fun count(
         dsl: DSLContext,
         groupId: UUID,
