@@ -89,6 +89,58 @@ class ProductSyncTest :
             }
         }
 
+        test("a product that fails is told with its reason and start, until it works, is paused or is not served any more") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    fun failing() = acting { service.failingProducts() }.map { it.productId to it.problem }
+                    val sp = enabledProduct(server, user(ADA))
+                    val product = products.keys.single()
+                    val expected = listOf(product to ProvisioningProblem.UNAUTHORIZED)
+                    failing().shouldBeEmpty()
+
+                    fun fail() {
+                        server.answer = { ScimAnswer(401) }
+                        acting { service.syncAgain(sp, ADMIN) }
+                        run()
+                    }
+                    fail()
+                    failing() shouldBe expected
+                    acting { service.failingProducts() }.single().since shouldBe view(sp).problemSince
+
+                    server.answer = { null }
+                    clock.offset += Duration.ofMinutes(2)
+                    run()
+                    failing().shouldBeEmpty()
+
+                    fail()
+                    acting { service.pause(sp, ADMIN) }
+                    failing().shouldBeEmpty()
+
+                    acting { service.enable(sp, ADMIN) }
+                    run()
+                    failing() shouldBe expected
+                    products.clear()
+                    clock.offset += Duration.ofHours(1)
+                    run()
+                    failing().shouldBeEmpty()
+                }
+            }
+        }
+
+        test("a service that a tenant connected itself is no product, however it fails") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val sp = connected(server, user(ADA))
+                    server.answer = { ScimAnswer(401) }
+                    acting { service.syncAgain(sp, ADMIN) }
+                    run()
+
+                    view(sp).problem shouldBe ProvisioningProblem.UNAUTHORIZED
+                    acting { service.failingProducts() }.shouldBeEmpty()
+                }
+            }
+        }
+
         test("whom the product brought itself it knows by the subject, also under an address they had before") {
             FakeScimServer().use { server ->
                 Outbound().run {

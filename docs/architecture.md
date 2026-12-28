@@ -46,7 +46,7 @@ SAML endpoints (`SsoEndpoint`, `ResumeEndpoint`, `MetadataEndpoint`) skip the bu
 
 ## Background work in `worker`
 
-1. **Publish:** a service writes an event to `platform.outbox` through `OutboxPublisher`, in the same transaction as the change. Events carry IDs only, except the alerts of `ops`, which carry display names and a tenant's host, never an address, and `login.pressure`, which carries the exhausted budget, its steps and the time. An event may wait until its `availableAt`, as the offboarding grace and the scheduled changes of `ops` do.
+1. **Publish:** a service writes an event to `platform.outbox` through `OutboxPublisher`, in the same transaction as the change. Events carry IDs only, except the alerts of `ops`, which carry display names and a tenant's host, never an address, `login.pressure`, which carries the exhausted budget, its steps and the time, and `catalog.product_outage`, which carries the name of the product, the number of tenants, the reason and the time. An event may wait until its `availableAt`, as the offboarding grace and the scheduled changes of `ops` do.
 2. **Dispatch:** `OutboxDispatcher` picks up the event. `IdempotentHandler` runs the handler in a tenant transaction and records the event in that tenant's `processed_events`, so a repeat does nothing.
    A second `OutboxDispatcher` takes the events in `OutboundEvents.CALLING` alone, one a claim on each of `idp.outbound.threads` threads, and the first leaves them out. They call services of customers, which answer when they like, so a service that hangs holds one of those threads and no mail.
 3. **Scheduled jobs:** every worker ticks `JobScheduler`, and a row in `scheduled_locks` lets only one of them run each due job. `TenantJobRunner` runs a job for each tenant in turn.
@@ -113,6 +113,7 @@ The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` f
 4. **Failure:** a fault of the service stops the turn, and the next one waits from a minute up to an hour. A fault of one account is noted and holds up nobody. Neither fails the event.
 5. **Night:** `OutboundJob` requests a sync of every connection and tries again what was refused.
 6. **Mail:** a service that failed for a day publishes `outbound.broken` once, and `ProvisioningMailHandler` tells the admins.
+7. **Outage of a product:** every 15 minutes `ProductOutageJob` gathers what our own products fail with across the tenants. `ProductOutages` of `catalog` publishes `catalog.product_outage` for one that failed for an hour, and `ProductOutageMailHandler` tells the operators.
 
 A product of ours has no token and no address of an admin. `OutboundSync` asks `ProductServices` for both at every turn, outside a transaction, and `SignedProductServices` of `worker` composes them: whether the tenant holds the product from `tenancy`, the SCIM URL from `ProductAccounts` of `catalog`, and a JWT signed with `SigningKeys`. When the URL is another one than that of the last turn, the accounts known so far go. `tenant.products_changed` requests a sync, so a product that moved or runs again needs nobody. `app` publishes the public keys at `/api/product/keys`. [product-scim.md](product-scim.md) is for the teams of the products.
 

@@ -39,6 +39,7 @@ import idp.tenancy.application.TenantCreation
 import idp.worker.handlers.ErasureJournalHandler
 import idp.worker.handlers.OperatorAlertMailHandler
 import idp.worker.handlers.OperatorChangeDueHandler
+import idp.worker.handlers.ProductOutageMailHandler
 import idp.worker.handlers.TenantRequestDueHandler
 import idp.worker.offboarding.TenantOffboardingProcess
 import idp.worker.seed.LOCAL_APPROVER
@@ -357,6 +358,8 @@ class WorkerApplicationTest :
                         CatalogEvents.ALERT to "catalog-alert-mail",
                         TenancyEvents.REQUEST_ALERT to "tenant-request-alert-mail",
                     )
+                context.getBean(ProductOutageMailHandler::class.java).eventType shouldBe CatalogEvents.OUTAGE
+                context.getBean(ProductOutageJob::class.java).interval shouldBe Duration.ofMinutes(15)
             }
             listOf("--OPS_SECURITY_ALERT_EMAIL=", "--OPS_WORKING_HOURS_ZONE=").forEach { setting ->
                 val without = arguments.filterNot { it.startsWith(setting) }.toTypedArray()

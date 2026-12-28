@@ -1,11 +1,14 @@
 package idp.worker
 
 import idp.catalog.application.ProductAccounts
+import idp.catalog.application.ProductOutages
 import idp.federation.application.FederationEvents
 import idp.federation.application.FederationService
 import idp.identity.application.GroupEvents
 import idp.identity.application.IdentityEvents
 import idp.identity.application.IdentityService
+import idp.operators.application.OperatorsService
+import idp.operators.application.OpsHost
 import idp.outbound.application.Egress
 import idp.outbound.application.OutboundEvents
 import idp.outbound.application.OutboundService
@@ -23,6 +26,7 @@ import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
 import idp.worker.handlers.OutboundCallHandler
 import idp.worker.handlers.OutboundRequestHandler
+import idp.worker.handlers.ProductOutageMailHandler
 import idp.worker.handlers.ProvisioningMailHandler
 import idp.worker.mail.MailDispatcher
 import org.springframework.beans.factory.annotation.Value
@@ -84,6 +88,21 @@ class OutboundConfiguration {
         outbound: OutboundService,
         failures: Failures,
     ) = OutboundJob(tenancy, outbound, failures)
+
+    @Bean
+    fun productOutageJob(
+        tenancy: TenancyService,
+        outbound: OutboundService,
+        platform: PlatformTransaction,
+        failures: Failures,
+    ) = ProductOutageJob(tenancy, outbound, ProductOutages(platform, OutboxPublisher()), failures)
+
+    @Bean
+    fun productOutageMailHandler(
+        operators: OperatorsService,
+        mail: MailDispatcher,
+        @Value("\${idp.tenants.base-domain}") baseDomain: String,
+    ) = ProductOutageMailHandler(operators, mail, OpsHost.of(baseDomain))
 
     @Bean
     fun outboundSyncHandler(

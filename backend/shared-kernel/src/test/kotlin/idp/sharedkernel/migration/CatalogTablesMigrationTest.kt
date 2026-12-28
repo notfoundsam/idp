@@ -128,7 +128,8 @@ class CatalogTablesMigrationTest :
                 worker.update(product(id = product))
                 worker.update(key(product))
                 worker.update(
-                    "UPDATE platform.catalog_products SET acs_url = 'https://wiki.test/v2', scim_url = 'x', suspended_at = NULL, version = 1",
+                    "UPDATE platform.catalog_products SET acs_url = 'https://wiki.test/v2', scim_url = 'x', suspended_at = NULL, " +
+                        "outage_told_at = now(), version = 1",
                 )
                 worker.update("UPDATE platform.catalog_changes SET status = 'FAILED', failure = 'stale', version = 1")
 

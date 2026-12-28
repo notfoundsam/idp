@@ -15,6 +15,9 @@ object CatalogEvents {
 
     /** `worker` mails every active operator and the security address, see [CatalogAlert]. */
     const val ALERT = "catalog.alert"
+
+    /** A product takes no accounts. `worker` mails every active operator, see [ProductOutage]. */
+    const val OUTAGE = "catalog.product_outage"
 }
 
 enum class CatalogAlertFact {

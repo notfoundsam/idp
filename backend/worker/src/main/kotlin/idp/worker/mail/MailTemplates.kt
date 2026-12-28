@@ -18,6 +18,7 @@ enum class MailTemplate(
     OPERATOR_ALERT("operator-alert", "{{headline}} on {{host}}"),
     DIRECTORY_TOKEN_EXPIRING("directory-token-expiring", "The directory token of {{tenant}} ends on {{day}}"),
     PROVISIONING_BROKEN("provisioning-broken", "{{service}} no longer hears from {{tenant}}"),
+    PRODUCT_OUTAGE("product-outage", "{{product}} takes no accounts from {{host}}"),
     LOGIN_PRESSURE("login-pressure", "Sign-ins to {{tenant}} are limited"),
 }
 

@@ -14,6 +14,7 @@ Accepted.
 - **Apart from all other work:** the calls have a dispatcher and threads of their own in `worker`, and none is made inside a transaction. `app` calls nobody.
 - **A failing service fails no event:** the connection notes the reason and waits from a minute up to an hour, `Retry-After` heard. One account that is refused is skipped until the user changes, the night or an admin. Ten in a row count as a fault of the service.
 - **The admins hear of an outage:** one mail each after 24 hours without a call that worked, once for each outage.
+- **The operators hear of an outage of our products:** one mail for a product after an hour, with the number of tenants and never their names. Again only when the outage reached another tenant since, and a day later at the earliest.
 - **Pausing changes nothing in the service:** nor does a downgrade, a suspended tenant or a removed connection. Whoever leaves meanwhile keeps the account until the sync is on again.
 - **Another address needs the token again,** and the accounts known at the old one are forgotten.
 - **A product of ours needs nothing typed:** its SCIM URL is a setting of the catalog ([ADR-017](017-product-catalog.md)), read at every turn, and the admin only turns it on. Another URL reaches every tenant by itself: the accounts known at the old one are forgotten, and the sync goes on at the new one. A product without a URL, one that is stopped and one the tenant holds no more are not called.
@@ -30,6 +31,8 @@ An event that carried the change would have to come once and in order, and a los
 A service of a customer may answer after 15 seconds or never. In the one dispatcher of `worker` it would hold up every mail of every tenant, and inside a transaction it would hold a connection to the database as long.
 
 A deactivation can be undone and a deletion cannot, and most losses of access are a mistake in a group or a change of the team. An erasure is the one case where the person asked for more.
+
+The admins of a tenant can repair a service of theirs and never a product of ours, so its operators have to know, and sooner. Tenants find out one by one, as somebody changes there, so a mail for each would come as a long series about one fault.
 
 A shared token for a product would be one secret for every tenant that holds it, stored here and there, and replaced by hand on both sides at once. A signature needs nothing agreed on but the address, names the tenant itself, and is of no use at another product. Each product signs its calls to the IdP the same way.
 

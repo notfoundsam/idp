@@ -38,6 +38,14 @@ internal class Connections {
             .orderBy(SCIM_CONNECTIONS.SP_ID)
             .fetch { it.value1()!! }
 
+    /** Those with a problem whose next try is on its way. */
+    fun failing(dsl: DSLContext): List<Connection> =
+        dsl
+            .selectFrom(SCIM_CONNECTIONS)
+            .where(SCIM_CONNECTIONS.ENABLED.isTrue, SCIM_CONNECTIONS.QUEUED.isTrue, SCIM_CONNECTIONS.PROBLEM.isNotNull)
+            .orderBy(SCIM_CONNECTIONS.SP_ID)
+            .fetch(::toConnection)
+
     /** An empty one, or the one another caller was faster with. Lock it after this. */
     fun ensure(
         dsl: DSLContext,
