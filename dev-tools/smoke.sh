@@ -18,6 +18,13 @@ check() {
   fi
 }
 
+# grep -q leaves at the first match, and a curl that still writes fails with it under pipefail. This reads to the end first.
+has() {
+  local text
+  text="$(cat)"
+  grep -q "$@" <<<"$text"
+}
+
 status() {
   local host="$1" path="$2"
   curl -s -o /dev/null -w '%{http_code}' --cacert "$CA" --resolve "$host:443:127.0.0.1" "https://$host$path"
@@ -33,12 +40,12 @@ http_redirects() {
 
 # Spring answers with a JSON 404, Traefik with plain text, and the tenant filter with an empty body.
 reaches_spring() {
-  curl -s --cacert "$CA" --resolve "$1:443:127.0.0.1" "https://$1/api" -H 'Accept: application/json' | grep -q '"status":404'
+  curl -s --cacert "$CA" --resolve "$1:443:127.0.0.1" "https://$1/api" -H 'Accept: application/json' | has '"status":404'
 }
 
 login_page_has_policy() {
   curl -s -D - -o /dev/null --cacert "$CA" --resolve acme.$IDP_DOMAIN:443:127.0.0.1 https://acme.$IDP_DOMAIN/login/ |
-    grep -qi "^content-security-policy: default-src 'none'; script-src 'self';"
+    has -i "^content-security-policy: default-src 'none'; script-src 'self';"
 }
 
 ops_pages_have_policy() {
@@ -91,7 +98,7 @@ ops_encrypts_only() {
 }
 
 signing_keys_published() {
-  curl -s --cacert "$CA" --resolve "acme.$IDP_DOMAIN:443:127.0.0.1" "https://acme.$IDP_DOMAIN/api/product/keys" | grep -q '"alg":"ES256"'
+  curl -s --cacert "$CA" --resolve "acme.$IDP_DOMAIN:443:127.0.0.1" "https://acme.$IDP_DOMAIN/api/product/keys" | has '"alg":"ES256"'
 }
 
 platform_migrated() {
@@ -99,7 +106,7 @@ platform_migrated() {
 }
 
 runtime_role_connects() {
-  docker compose exec -T -e PGPASSWORD=app_runtime postgres psql -h postgres -U app_runtime -d idp -tAc 'select count(*) from platform.tenants' | grep -q '^[0-9]'
+  docker compose exec -T -e PGPASSWORD=app_runtime postgres psql -h postgres -U app_runtime -d idp -tAc 'select count(*) from platform.tenants' | has '^[0-9]'
 }
 
 health() {
@@ -120,7 +127,7 @@ lgtm_running() {
 traces_reach_tempo() {
   for _ in $(seq 1 30); do
     docker compose --profile '*' exec -T lgtm curl -s -G http://127.0.0.1:3200/api/search \
-      --data-urlencode "q={ resource.service.name = \"$1\" }" | grep -q '"traceID"' && return
+      --data-urlencode "q={ resource.service.name = \"$1\" }" | has '"traceID"' && return
     sleep 1
   done
   return 1
@@ -131,7 +138,7 @@ traces_reach_tempo() {
 requests_reach_prometheus() {
   for _ in $(seq 1 75); do
     docker compose --profile '*' exec -T lgtm curl -s -G http://127.0.0.1:9090/api/v1/query \
-      --data-urlencode "query=histogram_count(http_server_requests_milliseconds{service_name=\"$1\"})" | grep -q '"result":\[{' && return
+      --data-urlencode "query=histogram_count(http_server_requests_milliseconds{service_name=\"$1\"})" | has '"result":\[{' && return
     sleep 1
   done
   return 1
@@ -140,7 +147,7 @@ requests_reach_prometheus() {
 logs_reach_loki() {
   for _ in $(seq 1 30); do
     docker compose --profile '*' exec -T lgtm curl -s -G http://127.0.0.1:3100/loki/api/v1/query_range \
-      --data-urlencode "query={service_name=\"$1\"}" --data-urlencode 'limit=1' | grep -q '"values":\[\[' && return
+      --data-urlencode "query={service_name=\"$1\"}" --data-urlencode 'limit=1' | has '"values":\[\[' && return
     sleep 1
   done
   return 1
@@ -148,7 +155,7 @@ logs_reach_loki() {
 
 # /api of a subdomain would go to app without the priority of the router of Grafana.
 grafana_health() {
-  curl -s --cacert "$CA" --resolve grafana.$IDP_DOMAIN:443:127.0.0.1 https://grafana.$IDP_DOMAIN/api/health | grep -q '"database": "ok"'
+  curl -s --cacert "$CA" --resolve grafana.$IDP_DOMAIN:443:127.0.0.1 https://grafana.$IDP_DOMAIN/api/health | has '"database": "ok"'
 }
 
 # From the network of worker, with the token an admin would type in and with another one.

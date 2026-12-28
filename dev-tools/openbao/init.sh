@@ -26,9 +26,10 @@ bao operator unseal "$(sed -n 's/^Unseal Key 1: //p' "$STATE")" >/dev/null
 BAO_TOKEN="$(sed -n 's/^Initial Root Token: //p' "$STATE")"
 export BAO_TOKEN
 
-# Raft needs a moment after unseal to elect a leader.
+# Raft needs a moment after unseal to elect a leader. Until then the server reads already and refuses to write, so only its health,
+# which is 200 for an active node alone, tells when to go on.
 attempts=0
-until bao token lookup >/dev/null 2>&1; do
+until wget -q -O /dev/null "$BAO_ADDR/v1/sys/health" 2>/dev/null; do
   attempts=$((attempts + 1))
   if [ "$attempts" -gt 60 ]; then
     echo "OpenBao has no active node" >&2
