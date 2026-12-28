@@ -38,11 +38,11 @@ internal class Connections {
             .orderBy(SCIM_CONNECTIONS.SP_ID)
             .fetch { it.value1()!! }
 
-    /** Those with a problem whose next try is on its way. */
+    /** Those that may have a [Connection.failure]. */
     fun failing(dsl: DSLContext): List<Connection> =
         dsl
             .selectFrom(SCIM_CONNECTIONS)
-            .where(SCIM_CONNECTIONS.ENABLED.isTrue, SCIM_CONNECTIONS.QUEUED.isTrue, SCIM_CONNECTIONS.PROBLEM.isNotNull)
+            .where(SCIM_CONNECTIONS.ENABLED.isTrue, SCIM_CONNECTIONS.PROBLEM.isNotNull.or(SCIM_CONNECTIONS.ERRING_SINCE.isNotNull))
             .orderBy(SCIM_CONNECTIONS.SP_ID)
             .fetch(::toConnection)
 
@@ -82,6 +82,7 @@ internal class Connections {
             .set(SCIM_CONNECTIONS.PROBLEM, connection.problem?.name)
             .set(SCIM_CONNECTIONS.PROBLEM_SINCE, connection.problemSince?.utc())
             .set(SCIM_CONNECTIONS.WARNED_AT, connection.warnedAt?.utc())
+            .set(SCIM_CONNECTIONS.ERRING_SINCE, connection.erringSince?.utc())
             .set(SCIM_CONNECTIONS.FAILURES, connection.failures)
             .set(SCIM_CONNECTIONS.SYNCED_AT, connection.syncedAt?.utc())
             .set(SCIM_CONNECTIONS.QUEUED, connection.queued)
@@ -118,5 +119,6 @@ internal class Connections {
             row.dirty!!,
             row.turn!!,
             row.version!!,
+            row.erringSince?.toInstant(),
         )
 }

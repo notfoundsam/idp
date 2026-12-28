@@ -11,6 +11,11 @@ private val FIRST_WAIT: Duration = Duration.ofMinutes(1)
 private val LONGEST_WAIT: Duration = Duration.ofHours(1)
 private val WARN_AFTER: Duration = Duration.ofDays(1)
 
+internal class Failure(
+    val problem: ProvisioningProblem,
+    val since: Instant,
+)
+
 /**
  * How the IdP reaches the accounts of one Service Provider, and how far it is with them. At most one event of a sync is on its way, the
  * one that carries [turn], so taking the next number makes every event before it do nothing.
@@ -31,6 +36,7 @@ internal class Connection(
     dirty: Boolean = false,
     turn: Long = 0,
     val version: Long = 0,
+    erringSince: Instant? = null,
 ) {
     var url = url
         private set
@@ -57,6 +63,8 @@ internal class Connection(
     var dirty = dirty
         private set
     var turn = turn
+        private set
+    var erringSince = erringSince
         private set
 
     /** True when the address is another one: then nothing known of the accounts holds, and the admin turns the sync on again. */
@@ -159,6 +167,18 @@ internal class Connection(
 
     fun worked() = clearProblem()
 
+    /** No call of a turn worked, and the service answered an account with an error of its own. */
+    fun erred(now: Instant) {
+        erringSince = erringSince ?: now
+    }
+
+    /** What the service fails with now, and since when. Null while it works, and for one that is left alone, whatever failed before. */
+    fun failure(): Failure? {
+        val stopped = problem?.takeIf { queued }?.let { Failure(it, checkNotNull(problemSince)) }
+        val erring = erringSince?.let { Failure(ProvisioningProblem.SERVER_ERROR, it) }
+        return listOfNotNull(stopped, erring).minByOrNull { it.since }
+    }
+
     fun settled(now: Instant) {
         syncedAt = now
         rest()
@@ -168,6 +188,7 @@ internal class Connection(
     fun rest() {
         queued = false
         dirty = false
+        erringSince = null
         turn++
     }
 
@@ -203,6 +224,7 @@ internal class Connection(
         problem = null
         problemSince = null
         warnedAt = null
+        erringSince = null
         failures = 0
     }
 }

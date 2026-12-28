@@ -113,7 +113,7 @@ The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` f
 4. **Failure:** a fault of the service stops the turn, and the next one waits from a minute up to an hour. A fault of one account is noted and holds up nobody. Neither fails the event.
 5. **Night:** `OutboundJob` requests a sync of every connection and tries again what was refused.
 6. **Mail:** a service that failed for a day publishes `outbound.broken` once, and `ProvisioningMailHandler` tells the admins.
-7. **Outage of a product:** every 15 minutes `ProductOutageJob` gathers what our own products fail with across the tenants. `ProductOutages` of `catalog` publishes `catalog.product_outage` for one that failed for an hour, and `ProductOutageMailHandler` tells the operators.
+7. **Outage of a product:** every 15 minutes `ProductOutageJob` gathers what our own products fail with across the tenants. `ProductOutages` of `catalog` publishes `catalog.product_outage` for one that failed for an hour or answered single accounts with a `5xx` for as long while no other call worked, and `ProductOutageMailHandler` tells the operators.
 
 A product of ours has no token and no address of an admin. `OutboundSync` asks `ProductServices` for both at every turn, outside a transaction, and `SignedProductServices` of `worker` composes them: whether the tenant holds the product from `tenancy`, the SCIM URL from `ProductAccounts` of `catalog`, and a JWT signed with `SigningKeys`. When the URL is another one than that of the last turn, the accounts known so far go. `tenant.products_changed` requests a sync, so a product that moved or runs again needs nobody. `app` publishes the public keys at `/api/product/keys`. [product-scim.md](product-scim.md) is for the teams of the products.
 
