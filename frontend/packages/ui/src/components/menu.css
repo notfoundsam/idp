@@ -15,7 +15,8 @@
   color: var(--color-text);
 }
 
-.menu {
+/* Reka UI puts a wrapper around the menu, and Vue gives the scope of these styles to that wrapper. */
+:deep(.menu) {
   z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
