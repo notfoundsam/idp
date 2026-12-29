@@ -11,6 +11,7 @@ import {
   enterRecoveryCode,
   newPassword,
   sessionCookie,
+  NO_ACCESS,
 } from './support/login'
 import { linkFromMail, mailIds } from './support/mail'
 import { approveInUi, OPS, opsApi, requestTenantInUi, signedInOperator } from './support/ops'
@@ -323,7 +324,8 @@ test.describe('a new tenant', () => {
     await enterLogin(member.page, member.email)
     await enterPassword(member.page, member.password)
     const [refused] = await Promise.all([resumed(member.page, first.origin), enterRecoveryCode(member.page, nextCode(member))])
-    expect(refused.status()).toBe(403)
+    expect(refused.status()).toBe(303)
+    await expect(member.page).toHaveURL(NO_ACCESS)
     expect(member.page.url()).not.toContain(testSp.acs)
 
     const assignment = `/api/admin/service-providers/${testSpId}/users`
@@ -342,7 +344,8 @@ test.describe('a new tenant', () => {
     expect((await api(admin.page, 'POST', `${assignment}/removal`, { userIds: [member.id] })).status).toBe(204)
     const revoking = authnRequest(first.origin, testSp)
     const [revoked] = await Promise.all([resumed(member.page, first.origin), member.page.goto(revoking.url)])
-    expect(revoked.status()).toBe(403)
+    expect(revoked.status()).toBe(303)
+    await expect(member.page).toHaveURL(NO_ACCESS)
 
     const elsewhere = await newPage(browser)
     await serveAcs(elsewhere, testSp)
@@ -350,7 +353,8 @@ test.describe('a new tenant', () => {
       elsewhere.waitForResponse((it) => it.url().startsWith(`${second.origin}/saml/sso`)),
       elsewhere.goto(authnRequest(second.origin, testSp).url),
     ])
-    expect(unknown.status()).toBe(400)
+    expect(unknown.status()).toBe(303)
+    await expect(elsewhere).toHaveURL(/\/login\/failed\?reference=/)
     await elsewhere.context().close()
   })
 

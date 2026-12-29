@@ -21,10 +21,13 @@ import idp.audience.login.application.command.recovery.ConfirmPasswordResetHandl
 import idp.audience.login.application.command.recovery.RequestEmailChangeHandler
 import idp.audience.login.application.command.recovery.RequestPasswordResetHandler
 import idp.audience.login.application.query.GetFlowHandler
+import idp.audience.login.application.query.GetRefusedLoginHandler
 import idp.audience.login.web.FlowController
 import idp.audience.login.web.RecoveryController
+import idp.audience.login.web.RefusedLoginController
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.TrustedDeviceService
+import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.PasswordService
@@ -61,6 +64,12 @@ class LoginConfiguration {
 
     @Bean
     fun getFlowHandler(authentication: AuthenticationService) = GetFlowHandler(authentication)
+
+    @Bean
+    fun getRefusedLoginHandler(
+        identity: IdentityService,
+        federation: FederationService,
+    ) = GetRefusedLoginHandler(identity, federation)
 
     @Bean
     fun submitLoginHandler(authentication: AuthenticationService) = SubmitLoginHandler(authentication)
@@ -172,4 +181,7 @@ class LoginConfiguration {
 
     @Bean
     fun recoveryController(commands: CommandBus) = RecoveryController(commands)
+
+    @Bean
+    fun refusedLoginController(queries: QueryBus) = RefusedLoginController(queries)
 }

@@ -408,6 +408,29 @@ paths:
           $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/refused-logins/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getRefusedLogin
+      summary: What the page says to a signed-in user whom a service did not let in. The ID is that of the service
+      responses:
+        "200":
+          description: The service and the user of the session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefusedLogin"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: The request has no live session of this tenant
+        "404":
+          description: The tenant has no such service
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/password-reset:
     post:
       operationId: requestPasswordReset
@@ -583,6 +606,21 @@ components:
           schema:
             $ref: "#/components/schemas/NewDeviceLimited"
   schemas:
+    RefusedLogin:
+      type: object
+      additionalProperties: false
+      required: [application, applicationUrl, email]
+      properties:
+        application:
+          type: string
+          description: The name of the service
+        applicationUrl:
+          type: string
+          format: uri
+          description: The host the service takes logins at, as the way back to it
+        email:
+          type: string
+          description: Who is signed in
     StartFlowRequest:
       type: object
       additionalProperties: false

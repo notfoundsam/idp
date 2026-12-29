@@ -271,6 +271,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/refused-logins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** What the page says to a signed-in user whom a service did not let in. The ID is that of the service */
+        get: operations["getRefusedLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/password-reset": {
         parameters: {
             query?: never;
@@ -352,6 +371,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        RefusedLogin: {
+            /** @description The name of the service */
+            application: string;
+            /**
+             * Format: uri
+             * @description The host the service takes logins at, as the way back to it
+             */
+            applicationUrl: string;
+            /** @description Who is signed in */
+            email: string;
+        };
         StartFlowRequest: {
             /** @description Ignore the session and prove everything anew, which sensitive actions ask for */
             reauthenticate?: boolean;
@@ -915,6 +945,45 @@ export interface operations {
             403: components["responses"]["CsrfRejected"];
             409: components["responses"]["StepConflict"];
             410: components["responses"]["Expired"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getRefusedLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The service and the user of the session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusedLogin"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description The request has no live session of this tenant */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The tenant has no such service */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
         };

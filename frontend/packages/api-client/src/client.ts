@@ -13,6 +13,7 @@ export type PasskeyLoginRequest = Schemas['PasskeyLoginRequest']
 export type PasskeyEnrollmentOptions = Schemas['PasskeyEnrollmentOptions']
 export type PasskeyEnrollmentRequest = Schemas['PasskeyEnrollmentRequest']
 export type StartFlowRequest = Schemas['StartFlowRequest']
+export type RefusedLogin = Schemas['RefusedLogin']
 
 export const UPGRADE_REQUIRED = 426
 
@@ -143,6 +144,9 @@ export function createClient(options: ClientOptions) {
     confirmPasswordReset: (token: string, password: string) =>
       call<undefined>('POST', '/api/password-reset/confirmation', { token, password }),
     confirmEmailChange: (token: string) => call<undefined>('POST', '/api/email-change/confirmation', { token }),
+    getRefusedLogin: (application: string) => call<RefusedLogin>('GET', `/api/refused-logins/${encodeURIComponent(application)}`),
+    /** Of `account.yaml`, for somebody who wants to sign in as another user. */
+    logout: () => call<undefined>('POST', '/api/account/logout'),
   }
 }
 

@@ -23,11 +23,14 @@ import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.tenant.Plan
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import java.net.URI
 import java.sql.Timestamp
+import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.Base64
@@ -37,11 +40,24 @@ private const val OUTSIDER = "grace.hopper@acme.test"
 private const val SUCCESS = "urn:oasis:names:tc:SAML:2.0:status:Success"
 private const val REQUEST_DENIED = "urn:oasis:names:tc:SAML:2.0:status:RequestDenied"
 private val BOUNCE = Regex("""url=(/saml/sso/[0-9a-f-]{36})""")
+private val FAILED = Regex("""^/login/failed\?reference=([2-9A-Z]{4}-[2-9A-Z]{4})$""")
+private val NO_ACCESS = Regex("""^/login/no-access\?application=([0-9a-f-]{36})&reference=([2-9A-Z]{4}-[2-9A-Z]{4})&at=(\d+)$""")
 private val FLOW = Regex("""^/login/\?flow=([0-9a-f-]{36})$""")
 
 private fun Reply.samlResponse(): String {
     val value = Regex("""name="SAMLResponse" value="([^"]+)"""").find(body).shouldNotBeNull().groupValues[1]
     return String(Base64.getDecoder().decode(value))
+}
+
+private fun Reply.leadsTo(page: Regex): List<String> {
+    status shouldBe 303
+    body shouldBe ""
+    header("Cache-Control") shouldBe "no-store"
+    return page
+        .find(header("Location").shouldNotBeNull())
+        .shouldNotBeNull()
+        .groupValues
+        .drop(1)
 }
 
 private fun String.attribute(name: String): String = Regex("""$name="([^"]+)"""").find(this).shouldNotBeNull().groupValues[1]
@@ -205,8 +221,7 @@ class ResumeApiTest :
 
                 val refused = Browser(application).get("/saml/sso?${sp.redirectQuery(request())}")
 
-                refused.status shouldBe 400
-                refused.body shouldNotContain "SAMLResponse"
+                refused.leadsTo(FAILED)
             }
 
             test("that is stopped during a login gets no Response") {
@@ -218,8 +233,7 @@ class ResumeApiTest :
 
                 val reply = browser.get(started.resume)
 
-                reply.status shouldBe 403
-                reply.body shouldNotContain "SAMLResponse"
+                reply.leadsTo(NO_ACCESS)
                 audit("sp.login_denied").size shouldBe denied + 1
             }
 
@@ -232,8 +246,7 @@ class ResumeApiTest :
 
                 val reply = browser.get(started.resume)
 
-                reply.status shouldBe 400
-                reply.body shouldNotContain "SAMLResponse"
+                reply.leadsTo(FAILED)
                 browser.signedIn(request(moved)).body shouldContain """action="$moved""""
             }
         }
@@ -247,10 +260,7 @@ class ResumeApiTest :
                 browser.complete(started.flow)
                 browser.get(started.resume).status shouldBe 200
 
-                val again = browser.get(started.resume)
-
-                again.status shouldBe 400
-                again.body shouldNotContain "SAMLResponse"
+                browser.get(started.resume).leadsTo(FAILED)
             }
 
             test("in another browser gets nothing and leaves the request to its own browser") {
@@ -260,7 +270,7 @@ class ResumeApiTest :
                 browser.post("/api/flows/${started.flow}/password", passwordBody(PASSWORD))
                 browser.complete(started.flow)
 
-                Browser(application).loggedIn().get(started.resume).status shouldBe 400
+                Browser(application).loggedIn().get(started.resume).leadsTo(FAILED)
 
                 browser.get(started.resume).status shouldBe 200
             }
@@ -269,10 +279,7 @@ class ResumeApiTest :
                 val assigned = Browser(application)
                 val forMember = assigned.started()
 
-                val anonymous = assigned.get(forMember.resume)
-
-                anonymous.status shouldBe 400
-                anonymous.body shouldNotContain "access"
+                assigned.get(forMember.resume).leadsTo(FAILED)
                 assigned.post("/api/flows/${forMember.flow}/login", loginBody(EMAIL))
                 assigned.post("/api/flows/${forMember.flow}/password", passwordBody(PASSWORD))
                 assigned.complete(forMember.flow)
@@ -283,27 +290,38 @@ class ResumeApiTest :
                 val browser = Browser(application).loggedIn()
                 val started = browser.started(authnRequest(forceAuthn = true))
 
-                browser.get(started.resume).status shouldBe 400
+                browser.get(started.resume).leadsTo(FAILED)
             }
 
             test("does not let a session of one factor past a demand for more") {
                 val browser = Browser(application).loggedIn()
                 val started = browser.started(authnRequest(requestedContext = requestedContext(REFEDS_MFA)))
 
-                browser.get(started.resume).status shouldBe 400
+                browser.get(started.resume).leadsTo(FAILED)
             }
         }
 
         context("a user who is not assigned") {
-            test("gets the denial page after the login, and the journal records the refusal") {
-                val reply = Browser(application).signedIn(email = OUTSIDER)
+            test("gets the page for that after the login, and the journal records the refusal under the reference of the page") {
+                val browser = Browser(application)
 
-                reply.status shouldBe 403
-                reply.body shouldContain "do not have access"
-                reply.body shouldNotContain "SAMLResponse"
+                val (service, reference, at) = browser.signedIn(email = OUTSIDER).leadsTo(NO_ACCESS)
+
+                service shouldBe spId.toString()
                 val denial = audit("sp.login_denied").first()
                 denial.actor shouldBe Actor.User(outsider)
-                denial.details shouldBe mapOf("sp_id" to spId.toString())
+                denial.details shouldBe mapOf("sp_id" to spId.toString(), "reference" to reference)
+                Duration.between(Instant.ofEpochSecond(at.toLong()), Instant.now()).abs() shouldBeLessThan Duration.ofMinutes(5)
+                val said = browser.get("/api/refused-logins/$service")
+                said.status shouldBe 200
+                said.json().text("application") shouldBe "Wiki"
+                said.json().text("applicationUrl") shouldBe URI(SP_ACS).resolve("/").toString()
+                said.json().text("email") shouldBe OUTSIDER
+            }
+
+            test("reads that only with a session, and not about a service the tenant does not have") {
+                Browser(application).get("/api/refused-logins/$spId").status shouldBe 401
+                Browser(application).loggedIn(OUTSIDER).get("/api/refused-logins/${UUID.randomUUID()}").status shouldBe 404
             }
 
             test("with IsPassive gets RequestDenied at the checked ACS") {
@@ -324,7 +342,7 @@ class ResumeApiTest :
                 environment.acme.acting { federation.unassign(spId, listOf(member), Actor.System) }
 
                 try {
-                    browser.signedIn().status shouldBe 403
+                    browser.signedIn().leadsTo(NO_ACCESS)
                 } finally {
                     environment.acme.acting { federation.assign(spId, listOf(member), Actor.System) }
                 }

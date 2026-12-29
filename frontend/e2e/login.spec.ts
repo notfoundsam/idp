@@ -23,6 +23,7 @@ import {
   sessionCookie,
   SP_WHOAMI,
 } from './support/login'
+import { expectAccessible } from './support/axe'
 import { linkFromMail, mailIds } from './support/mail'
 import { virtualAuthenticator } from './support/passkey'
 import { expect, test } from './support/test'
@@ -62,8 +63,10 @@ test.describe('login through an SP', () => {
       page.waitForResponse((it) => it.url().startsWith(`${ACME}/saml/resume/`)),
       enterTotp(page, BOB),
     ])
-    expect(refusal.status()).toBe(403)
-    await page.waitForURL(new RegExp(`^${ACME}/saml/resume/`))
+    expect(refusal.status()).toBe(303)
+    await page.waitForURL(new RegExp(`^${ACME}/login/no-access\\?`))
+    await expect(page.getByTestId('refusal')).toContainText(BOB.login)
+    await expectAccessible(page)
     expect(page.url()).not.toContain(host('sp'))
   })
 })

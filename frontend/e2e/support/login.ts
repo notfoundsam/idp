@@ -50,6 +50,8 @@ export function expectSessionStorage(entries: [string, string][]) {
 }
 
 /** The narrowest phone the pages support. */
+/** The page of a user whom a service does not let in. */
+export const NO_ACCESS = /\/login\/no-access\?application=/
 export const NARROW = { width: 360, height: 760 }
 
 /**

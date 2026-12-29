@@ -1,5 +1,8 @@
 package idp.app.login
 
+import idp.federation.application.FederationService
+import idp.federation.application.ProductSp
+import idp.federation.application.SpSettings
 import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.UserRole
@@ -32,6 +35,7 @@ private const val PASSWORD_RESET = "/api/password-reset"
 private const val CONFIRM_RESET = "/api/password-reset/confirmation"
 private const val EMAIL_CHANGE = "/api/email-change"
 private const val CONFIRM_EMAIL = "/api/email-change/confirmation"
+private const val REFUSED_LOGIN = "/api/refused-logins/{id}"
 private const val GET = "GET"
 private const val VIEWER_HEADER = "CloudFront-Viewer-Address"
 
@@ -53,6 +57,7 @@ class FlowContractTest :
         val contract = OpenApiContract(File("../../contracts/openapi/auth.yaml"))
         val environment = LoginEnvironment()
         val application = environment.start()
+        val federation = application.getBean(FederationService::class.java)
 
         afterSpec { application.close() }
 
@@ -264,6 +269,33 @@ class FlowContractTest :
             } finally {
                 throttled.close()
             }
+        }
+
+        test("what the page for a refused login reads conforms, also when refused") {
+            val service =
+                environment.acme.acting {
+                    val acs = "https://wiki.example/acs"
+                    val product =
+                        ProductSp(
+                            UUID.randomUUID(),
+                            "https://wiki.example/saml",
+                            "Wiki",
+                            acs,
+                            emptyList(),
+                            false,
+                            SpSettings(),
+                            running = true,
+                        )
+                    federation.syncProducts({ listOf(product) }) { _, _ -> }
+                    federation.serviceProviderByEntityId(product.entityId).shouldNotBeNull().id
+                }
+            with(environment) { application.user("refused@acme.test", acme, role = UserRole.USER) }
+            val browser = Browser(application).loggedIn("refused@acme.test")
+
+            browser.get(path(REFUSED_LOGIN, service)).conforms(GET, REFUSED_LOGIN).status shouldBe 200
+            browser.get(path(REFUSED_LOGIN, "nonsense")).conforms(GET, REFUSED_LOGIN).status shouldBe 400
+            browser.get(path(REFUSED_LOGIN, UUID.randomUUID())).conforms(GET, REFUSED_LOGIN).status shouldBe 404
+            Browser(application).get(path(REFUSED_LOGIN, service)).conforms(GET, REFUSED_LOGIN).status shouldBe 401
         }
 
         test("every failure a client can cause is in the contract") {

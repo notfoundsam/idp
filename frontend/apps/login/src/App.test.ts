@@ -1,6 +1,6 @@
 import { qrModules, UI_TEXTS, uiEn, type Locale } from '@idp/ui'
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import App from './App.vue'
 import { LOGIN_TEXTS, loginEn, type LoginTexts } from './i18n'
 import type { Page } from './pages'
@@ -23,6 +23,10 @@ async function mounted(
 }
 
 const onPage = (setup: ReturnType<typeof loginWith>, page: Page, token: string | null = null) => mounted(setup, null, page, token)
+
+const APPLICATION = '3f1c9a52-6b0d-4e8a-9c47-1d2e5f8a7b36'
+const REFUSED = `?application=${APPLICATION}&reference=K7QM-3XRD&at=1800000000`
+const EXPENSES = { application: 'Expenses', applicationUrl: 'https://expenses.idp.test/', email: 'grace@acme.test' }
 
 async function submitted(wrapper: Awaited<ReturnType<typeof mounted>>['wrapper']) {
   await wrapper.get('form').trigger('submit')
@@ -318,6 +322,8 @@ interface Screen {
   flow?: ReturnType<typeof flowAt>
   title: keyof LoginTexts
   shows: keyof LoginTexts
+  search?: string
+  refused?: boolean
 }
 
 const SCREENS: readonly Screen[] = [
@@ -330,6 +336,8 @@ const SCREENS: readonly Screen[] = [
   { name: 'a forgotten password', page: 'forgot-password', title: 'title.forgotPassword', shows: 'forgot.back' },
   { name: 'a reset link', page: 'reset-password', token: 'mail-token', title: 'title.resetPassword', shows: 'reset.newLink' },
   { name: 'a new address', page: 'confirm-email', token: 'mail-token', title: 'title.confirmEmail', shows: 'confirmEmail.submit' },
+  { name: 'a service without access', page: 'no-access', search: REFUSED, refused: true, title: 'title.noAccess', shows: 'noAccess.switch' },
+  { name: 'a failed login', page: 'failed', search: '?reference=K7QM-3XRD', title: 'title.failed', shows: 'failed.text' },
 ]
 
 describe.each<[Locale, string]>([
@@ -337,8 +345,9 @@ describe.each<[Locale, string]>([
   ['ru', 'ru-RU'],
 ])('every screen in %s', (locale, language) => {
   test.each(SCREENS.map((it) => [it.name, it] as const))('%s', async (_, screen) => {
-    const setup = loginWith()
+    const setup = loginWith(screen.search === undefined ? {} : { search: screen.search })
     if (screen.flow) setup.answer('startFlow', screen.flow)
+    if (screen.refused) setup.answer('getRefusedLogin', EXPENSES)
     const credentials = screen.credentials ? ({} as CredentialsContainer) : null
     const { wrapper } = await mounted(setup, credentials, screen.page, screen.token ?? null, testI18n([language]))
     expect(wrapper.get('h1').text()).toBe(LOGIN_TEXTS[locale][screen.title])
@@ -351,8 +360,9 @@ describe.each<[Locale, string]>([
 
 describe('one primary action', () => {
   test.each(SCREENS.map((it) => [it.name, it] as const))('on %s', async (_, screen) => {
-    const setup = loginWith()
+    const setup = loginWith(screen.search === undefined ? {} : { search: screen.search })
     if (screen.flow) setup.answer('startFlow', screen.flow)
+    if (screen.refused) setup.answer('getRefusedLogin', EXPENSES)
     const credentials = screen.credentials ? ({} as CredentialsContainer) : null
     const { wrapper } = await mounted(setup, credentials, screen.page, screen.token ?? null)
     expect(wrapper.findAll('.button--primary')).toHaveLength(1)
@@ -514,5 +524,94 @@ describe('the account on later steps', () => {
     reloaded.answer('getFlow', flowAt('PASSWORD'))
     expect((await mounted(reloaded)).wrapper.find('[data-testid="flow-login"]').exists()).toBe(false)
     expect((await onPage(loginWith(), 'forgot-password')).wrapper.find('[data-testid="flow-login"]').exists()).toBe(false)
+  })
+})
+
+describe('a service that lets the user not in', () => {
+  const copying = (writeText: (text: string) => Promise<void>) => vi.stubGlobal('navigator', { clipboard: { writeText } })
+  const button = (wrapper: Awaited<ReturnType<typeof mounted>>['wrapper'], text: keyof LoginTexts) =>
+    wrapper.findAll('button').find((it) => it.text() === loginEn[text])
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  test('is named with the user, the time and the reference, and starts no flow', async () => {
+    const setup = loginWith({ search: REFUSED })
+    setup.answer('getRefusedLogin', EXPENSES)
+    const { wrapper } = await onPage(setup, 'no-access')
+    expect(setup.calls).toEqual([{ operation: 'getRefusedLogin', args: [APPLICATION] }])
+    expect(wrapper.get('[data-testid="no-access"]').text()).toContain('You do not have access to Expenses.')
+    const values = wrapper.findAll('[data-testid="refusal"] dd').map((it) => it.text())
+    expect(values).toHaveLength(4)
+    expect(values).toEqual(expect.arrayContaining(['Expenses', 'grace@acme.test', 'K7QM-3XRD']))
+    expect(wrapper.get('.auth-link a').attributes('href')).toBe('https://expenses.idp.test/')
+  })
+
+  test('gives the administrator all of it in one copy', async () => {
+    const copied: string[] = []
+    copying(async (text) => void copied.push(text))
+    const setup = loginWith({ search: REFUSED })
+    setup.answer('getRefusedLogin', EXPENSES)
+    const { wrapper } = await onPage(setup, 'no-access')
+    await button(wrapper, 'noAccess.copy')?.trigger('click')
+    await settled()
+    expect(copied[0]?.split('\n')).toHaveLength(5)
+    for (const part of ['Expenses', 'grace@acme.test', 'K7QM-3XRD']) expect(copied[0]).toContain(part)
+    expect(wrapper.text()).toContain(loginEn['noAccess.copied'])
+  })
+
+  test('says how to copy by hand where the browser refuses', async () => {
+    copying(() => Promise.reject(new Error('denied')))
+    const setup = loginWith({ search: REFUSED })
+    setup.answer('getRefusedLogin', EXPENSES)
+    const { wrapper } = await onPage(setup, 'no-access')
+    await button(wrapper, 'noAccess.copy')?.trigger('click')
+    await settled()
+    expect(wrapper.text()).toContain(loginEn['noAccess.notCopied'])
+  })
+
+  test('takes another account after a logout, and stays when that fails', async () => {
+    const setup = loginWith({ search: REFUSED })
+    setup.answer('getRefusedLogin', EXPENSES)
+    setup.answer('logout', new TypeError('offline'), null)
+    const { wrapper } = await onPage(setup, 'no-access')
+    await button(wrapper, 'noAccess.switch')?.trigger('click')
+    await settled()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect(setup.navigation.assigned).toEqual([])
+    await button(wrapper, 'noAccess.switch')?.trigger('click')
+    await settled()
+    expect(setup.navigation.assigned).toEqual(['https://expenses.idp.test/'])
+  })
+
+  test('without a session still says what happened, and names nothing', async () => {
+    const setup = loginWith({ search: REFUSED })
+    setup.answer('getRefusedLogin', refused(401))
+    const { wrapper } = await onPage(setup, 'no-access')
+    expect(wrapper.get('[data-testid="no-access"]').text()).toBe(loginEn['noAccess.textUnnamed'])
+    expect(wrapper.text()).toContain('K7QM-3XRD')
+    expect(button(wrapper, 'noAccess.switch')).toBeUndefined()
+  })
+
+  test('from an address that names nothing asks the API nothing', async () => {
+    const setup = loginWith({ search: '?application=nonsense' })
+    const { wrapper } = await onPage(setup, 'no-access')
+    expect(setup.calls).toEqual([])
+    expect(wrapper.find('[data-testid="refusal"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain(loginEn['noAccess.textUnnamed'])
+  })
+})
+
+describe('a login that failed', () => {
+  test('shows the reference, starts no flow and leads to the own account', async () => {
+    const setup = loginWith({ search: '?reference=K7QM-3XRD' })
+    const { wrapper } = await onPage(setup, 'failed')
+    expect(setup.calls).toEqual([])
+    expect(wrapper.get('[data-testid="reference"]').text()).toBe('K7QM-3XRD')
+    expect(wrapper.get('a').attributes('href')).toBe('/login/')
+  })
+
+  test('without a reference leaves that line out', async () => {
+    const { wrapper } = await onPage(loginWith({ search: '?reference=ask%20Bob' }), 'failed')
+    expect(wrapper.find('[data-testid="reference"]').exists()).toBe(false)
   })
 })

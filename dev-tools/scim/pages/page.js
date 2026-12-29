@@ -1,7 +1,9 @@
 const EVERY_MS = 1000
 
 const $ = (id) => document.getElementById(id)
-const tenant = new URLSearchParams(location.search).get('tenant') || 'acme'
+/** The IdP leads back to the host alone, so the page remembers whose it showed. */
+const tenant = new URLSearchParams(location.search).get('tenant') || localStorage.getItem('tenant') || 'acme'
+localStorage.setItem('tenant', tenant)
 
 /** Text goes in as text alone: an address or a name comes from whoever typed it. */
 function element(tag, { text, className, ...attributes } = {}, ...children) {
@@ -213,6 +215,15 @@ open()
 $('fault').addEventListener('change', () => act($('fault'), '/fault', { fault: $('fault').value }))
 $('logout').addEventListener('click', () => act($('logout'), '/logout', {}))
 
+/** Safari fails the call under way as soon as the browser leaves for the login, and the page is still there to show it. */
+let leaving = false
+addEventListener('beforeunload', () => {
+  leaving = true
+})
+addEventListener('pageshow', () => {
+  leaving = false
+})
+
 async function watch() {
   let lost = false
   for (;;) {
@@ -221,8 +232,8 @@ async function watch() {
       if (lost) say()
       lost = false
     } catch (error) {
-      lost = true
-      say(error.message)
+      lost = !leaving
+      if (lost) say(error.message)
     }
     await new Promise((resolve) => setTimeout(resolve, EVERY_MS))
   }

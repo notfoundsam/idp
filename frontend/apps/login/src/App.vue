@@ -5,7 +5,7 @@ import { computed, defineAsyncComponent, onMounted, watchEffect } from 'vue'
 import AuthCard from './AuthCard.vue'
 import { LOGIN_TEXTS } from './i18n'
 import type { Login } from './login'
-import { LOGIN_PATH, type Page } from './pages'
+import { LOGIN_PATH, refusalOf, type Page } from './pages'
 import { messageOf } from './problems'
 
 const props = defineProps<{
@@ -27,12 +27,15 @@ const InvitationStep = defineAsyncComponent(() => import('./steps/InvitationStep
 const ForgotPassword = defineAsyncComponent(() => import('./views/ForgotPassword.vue'))
 const ResetPassword = defineAsyncComponent(() => import('./views/ResetPassword.vue'))
 const ConfirmEmail = defineAsyncComponent(() => import('./views/ConfirmEmail.vue'))
+const NoAccess = defineAsyncComponent(() => import('./views/NoAccess.vue'))
+const LoginFailed = defineAsyncComponent(() => import('./views/LoginFailed.vue'))
 
 const ui = useI18n(UI_TEXTS).t
 const { t } = useI18n(LOGIN_TEXTS)
 const page = props.page ?? 'login'
 const token = props.token ?? null
 const state = props.login.state
+const refusal = refusalOf(props.login.navigation.search)
 
 function titleOf(): string {
   switch (page) {
@@ -42,6 +45,10 @@ function titleOf(): string {
       return t('title.resetPassword')
     case 'confirm-email':
       return t('title.confirmEmail')
+    case 'no-access':
+      return t('title.noAccess')
+    case 'failed':
+      return t('title.failed')
     case 'invite':
       return state.phase === 'invitation' ? t('title.invitation') : t('title.signIn')
     case 'login':
@@ -76,6 +83,8 @@ onMounted(async () => {
     <ForgotPassword v-if="page === 'forgot-password'" :client="login.client" />
     <ResetPassword v-else-if="page === 'reset-password'" :client="login.client" :token="token" />
     <ConfirmEmail v-else-if="page === 'confirm-email'" :client="login.client" :token="token" />
+    <NoAccess v-else-if="page === 'no-access'" :client="login.client" :refusal="refusal" :leave="login.navigation.assign" />
+    <LoginFailed v-else-if="page === 'failed'" :reference="refusal.reference" />
     <template v-else>
       <Banner v-if="state.phase === 'loading' || state.phase === 'leaving'">{{ t('flow.loading') }}</Banner>
       <InvitationStep v-else-if="state.phase === 'invitation'" :login="login" />

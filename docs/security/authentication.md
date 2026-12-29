@@ -43,7 +43,7 @@ Enrolling during a login is offered only at the step that asks for it, and provi
 
 An AuthnRequest takes two steps. `/saml/sso` checks it and keeps it, then sends the browser on to `/saml/sso/{id}` by a page of its own. Only that second request reads the session and the `__Host-flow` cookie: a cross-site POST carries no `SameSite=Lax` cookie, a cross-site arrival carries no `Strict` one, and a navigation the page starts itself counts as same-site. A flow started without the secret of the browser would cut off its other tabs. The request is claimed once, by the first browser that comes back, and the flow returns to an opaque `/saml/resume/{id}`.
 
-Nothing of a request counts before its signature holds. The Issuer finds the SP and its certificates, and an SP that signs must sign every request: by the query in the Redirect binding, enveloped over the root in the POST binding. SHA-1 is refused. The ACS is the default one, one named by its index, or one named by a URL registered to the character, and only HTTP-POST. A request that fails before the ACS is known gets an error page that says nothing of the request. Once the SP, its signature and the ACS are checked, an error goes to that ACS as a signed Response without an assertion.
+Nothing of a request counts before its signature holds. The Issuer finds the SP and its certificates, and an SP that signs must sign every request: by the query in the Redirect binding, enveloped over the root in the POST binding. SHA-1 is refused. The ACS is the default one, one named by its index, or one named by a URL registered to the character, and only HTTP-POST. A request that fails before the ACS is known leads to a page that says nothing of the request. Once the SP, its signature and the ACS are checked, an error goes to that ACS as a signed Response without an assertion.
 
 The SP's demands become the demands of the flow, so a live session counts only where it meets them:
 
@@ -63,10 +63,12 @@ A request that names a Subject answers `RequestUnsupported`: the person at the k
 
 The login page ends by sending the browser to `/saml/resume/{id}`, and everything is checked again there, because the browser may come back with another session than the one the flow left:
 
-1. A live session, otherwise an error page. An anonymous visitor learns nothing about assignments, since they come later.
-2. The request, taken for good, only with the `__Host-flow` secret of the browser that began it. A second visit and another browser get the error page.
+1. A live session, otherwise the page for a failed login. An anonymous visitor learns nothing about assignments, since they come later.
+2. The request, taken for good, only with the `__Host-flow` secret of the browser that began it. A second visit and another browser get that page too.
 3. The demands of the SP against this session: the factors reach the requested context, and after `ForceAuthn` the login is newer than the request.
-4. The assignment. Without it the user sees a denial page and the journal gets `sp.login_denied`. A passive request answers `RequestDenied` at the ACS instead.
+4. The assignment. Without it the user is led to `/login/no-access` and the journal gets `sp.login_denied`. A passive request answers `RequestDenied` at the ACS instead.
+
+Both pages belong to the login app, so they speak the language of the user, and the endpoints answer `303`. Their addresses hold a random reference and nothing of the request. `/login/failed` never says which check failed: its reference is in the line `saml.request_rejected` or `saml.login_failed` of the log of security events, beside the reason. `/login/no-access` names the SP by its ID and the time, and its reference is in the details of `sp.login_denied`. The page reads the name of the SP and the address of the user from `/api/refused-logins/{id}`, which needs the session, and leaves out any part of the address that has another shape, so a link made by somebody else puts no words on it. The way back is the host of the registered ACS.
 
 The assertion is a bearer assertion for five minutes, with the SP as its only audience and the ACS as its recipient. It names the class the session proved, or the strongest requested class the session meets, the time of the login as `AuthnInstant`, and the absolute end of the IdP session as `SessionNotOnOrAfter`. The SP gets the attributes an admin released for it and nothing more, and only those fields of the user are decrypted. Each login reaches the journal as `sp.login`.
 

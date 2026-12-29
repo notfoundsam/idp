@@ -1,9 +1,12 @@
 export const LOGIN_PATH = '/login/'
 export const FORGOT_PASSWORD_PATH = '/login/forgot-password'
 
-export type Page = 'login' | 'forgot-password' | 'invite' | 'reset-password' | 'confirm-email'
+export type Page = 'login' | 'forgot-password' | 'invite' | 'reset-password' | 'confirm-email' | 'no-access' | 'failed'
 
-const MAIL_PAGES: ReadonlyMap<string, Page> = new Map<string, Page>([
+const PAGES: ReadonlyMap<string, Page> = new Map<string, Page>([
+  [FORGOT_PASSWORD_PATH, 'forgot-password'],
+  ['/login/no-access', 'no-access'],
+  ['/login/failed', 'failed'],
   ['/invite', 'invite'],
   ['/reset-password', 'reset-password'],
   ['/confirm-email', 'confirm-email'],
@@ -11,8 +14,28 @@ const MAIL_PAGES: ReadonlyMap<string, Page> = new Map<string, Page>([
 
 /** The links in mails lead to their own paths outside `/login/`, and nginx serves this app there too. */
 export function pageAt(pathname: string): Page {
-  if (pathname === FORGOT_PASSWORD_PATH) return 'forgot-password'
-  return MAIL_PAGES.get(pathname) ?? 'login'
+  return PAGES.get(pathname) ?? 'login'
+}
+
+/** What the IdP says about a login that got no further. Anyone can write such an address, so a part of another shape is left out. */
+export interface Refusal {
+  application: string | null
+  reference: string | null
+  at: string | null
+}
+
+export function refusalOf(search: string): Refusal {
+  const query = new URLSearchParams(search)
+  const taken = (name: string, shape: RegExp) => {
+    const value = query.get(name) ?? ''
+    return shape.test(value) ? value : null
+  }
+  const at = taken('at', /^\d{10}$/)
+  return {
+    application: taken('application', /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+    reference: taken('reference', /^[2-9A-Z]{4}-[2-9A-Z]{4}$/),
+    at: at === null ? null : new Date(Number(at) * 1000).toISOString(),
+  }
 }
 
 export interface Address {
