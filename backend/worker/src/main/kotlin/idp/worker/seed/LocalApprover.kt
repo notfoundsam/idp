@@ -73,7 +73,7 @@ class LocalApprover(
     }
 }
 
-/** The only source of the one-off runs `approve-local` and `reinvite-local`, outside the scan of `WorkerApplication`: it starts neither the outbox, the jobs nor the seed. */
+/** The only source of the one-off runs `approve-local`, `reinvite-local` and `local-product`, outside the scan of `WorkerApplication`: it starts neither the outbox, the jobs nor the seed. */
 class LocalApproval {
     @Bean
     @Profile(LOCAL_ONLY)
@@ -93,6 +93,20 @@ class LocalApproval {
         val kms = KeyManagementSettings(newKeys, openBaoAddress, openBaoToken, awsRegion, awsKeyPolicy).service()
         val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
         return operatorJournalTenancy(platform, kms, platformKekUri, baseDomain, changeDelay)
+    }
+
+    @Bean
+    @Profile(LOCAL_ONLY)
+    fun localProductCommand(
+        @Value("\${idp.provisioner.url}") url: String,
+        @Value("\${idp.provisioner.username}") username: String,
+        @Value("\${idp.provisioner.password}") password: String,
+        @Value("\${idp.tenants.base-domain}") baseDomain: String,
+        @Value("\${idp.egress.allow-local}") localServices: Boolean,
+        tenancy: TenancyService,
+    ): LocalProductCommand {
+        val platform = PlatformTransaction(DriverManagerDataSource(url, username, password))
+        return LocalProductCommand(LocalProducts(platform, baseDomain, localServices), tenancy)
     }
 
     @Bean

@@ -10,5 +10,6 @@ DOMAINS=(
   "sp.$IDP_DOMAIN"
   "dashboard.$IDP_DOMAIN"
   "grafana.$IDP_DOMAIN"
-  "handbook.$IDP_DOMAIN"
+  "expenses.$IDP_DOMAIN"
+  "time-clock.$IDP_DOMAIN"
 )

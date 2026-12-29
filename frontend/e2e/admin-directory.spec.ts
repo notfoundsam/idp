@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { api, contextApi, registerSp, uniqueSp } from './support/admin'
 import { ACME, acceptInvitation, atConsole, CONSOLE, DIRECTORY_ADMIN, enrollTotp, newBrowser } from './support/login'
 import { authnRequest, responseTo, serveAcs, type TestSp } from './support/saml'
-import { accountOf, handbookAccount, handbookIdOf, provisionedAt } from './support/scim'
+import { accountOf, expensesAccount, expensesIdOf, provisionedAt } from './support/scim'
 import { expect, test } from './support/test'
 
 const PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp'
@@ -32,13 +32,13 @@ test('a directory brings in a user, whose group opens a service and a product wi
   const service: TestSp = { entityId: sp.entityId, acs: `${sp.entityId}/acs` }
   let user = ''
   let provider = ''
-  let handbook = ''
+  let expenses = ''
 
   try {
     provider = await registerSp(page, sp.name, sp.entityId)
     await provisionedAt(page, provider)
-    handbook = await handbookIdOf(page)
-    expect((await api(page, 'POST', `/api/admin/service-providers/${handbook}/provisioning/activation`)).status).toBe(204)
+    expenses = await expensesIdOf(page)
+    expect((await api(page, 'POST', `/api/admin/service-providers/${expenses}/provisioning/activation`)).status).toBe(204)
     await page.getByTestId('admin-nav').getByRole('link', { name: 'Directory' }).click()
     await expect(page.getByTestId('scim-address')).toHaveText(`${ACME}/api/scim/v2`)
     await page.getByRole('button', { name: 'Create a token' }).click()
@@ -64,11 +64,11 @@ test('a directory brings in a user, whose group opens a service and a product wi
     await page.getByRole('button', { name: 'Let the group in' }).click()
     await expect(page.getByTestId('linked')).toHaveText(new RegExp(sp.name))
 
-    expect((await api(page, 'POST', `/api/admin/service-providers/${handbook}/groups`, { groupIds: [group] })).status).toBe(204)
+    expect((await api(page, 'POST', `/api/admin/service-providers/${expenses}/groups`, { groupIds: [group] })).status).toBe(204)
     // Before the first login, so the account waits for the person.
-    const accounts = async () => [await accountOf(request, email), await handbookAccount(request, email)].map((it) => it?.active)
+    const accounts = async () => [await accountOf(request, email), await expensesAccount(request, email)].map((it) => it?.active)
     await expect.poll(accounts, { timeout: 40_000 }).toEqual([true, true])
-    const [inService, inProduct] = [await accountOf(request, email), await handbookAccount(request, email)]
+    const [inService, inProduct] = [await accountOf(request, email), await expensesAccount(request, email)]
     expect(inService?.externalId).not.toBe(inProduct?.externalId)
 
     const employee = await newBrowser(browser)
@@ -103,7 +103,7 @@ test('a directory brings in a user, whose group opens a service and a product wi
   } finally {
     // Asserting here would hide the failure of the test behind one of the cleanup.
     await contextApi(context, 'POST', '/api/admin/directory/disconnection').catch(() => undefined)
-    if (handbook !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${handbook}/provisioning`).catch(() => undefined)
+    if (expenses !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${expenses}/provisioning`).catch(() => undefined)
     if (user !== '') await contextApi(context, 'DELETE', `/api/admin/users/${user}`).catch(() => undefined)
     if (provider !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${provider}`).catch(() => undefined)
   }

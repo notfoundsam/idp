@@ -181,13 +181,13 @@ class LocalSeedTest :
                     )
             }
 
-            test("the product takes its accounts at the local SCIM service") {
-                jdbc.queryForObject("SELECT scim_url FROM platform.catalog_products", String::class.java) shouldBe
-                    "http://scim:8080/handbook/scim/v2"
+            test("the products take their accounts at the local SCIM service") {
+                jdbc.queryForList("SELECT scim_url FROM platform.catalog_products", String::class.java) shouldContainExactlyInAnyOrder
+                    listOf("http://scim:8080/expenses/scim/v2", "http://scim:8080/time-clock/scim/v2")
             }
 
-            test("one product exists after the restarts too, and acme alone holds it") {
-                fun handbooks() =
+            test("each product exists once after the restarts too, and acme alone holds them") {
+                fun services() =
                     tenants().sorted().associateWith { domain ->
                         val tenant =
                             jdbc.queryForObject(
@@ -195,21 +195,25 @@ class LocalSeedTest :
                                 UUID::class.java,
                                 domain,
                             )!!
-                        jdbc.queryForList(
-                            "SELECT entity_id FROM \"${TenantSchema(
-                                tenant,
-                            ).name}\".service_providers WHERE product_id IS NOT NULL AND enabled",
-                            String::class.java,
-                        )
+                        jdbc
+                            .queryForList(
+                                "SELECT entity_id FROM \"${TenantSchema(tenant).name}\".service_providers " +
+                                    "WHERE product_id IS NOT NULL AND enabled",
+                                String::class.java,
+                            ).toSet()
                     }
 
                 runApplication<WorkerApplication>(*arguments).use {
                     eventually(30.seconds) {
-                        handbooks() shouldBe
-                            mapOf("acme.idp.test" to listOf("https://handbook.idp.test/saml"), "globex.idp.test" to emptyList())
+                        services() shouldBe
+                            mapOf(
+                                "acme.idp.test" to setOf("https://expenses.idp.test/saml", "https://time-clock.idp.test/saml"),
+                                "globex.idp.test" to emptySet(),
+                            )
                     }
                 }
-                jdbc.queryForList("SELECT name FROM platform.catalog_products", String::class.java) shouldBe listOf("Handbook")
+                jdbc.queryForList("SELECT name FROM platform.catalog_products", String::class.java) shouldContainExactlyInAnyOrder
+                    listOf("Expenses", "Time Clock")
             }
 
             test("mail goes to Mailpit without TLS or a password") {

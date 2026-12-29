@@ -14,9 +14,12 @@ services:
       - name: SimpleSAMLphp
         subtitle: Test Service Provider
         url: https://sp.idp.test/simplesaml/
-      - name: Handbook
+      - name: Expenses
         subtitle: One of our products, its accounts and logins
-        url: https://handbook.idp.test
+        url: https://expenses.idp.test
+      - name: Time Clock
+        subtitle: Another one
+        url: https://time-clock.idp.test
       - name: Grafana
         subtitle: Traces and metrics, after make up-observability
         url: https://grafana.idp.test

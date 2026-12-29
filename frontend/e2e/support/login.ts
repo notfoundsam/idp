@@ -31,7 +31,7 @@ export const AXE_ADMIN = 'axe@acme.test'
 export const DIRECTORY_ADMIN = 'directory@acme.test'
 export const IMPORT_ADMIN = 'import@acme.test'
 export const PROVISIONING_ADMIN = 'provisioning@acme.test'
-export const HANDBOOK_ADMIN = 'handbook@acme.test'
+export const EXPENSES_ADMIN = 'expenses@acme.test'
 
 /**
  * The one key the pages keep in local storage is the language a user picked, `en`, `ru` or `ja`, see V14.3.3. Detecting the language

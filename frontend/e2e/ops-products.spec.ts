@@ -52,7 +52,7 @@ test.describe('the products of ops', () => {
     const entityId = `https://${name.replace(' ', '-').toLowerCase()}.example`
 
     await author.goto(`${OPS}/products`)
-    await expect(author.getByTestId('product-link').filter({ hasText: 'Handbook' })).toHaveCount(1)
+    await expect(author.getByTestId('product-link').filter({ hasText: 'Expenses' })).toHaveCount(1)
     await author.getByTestId('register-product').click()
     await author.getByLabel('Name', { exact: true }).fill(name)
     await author.getByLabel('Entity ID').fill(`${entityId}/saml`)
@@ -76,7 +76,7 @@ test.describe('the products of ops', () => {
     await expect(author.getByTestId('change-status')).toHaveText('VETOED')
 
     await author.goto(`${OPS}/products`)
-    await expect(author.getByTestId('product-link').filter({ hasText: 'Handbook' })).toHaveCount(1)
+    await expect(author.getByTestId('product-link').filter({ hasText: 'Expenses' })).toHaveCount(1)
     await expect(author.getByTestId('product-link').filter({ hasText: name })).toHaveCount(0)
   })
 
@@ -84,7 +84,7 @@ test.describe('the products of ops', () => {
     page,
     request,
   }) => {
-    await author.getByTestId('product-link').filter({ hasText: 'Handbook' }).click()
+    await author.getByTestId('product-link').filter({ hasText: 'Expenses' }).click()
     await expect(author.getByTestId('product-key')).toHaveCount(1)
     const product = (await author.getByTestId('product-id').textContent()) ?? ''
     const email = `reader-${randomBytes(4).toString('hex')}@acme.test`
@@ -102,16 +102,16 @@ test.describe('the products of ops', () => {
     expect(again.status()).toBe(200)
     expect(await again.json()).toEqual({ subject, status: 'ACTIVE' })
 
-    const handbook = { entityId: `https://${host('handbook')}/saml`, acs: `https://${host('handbook')}/acs` }
-    await serveAcs(page, handbook)
-    const xml = await responseTo(page, ACME, handbook)
+    const expenses = { entityId: `https://${host('expenses')}/saml`, acs: `https://${host('expenses')}/acs` }
+    await serveAcs(page, expenses)
+    const xml = await responseTo(page, ACME, expenses)
     expect(xml).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
     expect(xml).toContain(`>${subject}<`)
 
     expect((await callAsProduct(request, product, 'DELETE', `/users/${subject}`)).status()).toBe(204)
     const [refused] = await Promise.all([
       page.waitForResponse((it) => it.url().startsWith(`${ACME}/saml/resume/`)),
-      page.goto(authnRequest(ACME, handbook).url),
+      page.goto(authnRequest(ACME, expenses).url),
     ])
     expect(refused.status()).toBe(403)
   })

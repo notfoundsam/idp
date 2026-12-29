@@ -43,6 +43,9 @@ services:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
       - --providers.file.directory=/etc/traefik/dynamic
+      # The hosts of the local products, which come and go with dev-tools/product.sh.
+      - --providers.http.endpoint=http://scim:8080/local/routes
+      - --providers.http.pollinterval=2s
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
@@ -132,8 +135,9 @@ services:
       - traefik.http.services.sp.loadbalancer.server.scheme=https
       - traefik.http.services.sp.loadbalancer.serverstransport=self-signed-backend@file
 
-  # Services that take accounts of users over SCIM, which worker calls once an admin of a tenant connected them. One is the product
-  # Handbook, whose pages show what it got. Its login needs the packages of infra/deploy, which `make up` installs.
+  # Services that take accounts of users over SCIM, which worker calls once an admin of a tenant connected them: an app of a customer
+  # and every product of the catalog that dev-tools/product.sh or the seed added, each with pages that show what it got. Their login
+  # needs the packages of infra/deploy, which `make up` installs. Traefik asks it which hosts they have.
   scim:
     image: node:24.24.0-alpine
     command: ["node", "/dev-tools/scim/server.mjs"]
@@ -144,7 +148,7 @@ services:
     volumes:
       - ./dev-tools/scim:/dev-tools/scim:ro
       - ./infra/deploy:/infra/deploy:ro
-      - idp-products:/products:ro
+      - idp-products:/products
     depends_on:
       product-ids:
         condition: service_completed_successfully
@@ -153,16 +157,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.handbook.rule=Host(`handbook.${IDP_DOMAIN:-idp.test}`)
-      - traefik.http.routers.handbook.priority=100
-      - traefik.http.services.handbook.loadbalancer.server.port=8080
 
-  # Writes down the IDs the catalog gave the local products, which an operator would tell their teams.
+  # Writes down the products of the catalog with the IDs it gave them, which an operator would tell their teams.
   product-ids:
     image: postgres:18.7-alpine3.24
-    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-qtA", "-o", "/products/ids.json", "-c", "select json_object_agg(name, id) from platform.catalog_products"]
+    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-qtA", "-o", "/products/ids.json", "-c", "select json_agg(json_build_object('id', id, 'name', name, 'entityId', entity_id, 'scimUrl', scim_url) order by name) from platform.catalog_products"]
     environment:
       PGHOST: postgres
       PGUSER: postgres

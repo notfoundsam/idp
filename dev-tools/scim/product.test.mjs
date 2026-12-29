@@ -7,12 +7,12 @@ import { product } from './product.mjs'
 
 const ACME = 'https://acme.idp.test'
 const GLOBEX = 'https://globex.idp.test'
-const ORIGIN = 'https://handbook.idp.test'
+const ORIGIN = 'https://expenses.idp.test'
 const SP = { entityId: `${ORIGIN}/saml`, acs: `${ORIGIN}/acs` }
 const MAIL = 'urn:oid:0.9.2342.19200300.100.1.3'
 
 /** [answers] are what the IdP says to the product API, one after another. The SAML of the IdP is checked in infra/deploy and by e2e. */
-function handbook({ answers = [], assertion = { nameId: 'subject-ada', attributes: { [MAIL]: 'ada@acme.test' } } } = {}) {
+function played({ answers = [], settings, tenants, changed, assertion = { nameId: 'subject-ada', attributes: { [MAIL]: 'ada@acme.test' } } } = {}) {
   const calls = []
   const time = { now: Date.parse('2026-12-29T00:00:00Z') }
   const made = product({
@@ -35,6 +35,9 @@ function handbook({ answers = [], assertion = { nameId: 'subject-ada', attribute
         return assertion
       },
     }),
+    ...(settings ? { settings } : {}),
+    tenants,
+    changed,
     now: () => time.now,
   })
   const scim = (method, path, body = {}, { as = 'acme', filter = null } = {}) => made.scim({ method, path, filter, body, authorization: as })
@@ -50,7 +53,7 @@ async function login(product, response = good) {
 }
 
 test('an account of the IdP shows with its source, its changes and each call, for its tenant alone', async () => {
-  const product = handbook()
+  const product = played()
   const { status, body } = await product.scim('POST', '/Users', ada)
   assert.equal(status, 201)
   await product.scim('PATCH', `/Users/${body.id}`, { Operations: [{ op: 'replace', path: 'displayName', value: 'Ada L' }] })
@@ -73,13 +76,13 @@ test('an account of the IdP shows with its source, its changes and each call, fo
 })
 
 test('a call without a token of the IdP changes and shows nothing', async () => {
-  const product = handbook()
+  const product = played()
   assert.equal((await product.scim('POST', '/Users', ada, { as: 'nobody' })).status, 401)
   assert.deepEqual(product.stateOf(ACME).events, [])
 })
 
 test('an attribute the product does not keep is refused, and none reaches the prototype', async () => {
-  const product = handbook()
+  const product = played()
   const { body } = await product.scim('POST', '/Users', ada)
   for (const path of ['__proto__', 'id', 'password']) {
     assert.equal((await product.scim('PATCH', `/Users/${body.id}`, { Operations: [{ op: 'replace', path, value: 'x' }] })).status, 400, path)
@@ -88,7 +91,7 @@ test('an attribute the product does not keep is refused, and none reaches the pr
 })
 
 test('trouble answers every call of one tenant until it is turned off', async () => {
-  const product = handbook()
+  const product = played()
   for (const [fault, status] of [['error', 500], ['token', 401], ['busy', 429], ['silent', null]]) {
     product.setFault(ACME, fault)
     assert.equal((await product.scim('POST', '/Users', ada)).status, status, fault)
@@ -102,7 +105,7 @@ test('trouble answers every call of one tenant until it is turned off', async ()
 })
 
 test('a user the product brought is known by the subject, so the IdP finds the same account', async () => {
-  const product = handbook({ answers: [{ status: 201, body: { subject: 'subject-ada', status: 'INVITED' } }, { status: 204 }] })
+  const product = played({ answers: [{ status: 201, body: { subject: 'subject-ada', status: 'INVITED' } }, { status: 204 }] })
   await product.add(ACME, 'ada@acme.test', '')
   assert.deepEqual(product.calls[0], {
     origin: ACME,
@@ -121,8 +124,56 @@ test('a user the product brought is known by the subject, so the IdP finds the s
   assert.equal(product.accountsOf(ACME)[0].active, false)
 })
 
+test('people the product had before get their subject once the IdP names them, by a call or a login', async () => {
+  const product = played({ answers: [{ status: 200, body: { subject: 'subject-bob', status: 'ACTIVE' } }] })
+  assert.equal(product.hire(ACME, [{ email: 'ada@acme.test', name: 'Ada' }, { email: 'bob@acme.test', name: 'Bob' }]), 2)
+  assert.equal(product.hire(ACME, [{ email: 'ADA@acme.test', name: 'Ada' }]), 0)
+  await product.add(ACME, 'Bob@acme.test', '')
+  await login(product)
+  assert.deepEqual(product.stateOf(ACME).accounts.map((it) => [it.email, it.subject, it.source]), [
+    ['ada@acme.test', 'subject-ada', 'Product'],
+    ['bob@acme.test', 'subject-bob', 'Product'],
+  ])
+  assert.deepEqual(product.counts(), [[ACME, 2]])
+})
+
+test('somebody the IdP does not know is let go without a call to it', async () => {
+  const product = played()
+  product.hire(ACME, [{ email: 'ada@acme.test', name: 'Ada' }])
+  await product.remove(ACME, product.accountsOf(ACME)[0].id)
+  assert.deepEqual(product.accountsOf(ACME), [])
+  assert.deepEqual(product.calls, [])
+})
+
+test('a product that knows no PATCH says so, and takes the whole account instead', async () => {
+  const product = played({ settings: () => ({ patch: false, delayMs: 0 }) })
+  assert.equal((await product.scim('GET', '/ServiceProviderConfig')).body.patch.supported, false)
+  const { body } = await product.scim('POST', '/Users', ada)
+  assert.equal((await product.scim('PATCH', `/Users/${body.id}`, { Operations: [] })).status, 501)
+  assert.equal((await product.scim('PUT', `/Users/${body.id}`, { ...ada, active: false })).status, 200)
+  assert.equal(product.accountsOf(ACME)[0].active, false)
+})
+
+test('what a product kept comes back after a restart, sessions do not, and a reset empties it', async () => {
+  let changes = 0
+  const before = played({ changed: () => changes++ })
+  await before.scim('POST', '/Users', ada)
+  before.setFault(ACME, 'busy')
+  const { session } = await login(before)
+  assert.ok(changes >= 3)
+
+  const after = played({ tenants: JSON.parse(JSON.stringify(before.snapshot())) })
+  const [was, is] = [before.stateOf(ACME, session), after.stateOf(ACME, session)]
+  assert.deepEqual(is, { ...was, signedInAs: undefined })
+  await after.scim('GET', '/Users')
+  assert.equal(after.stateOf(ACME).events[0].id, was.events[0].id + 1)
+  after.reset()
+  assert.deepEqual(after.stateOf(ACME).accounts, [])
+  assert.deepEqual(after.snapshot(), {})
+})
+
 test('a refusal of the IdP reaches the page and keeps nobody', async () => {
-  const product = handbook({ answers: [{ status: 403, body: { error: 'product_not_enabled' } }, { status: 409 }] })
+  const product = played({ answers: [{ status: 403, body: { error: 'product_not_enabled' } }, { status: 409 }] })
   await assert.rejects(product.add(GLOBEX, 'ada@globex.test', 'Ada'), /answered 403 product_not_enabled/)
   await assert.rejects(product.add(GLOBEX, 'ada@globex.test', 'Ada'), /answered 409$/)
   assert.deepEqual(product.accountsOf(GLOBEX), [])
@@ -130,14 +181,14 @@ test('a refusal of the IdP reaches the page and keeps nobody', async () => {
 })
 
 test('an account the IdP no longer knows goes away here too', async () => {
-  const product = handbook({ answers: [{ status: 404 }] })
+  const product = played({ answers: [{ status: 404 }] })
   const { body } = await product.scim('POST', '/Users', ada)
   await product.remove(ACME, body.id)
   assert.deepEqual(product.accountsOf(ACME), [])
 })
 
 test('a first login makes the account, and the session ends with the access', async () => {
-  const product = handbook()
+  const product = played()
   const { origin, session } = await login(product)
   assert.equal(origin, ACME)
   assert.equal(product.stateOf(ACME, session).signedInAs, 'ada@acme.test')
@@ -153,7 +204,7 @@ test('a first login makes the account, and the session ends with the access', as
 })
 
 test('a login belongs to the browser that began it, works once and ends after ten minutes', async () => {
-  const product = handbook()
+  const product = played()
   const begun = async () => {
     const { location, browser } = await product.startLogin(ACME)
     return { response: good, state: new URL(location).searchParams.get('state'), browser }
@@ -169,7 +220,7 @@ test('a login belongs to the browser that began it, works once and ends after te
 })
 
 test('a response that does not verify opens no session, and the page says why', async () => {
-  const product = handbook()
+  const product = played()
   assert.deepEqual(await login(product, 'bad'), { origin: ACME })
   assert.equal(product.stateOf(ACME).events[0].title, 'Login refused: The signature does not verify')
   assert.deepEqual(product.accountsOf(ACME), [])
@@ -186,8 +237,8 @@ test('a token of the product holds what docs/product-api.md asks for', () => {
 })
 
 function served(options) {
-  const product = handbook(options)
-  const page = pages({ product, origin: ORIGIN, domain: 'idp.test' })
+  const product = played(options)
+  const page = pages({ product, about: () => ({ name: 'Expenses', accent: '#123456' }), origin: ORIGIN, domain: 'idp.test' })
   const ask = (method, path, { headers = {}, body = '' } = {}) => page({ method, url: new URL(path, ORIGIN), headers, body })
   const post = (path, body, origin = ORIGIN) => ask('POST', path, { headers: { origin }, body: JSON.stringify(body) })
   return { product, ask, post }
@@ -227,6 +278,7 @@ test('a login leaves by a redirect and comes back with a session cookie', async 
   const state = JSON.parse((await ask('GET', '/state?tenant=acme', { headers: { cookie: session.split(';')[0] } })).content)
   assert.equal(state.signedInAs, 'ada@acme.test')
   assert.deepEqual(state.tenants, ['acme'])
+  assert.deepEqual(state.product, { name: 'Expenses', accent: '#123456' })
   assert.equal(state.console, `${ACME}/console/admin/service-providers`)
 
   assert.equal((await ask('POST', '/acs', { body: `${form}` })).status, 400)

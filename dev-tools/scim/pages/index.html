@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Handbook</title>
+    <title>Product</title>
     <link rel="stylesheet" href="/page.css">
     <script type="module" src="/page.js"></script>
   </head>
   <body>
     <header>
-      <h1>Handbook</h1>
+      <h1 id="product"></h1>
       <p>A stand-in for one of our products, in the local environment only</p>
       <form id="choose">
         <label for="tenant">Tenant</label>
@@ -30,7 +30,7 @@
       </section>
       <section aria-labelledby="fault-title">
         <h2 id="fault-title">Trouble</h2>
-        <label for="fault">Handbook answers the IdP</label>
+        <label for="fault">How the product answers the IdP</label>
         <select id="fault">
           <option value="none">as it should</option>
           <option value="error">500, as if it were broken</option>
@@ -54,7 +54,7 @@
         </form>
         <p id="empty">
           Nobody yet. The IdP sends its accounts once an admin of the tenant turned them on:
-          <a id="console">open the services in the console</a>, choose Handbook and then its accounts.
+          <a id="console">open the services in the console</a>, choose this product and then its accounts.
         </p>
         <div class="scroll" role="region" aria-labelledby="accounts-title" tabindex="0">
           <table id="accounts" hidden>

@@ -27,8 +27,11 @@ const gone = (name, sameSite) => `${cookie(name, '', sameSite)}; Max-Age=0`
 
 const cookiesOf = (header = '') => Object.fromEntries(header.split('; ').map((it) => [it.split('=', 1)[0], it.slice(it.indexOf('=') + 1)]))
 
-/** `domain` is the one of the environment, `origin` the one of the product, and a page names a tenant by its subdomain. */
-export function pages({ product, origin, domain }) {
+/**
+ * `about` gives the name and the colour of the product, `domain` is the one of the environment, `origin` the one of the product, and a page
+ * names a tenant by its subdomain.
+ */
+export function pages({ product, about, origin, domain }) {
   function tenantOf(name) {
     if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(name)) throw new Refused('A tenant is named by its subdomain, such as acme')
     return `https://${name}.${domain}`
@@ -50,7 +53,7 @@ export function pages({ product, origin, domain }) {
       if (url.pathname === '/state') {
         const tenant = tenantOf(url.searchParams.get('tenant'))
         const state = product.stateOf(tenant, session)
-        return json(200, { ...state, tenants: state.tenants.map(nameOf), console: `${tenant}/console/admin/service-providers` })
+        return json(200, { ...state, product: about(), tenants: state.tenants.map(nameOf), console: `${tenant}/console/admin/service-providers` })
       }
       if (url.pathname === '/login') {
         const { location, browser } = await product.startLogin(tenantOf(url.searchParams.get('tenant')))
