@@ -10,8 +10,23 @@ import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { type QueryKeys, useChange } from '../../queries'
-import { actorOf, hasStatus, isFull, journalOf, roleOf, statusBadgeOf, statusOf, useUserCard, USERS } from '../admin'
+import {
+  actorOf,
+  GROUPS,
+  hasStatus,
+  isFull,
+  journalOf,
+  roleOf,
+  SERVICE_PROVIDERS,
+  statusBadgeOf,
+  statusOf,
+  useGroups,
+  USERS,
+  useServiceProviders,
+  useUserCard,
+} from '../admin'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
+import GroupLinks from '../groups/GroupLinks.vue'
 import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore, type AdminNotice } from '../store'
 
@@ -50,6 +65,18 @@ const erase = useChange(() => admin.eraseUser(props.id), [ENTITLEMENTS], async (
   await router.push({ name: 'users' })
   queries.removeQueries({ queryKey: [...USERS, props.id] })
 })
+
+const services = useServiceProviders()
+const groups = useGroups()
+/** The directory alone decides who is in a group it manages. */
+const ownGroups = computed(() => (groups.data.value ?? []).filter((it) => !it.managed))
+
+/** What a user gets into also shows on the pages of the services and of the groups. */
+async function changing(run: Promise<unknown>) {
+  await run
+  notice.value = null
+  await Promise.all([USERS, GROUPS, SERVICE_PROVIDERS].map((queryKey) => queries.invalidateQueries({ queryKey })))
+}
 
 function wayIn({ direct, groups }: UserCard['serviceProviders'][number]) {
   const names = groups.join(', ')
@@ -154,24 +181,45 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         </div>
       </Section>
 
-      <Section :title="t('nav.serviceProviders')">
-        <ul v-if="card.data.value.serviceProviders.length > 0" class="user-list">
-          <li v-for="provider in card.data.value.serviceProviders" :key="provider.id" class="user-list__item" data-testid="service-provider">
-            <RouterLink :to="{ name: 'service-provider', params: { id: provider.id } }">{{ provider.name }}</RouterLink>
-            <small class="console-muted user-list__detail" data-testid="way-in">{{ wayIn(provider) }}</small>
-            <small class="console-muted user-list__detail">{{ provider.entityId }}</small>
-          </li>
-        </ul>
-        <p v-else class="console-muted" data-testid="no-service-providers">{{ t('user.noServices') }}</p>
+      <Section :title="t('nav.serviceProviders')" :description="t('user.servicesDescription')">
+        <GroupLinks
+          :items="card.data.value.serviceProviders"
+          :options="services.data.value ?? []"
+          :pick-label="t('group.pickService')"
+          :add-label="t('user.letIn')"
+          :empty="t('user.noServices')"
+          :to="(service) => ({ name: 'service-provider', params: { id: service } })"
+          :add="(service) => changing(admin.assignUsers(service, [id]))"
+          :remove="(service) => changing(admin.unassignUsers(service, [id]))"
+          :removable="(service) => service.direct"
+          feature="CONSOLE_USERS"
+          pick-id="service-pick"
+          row-test-id="service-provider"
+          empty-test-id="no-service-providers"
+          form-test-id="service-form"
+        >
+          <template #detail="{ item }">
+            <small class="console-muted user-list__detail" data-testid="way-in">{{ wayIn(item) }}</small>
+          </template>
+        </GroupLinks>
       </Section>
 
-      <Section :title="t('nav.groups')">
-        <ul v-if="card.data.value.groups.length > 0" class="user-list">
-          <li v-for="group in card.data.value.groups" :key="group.id" class="user-list__item" data-testid="group-of-user">
-            <RouterLink :to="{ name: 'group', params: { id: group.id } }">{{ group.name }}</RouterLink>
-          </li>
-        </ul>
-        <p v-else class="console-muted" data-testid="no-groups-of-user">{{ t('user.noGroups') }}</p>
+      <Section :title="t('nav.groups')" :description="t('user.groupsDescription')">
+        <GroupLinks
+          :items="card.data.value.groups"
+          :options="ownGroups"
+          :pick-label="t('service.pickGroup')"
+          :add-label="t('user.join')"
+          :empty="t('user.noGroups')"
+          :to="(group) => ({ name: 'group', params: { id: group } })"
+          :add="(group) => changing(admin.addGroupMembers(group, [id]))"
+          :remove="(group) => changing(admin.removeGroupMembers(group, [id]))"
+          :removable="(group) => ownGroups.some((it) => it.id === group.id)"
+          pick-id="group-pick"
+          row-test-id="group-of-user"
+          empty-test-id="no-groups-of-user"
+          form-test-id="group-form"
+        />
       </Section>
 
       <Section :title="t('user.events')">

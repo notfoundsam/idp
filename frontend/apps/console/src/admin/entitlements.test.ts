@@ -427,7 +427,8 @@ describe('the card of a user on FREE', () => {
     page.answer('getUser', cardWith({ role: 'TENANT_ADMIN' }), cardWith())
     page.answer('changeRole', refused(422), undefined)
     const wrapper = await start(page)
-    expect(has(wrapper, '[data-testid="hub-action"]')).toBe(false)
+    const hubActions = () => wrapper.findAll('[data-testid="hub-action"]').map((it) => it.text())
+    expect(hubActions()).toEqual([`${en('user.letIn')} Hub`, `${en('user.join')} Hub`])
     expect(has(wrapper, '[data-testid="demotion-note"]')).toBe(true)
 
     await click(wrapper, 'Take the admin role away')
@@ -441,7 +442,7 @@ describe('the card of a user on FREE', () => {
     ])
     expect(wrapper.get('[data-testid="user-role"]').text()).toBe('User')
     expect(has(wrapper, '[data-testid="role-form"]')).toBe(false)
-    expect(wrapper.get('[data-testid="hub-action"]').text()).toBe('Make admin Hub')
+    expect(hubActions()[0]).toBe('Make admin Hub')
   })
 
   test('blocking reads the count anew, and at the limit the Unblock is replaced by the explanation', async () => {

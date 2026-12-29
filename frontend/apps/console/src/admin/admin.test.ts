@@ -1,4 +1,4 @@
-import type { UserCard, VersionedPolicy } from '@idp/api-client'
+import type { Entitlements, UserCard, VersionedPolicy } from '@idp/api-client'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test } from 'vitest'
 import {
@@ -10,6 +10,7 @@ import {
   consoleAt,
   en,
   factorsWith,
+  FREE,
   hasButton,
   HUB,
   inBody,
@@ -253,6 +254,77 @@ describe('users', () => {
     expect(hasButton(wrapper, 'Invite a user')).toBe(true)
   })
 
+  describe('chosen in the list', () => {
+    const DAVE = '9a1e6c42-3f0b-4d8e-b7a5-1c2d3e4f5a60'
+    const person = (id: string, email: string) => ({ id, email, name: null, role: 'USER', status: 'ACTIVE' })
+    const group = (id: string, name: string, managed = false) => ({ id, name, description: null, members: 0, managed })
+
+    async function listed(...entitlements: Entitlements[]) {
+      const page = await adminAt('/admin/users', ...entitlements)
+      page.answer('listUsers', { users: [person(ID, 'carol@acme.test'), person(DAVE, 'dave@acme.test')], next: null })
+      page.answer('listGroups', [group('g1', 'Sales'), group('g2', 'From Entra ID', true)])
+      page.answer('listServiceProviders', [{ id: 's1', name: 'Wiki', entityId: 'https://wiki.example', product: true, enabled: true }])
+      return page
+    }
+    const giving = (wrapper: VueWrapper) => wrapper.get('[data-testid="give-form"] button')
+
+    test('get a service or a group at once, but no group that the directory manages', async () => {
+      const page = await listed()
+      page.answer('assignUsers', undefined)
+      page.answer('addGroupMembers', undefined)
+      const wrapper = await start(page)
+      expect(wrapper.findAll('#give-target option').map((it) => it.text())).toEqual([en('users.givePick'), 'Wiki', 'Sales'])
+      expect(giving(wrapper).attributes('disabled')).toBeDefined()
+
+      await wrapper.get('[aria-label="Select dave@acme.test"]').setValue(true)
+      await wrapper.get('#give-target').setValue('service:s1')
+      expect(giving(wrapper).text()).toBe('Give to 1 user')
+      await submit(wrapper, 'give-form')
+      expect(page.called('assignUsers')[0]?.args).toEqual(['s1', [DAVE]])
+      expect(wrapper.get('[data-testid="given"]').text()).toBe('1 user can sign in to Wiki now.')
+      expect(giving(wrapper).attributes('disabled')).toBeDefined()
+
+      await wrapper.get('[name="select-all"]').setValue(true)
+      await wrapper.get('#give-target').setValue('group:g1')
+      await submit(wrapper, 'give-form')
+      expect(page.called('addGroupMembers')[0]?.args).toEqual(['g1', [ID, DAVE]])
+      expect(wrapper.get('[data-testid="given"]').text()).toBe('2 users are in the group Sales now.')
+    })
+
+    test('stay chosen when it is refused, and an old login leads to a fresh one', async () => {
+      const page = await listed()
+      page.answer('assignUsers', refused(403, 'reauthentication_required'), refused(404))
+      const wrapper = await start(page)
+      await wrapper.get('[name="select-all"]').setValue(true)
+      await wrapper.get('#give-target').setValue('service:s1')
+      await submit(wrapper, 'give-form')
+      expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+      expect(giving(wrapper).text()).toBe('Give to 2 users')
+
+      await submit(wrapper, 'give-form')
+      expect(wrapper.text()).toContain(en('refused.userGone'))
+      expect(wrapper.find('[data-testid="given"]').exists()).toBe(false)
+    })
+
+    test('are forgotten once the list is narrowed otherwise, so nobody gets access unseen', async () => {
+      const wrapper = await start(await listed())
+      await wrapper.get('[name="select-all"]').setValue(true)
+      await wrapper.get('#filter-role').setValue('USER')
+      await settle()
+      expect(giving(wrapper).text()).toBe('Give to 0 users')
+    })
+
+    test('get what the plan has: nothing on FREE, groups alone with GROUPS', async () => {
+      const free = await start(await listed(FREE))
+      expect(free.find('[data-testid="give-form"]').exists()).toBe(false)
+      expect(free.text()).toContain(en('users.give'))
+      free.unmount()
+
+      const wrapper = await start(await listed({ ...FREE, features: ['GROUPS'] }))
+      expect(wrapper.findAll('#give-target option').map((it) => it.text())).toEqual([en('users.givePick'), 'Sales'])
+    })
+  })
+
   test('a failed search says so, and finds nobody', async () => {
     const page = await adminAt('/admin/users')
     page.answer('searchUsers', refused(500))
@@ -353,6 +425,47 @@ describe('users', () => {
 })
 
 describe('the card of a user', () => {
+  test('gives and takes a service and a group, but leaves alone what comes through a group or from the directory', async () => {
+    const wiki = { id: 's1', entityId: 'https://wiki.example', name: 'Wiki', direct: true, groups: [] }
+    const mail = { id: 's2', entityId: 'https://mail.example', name: 'Mail', direct: false, groups: ['Entra'] }
+    const managed = { id: 'g2', name: 'Entra' }
+    const page = await adminAt(`/admin/users/${ID}`)
+    page.answer(
+      'getUser',
+      cardWith({ serviceProviders: [mail], groups: [managed] }),
+      cardWith({ serviceProviders: [mail, wiki], groups: [managed] }),
+      cardWith({ serviceProviders: [mail], groups: [managed] }),
+      cardWith({ serviceProviders: [mail], groups: [managed, { id: 'g1', name: 'Sales' }] }),
+    )
+    page.answer('listServiceProviders', [{ ...wiki, product: true, enabled: true }, { ...mail, product: false, enabled: true }])
+    page.answer('listGroups', [
+      { id: 'g1', name: 'Sales', description: null, members: 0, managed: false },
+      { ...managed, description: null, members: 1, managed: true },
+    ])
+    for (const operation of ['assignUsers', 'unassignUsers', 'addGroupMembers', 'removeGroupMembers'] as const) page.answer(operation, undefined)
+    const wrapper = await start(page)
+    const takeAway = (name: string) => wrapper.find(`[aria-label="${en('group.unlinkNamed', { name })}"]`)
+    expect(takeAway('Mail').exists()).toBe(false)
+    expect(takeAway('Entra').exists()).toBe(false)
+    expect(wrapper.findAll('#service-pick option').map((it) => it.text())).toEqual(['', 'Wiki'])
+    expect(wrapper.findAll('#group-pick option').map((it) => it.text())).toEqual(['', 'Sales'])
+
+    await wrapper.get('#service-pick').setValue('s1')
+    await submit(wrapper, 'service-form')
+    expect(page.called('assignUsers')[0]?.args).toEqual(['s1', [ID]])
+    await takeAway('Wiki').trigger('click')
+    await settle()
+    expect(page.called('unassignUsers')[0]?.args).toEqual(['s1', [ID]])
+    expect(takeAway('Wiki').exists()).toBe(false)
+
+    await wrapper.get('#group-pick').setValue('g1')
+    await submit(wrapper, 'group-form')
+    expect(page.called('addGroupMembers')[0]?.args).toEqual(['g1', [ID]])
+    await takeAway('Sales').trigger('click')
+    await settle()
+    expect(page.called('removeGroupMembers')[0]?.args).toEqual(['g1', [ID]])
+  })
+
   test('shows who they are, their services and the newest events', async () => {
     const page = await adminAt(`/admin/users/${ID}`)
     page.answer(

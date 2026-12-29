@@ -106,6 +106,22 @@ test.describe.serial('an admin of the tenant', () => {
     await page.getByRole('button', { name: 'Send the invitation again' }).click()
     await expect(page.getByTestId('admin-notice')).toContainText('A new invitation is on its way')
 
+    const service = page.getByTestId('service-provider').filter({ hasText: 'SimpleSAMLphp' })
+    await page.getByLabel('Service', { exact: true }).selectOption({ label: 'SimpleSAMLphp' })
+    await page.getByRole('button', { name: 'Let them in' }).click()
+    await expect(service).toContainText('Assigned directly')
+    await service.getByRole('button', { name: 'Take away SimpleSAMLphp' }).click()
+    await expect(service).toHaveCount(0)
+
+    const invited = page.url()
+    await page.goto(`${CONSOLE}admin/users?status=INVITED&role=USER`)
+    await page.getByLabel(`Select ${invitee}`).check()
+    await page.getByLabel('Give the selected users').selectOption({ label: 'SimpleSAMLphp' })
+    await page.getByRole('button', { name: 'Give to 1 user' }).click()
+    await expect(page.getByTestId('given')).toHaveText('1 user can sign in to SimpleSAMLphp now.')
+    await page.goto(invited)
+    await expect(service).toHaveCount(1)
+
     const user = await newBrowser(browser)
     const link = await linkFromMail(request, { to: invitee, subject: 'You are invited', path: '/invite', skip: first })
     const userPassword = newPassword()

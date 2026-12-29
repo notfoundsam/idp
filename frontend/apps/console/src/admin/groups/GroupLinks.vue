@@ -1,4 +1,5 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends { readonly id: string; readonly name: string }">
+import type { Feature } from '@idp/api-client'
 import { Button, Field, useI18n } from '@idp/ui'
 import { useMutation } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
@@ -8,28 +9,31 @@ import { CONSOLE_TEXTS } from '../../i18n'
 import { useEntitlements, useFeature } from '../entitlements'
 import HubAction from '../hub/HubAction.vue'
 
-interface Linked {
-  readonly id: string
-  readonly name: string
-}
-
 /**
- * The services of a group, or the groups of a service: the same pairs from either side. Adding one gives access, so it needs the plan.
- * Taking one away does not.
+ * The services of a group or a user, the groups of a service or a user: the same pairs from either side. Adding one gives access, so it
+ * needs [feature] of the plan. Taking one away does not, where [removable] allows it.
  */
-const props = defineProps<{
-  items: readonly Linked[]
-  options: readonly Linked[]
+const props = withDefaults(defineProps<{
+  items: readonly T[]
+  options: readonly { readonly id: string; readonly name: string }[]
   pickLabel: string
   addLabel: string
   empty: string
   to: (id: string) => RouteLocationRaw
   add: (id: string) => Promise<unknown>
   remove: (id: string) => Promise<unknown>
-}>()
+  feature?: Feature
+  removable?: (item: T) => boolean
+  /** Apart for each list of a page that has two. */
+  pickId?: string
+  rowTestId?: string
+  emptyTestId?: string
+  formTestId?: string
+}>(), { feature: 'GROUPS', removable: () => true, pickId: 'link-pick', rowTestId: 'linked', emptyTestId: 'no-links', formTestId: 'link-form' })
+defineSlots<{ detail?: (props: { item: T }) => unknown }>()
 const { t } = useI18n(CONSOLE_TEXTS)
 const entitlements = useEntitlements()
-const extendable = useFeature('GROUPS')
+const extendable = useFeature(props.feature)
 
 const picked = ref('')
 const free = computed(() => props.options.filter((option) => !props.items.some((it) => it.id === option.id)))
@@ -44,9 +48,13 @@ const removing = useMutation({ mutationFn: (id: string) => props.remove(id) })
 
 <template>
   <ul v-if="items.length > 0" class="links">
-    <li v-for="item in items" :key="item.id" class="links__item" data-testid="linked">
-      <RouterLink :to="to(item.id)" class="links__name">{{ item.name }}</RouterLink>
+    <li v-for="item in items" :key="item.id" class="links__item" :data-testid="rowTestId">
+      <span class="links__text">
+        <RouterLink :to="to(item.id)" class="links__name">{{ item.name }}</RouterLink>
+        <slot name="detail" :item="item" />
+      </span>
       <Button
+        v-if="removable(item)"
         :aria-label="t('group.unlinkNamed', { name: item.name })"
         :loading="removing.isPending.value && removing.variables.value === item.id"
         @click="removing.mutate(item.id)"
@@ -55,12 +63,12 @@ const removing = useMutation({ mutationFn: (id: string) => props.remove(id) })
       </Button>
     </li>
   </ul>
-  <p v-else class="console-muted" data-testid="no-links">{{ empty }}</p>
+  <p v-else class="console-muted" :data-testid="emptyTestId">{{ empty }}</p>
   <ProblemMessage :error="removing.error.value" />
-  <form v-if="extendable && free.length > 0" class="console-form links__form" data-testid="link-form" @submit.prevent="adding.mutate(picked)">
-    <Field id="link-pick" :label="pickLabel">
+  <form v-if="extendable && free.length > 0" class="console-form links__form" :data-testid="formTestId" @submit.prevent="adding.mutate(picked)">
+    <Field :id="pickId" :label="pickLabel">
       <template #default="{ control }">
-        <select v-bind="control" v-model="picked" name="link-pick" required>
+        <select v-bind="control" v-model="picked" :name="pickId" required>
           <option value="" disabled></option>
           <option v-for="option in free" :key="option.id" :value="option.id">{{ option.name }}</option>
         </select>
@@ -72,7 +80,7 @@ const removing = useMutation({ mutationFn: (id: string) => props.remove(id) })
     </div>
   </form>
   <div v-else-if="entitlements.data.value && !extendable" class="console-actions">
-    <HubAction :label="addLabel" reason="GROUPS" />
+    <HubAction :label="addLabel" :reason="feature" />
   </div>
 </template>
 
@@ -94,6 +102,13 @@ const removing = useMutation({ mutationFn: (id: string) => props.remove(id) })
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+}
+
+.links__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .links__name {
