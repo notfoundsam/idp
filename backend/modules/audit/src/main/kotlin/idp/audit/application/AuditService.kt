@@ -13,6 +13,7 @@ import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.tenant.TenantTransaction
 import org.jooq.DSLContext
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -53,6 +54,18 @@ class AuditService(
 
     override fun recordDenial(record: AuditRecord) {
         transaction.executeSeparately { dsl -> add(dsl, record) }
+    }
+
+    /**
+     * For what a user does all the time and the journal needs to know only once in a while: leaves out a record that the user has one of
+     * from within [window]. Two at the same moment may both stay.
+     */
+    fun recordOnceIn(
+        window: Duration,
+        record: AuditRecord,
+    ) {
+        val user = (record.actor as Actor.User).id
+        transaction.join { dsl -> if (!entries.didSince(dsl, user, record.action, clock.instant() - window)) add(dsl, record) }
     }
 
     /** One erased actor must not fail the journal, so a row without its key reads as a bare fact. [target] keeps the records about it. */

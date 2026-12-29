@@ -70,7 +70,7 @@ private fun AuditEntryView.response(names: Map<UUID, String>): AuditEntryRespons
 }
 
 /** A value that comes only with its pair would be ignored alone, so it is refused instead. */
-private fun <A, B> both(
+internal fun <A, B> both(
     first: A?,
     second: B?,
 ): Pair<A, B>? {

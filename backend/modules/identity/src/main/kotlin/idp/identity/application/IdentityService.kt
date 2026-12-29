@@ -43,6 +43,7 @@ import org.jooq.impl.DSL
 import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -124,6 +125,27 @@ class UserProfileView(
     val name: String?,
     val phone: String?,
     val version: Long,
+)
+
+/** As lists show a user. Not a data class: `toString` must not print the email or the name. */
+class PersonView(
+    val user: UserView,
+    val email: String,
+    val name: String?,
+    val createdAt: Instant,
+)
+
+/** Null leaves a field open. [among] keeps those alone, so a caller narrows by what another context knows. */
+class PeopleFilter(
+    val role: UserRole? = null,
+    val status: UserStatus? = null,
+    val among: Set<UUID>? = null,
+)
+
+/** The last user of the page before. */
+data class PeopleCursor(
+    val createdAt: Instant,
+    val id: UUID,
 )
 
 /** What a user lets other systems know of them. Each one is a field of its own, decrypted only when asked for. */
@@ -551,6 +573,35 @@ class IdentityService(
     fun standings(userIds: Collection<UUID>): Map<UUID, UserStanding> = transaction.execute { dsl -> users.standings(dsl, userIds) }
 
     fun user(id: UUID): UserView? = transaction.execute { dsl -> users.find(dsl, id)?.view() }
+
+    /** Up to [limit] users, the newest first. Their addresses and names are sealed, so nothing here sorts or searches by them. */
+    fun people(
+        filter: PeopleFilter,
+        limit: Int,
+        before: PeopleCursor? = null,
+    ): List<PersonView> = transaction.execute { dsl -> opened(dsl, users.page(dsl, filter, limit, before)) }
+
+    /** Those of [userIds] the tenant has. */
+    fun people(userIds: Collection<UUID>): Map<UUID, PersonView> =
+        transaction.execute { dsl ->
+            opened(dsl, users.page(dsl, PeopleFilter(among = userIds.toSet()), userIds.size)).associateBy { it.user.id }
+        }
+
+    /** One query for the keys and one for the names of the whole page. A user erased meanwhile has no key and is left out. */
+    private fun opened(
+        dsl: DSLContext,
+        page: List<Pair<User, Instant>>,
+    ): List<PersonView> {
+        val ids = page.map { (user, _) -> user.id }
+        val ciphers = keys.userCiphers(ids)
+        val names = profiles.namesOf(dsl, ids)
+        return page.mapNotNull { (user, createdAt) ->
+            ciphers[user.id]?.let { cipher ->
+                val email = checkNotNull(cipher.read(user.emailCiphertext, EMAIL_FIELD, user.id))
+                PersonView(user.view(), email, cipher.read(names[user.id], NAME_FIELD, user.id), createdAt)
+            }
+        }
+    }
 
     fun invitedOrActiveCount(): Long = transaction.execute { dsl -> users.countInvitedOrActive(dsl) }
 

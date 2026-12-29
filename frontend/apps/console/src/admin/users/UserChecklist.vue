@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AssignedUser } from '@idp/api-client'
+import type { ListedUser } from '@idp/api-client'
 import { Button, useI18n } from '@idp/ui'
 import { useMutation } from '@tanstack/vue-query'
 import { ref } from 'vue'
@@ -8,10 +8,10 @@ import { CONSOLE_TEXTS } from '../../i18n'
 import UserMarks from './UserMarks.vue'
 
 /**
- * Users by ID, since no list shows an address. The checked ones go to [save] at once, which tells the outcome: this list
+ * Users of a service or a group. The checked ones go to [save] at once, which tells the outcome: this list
  * is gone once nobody is left in it. Without [save] it only shows them.
  */
-const props = defineProps<{ users: readonly AssignedUser[]; submitLabel?: string; save?: (ids: string[]) => Promise<unknown> }>()
+const props = defineProps<{ users: readonly ListedUser[]; submitLabel?: string; save?: (ids: string[]) => Promise<unknown> }>()
 const emit = defineEmits<{ started: [] }>()
 const { t } = useI18n(CONSOLE_TEXTS)
 
@@ -35,8 +35,9 @@ function submit() {
       <li v-for="user in users" :key="user.id" class="listed-user" data-testid="assigned-user">
         <input v-if="save" :id="`revoke-${user.id}`" v-model="checked" type="checkbox" name="revoke" :value="user.id" />
         <span class="listed-user__text">
-          <label v-if="save" :for="`revoke-${user.id}`" class="listed-user__id">{{ t('service.user', { id: user.id }) }}</label>
-          <span v-else class="listed-user__id">{{ t('service.user', { id: user.id }) }}</span>
+          <label v-if="save" :for="`revoke-${user.id}`" class="listed-user__email">{{ user.email }}</label>
+          <span v-else class="listed-user__email">{{ user.email }}</span>
+          <span v-if="user.name !== null" class="console-muted">{{ user.name }}</span>
           <UserMarks :role="user.role" :status="user.status">
             <RouterLink :to="{ name: 'user', params: { id: user.id } }">{{ t('service.card') }}</RouterLink>
           </UserMarks>
@@ -76,7 +77,7 @@ function submit() {
   min-width: 0;
 }
 
-.listed-user__id {
+.listed-user__email {
   font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
 }

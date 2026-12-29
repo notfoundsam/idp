@@ -29,6 +29,18 @@ internal class UserProfiles {
             UserProfile(row.userId!!, row.nameCiphertext, row.phoneCiphertext, row.version!!)
         }
 
+    /** Without those who have no name. */
+    fun namesOf(
+        dsl: DSLContext,
+        userIds: Collection<UUID>,
+    ): Map<UUID, ByteArray> =
+        dsl
+            .select(USER_PROFILES.USER_ID, USER_PROFILES.NAME_CIPHERTEXT)
+            .from(USER_PROFILES)
+            .where(USER_PROFILES.USER_ID.`in`(userIds), USER_PROFILES.NAME_CIPHERTEXT.isNotNull)
+            .fetch()
+            .associate { it.value1()!! to it.value2()!! }
+
     fun save(
         dsl: DSLContext,
         profile: UserProfile,

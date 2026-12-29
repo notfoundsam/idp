@@ -57,6 +57,21 @@ internal class AuditEntries {
             .fetch(::toEntry)
     }
 
+    /** Whether the user did [action] after [since]. */
+    fun didSince(
+        dsl: DSLContext,
+        userId: UUID,
+        action: String,
+        since: Instant,
+    ): Boolean =
+        dsl.fetchExists(
+            AUDIT_ENTRIES,
+            AUDIT_ENTRIES.OCCURRED_AT.gt(since.atOffset(ZoneOffset.UTC)),
+            AUDIT_ENTRIES.ACTION.eq(action),
+            AUDIT_ENTRIES.ACTOR_TYPE.eq(USER),
+            AUDIT_ENTRIES.ACTOR_ID.eq(userId),
+        )
+
     /** The number of [action] records from [from] to [until], both included, and of the distinct users they are about. */
     fun countWithTargetUsers(
         dsl: DSLContext,

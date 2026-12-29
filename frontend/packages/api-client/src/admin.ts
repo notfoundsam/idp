@@ -16,7 +16,10 @@ export type ServiceProviderSummary = Schemas['ServiceProviderSummary']
 export type ServiceProvider = Schemas['ServiceProvider']
 export type SpSettings = Schemas['SpSettings']
 export type SamlAttribute = SpSettings['attributes'][number]
-export type AssignedUser = Schemas['AssignedUser']
+export type ListedUser = Schemas['ListedUser']
+export type AssignedUsers = Schemas['AssignedUsers']
+export type Users = Schemas['Users']
+export type UserCursor = Schemas['UserCursor']
 export type GroupSummary = Schemas['GroupSummary']
 export type Group = Schemas['Group']
 export type GroupMembers = Schemas['GroupMembers']
@@ -96,6 +99,21 @@ function journalPath({ after, target }: JournalQuery): string {
   return search === '' ? '/api/admin/audit' : `/api/admin/audit?${search}`
 }
 
+/** What narrows the list of users. A service means everybody who gets in, also through a group. */
+export interface UserFilter {
+  role?: Role
+  status?: UserStatus
+  groupId?: string
+  serviceProviderId?: string
+}
+
+function usersUrl(filter: UserFilter, cursor?: UserCursor): string {
+  const query = new URLSearchParams()
+  for (const [name, value] of Object.entries({ ...filter, ...cursor })) if (value !== undefined) query.set(name, value)
+  const search = query.toString()
+  return search === '' ? '/api/admin/users' : `/api/admin/users?${search}`
+}
+
 export function createAdminClient(options: ClientOptions) {
   const call = createTransport(options)
   const user = (id: string, action = '') => `/api/admin/users/${encodeURIComponent(id)}${action}`
@@ -104,6 +122,8 @@ export function createAdminClient(options: ClientOptions) {
   const group = (id: string, action = '') => `/api/admin/groups/${encodeURIComponent(id)}${action}`
 
   return {
+    /** The first page without [cursor], the next one from the `next` of the page before. */
+    listUsers: (filter: UserFilter = {}, cursor?: UserCursor) => call<Schemas['Users']>('GET', usersUrl(filter, cursor)),
     searchUsers: async (email: string) => (await call<Schemas['UserSearch']>('POST', '/api/admin/users/search', { email })).users,
     inviteUser: (request: InvitationRequest) => call<InvitedUser>('POST', '/api/admin/users', request),
     getUser: (id: string) => call<UserCard>('GET', user(id)),
@@ -154,7 +174,8 @@ export function createAdminClient(options: ClientOptions) {
       return etag
     },
     removeServiceProvider: (id: string) => call<undefined>('DELETE', sp(id)),
-    listAssignedUsers: async (id: string) => (await call<Schemas['AssignedUsers']>('GET', sp(id, '/users'))).users,
+    listAssignedUsers: (id: string, after?: string) =>
+      call<AssignedUsers>('GET', sp(id, after === undefined ? '/users' : `/users?after=${encodeURIComponent(after)}`)),
     assignUsers: (id: string, userIds: string[]) => call<undefined>('POST', sp(id, '/users'), { userIds }),
     unassignUsers: (id: string, userIds: string[]) => call<undefined>('POST', sp(id, '/users/removal'), { userIds }),
     listGroups: async () => (await call<Schemas['Groups']>('GET', '/api/admin/groups')).groups,

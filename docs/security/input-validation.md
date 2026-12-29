@@ -20,10 +20,10 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | TOTP code, recovery code, mail token | Login, account, recovery | Any string, compared with what is stored | A wrong credential, `422`, or `410` for an expired token |
 | Device cookie | `__Host-device` on `/api/*` and `/saml/*` | 43 base64url characters (`DeviceToken.parse`) | An unknown device, the request goes on |
 | Passkey | Login, enrollment | base64url decoded once, then checked by the WebAuthn verifier against the challenge | `400` for a value that is no base64url, a refused credential otherwise |
-| Role, SP settings, target type of the journal | Admin API | One of the values the contract lists, in upper case | `400` |
-| Time and ID of a journal cursor | `GET /api/admin/audit` | An ISO 8601 instant and a UUID | `400` |
+| Role, SP settings, target type of the journal, role and status that narrow the list of users | Admin API | One of the values the contract lists, in upper case | `400` |
+| Time and ID of a cursor | `GET /api/admin/audit`, `GET /api/admin/users` | An ISO 8601 instant and a UUID | `400` |
 | Session timeouts of the policy | `PUT /api/admin/policy` | Idle 300 to 3,600 seconds, absolute from the idle one up to 86,400 (`TenantPolicy`) | `422` |
-| Page of the journal | `GET /api/admin/audit` | `limit` 1 to 100, 50 when left out | `400` |
+| Page of the journal or of the users | `GET /api/admin/audit`, `GET /api/admin/users` | `limit` 1 to 100, 50 when left out | `400` |
 | `If-Match` | Policy, its reset (`POST /api/admin/policy/reset`), SP settings, a group | A quoted version of at most 18 digits | `428` without it, `412` for another version or another form |
 | Users of an assignment or a group | `POST .../users`, `.../members` and their `/removal` | 1 to 500 UUIDs, none null | `400` |
 | Name of an SP | Upload | 1 to 200 characters after trimming | `422` |
@@ -69,7 +69,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Items | Rule | Otherwise |
 |---|---|---|
 | Idle and absolute timeout of the policy | The absolute timeout is at least the idle one | `422` |
-| `before` and `beforeId` of the journal | Both or neither, a cursor is a time and an ID together | `400` |
+| `before` and `beforeId` of the journal and of the users | Both or neither, a cursor is a time and an ID together | `400` |
 | `targetType` and `targetId` of the journal | Both or neither | `400` |
 | Metadata that asks for signed AuthnRequests | Must carry a signing certificate | `422` |
 | ACS endpoints of metadata | At least one for HTTP-POST, each index once | `422` |

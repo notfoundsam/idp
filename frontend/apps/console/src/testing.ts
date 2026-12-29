@@ -56,7 +56,13 @@ export type Operation = keyof AccountClient | keyof AdminClient
 /** A client that answers each operation from a queue the test fills, repeating the last answer, and records what it was asked. */
 export function scriptedClient() {
   const answers = new Map<string, Answer[]>()
+  const fallbacks = new Map<string, Answer>()
   const calls: { operation: string; args: unknown[] }[] = []
+
+  /** Answers [operation] where a test names no answer, for what a page reads and the test is not about. */
+  function fallback(operation: Operation, value: Answer) {
+    fallbacks.set(operation, value)
+  }
 
   function answer(operation: Operation, ...values: Answer[]) {
     answers.set(operation, [...(answers.get(operation) ?? []), ...values])
@@ -66,7 +72,7 @@ export function scriptedClient() {
     get: (_, operation: string) =>
       async (...args: unknown[]) => {
         calls.push({ operation, args })
-        const queue = answers.get(operation) ?? []
+        const queue = answers.get(operation) ?? (fallbacks.has(operation) ? [fallbacks.get(operation)] : [])
         if (queue.length === 0) throw new Error(`No answer for ${operation}`)
         const next = queue.length > 1 ? queue.shift() : queue[0]
         if (next instanceof Error) throw next
@@ -74,7 +80,7 @@ export function scriptedClient() {
       },
   })
   const called = (operation: Operation) => calls.filter((it) => it.operation === operation)
-  return { client, answer, calls, called }
+  return { client, answer, fallback, calls, called }
 }
 
 /** Local storage of a test, empty for each console, so a language picked in one test does not reach the next. */
@@ -169,6 +175,11 @@ export async function adminAt(path: string, ...entitlements: Entitlements[]) {
   page.answer('getSessions', adminSessions())
   page.answer('getFactors', factorsWith())
   page.answer('getEntitlements', ...(entitlements.length > 0 ? entitlements : [HUB]))
+  page.fallback('listUsers', { users: [], next: null })
+  if (path.split('?')[0] === '/admin/users') {
+    page.fallback('listGroups', [])
+    page.fallback('listServiceProviders', [])
+  }
   return page
 }
 

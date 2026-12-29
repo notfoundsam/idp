@@ -3,6 +3,7 @@ package idp.federation.adapters.persistence
 import idp.db.jooq.tenant.tables.SpAssignments.SP_ASSIGNMENTS
 import idp.federation.domain.SpAssignment
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -44,6 +45,22 @@ internal class SpAssignments {
             .orderBy(SP_ASSIGNMENTS.USER_ID)
             .fetch(SP_ASSIGNMENTS.USER_ID)
             .filterNotNull()
+
+    /** By ID and from after [after], like the members of a group. */
+    fun page(
+        dsl: DSLContext,
+        spId: UUID,
+        after: UUID?,
+        limit: Int,
+    ): List<UUID> =
+        dsl
+            .select(SP_ASSIGNMENTS.USER_ID)
+            .from(SP_ASSIGNMENTS)
+            .where(SP_ASSIGNMENTS.SP_ID.eq(spId))
+            .and(after?.let { SP_ASSIGNMENTS.USER_ID.gt(it) } ?: DSL.noCondition())
+            .orderBy(SP_ASSIGNMENTS.USER_ID)
+            .limit(limit)
+            .fetch { it.value1()!! }
 
     fun spsOf(
         dsl: DSLContext,

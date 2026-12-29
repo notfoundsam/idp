@@ -174,6 +174,7 @@ object ArchitectureRules {
             "audience.admin.application.command.CompleteKeyRotation" to "keeps the signing key of every plan fresh",
             "audience.admin.application.query.FindUserByEmail" to "reads only",
             "audience.admin.application.query.GetUserCard" to "reads only",
+            "audience.admin.application.query.ListUsers" to "reads only",
             "audience.admin.application.query.GetPolicy" to "reads only",
             "audience.admin.application.query.ListServiceProviders" to "reads only",
             "audience.admin.application.query.GetServiceProvider" to "reads only",

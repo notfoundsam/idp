@@ -53,6 +53,7 @@ import idp.audience.admin.application.query.ListGroupMembers
 import idp.audience.admin.application.query.ListGroups
 import idp.audience.admin.application.query.ListServiceProviders
 import idp.audience.admin.application.query.ListSigningKeys
+import idp.audience.admin.application.query.ListUsers
 import idp.audience.admin.application.query.ReadJournal
 import idp.sharedkernel.bus.Message
 import idp.sharedkernel.security.Permission
@@ -79,6 +80,7 @@ object AdminSecurityConfig : SecurityConfig {
         mapOf(
             FindUserByEmail::class to MANAGE_USERS,
             GetUserCard::class to MANAGE_USERS,
+            ListUsers::class to MANAGE_USERS,
             InviteUser::class to MANAGE_USERS,
             ResendInvitation::class to MANAGE_USERS,
             PromoteToAdmin::class to MANAGE_USERS,

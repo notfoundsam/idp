@@ -36,6 +36,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 
 - Encrypted field by field with AES-256-GCM under the key of its owner. The associated data names the field and the row, so a ciphertext copied elsewhere does not decrypt.
 - Email lookup goes through a blind index, an HMAC under a key derived from the tenant key.
+- An admin sees the addresses and names of the whole tenant in lists. How fast is limited, and the journal keeps that a list was read, see [ADR-023](../adr/023-the-list-of-users.md).
 - An audit record keeps the IP and details under the key of the actor, so erasing a user also erases what they left in the journal, but not what others did to them.
 - Erasing a user deletes the row and the user key at once. Copies in backups become unreadable with the key and expire with the backups after 30 days. The erasure journal brings the erasure back after a restore, see [restore-runbook.md](restore-runbook.md).
 - A service an admin connected gets the address and the name of everybody with access to it, and the persistent NameID it knows them by. The ID it answers with may be the address, so it is sealed under a key derived from the tenant key. The key of the user will not do: it goes with an erasure, and the call that deletes the account needs the ID after that. The row goes once the service deleted the account, after 30 days at the latest.

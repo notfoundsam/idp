@@ -12,9 +12,11 @@ import idp.audience.admin.application.command.ResetMfa
 import idp.audience.admin.application.command.UnblockUser
 import idp.audience.admin.application.query.FindUserByEmail
 import idp.audience.admin.application.query.GetUserCard
+import idp.audience.admin.application.query.ListUsers
 import idp.audience.admin.application.query.UserCard
 import idp.audit.application.AuditEntryView
 import idp.identity.application.DirectoryState
+import idp.identity.application.PeopleCursor
 import idp.identity.application.UserView
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -28,10 +30,15 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.server.ResponseStatusException
 import java.time.Instant
 import java.util.UUID
+
+private const val DEFAULT_PAGE = 50
+private const val MAX_PAGE = 100
 
 /** Not a data class: `toString` must not print the email. */
 class InvitationRequest(
@@ -60,6 +67,17 @@ data class FoundUserResponse(
 
 data class UserSearchResponse(
     val users: List<FoundUserResponse>,
+)
+
+data class UserCursorResponse(
+    val before: Instant,
+    val beforeId: UUID,
+)
+
+/** [next] holds the query parameters of the page after this one, null on the last. */
+class UsersResponse(
+    val users: List<ListedUserResponse>,
+    val next: UserCursorResponse?,
 )
 
 data class AssignedServiceProviderResponse(
@@ -151,6 +169,26 @@ class AdminUsersController(
     private val commands: CommandBus,
     private val queries: QueryBus,
 ) {
+    /** Only IDs and names of states travel in the URL. One more user than asked tells whether there is a next page. */
+    @GetMapping("/users")
+    fun users(
+        @RequestParam("limit", required = false) limit: Int?,
+        @RequestParam("before", required = false) before: Instant?,
+        @RequestParam("beforeId", required = false) beforeId: UUID?,
+        @RequestParam("role", required = false) role: UserRole?,
+        @RequestParam("status", required = false) status: UserStatus?,
+        @RequestParam("groupId", required = false) groupId: UUID?,
+        @RequestParam("serviceProviderId", required = false) serviceProviderId: UUID?,
+    ): UsersResponse {
+        val size = limit ?: DEFAULT_PAGE
+        if (size !in 1..MAX_PAGE) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        val cursor = both(before, beforeId)?.let { (time, id) -> PeopleCursor(time, id) }
+        val read = queries.ask(ListUsers(size + 1, cursor, role, status, groupId, serviceProviderId))
+        val page = read.take(size)
+        val next = if (read.size > size) page.last().let { UserCursorResponse(it.createdAt, it.user.id) } else null
+        return UsersResponse(page.map { it.response() }, next)
+    }
+
     /** A body rather than a query string, so the address stays out of URLs and access logs. */
     @PostMapping("/users/search")
     fun search(

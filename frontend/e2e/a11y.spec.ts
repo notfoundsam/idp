@@ -33,6 +33,7 @@ test.describe('axe', () => {
 
     await page.getByRole('link', { name: 'Users' }).click()
     await expect(page.getByTestId('user-count')).toBeVisible()
+    await expect(page.getByTestId('listed-user').first()).toBeVisible()
     await expectAccessible(page)
     await page.getByRole('button', { name: 'Invite a user' }).click()
     await expect(page.getByRole('dialog', { name: 'Invite a user' })).toBeVisible()

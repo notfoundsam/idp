@@ -8,7 +8,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** The users of the tenant, the newest first, with address and name. Both are sealed, so nothing sorts or searches by them, see `searchUsers`. The next page starts from `next`. The journal keeps that an admin read a list, once an hour */
+        get: operations["listUsers"];
         put?: never;
         /** Create a user who waits for the invitation that is mailed to them */
         post: operations["inviteUser"];
@@ -307,7 +308,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** The users assigned to a Service Provider, by ID. The card of a user tells who they are */
+        /** The users assigned to a Service Provider themselves, 100 at a time and by ID. Who gets in through a group is not among them */
         get: operations["listAssignedUsers"];
         put?: never;
         /** Let the users log in to the Service Provider. A user assigned already stays so. A user the tenant does not have leaves everyone of the list unassigned */
@@ -385,7 +386,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** The members of a group, 100 at a time and by ID. The card of a user tells who they are */
+        /** The members of a group, 100 at a time and by ID */
         get: operations["listGroupMembers"];
         put?: never;
         /** Add users to the group, which lets them into its Service Providers. A member already stays one. A user the tenant does not have leaves everyone of the list out */
@@ -1022,7 +1023,7 @@ export interface components {
             serviceProviders: components["schemas"]["AssignedServiceProvider"][];
         };
         GroupMembers: {
-            users: components["schemas"]["AssignedUser"][];
+            users: components["schemas"]["ListedUser"][];
             /**
              * Format: uuid
              * @description Asks for the next page as `after`, null on the last
@@ -1102,11 +1103,29 @@ export interface components {
             userIds: string[];
         };
         AssignedUsers: {
-            users: components["schemas"]["AssignedUser"][];
+            users: components["schemas"]["ListedUser"][];
+            /**
+             * Format: uuid
+             * @description Asks for the next page as `after`, null on the last
+             */
+            next: string | null;
         };
-        AssignedUser: {
+        Users: {
+            users: components["schemas"]["ListedUser"][];
+            /** @description The query parameters of the next page, null on the last one */
+            next: components["schemas"]["UserCursor"] | null;
+        };
+        UserCursor: {
+            /** Format: date-time */
+            before: string;
+            /** Format: uuid */
+            beforeId: string;
+        };
+        ListedUser: {
             /** Format: uuid */
             id: string;
+            email: string;
+            name: string | null;
             role: components["schemas"]["Role"];
             status: components["schemas"]["UserStatus"];
         };
@@ -1320,6 +1339,56 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listUsers: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description When the last user already read was created. Comes only with `beforeId` */
+                before?: string;
+                /** @description The ID of the last user already read. Comes only with `before` */
+                beforeId?: string;
+                role?: components["schemas"]["Role"];
+                status?: components["schemas"]["UserStatus"];
+                /** @description Only the members of the group */
+                groupId?: string;
+                /** @description Only who gets into the Service Provider, directly or through a group */
+                serviceProviderId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Users"];
+                };
+            };
+            /** @description A limit out of range, a malformed value, or one of `before` and `beforeId` without the other */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            /** @description The tenant has no such group or no such Service Provider */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     inviteUser: {
         parameters: {
             query?: never;
@@ -1999,7 +2068,10 @@ export interface operations {
     };
     listAssignedUsers: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The `next` of the page before */
+                after?: string;
+            };
             header?: never;
             path: {
                 id: components["parameters"]["Id"];
@@ -2008,7 +2080,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The assigned users */
+            /** @description A page of assigned users */
             200: {
                 headers: {
                     [name: string]: unknown;
