@@ -4,16 +4,26 @@ import { api, contextApi, userIdOf } from './support/admin'
 import { expectAccessible } from './support/axe'
 import { host } from './support/domain'
 import { ACME, acceptInvitation, atConsole, enrollTotp, fitsWidth, EXPENSES_ADMIN, NARROW, newBrowser } from './support/login'
+import { mailIds } from './support/mail'
 import { expensesIdOf } from './support/scim'
 import { expect, test } from './support/test'
 
 /** The pages of the product that `dev-tools/scim` plays, on what `worker` and the product API really send. */
 const EXPENSES_PAGE = `https://${host('expenses')}/?tenant=acme`
+const CLOCK_PAGE = `https://${host('time-clock')}/?tenant=acme`
 
 const rowOf = (page: Page, email: string) => page.locator('#accounts tbody tr').filter({ hasText: email })
 const eventOf = (page: Page, title: string, email: string) => page.locator('#events li').filter({ hasText: title }).filter({ hasText: email })
 
-test('Expenses shows how its accounts follow the console, and logs its users in and out', async ({ page, request, context, browser }) => {
+async function add(page: Page, email: string, name: string) {
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByLabel('Name', { exact: true }).fill(name)
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByLabel('Search').fill(email)
+  await expect(rowOf(page, email)).toContainText('Product API')
+}
+
+test('two products share their users through the IdP, follow the console and log people in and out', async ({ page, request, context, browser }) => {
   test.setTimeout(150_000)
   await acceptInvitation(page, request, EXPENSES_ADMIN)
   await enrollTotp(page)
@@ -25,13 +35,10 @@ test('Expenses shows how its accounts follow the console, and logs its users in 
   let user: string | undefined
 
   try {
-    await shown.goto(EXPENSES_PAGE)
+    await shown.goto(`${EXPENSES_PAGE}#users`)
 
     await test.step('the product brings a user, who signs in to it', async () => {
-      await shown.getByLabel('Email').fill(email)
-      await shown.getByLabel('Name').fill('Dora Demo')
-      await shown.getByRole('button', { name: 'Add through the product API' }).click()
-      await expect(rowOf(shown, email)).toContainText('Product API')
+      await add(shown, email, 'Dora Demo')
       user = await userIdOf(page, email)
       expect(user).toBeDefined()
 
@@ -41,10 +48,33 @@ test('Expenses shows how its accounts follow the console, and logs its users in 
       await reader.page.goto(EXPENSES_PAGE)
       await reader.page.getByRole('link', { name: 'Sign in with the IdP' }).click()
       await expect(reader.page.locator('#session')).toHaveText(`Signed in as ${email}`)
-      await expect(rowOf(reader.page, email)).toHaveCount(1)
+      await reader.page.getByLabel('What for').fill('Taxi')
+      await reader.page.getByLabel('Amount').fill('12.50')
+      await reader.page.getByRole('button', { name: 'Hand in' }).click()
+      await expect(reader.page.locator('#expenses-total')).toHaveText('€12.50 handed in')
+    })
+
+    await test.step('a second product adds the same person, whom the IdP knows, and one login opens both', async () => {
+      const clock = await context.newPage()
+      await clock.goto(`${CLOCK_PAGE}#users`)
+      const mails = await mailIds(request, email, 'You are invited')
+      await add(clock, email, 'Dora Demo')
+      await expect(rowOf(clock, email)).toContainText('Yes')
+      await clock.getByRole('link', { name: 'Behind the scenes' }).click()
+      await expect(eventOf(clock, 'Bring a user', email)).toContainText('knew this person already')
+      expect(await mailIds(request, email, 'You are invited')).toEqual(mails)
+
+      await reader.page.goto(CLOCK_PAGE)
+      await reader.page.getByRole('link', { name: 'Sign in with the IdP' }).click()
+      await reader.page.getByRole('button', { name: 'Clock in' }).click()
+      await expect(reader.page.locator('#clock-now')).toContainText('At work since')
+      await reader.page.goto(EXPENSES_PAGE)
+      await expectAccessible(clock)
+      await clock.close()
     })
 
     await test.step('trouble of the product shows in the console, and passes', async () => {
+      await shown.getByRole('link', { name: 'Behind the scenes' }).click()
       await shown.getByLabel('How the product answers the IdP').selectOption('token')
       await page.goto(`${ACME}/console/admin/service-providers/${expenses}/provisioning`)
       await page.getByRole('button', { name: 'Turn on', exact: true }).click()
@@ -65,12 +95,14 @@ test('Expenses shows how its accounts follow the console, and logs its users in 
       await expect(eventOf(shown, 'Create an account', email).filter({ hasText: '409' })).toHaveCount(1, { timeout: 60_000 })
       expect((await api(page, 'POST', `/api/admin/users/${user}/block`)).status).toBeLessThan(300)
       await expect(eventOf(shown, 'Take the access away', email)).toBeVisible({ timeout: 30_000 })
-      await expect(rowOf(shown, email)).toContainText('Inactive')
       await expect(eventOf(shown, 'Session ended', email)).toBeVisible()
+      await shown.getByRole('link', { name: 'Users' }).click()
+      await expect(rowOf(shown, email)).toContainText('Inactive')
       await expect(reader.page.locator('#session')).toHaveText('Nobody is signed in here')
     })
   } finally {
-    await shown.getByLabel('How the product answers the IdP').selectOption('none').catch(() => undefined)
+    await shown.goto(`${EXPENSES_PAGE}#inside`)
+    await shown.getByLabel('How the product answers the IdP').selectOption('none', { timeout: 5_000 }).catch(() => undefined)
     await contextApi(context, 'DELETE', `/api/admin/service-providers/${expenses}/provisioning`).catch(() => undefined)
     if (user !== undefined) await contextApi(context, 'DELETE', `/api/admin/users/${user}`).catch(() => undefined)
     await reader.context.close()

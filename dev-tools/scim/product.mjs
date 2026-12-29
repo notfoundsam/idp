@@ -2,6 +2,7 @@
 // Everything is kept by tenant, and every step is noted, so its page can show what happened.
 import { randomBytes } from 'node:crypto'
 import { create, failure, serve } from './accounts.mjs'
+import { enter, Mistake, viewOf } from './apps.mjs'
 
 const MAX_EVENTS = 200
 const LOGIN_LIVES_MS = 10 * 60 * 1000
@@ -28,16 +29,18 @@ const secret = () => randomBytes(32).toString('base64url')
  * API and `saml` gives infra/deploy/saml.mjs, whose packages only a login needs. `settings` tells how it behaves now, `tenants` is what
  * [snapshot] gave before a restart, and `changed` hears of everything worth keeping. Sessions and logins under way are not kept.
  */
-export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ patch: true, delayMs: 0 }), tenants: kept = {}, changed = () => {}, now = Date.now }) {
+export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ kind: 'notes', patch: true, delayMs: 0 }), tenants: kept = {}, changed = () => {}, now = Date.now }) {
   const tenants = new Map(
-    Object.entries(kept).map(([origin, it]) => [origin, { ...it, accounts: new Map(it.accounts), sources: new Map(it.sources) }]),
+    Object.entries(kept).map(([origin, it]) => [origin, { entries: [], ...it, accounts: new Map(it.accounts), sources: new Map(it.sources) }]),
   )
   const sessions = new Map()
   const logins = new Map()
+  /** The people under way into the IdP, by tenant. Not kept: after a restart somebody asks again. */
+  const bringing = new Map()
   let events = Math.max(0, ...[...tenants.values()].flatMap((it) => it.events.map((event) => event.id)))
 
   function at(origin) {
-    if (!tenants.has(origin)) tenants.set(origin, { accounts: new Map(), sources: new Map(), events: [], fault: 'none' })
+    if (!tenants.has(origin)) tenants.set(origin, { accounts: new Map(), sources: new Map(), entries: [], events: [], fault: 'none' })
     return tenants.get(origin)
   }
 
@@ -82,6 +85,7 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ pa
     if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs))
     const answer = FAULTS[tenant.fault] ?? serve(tenant.accounts, { method, path, filter, body, patch })
     if (method === 'POST' && answer.status === 201) tenant.sources.set(answer.body.id, 'SCIM')
+    if (method === 'DELETE' && answer.status === 204) forget(tenant, id)
     note(origin, {
       kind: 'scim',
       title: titleOf(method, path, body),
@@ -92,6 +96,12 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ pa
     })
     endSessions(origin)
     return answer
+  }
+
+  /** An erased person leaves nothing behind, as docs/product-scim.md asks. */
+  function forget(tenant, id) {
+    tenant.sources.delete(id)
+    tenant.entries = tenant.entries.filter((it) => it.who !== id)
   }
 
   async function callApi(origin, method, path, body) {
@@ -124,12 +134,64 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ pa
     sources.set(body.id, source)
   }
 
+  const OUTCOMES = {
+    200: 'The IdP knew this person already: no second account and no second mail',
+    201: 'The IdP created the user and mails an invitation',
+  }
+
   async function add(origin, email, name) {
     const body = name === '' ? { email } : { email, name }
     const answer = await callApi(origin, 'PUT', '/users', body)
-    note(origin, { kind: 'api', title: 'Bring a user', who: email, call: 'PUT /api/product/users', status: answer.status, body })
-    if (answer.status !== 200 && answer.status !== 201) throw refusal(answer)
+    note(origin, { kind: 'api', title: 'Bring a user', who: email, call: 'PUT /api/product/users', status: answer.status, says: OUTCOMES[answer.status], body })
+    if (!Object.hasOwn(OUTCOMES, answer.status)) throw refusal(answer)
     keep(origin, { subject: JSON.parse(answer.text).subject, email, name }, 'Product API')
+  }
+
+  const strangers = (origin) => [...at(origin).accounts.values()].filter((it) => it.externalId === undefined)
+
+  /**
+   * Everybody whom the IdP does not know from here yet, one after another, and noted once: two hundred calls would bury the rest. The
+   * first refusal ends it, since the next would get the same, such as at the user limit.
+   */
+  async function bring(origin) {
+    if (bringing.has(origin)) throw new Refused('They are on their way already')
+    const people = strangers(origin)
+    if (people.length === 0) throw new Refused('The IdP knows everybody already')
+    const progress = { done: 0, total: people.length }
+    bringing.set(origin, progress)
+    const count = { 200: 0, 201: 0 }
+    try {
+      for (const { userName: email, displayName: name } of people) {
+        const answer = await callApi(origin, 'PUT', '/users', name === undefined ? { email } : { email, name })
+        if (!Object.hasOwn(OUTCOMES, answer.status)) throw refusal(answer)
+        keep(origin, { subject: JSON.parse(answer.text).subject, email, name }, 'Product API')
+        count[answer.status]++
+        progress.done++
+      }
+    } catch (error) {
+      note(origin, { kind: 'api', title: `Stopped after ${progress.done} of ${progress.total}: ${error.message}` })
+      throw error
+    } finally {
+      bringing.delete(origin)
+      if (progress.done > 0) note(origin, { kind: 'api', title: `Brought ${progress.done} into the IdP`, says: `${count[201]} are new there, ${count[200]} it knew already` })
+    }
+  }
+
+  /** Somebody signed in does what the product is for. */
+  function use(origin, session, input) {
+    const who = signedIn(origin, session)
+    if (who === undefined) throw new Refused('Sign in first')
+    try {
+      enter(settings().kind, at(origin).entries, who.id, input, new Date(now()).toISOString())
+    } catch (error) {
+      throw error instanceof Mistake ? new Refused(error.message) : error
+    }
+    changed()
+  }
+
+  function signedIn(origin, session) {
+    const known = sessions.get(session)
+    return known?.tenant === origin ? bySubject(origin, known.subject) : undefined
   }
 
   /** Users of the product alone, as before it was connected to the IdP. Those it has already stay as they are. */
@@ -147,20 +209,22 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ pa
   }
 
   async function remove(origin, id) {
-    const { accounts, sources } = at(origin)
+    const { accounts } = at(origin)
     const account = accounts.get(id)
     if (account === undefined) throw new Refused('There is no such account')
     if (account.externalId === undefined) {
       accounts.delete(id)
-      sources.delete(id)
+      forget(at(origin), id)
       note(origin, { kind: 'local', title: 'Removed', who: account.userName })
       return
     }
     const answer = await callApi(origin, 'DELETE', `/users/${encodeURIComponent(account.externalId)}`)
     note(origin, { kind: 'api', title: 'Let a user go', who: account.userName, call: 'DELETE /api/product/users/{subject}', status: answer.status })
     // 404: the IdP was reset, or erased the user, so the product keeps an account nobody owns.
-    if (answer.status === 404) accounts.delete(id)
-    else if (answer.status !== 204) throw refusal(answer)
+    if (answer.status === 404) {
+      accounts.delete(id)
+      forget(at(origin), id)
+    } else if (answer.status !== 204) throw refusal(answer)
     else if (accounts.has(id)) accounts.set(id, { ...accounts.get(id), active: false })
     endSessions(origin)
   }
@@ -220,11 +284,14 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ pa
   }
 
   function stateOf(origin, session) {
-    const { accounts, sources, events: noted, fault } = tenants.get(origin) ?? { accounts: new Map(), sources: new Map(), events: [], fault: 'none' }
-    const known = sessions.get(session)
+    const { accounts, sources, entries, events: noted, fault } = tenants.get(origin) ?? { accounts: new Map(), sources: new Map(), entries: [], events: [], fault: 'none' }
+    const who = signedIn(origin, session)
+    const app = who && viewOf(settings().kind, entries, who.id)
     return {
       tenants: [...tenants].filter(([, it]) => it.accounts.size > 0).map(([it]) => it),
-      signedInAs: known?.tenant === origin ? bySubject(origin, known.subject)?.userName : undefined,
+      signedInAs: who?.userName,
+      app: app && { ...app, entries: app.entries.map(({ who: id, ...it }) => ({ ...it, by: accounts.get(id)?.displayName ?? accounts.get(id)?.userName })) },
+      bringing: bringing.get(origin),
       accounts: [...accounts.values()].map((it) => ({
         id: it.id,
         email: it.userName,
@@ -249,5 +316,5 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ pa
 
   const accountsOf = (origin) => [...(tenants.get(origin)?.accounts.values() ?? [])]
 
-  return { scim, add, hire, remove, reset, snapshot, counts, startLogin, finishLogin, logout, setFault, stateOf, accountsOf }
+  return { scim, add, bring, use, hire, remove, reset, snapshot, counts, startLogin, finishLogin, logout, setFault, stateOf, accountsOf }
 }

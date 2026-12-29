@@ -9,25 +9,96 @@
   </head>
   <body>
     <header>
-      <h1 id="product"></h1>
-      <p>A stand-in for one of our products, in the local environment only</p>
-      <form id="choose">
-        <label for="tenant">Tenant</label>
-        <input id="tenant" list="tenants" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-        <datalist id="tenants"></datalist>
-        <button>Show</button>
-      </form>
+      <div class="bar">
+        <h1 id="product"></h1>
+        <form id="choose">
+          <label for="tenant">Company</label>
+          <input id="tenant" list="tenants" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+          <datalist id="tenants"></datalist>
+          <button>Show</button>
+        </form>
+      </div>
+      <nav aria-label="Pages">
+        <a href="#app">Product</a>
+        <a href="#users">Users</a>
+        <a href="#inside">Behind the scenes</a>
+      </nav>
     </header>
     <p id="message" role="alert" hidden></p>
-    <main>
+
+    <main id="page-app" hidden>
       <section aria-labelledby="session-title">
-        <h2 id="session-title">Session</h2>
+        <h2 id="session-title">Your account</h2>
         <p id="session"></p>
         <p>
-          <a id="login" class="button">Sign in with the IdP</a>
+          <a id="login" class="button primary">Sign in with the IdP</a>
           <button id="logout" type="button" hidden>Sign out</button>
         </p>
       </section>
+      <section id="clock" aria-labelledby="clock-title" hidden>
+        <h2 id="clock-title">Your day</h2>
+        <p id="clock-now" class="big"></p>
+        <button id="clock-toggle" type="button" class="primary"></button>
+        <p id="clock-team" class="muted"></p>
+      </section>
+      <section id="expenses" aria-labelledby="expenses-title" hidden>
+        <h2 id="expenses-title">Hand in an expense</h2>
+        <form id="expense" class="fields">
+          <div><label for="expense-text">What for</label><input id="expense-text" maxlength="200" autocomplete="off" required></div>
+          <div><label for="expense-amount">Amount, €</label><input id="expense-amount" inputmode="decimal" autocomplete="off" required></div>
+          <button class="primary">Hand in</button>
+        </form>
+        <p id="expenses-total" class="big"></p>
+      </section>
+      <section id="notes" aria-labelledby="notes-title" hidden>
+        <h2 id="notes-title">Write a note for everybody</h2>
+        <form id="note" class="fields">
+          <div class="grow"><label for="note-text">Note</label><input id="note-text" maxlength="200" autocomplete="off" required></div>
+          <button class="primary">Post</button>
+        </form>
+      </section>
+      <section id="history" aria-labelledby="history-title" hidden>
+        <h2 id="history-title"></h2>
+        <p id="no-entries" class="muted">Nothing yet.</p>
+        <ul id="entries"></ul>
+      </section>
+    </main>
+
+    <main id="page-users" hidden>
+      <section aria-labelledby="add-title">
+        <h2 id="add-title">Add a user</h2>
+        <p class="muted">The product asks the IdP over its API. A person the IdP does not know gets an invitation by mail.</p>
+        <form id="add" class="fields">
+          <div><label for="email">Email</label><input id="email" type="email" autocomplete="off" required></div>
+          <div><label for="name">Name</label><input id="name" autocomplete="off"></div>
+          <button class="primary">Add</button>
+        </form>
+      </section>
+      <section id="strangers" aria-labelledby="strangers-title" hidden>
+        <h2 id="strangers-title">Not in the IdP yet</h2>
+        <p id="strangers-text"></p>
+        <button id="bring" type="button" class="primary"></button>
+      </section>
+      <section aria-labelledby="accounts-title">
+        <h2 id="accounts-title">Users of <span id="shown"></span></h2>
+        <p id="empty">
+          Nobody yet. Add somebody above. Or let the IdP send its users: an admin of the company
+          <a id="console">opens the services in the console</a>, chooses this product and turns its accounts on.
+        </p>
+        <div id="listed" hidden>
+          <div class="fields"><div><label for="search">Search</label><input id="search" type="search" autocomplete="off"></div><p id="count" class="muted" role="status"></p></div>
+          <div class="scroll" role="region" aria-labelledby="accounts-title" tabindex="0">
+            <table id="accounts">
+              <thead><tr><th>Email</th><th>Name</th><th>Access</th><th>In the IdP</th><th>Came by</th><th><span class="hidden">Actions</span></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <button id="more" type="button" hidden>Show everybody</button>
+        </div>
+      </section>
+    </main>
+
+    <main id="page-inside" hidden>
       <section aria-labelledby="fault-title">
         <h2 id="fault-title">Trouble</h2>
         <label for="fault">How the product answers the IdP</label>
@@ -39,34 +110,12 @@
           <option value="silent">not at all</option>
         </select>
       </section>
-      <section class="wide" aria-labelledby="accounts-title">
-        <h2 id="accounts-title">Accounts of <span id="shown"></span></h2>
-        <form id="add">
-          <div>
-            <label for="email">Email</label>
-            <input id="email" type="email" autocomplete="off" required>
-          </div>
-          <div>
-            <label for="name">Name</label>
-            <input id="name" autocomplete="off">
-          </div>
-          <button>Add through the product API</button>
-        </form>
-        <p id="empty">
-          Nobody yet. The IdP sends its accounts once an admin of the tenant turned them on:
-          <a id="console">open the services in the console</a>, choose this product and then its accounts.
-        </p>
-        <div class="scroll" role="region" aria-labelledby="accounts-title" tabindex="0">
-          <table id="accounts" hidden>
-            <thead><tr><th>Email</th><th>Name</th><th>Access</th><th>Came by</th><th><span class="hidden">Actions</span></th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </section>
-      <section class="wide" aria-labelledby="events-title">
+      <section aria-labelledby="events-title">
         <h2 id="events-title">What happened</h2>
+        <p class="muted">Every call between the product and the IdP, the newest first.</p>
         <ol id="events" reversed></ol>
       </section>
     </main>
+    <footer>A stand-in for one of our products, in the local environment only</footer>
   </body>
 </html>

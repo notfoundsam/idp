@@ -28,7 +28,7 @@ const gone = (name, sameSite) => `${cookie(name, '', sameSite)}; Max-Age=0`
 const cookiesOf = (header = '') => Object.fromEntries(header.split('; ').map((it) => [it.split('=', 1)[0], it.slice(it.indexOf('=') + 1)]))
 
 /**
- * `about` gives the name and the colour of the product, `domain` is the one of the environment, `origin` the one of the product, and a page
+ * `about` gives the name, the kind and the colour of the product, `domain` is the one of the environment, `origin` the one of the product, and a page
  * names a tenant by its subdomain.
  */
 export function pages({ product, about, origin, domain }) {
@@ -40,6 +40,8 @@ export function pages({ product, about, origin, domain }) {
 
   const actions = {
     '/users': ({ tenant, email, name }) => product.add(tenantOf(tenant), `${email ?? ''}`.trim(), `${name ?? ''}`.trim()),
+    '/users/bring': ({ tenant }) => product.bring(tenantOf(tenant)),
+    '/entries': ({ tenant, ...input }, session) => product.use(tenantOf(tenant), session, input),
     '/users/removal': ({ tenant, id }) => product.remove(tenantOf(tenant), id),
     '/fault': ({ tenant, fault }) => product.setFault(tenantOf(tenant), fault),
     '/logout': (_, session) => product.logout(session),
