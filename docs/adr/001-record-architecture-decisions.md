@@ -8,7 +8,7 @@ Accepted
 
 A multi-tenant SAML Identity Provider for B2B customers, built as one Kotlin and Spring Boot monolith deployed with different privileges. Later ADRs refine single decisions.
 
-- **Core:** the authentication engine and the SSO session. SAML is a protocol adapter, so login through an SP and direct login share one `AuthFlow`.
+- **Core:** the authentication engine and the SSO session. SAML is a protocol adapter, so login through an SP and direct login share one `AuthFlow`. [ADR-021](021-own-idp-core.md) says why it is not Keycloak.
 - **Deployables:** `app`, `worker`, `ops` and the one-shot `migrator` run with separate database roles and KMS rights.
 - **Isolation:** one Postgres schema per tenant, named from the tenant UUID. Every tenant transaction runs `SET LOCAL ROLE` and `SET LOCAL search_path`.
 - **Operator boundary:** `ops` sees only the `platform` schema and cannot call `Decrypt`. Provisioning runs in `worker`.
