@@ -1018,7 +1018,7 @@ class OpsApiTest :
                 }
                 SecurityContext.with(cli) {
                     queries.ask(GetRequest(id)).author shouldBe "cli"
-                    queries.ask(ListRequests("PENDING")).map { it.id } shouldContain id
+                    queries.ask(ListRequests("PENDING")).requests.map { it.id } shouldContain id
                     bus.dispatch(CancelRequest(id))
                 }
 

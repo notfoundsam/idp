@@ -227,6 +227,7 @@ test.describe('a new tenant', () => {
       const shown = await opsApi(operator, 'GET', `/api/tenants/${tenant.id}`)
       expect(JSON.parse(shown.body)).toMatchObject({ plan, grants: [], overrides: {}, entitlements: { limits: { MAX_USERS: users } } })
       expect(Object.keys(JSON.parse(shown.body) as object).sort()).toEqual([
+        'address',
         'entitlements',
         'grants',
         'id',
@@ -471,8 +472,14 @@ test.describe('a new tenant', () => {
     expect((await api(admin.page, 'GET', `/api/admin/users/${member.id}`)).status).toBe(200)
   })
 
-  test('the operator suspends both and starts their offboarding', async () => {
-    await operator.goto(`${OPS}/tenants/${first.id}`)
+  test('the operator finds a tenant in the list, suspends both and starts their offboarding', async () => {
+    await operator.goto(OPS)
+    await operator.getByTestId('nav-tenants').click()
+    await operator.getByLabel('Name or address').fill(first.subdomain)
+    await operator.getByRole('button', { name: 'Find' }).click()
+    await expect(operator.getByTestId('tenant-row')).toHaveCount(1)
+    await expect(operator.getByTestId('tenant-row')).toContainText(host(first.subdomain))
+    await operator.getByTestId('tenant-link').click()
     await expect(operator.getByTestId('tenant-status')).toHaveText('ACTIVE')
     await operator.getByTestId('suspend').click()
     await operator.getByRole('alertdialog').getByRole('button', { name: 'Suspend' }).click()
@@ -481,6 +488,10 @@ test.describe('a new tenant', () => {
     await operator.getByRole('alertdialog').getByRole('button', { name: 'Start offboarding' }).click()
     await expect(operator.getByTestId('tenant-status')).toHaveText('OFFBOARDING')
     await expect(operator.getByTestId('tenant-offboarding-after')).toContainText('UTC')
+    await operator.goBack()
+    await expect(operator.getByTestId('no-tenants')).toBeVisible()
+    await operator.getByLabel('Status').selectOption('OFFBOARDING')
+    await expect(operator.getByTestId('tenant-row')).toHaveCount(1)
 
     expect((await opsApi(operator, 'POST', `/api/tenants/${second.id}/suspend`)).status).toBe(204)
     expect((await opsApi(operator, 'POST', `/api/tenants/${second.id}/offboarding`)).status).toBe(202)

@@ -585,7 +585,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the newest 100 requests, of one status or of all, and every scheduled one */
+        /**
+         * List the requests of one status or of all, the newest first
+         * @description Every request that waits, `PENDING` or `SCHEDULED`, is on the first page, since each can still be decided or vetoed. The decided ones go on from `next`, and no later page repeats a waiting one.
+         */
         get: operations["listRequests"];
         put?: never;
         post?: never;
@@ -693,6 +696,23 @@ export interface paths {
         put?: never;
         /** Withdraw an own waiting request */
         post: operations["cancelRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the tenants, the newest first */
+        get: operations["listTenants"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1170,8 +1190,15 @@ export interface components {
             id: string;
         };
         RequestList: {
-            /** @description The newest 100, and every `SCHEDULED` request besides, since each can still be vetoed */
             requests: components["schemas"]["Request"][];
+            /** @description The query parameters of the next page, null on the last one */
+            next: components["schemas"]["PageCursor"] | null;
+        };
+        PageCursor: {
+            /** Format: date-time */
+            before: string;
+            /** Format: uuid */
+            beforeId: string;
         };
         Request: {
             /** Format: uuid */
@@ -1254,12 +1281,32 @@ export interface components {
         Overrides: {
             [key: string]: number;
         };
+        /** @enum {string} */
+        TenantStatus: "REQUESTED" | "APPROVED" | "PROVISIONING" | "ACTIVE" | "SUSPENDED" | "OFFBOARDING" | "DELETED";
+        /** @description The domain of the tenant, null while it has none */
+        TenantAddress: string | null;
+        TenantList: {
+            tenants: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                address: components["schemas"]["TenantAddress"];
+                status: components["schemas"]["TenantStatus"];
+                plan: components["schemas"]["Plan"];
+                /** @description The names of the products the tenant holds */
+                products: string[];
+                /** Format: date-time */
+                createdAt: string;
+            }[];
+            /** @description The query parameters of the next page, null on the last one */
+            next: components["schemas"]["PageCursor"] | null;
+        };
         Tenant: {
             /** Format: uuid */
             id: string;
             name: string;
-            /** @enum {string} */
-            status: "REQUESTED" | "APPROVED" | "PROVISIONING" | "ACTIVE" | "SUSPENDED" | "OFFBOARDING" | "DELETED";
+            address: components["schemas"]["TenantAddress"];
+            status: components["schemas"]["TenantStatus"];
             provisioningStep: string | null;
             /**
              * Format: date-time
@@ -1454,6 +1501,10 @@ export interface components {
     };
     parameters: {
         Id: string;
+        /** @description The `before` of the page before. Comes only with `beforeId` */
+        Before: string;
+        /** @description The `beforeId` of the page before. Comes only with `before` */
+        BeforeId: string;
     };
     requestBodies: never;
     headers: never;
@@ -2431,6 +2482,12 @@ export interface operations {
         parameters: {
             query?: {
                 status?: components["schemas"]["RequestStatus"];
+                /** @description The most decided requests of the page */
+                limit?: number;
+                /** @description The `before` of the page before. Comes only with `beforeId` */
+                before?: components["parameters"]["Before"];
+                /** @description The `beforeId` of the page before. Comes only with `before` */
+                beforeId?: components["parameters"]["BeforeId"];
             };
             header?: never;
             path?: never;
@@ -2447,6 +2504,7 @@ export interface operations {
                     "application/json": components["schemas"]["RequestList"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["RuleViolated"];
@@ -2587,6 +2645,41 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["RuleViolated"];
+        };
+    };
+    listTenants: {
+        parameters: {
+            query?: {
+                /** @description A part of the name or of the subdomain in any case, or the address of the tenant */
+                search?: string;
+                /** @description Each wanted status as a parameter of its own. Without one, tenants of every status */
+                status?: components["schemas"]["TenantStatus"][];
+                plan?: components["schemas"]["Plan"];
+                limit?: number;
+                /** @description The `before` of the page before. Comes only with `beforeId` */
+                before?: components["parameters"]["Before"];
+                /** @description The `beforeId` of the page before. Comes only with `before` */
+                beforeId?: components["parameters"]["BeforeId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of tenants */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             422: components["responses"]["RuleViolated"];
         };
     };

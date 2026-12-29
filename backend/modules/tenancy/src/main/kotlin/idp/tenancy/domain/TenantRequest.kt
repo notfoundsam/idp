@@ -70,6 +70,10 @@ internal enum class RequestStatus {
     CANCELLED,
     VETOED,
     FAILED,
+    ;
+
+    /** An operator still approves, rejects, cancels or vetoes it. */
+    val waiting: Boolean get() = this == PENDING || this == SCHEDULED
 }
 
 /** Only `worker` can open the ciphertext. `ops` writes it and reads back the domain alone, which is all operators see. */

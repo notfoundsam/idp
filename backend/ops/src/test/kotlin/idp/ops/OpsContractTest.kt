@@ -12,13 +12,18 @@ import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.Limit
 import idp.sharedkernel.tenant.Plan
+import idp.sharedkernel.tenant.TenantStatus
 import idp.sharedkernel.testing.OpenApiContract
 import idp.sharedkernel.testing.asMap
 import idp.sharedkernel.testing.mappedOperations
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import org.springframework.boot.runApplication
+import tools.jackson.databind.JsonNode
 import java.io.File
 import java.time.Duration
 import java.util.UUID
@@ -82,7 +87,8 @@ class OpsContractTest :
                 setOf("contact")
             contract.requestSchema("POST", "$request/reject")["properties"].asMap().keys shouldBe setOf("reason")
             contract.requestSchema("POST", "$request/veto")["properties"].asMap().keys shouldBe setOf("reason")
-            contract.queryParameters("GET", "/api/requests") shouldBe setOf("status")
+            contract.queryParameters("GET", "/api/requests") shouldBe setOf("status", "limit", "before", "beforeId")
+            contract.queryParameters("GET", "/api/tenants") shouldBe setOf("search", "status", "plan", "limit", "before", "beforeId")
             contract.requestSchema("POST", "/api/session")["properties"].asMap().keys shouldBe
                 setOf("credentialId", "userHandle", "authenticatorData", "clientDataJson", "signature")
             contract.requestSchema("POST", "/api/enrolment/options")["properties"].asMap().keys shouldBe setOf("token")
@@ -382,6 +388,60 @@ class OpsContractTest :
             contract.schema("RequestStatus")["enum"].let { it as List<*> }.forEach {
                 api.get("/api/requests?status=$it").conforms("GET", "/api/requests").status shouldBe 200
             }
+        }
+
+        test("the lists of tenants and requests go on from their cursor and refuse a broken one") {
+            repeat(3) { approver.post("/api/requests/${created()}/approve").status shouldBe 204 }
+            listOf("tenants", "requests").forEach { list ->
+                val path = "/api/$list"
+
+                fun ids(page: JsonNode) = page.get(list).values().map { it.get("id").asString() }
+                val query = if (list == "tenants") "limit=2" else "limit=2&status=APPROVED"
+                val first = api.get("$path?$query").conforms("GET", path).json()
+                ids(first) shouldHaveSize 2
+                val next = first.get("next").let { "before=${it.get("before").asString()}&beforeId=${it.get("beforeId").asString()}" }
+                val second = api.get("$path?$query&$next").conforms("GET", path).json()
+                ids(second).shouldNotBeEmpty()
+                ids(second).intersect(ids(first).toSet()).shouldBeEmpty()
+
+                listOf("limit=0", "limit=101", "limit=x", "before=2026-12-01T00:00:00Z", "beforeId=${UUID.randomUUID()}", "before=x")
+                    .forEach { api.get("$path?$it").conforms("GET", path).status shouldBe 400 }
+                OpsClient(port).get(path).conforms("GET", path).status shouldBe 401
+            }
+        }
+
+        test("the filters of the tenants conform") {
+            val tenants = "/api/tenants"
+            contract.schema("TenantStatus")["enum"] shouldBe TenantStatus.entries.map { it.name }
+            val tenant =
+                created().let { id ->
+                    approver.post("/api/requests/$id/approve")
+                    api.tenantOf(UUID.fromString(id))
+                }
+            val address =
+                api
+                    .get("$tenants/$tenant")
+                    .json()
+                    .get("address")
+                    .asString()
+
+            fun found(query: String): List<String> =
+                api
+                    .get("$tenants?$query")
+                    .conforms("GET", tenants)
+                    .also { it.status shouldBe 200 }
+                    .json()
+                    .get("tenants")
+                    .values()
+                    .map { it.get("id").asString() }
+
+            found("search=$address") shouldBe listOf("$tenant")
+            found("search=$address&status=ACTIVE&status=APPROVED&plan=FREE") shouldBe listOf("$tenant")
+            found("search=$address&status=ACTIVE").shouldBeEmpty()
+            found("search=$address&plan=HUB").shouldBeEmpty()
+            api.get("$tenants?status=GONE").conforms("GET", tenants).status shouldBe 400
+            api.get("$tenants?plan=GOLD").conforms("GET", tenants).status shouldBe 400
+            api.get("$tenants?search=${"a".repeat(201)}").conforms("GET", tenants).status shouldBe 422
         }
 
         test("the whole path of a tenant request conforms") {

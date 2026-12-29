@@ -21,7 +21,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Device cookie | `__Host-device` on `/api/*` and `/saml/*` | 43 base64url characters (`DeviceToken.parse`) | An unknown device, the request goes on |
 | Passkey | Login, enrollment | base64url decoded once, then checked by the WebAuthn verifier against the challenge | `400` for a value that is no base64url, a refused credential otherwise |
 | Role, SP settings, target type of the journal, role and status that narrow the list of users | Admin API | One of the values the contract lists, in upper case | `400` |
-| Time and ID of a cursor | `GET /api/admin/audit`, `GET /api/admin/users` | An ISO 8601 instant and a UUID | `400` |
+| Time and ID of a cursor | `GET /api/admin/audit`, `GET /api/admin/users`, `GET /api/tenants` and `GET /api/requests` of `ops` | An ISO 8601 instant and a UUID | `400` |
 | Session timeouts of the policy | `PUT /api/admin/policy` | Idle 300 to 3,600 seconds, absolute from the idle one up to 86,400 (`TenantPolicy`) | `422` |
 | Page of the journal or of the users | `GET /api/admin/audit`, `GET /api/admin/users` | `limit` 1 to 100, 50 when left out | `400` |
 | `If-Match` | Policy, its reset (`POST /api/admin/policy/reset`), SP settings, a group | A quoted version of at most 18 digits | `428` without it, `412` for another version or another form |
@@ -45,6 +45,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Row of a user import | The same file | The rules of an address, a name and a group name above, at most 50 groups, no address twice | The row changes nothing and is reported |
 | Subject of a user | `DELETE /api/product/users/{subject}` | Any string, compared with the subjects of the calling product | `404` |
 | Subdomain | Tenant request | 3 to 30 characters of `a-z`, `0-9` and `-`, a letter first, a letter or a digit last, no `--`, no `t-` prefix, not reserved, and only with `CUSTOM_SUBDOMAIN` in the target entitlements, which then requires it (`Subdomain.chosen`) | `422` |
+| Search, status and plan of the tenants | `GET /api/tenants` of `ops` | Trimmed, at most 200 characters and no control character (`TenancyService`). A name of a status or a plan. `%` and `_` stand for themselves | `422`, or `400` for an unknown name |
 | Company name, customer reference, reason of a rejection or a veto | Tenant request, `POST /api/requests/{id}/reject`, `POST /api/requests/{id}/veto` | Trimmed, at most 200, 100 and 500 characters. A company name and a reason not blank (`TenantRequest`) | `422` |
 | Plan, feature, limit | Tenant and entitlement requests of the operator API and the CLI | One of the values the contract lists, in upper case | `400`, a usage error of the CLI |
 | Limit override | Tenant and entitlement requests, `--limit <LIMIT>=<value>` of the CLI | A whole number of at least 0 (`TenantRequest`, and a CHECK of the table) | `400` for no number, `422` for a negative one, a usage error of the CLI |

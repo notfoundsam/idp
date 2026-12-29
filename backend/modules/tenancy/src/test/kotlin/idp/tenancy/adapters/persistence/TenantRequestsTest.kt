@@ -10,6 +10,7 @@ import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
+import idp.tenancy.application.ListedCursor
 import idp.tenancy.domain.Approval
 import idp.tenancy.domain.Creation
 import idp.tenancy.domain.EntitlementChange
@@ -24,6 +25,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -198,7 +200,7 @@ class TenantRequestsTest :
 
                     add(creation("acme"))
 
-                    ops.execute { requests.list(it, RequestStatus.PENDING) } shouldHaveSize 1
+                    ops.execute { requests.list(it, listOf(RequestStatus.PENDING)) } shouldHaveSize 1
                 }
             }
 
@@ -217,40 +219,30 @@ class TenantRequestsTest :
                     add(reinvite(tenant))
                     add(reinvite(tenant))
 
-                    ops.execute { requests.list(it, RequestStatus.PENDING) } shouldHaveSize 2
+                    ops.execute { requests.list(it, listOf(RequestStatus.PENDING)) } shouldHaveSize 2
                 }
             }
         }
 
         context("list") {
-            test("lists at most 100 of a status, newest first") {
+            test("a page holds the newest of its statuses, and the next one goes on from its last") {
                 Requests().run {
                     val tenant = tenant()
-                    val added = (0L..100L).map { reinvite(tenant, NOW.plusSeconds(it)).also(::add) }
-                    val other = creation(createdAt = NOW.minusSeconds(1)).also(::add)
+                    val added = (0L..4L).map { reinvite(tenant, NOW.plusSeconds(it / 2)).also(::add) }
+                    val other = creation(createdAt = NOW.plusSeconds(9)).also(::add)
                     decide(find(other.id).apply { reject("bob", "duplicate", NOW) })
+                    val pending = listOf(RequestStatus.PENDING)
 
-                    val pending = ops.execute { requests.list(it, RequestStatus.PENDING) }
+                    val first = ops.execute { requests.page(it, pending, 3, null) }
+                    val cursor = first.last().let { ListedCursor(it.createdAt, it.id) }
+                    val second = ops.execute { requests.page(it, pending, 3, cursor) }
 
-                    pending shouldHaveSize 100
-                    pending.map { it.id } shouldContainExactly added.reversed().take(100).map { it.id }
-                    ops.execute { requests.list(it, RequestStatus.REJECTED) }.map { it.id } shouldContainExactly listOf(other.id)
-                    ops.execute { requests.list(it, null) }.first().id shouldBe added.last().id
-                }
-            }
-
-            test("a scheduled request is never cut off by the cap") {
-                Requests().run {
-                    val tenant = tenant()
-                    val oldest = scheduled(tenant, NOW.minusSeconds(10))
-                    val added = (0L..100L).map { reinvite(tenant, NOW.plusSeconds(it)).also(::add) }
-
-                    val all = ops.execute { requests.list(it, null) }
-
-                    all shouldHaveSize 101
-                    all.last().id shouldBe oldest.id
-                    all.first().id shouldBe added.last().id
-                    ops.execute { requests.list(it, RequestStatus.SCHEDULED) }.map { it.id } shouldContainExactly listOf(oldest.id)
+                    first shouldHaveSize 3
+                    second shouldHaveSize 2
+                    (first + second).map { it.id }.shouldContainExactlyInAnyOrder(added.map { it.id })
+                    (first + second).map { it.createdAt } shouldBe added.map { it.createdAt }.sortedDescending()
+                    ops.execute { requests.page(it, listOf(RequestStatus.REJECTED), 3, null) }.map { it.id } shouldContainExactly
+                        listOf(other.id)
                 }
             }
         }

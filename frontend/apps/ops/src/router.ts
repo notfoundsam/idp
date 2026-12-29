@@ -12,6 +12,7 @@ import ProductsPage from './pages/ProductsPage.vue'
 import RequestPage from './pages/RequestPage.vue'
 import RequestsPage from './pages/RequestsPage.vue'
 import TenantPage from './pages/TenantPage.vue'
+import TenantsPage from './pages/TenantsPage.vue'
 
 /**
  * `ops` serves the app at every path outside `/api/`. The enrolment needs no session, every other page does. The app is small and
@@ -22,6 +23,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/', name: 'requests', component: RequestsPage },
   { path: '/requests/new', name: 'new-tenant', component: NewTenantRequestPage, props: { kind: 'CREATE' } },
   { path: '/requests/:id', name: 'request', component: RequestPage, props: true },
+  { path: '/tenants', name: 'tenants', component: TenantsPage },
   { path: '/tenants/:id', name: 'tenant', component: TenantPage, props: true },
   {
     path: '/tenants/:tenantId/entitlements',

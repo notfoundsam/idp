@@ -6,13 +6,28 @@ import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.StoredEntitlements
 import idp.sharedkernel.tenant.TenantStatus
+import idp.tenancy.application.HeldProduct
+import idp.tenancy.application.ListedCursor
+import idp.tenancy.application.ListedTenant
+import idp.tenancy.application.TenantFilter
 import idp.tenancy.domain.ProductState
 import idp.tenancy.domain.Tenant
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Record
+import org.jooq.impl.DSL
 import java.time.ZoneOffset
 import java.util.UUID
+
+/** The first of its domains, as [Tenants.domainOf] gives it. Null once the tenant has none. */
+private val ADDRESS =
+    DSL
+        .field(
+            DSL
+                .select(DSL.min(TENANT_DOMAINS.DOMAIN))
+                .from(TENANT_DOMAINS)
+                .where(TENANT_DOMAINS.TENANT_ID.eq(TENANTS.ID)),
+        ).`as`("address")
 
 internal class Tenants {
     private val versioned = VersionedUpdate(TENANTS, TENANTS.ID, TENANTS.VERSION)
@@ -45,6 +60,61 @@ internal class Tenants {
         dsl: DSLContext,
         statuses: Collection<TenantStatus>,
     ): List<Tenant> = select(dsl, TENANTS.STATUS.`in`(statuses.map { it.name }), TENANTS.KEK_URI.isNotNull)
+
+    /** Up to [limit] tenants that [filter] keeps, the newest first. */
+    fun page(
+        dsl: DSLContext,
+        filter: TenantFilter,
+        limit: Int,
+        before: ListedCursor?,
+    ): List<ListedTenant> =
+        dsl
+            .select(TENANTS.ID, TENANTS.NAME, TENANTS.STATUS, TENANTS.PLAN, TENANTS.CREATED_AT, ADDRESS, HELD_PRODUCTS)
+            .from(TENANTS)
+            .where(
+                listOfNotNull(
+                    filter.text?.let(::named),
+                    filter.statuses.takeIf { it.isNotEmpty() }?.let { statuses -> TENANTS.STATUS.`in`(statuses.map { it.name }) },
+                    filter.plan?.let { TENANTS.PLAN.eq(it.name) },
+                    before?.let {
+                        DSL.row(TENANTS.CREATED_AT, TENANTS.ID).lessThan(it.createdAt.atOffset(ZoneOffset.UTC), it.id)
+                    },
+                ),
+            ).orderBy(TENANTS.CREATED_AT.desc(), TENANTS.ID.desc())
+            .limit(limit)
+            .fetch { row ->
+                val id = row[TENANTS.ID]!!
+                ListedTenant(
+                    id,
+                    row[TENANTS.NAME]!!,
+                    row[ADDRESS],
+                    TenantStatus.valueOf(row[TENANTS.STATUS]!!),
+                    Entitlements.stored(id, row[TENANTS.PLAN]!!, emptyList(), emptyMap()).plan,
+                    products.of(row).map { (productId, state) -> HeldProduct(productId, state.name) },
+                    row[TENANTS.CREATED_AT]!!.toInstant(),
+                )
+            }
+
+    /**
+     * [text] is a part of the name or of the subdomain, or the address from its start, as copied from a browser. The base domain is in
+     * every address, so a part of it finds nobody.
+     */
+    private fun named(text: String): Condition {
+        val address = if ("://" in text) text.substringAfter("://").substringBefore('/') else text
+        val subdomain = DSL.splitPart(TENANT_DOMAINS.DOMAIN, ".", 1)
+        val byAddress =
+            if (address.isEmpty()) {
+                DSL.noCondition()
+            } else {
+                TENANTS.ID.`in`(
+                    DSL
+                        .select(TENANT_DOMAINS.TENANT_ID)
+                        .from(TENANT_DOMAINS)
+                        .where(subdomain.containsIgnoreCase(address).or(TENANT_DOMAINS.DOMAIN.startsWithIgnoreCase(address))),
+                )
+            }
+        return TENANTS.NAME.containsIgnoreCase(text).or(byAddress)
+    }
 
     private fun select(
         dsl: DSLContext,

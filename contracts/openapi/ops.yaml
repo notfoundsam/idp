@@ -794,13 +794,27 @@ paths:
   /api/requests:
     get:
       operationId: listRequests
-      summary: List the newest 100 requests, of one status or of all, and every scheduled one
+      summary: List the requests of one status or of all, the newest first
+      description: >-
+        Every request that waits, `PENDING` or `SCHEDULED`, is on the first page, since each can still be decided or vetoed. The decided
+        ones go on from `next`, and no later page repeats a waiting one.
       parameters:
         - name: status
           in: query
           required: false
           schema:
             $ref: "#/components/schemas/RequestStatus"
+        - name: limit
+          in: query
+          description: The most decided requests of the page
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 100
+        - $ref: "#/components/parameters/Before"
+        - $ref: "#/components/parameters/BeforeId"
       responses:
         "200":
           description: The requests, newest first
@@ -808,6 +822,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RequestList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -942,6 +958,53 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/RuleViolated"
+  /api/tenants:
+    get:
+      operationId: listTenants
+      summary: List the tenants, the newest first
+      parameters:
+        - name: search
+          in: query
+          description: A part of the name or of the subdomain in any case, or the address of the tenant
+          schema:
+            type: string
+            maxLength: 200
+        - name: status
+          in: query
+          description: Each wanted status as a parameter of its own. Without one, tenants of every status
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/TenantStatus"
+        - name: plan
+          in: query
+          schema:
+            $ref: "#/components/schemas/Plan"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 50
+        - $ref: "#/components/parameters/Before"
+        - $ref: "#/components/parameters/BeforeId"
+      responses:
+        "200":
+          description: A page of tenants
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TenantList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/RuleViolated"
   /api/tenants/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1058,6 +1121,20 @@ components:
       name: id
       in: path
       required: true
+      schema:
+        type: string
+        format: uuid
+    Before:
+      name: before
+      in: query
+      description: The `before` of the page before. Comes only with `beforeId`
+      schema:
+        type: string
+        format: date-time
+    BeforeId:
+      name: beforeId
+      in: query
+      description: The `beforeId` of the page before. Comes only with `before`
       schema:
         type: string
         format: uuid
@@ -1911,13 +1988,28 @@ components:
     RequestList:
       type: object
       additionalProperties: false
-      required: [requests]
+      required: [requests, next]
       properties:
         requests:
           type: array
-          description: The newest 100, and every `SCHEDULED` request besides, since each can still be vetoed
           items:
             $ref: "#/components/schemas/Request"
+        next:
+          oneOf:
+            - $ref: "#/components/schemas/PageCursor"
+            - type: "null"
+          description: The query parameters of the next page, null on the last one
+    PageCursor:
+      type: object
+      additionalProperties: false
+      required: [before, beforeId]
+      properties:
+        before:
+          type: string
+          format: date-time
+        beforeId:
+          type: string
+          format: uuid
     Request:
       type: object
       additionalProperties: false
@@ -2086,19 +2178,62 @@ components:
         type: integer
         format: int64
         minimum: 0
+    TenantStatus:
+      type: string
+      enum: [REQUESTED, APPROVED, PROVISIONING, ACTIVE, SUSPENDED, OFFBOARDING, DELETED]
+    TenantAddress:
+      type: [string, "null"]
+      description: The domain of the tenant, null while it has none
+    TenantList:
+      type: object
+      additionalProperties: false
+      required: [tenants, next]
+      properties:
+        tenants:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, address, status, plan, products, createdAt]
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              address:
+                $ref: "#/components/schemas/TenantAddress"
+              status:
+                $ref: "#/components/schemas/TenantStatus"
+              plan:
+                $ref: "#/components/schemas/Plan"
+              products:
+                type: array
+                description: The names of the products the tenant holds
+                items:
+                  type: string
+              createdAt:
+                type: string
+                format: date-time
+        next:
+          oneOf:
+            - $ref: "#/components/schemas/PageCursor"
+            - type: "null"
+          description: The query parameters of the next page, null on the last one
     Tenant:
       type: object
       additionalProperties: false
-      required: [id, name, status, provisioningStep, offboardingAfter, plan, grants, overrides, entitlements, products]
+      required: [id, name, address, status, provisioningStep, offboardingAfter, plan, grants, overrides, entitlements, products]
       properties:
         id:
           type: string
           format: uuid
         name:
           type: string
+        address:
+          $ref: "#/components/schemas/TenantAddress"
         status:
-          type: string
-          enum: [REQUESTED, APPROVED, PROVISIONING, ACTIVE, SUSPENDED, OFFBOARDING, DELETED]
+          $ref: "#/components/schemas/TenantStatus"
         provisioningStep:
           type: [string, "null"]
         offboardingAfter:

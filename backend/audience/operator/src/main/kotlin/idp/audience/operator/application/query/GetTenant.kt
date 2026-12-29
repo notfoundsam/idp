@@ -22,6 +22,7 @@ data class GetTenant(
 data class TenantResponse(
     val id: UUID,
     val name: String,
+    val address: String?,
     val status: TenantStatus,
     val provisioningStep: String?,
     val offboardingAfter: Instant?,
@@ -62,6 +63,7 @@ class GetTenantHandler(
         return TenantResponse(
             tenant.id,
             tenant.name,
+            tenancy.address(tenant.id),
             tenant.status,
             tenant.provisioningStep,
             tenant.offboardingAfter,

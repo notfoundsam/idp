@@ -25,7 +25,7 @@ private const val NOT_LOCAL = 2
 
 /**
  * The second operator of local scripts, who has no browser to log in to `ops` with: it approves every pending request as
- * `local-seed-approver`, like [LocalSeed] does, oldest first within each batch the capped list returns. A re-invite it approves is
+ * `local-seed-approver`, like [LocalSeed] does, oldest first, and then those that came meanwhile. A re-invite it approves is
  * scheduled, and the local `worker` applies it once `idp.ops.change-delay` ran out. It rejects a request it may not approve, so one
  * that never can, such as a re-invite to a tenant offboarded since, stops no later run. The CLI never approves, and no deployed profile
  * has this.
@@ -39,7 +39,12 @@ class LocalApprover(
         val seen = mutableSetOf<UUID>()
         var refused = 0
         while (true) {
-            val batch = tenancy.requests(PENDING).filter { seen.add(it.id) }.reversed()
+            val batch =
+                tenancy
+                    .requests(PENDING, limit = 1)
+                    .requests
+                    .filter { seen.add(it.id) }
+                    .reversed()
             if (batch.isEmpty()) break
             for (request in batch) {
                 if (!approve(request)) refused++

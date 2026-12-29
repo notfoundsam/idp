@@ -46,6 +46,7 @@ import idp.audience.operator.application.query.ListOperatorsHandler
 import idp.audience.operator.application.query.ListPasskeysHandler
 import idp.audience.operator.application.query.ListProductsHandler
 import idp.audience.operator.application.query.ListRequestsHandler
+import idp.audience.operator.application.query.ListTenantsHandler
 import idp.audience.operator.web.EnvironmentOpsController
 import idp.audience.operator.web.OperatorFailureAdvice
 import idp.audience.operator.web.OperatorOpsController
@@ -202,6 +203,12 @@ class OperatorConfiguration(
         tenancy: TenancyService,
         catalog: CatalogService,
     ) = GetTenantHandler(tenancy, catalog)
+
+    @Bean
+    fun listTenantsHandler(
+        tenancy: TenancyService,
+        catalog: CatalogService,
+    ) = ListTenantsHandler(tenancy, catalog)
 
     @Bean
     fun submitTenantRequestHandler(

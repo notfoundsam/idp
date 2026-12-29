@@ -6,6 +6,7 @@ import idp.db.jooq.platform.tables.records.TenantRequestsRecord
 import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
+import idp.tenancy.application.ListedCursor
 import idp.tenancy.domain.Approval
 import idp.tenancy.domain.Creation
 import idp.tenancy.domain.EntitlementChange
@@ -29,8 +30,6 @@ import tools.jackson.core.type.TypeReference
 import tools.jackson.databind.json.JsonMapper
 import java.time.ZoneOffset
 import java.util.UUID
-
-private const val MAX_LISTED = 100
 
 private val APPROVALS =
     DSL
@@ -111,24 +110,35 @@ internal class TenantRequests {
                 ),
         )
 
-    /** Newest first. A scheduled request is never cut off by the cap, so operators see every one they can still veto. */
+    /** Every request in one of [statuses], the newest first. */
     fun list(
         dsl: DSLContext,
-        status: RequestStatus?,
+        statuses: Collection<RequestStatus>,
+    ): List<TenantRequest> = select(dsl, TENANT_REQUESTS.STATUS.`in`(statuses.map { it.name }))
+
+    /** Up to [limit] requests in one of [statuses], the newest first. */
+    fun page(
+        dsl: DSLContext,
+        statuses: Collection<RequestStatus>,
+        limit: Int,
+        before: ListedCursor?,
     ): List<TenantRequest> {
-        val scheduled = TENANT_REQUESTS.STATUS.eq(RequestStatus.SCHEDULED.name)
         val newest =
             DSL
                 .select(TENANT_REQUESTS.ID)
                 .from(TENANT_REQUESTS)
-                .where(status?.let { TENANT_REQUESTS.STATUS.eq(it.name) } ?: scheduled.not())
-                .orderBy(TENANT_REQUESTS.CREATED_AT.desc(), TENANT_REQUESTS.ID.desc())
-                .limit(MAX_LISTED)
-        return when (status) {
-            RequestStatus.SCHEDULED -> select(dsl, scheduled)
-            null -> select(dsl, scheduled.or(TENANT_REQUESTS.ID.`in`(newest)))
-            else -> select(dsl, TENANT_REQUESTS.ID.`in`(newest))
-        }
+                .where(
+                    listOfNotNull(
+                        TENANT_REQUESTS.STATUS.`in`(statuses.map { it.name }),
+                        before?.let {
+                            DSL
+                                .row(TENANT_REQUESTS.CREATED_AT, TENANT_REQUESTS.ID)
+                                .lessThan(it.createdAt.atOffset(ZoneOffset.UTC), it.id)
+                        },
+                    ),
+                ).orderBy(TENANT_REQUESTS.CREATED_AT.desc(), TENANT_REQUESTS.ID.desc())
+                .limit(limit)
+        return select(dsl, TENANT_REQUESTS.ID.`in`(newest))
     }
 
     /**

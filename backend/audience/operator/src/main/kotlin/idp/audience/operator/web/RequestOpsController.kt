@@ -9,6 +9,7 @@ import idp.audience.operator.application.command.SubmitTenantRequest
 import idp.audience.operator.application.command.VetoRequest
 import idp.audience.operator.application.query.GetRequest
 import idp.audience.operator.application.query.ListRequests
+import idp.audience.operator.application.query.REQUESTS_ON_A_PAGE
 import idp.audience.operator.application.query.RequestResponse
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
+import java.time.Instant
 import java.util.UUID
 
 /** Not a data class: `toString` must not print the contact. The elements may be null as far as JSON goes, so they are checked. */
@@ -66,8 +68,10 @@ data class RequestCreatedResponse(
     val id: UUID,
 )
 
+/** [next] is null on the last page. */
 data class RequestListResponse(
     val requests: List<RequestResponse>,
+    val next: CursorResponse?,
 )
 
 /** Every change of a tenant's existence, entitlements or first admin waits here for the approvals of other operators. */
@@ -124,7 +128,13 @@ class RequestOpsController(
     @GetMapping("/requests")
     fun requests(
         @RequestParam("status", required = false) status: String?,
-    ) = RequestListResponse(queries.ask(ListRequests(status)))
+        @RequestParam("limit", required = false) limit: Int?,
+        @RequestParam("before", required = false) before: Instant?,
+        @RequestParam("beforeId", required = false) beforeId: UUID?,
+    ): RequestListResponse {
+        val listed = queries.ask(ListRequests(status, pageSize(limit, REQUESTS_ON_A_PAGE), cursor(before, beforeId)))
+        return RequestListResponse(listed.requests, listed.next?.response())
+    }
 
     @GetMapping("/requests/{id}")
     fun request(
