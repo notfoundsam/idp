@@ -1,6 +1,6 @@
 // Every product of the catalog that this service plays, each with its host, its data and its behaviour. The catalog says which there are:
 // `product-ids` of compose writes them down, also when dev-tools/product.sh added one, and none of this needs a restart.
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { keyOf, tokenFor } from './idp.mjs'
 import { pages } from './pages.mjs'
@@ -44,15 +44,22 @@ export function products({ folder, domain, idp, saml, serves }) {
     return JSON.parse(answer.text)
   }
 
-  /** Without a catalog there is no product yet: `product-ids` runs once `worker` is up. */
+  /** Without a catalog there is no product yet: `product-ids` runs once `worker` is up. One it is still writing waits for the next call. */
   function known() {
-    const changed = statSync(file, { throwIfNoEntry: false })?.mtimeMs
-    if (changed !== undefined && changed !== readAt) {
-      const all = JSON.parse(readFileSync(file, 'utf8') || '[]') ?? []
+    let opened
+    try {
+      opened = openSync(file)
+      const changed = fstatSync(opened).mtimeMs
+      if (changed === readAt) return catalog
+      const all = JSON.parse(readFileSync(opened, 'utf8')) ?? []
       catalog = all
         .map((it) => ({ id: it.id, name: it.name, host: hostOf(it.name), entityId: it.entityId, scimUrl: it.scimUrl }))
         .filter((it) => it.entityId === `https://${it.host}.${domain}/saml` && it.scimUrl === `http://scim:8080/${it.host}/scim/v2`)
       readAt = changed
+    } catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
+    } finally {
+      if (opened !== undefined) closeSync(opened)
     }
     return catalog
   }

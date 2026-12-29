@@ -36,6 +36,18 @@ test('the catalog decides which products there are, and a new one answers withou
   assert.equal(catalog.routes().http.routers['product-time-clock'].rule, 'Host(`time-clock.idp.test`)')
 })
 
+test('a catalog that is still being written changes nothing yet', (t) => {
+  const { folder, write, open } = environment(t, [entry('1', 'Expenses')])
+  const catalog = open()
+  assert.equal(catalog.all().length, 1)
+  for (const partial of ['', '[{"id":']) {
+    writeFileSync(join(folder, 'ids.json'), partial)
+    assert.equal(catalog.all().length, 1)
+  }
+  write([])
+  assert.deepEqual(catalog.all(), [])
+})
+
 test('a product that answers elsewhere is none of ours', (t) => {
   const { open } = environment(t, [entry('1', 'Wiki', 'elsewhere'), { ...entry('2', 'Board'), scimUrl: null }, null].filter(Boolean))
   assert.deepEqual(open().all(), [])
