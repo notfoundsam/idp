@@ -22,6 +22,7 @@ import {
   signIn,
   SP_ADMIN,
   SP_WHOAMI,
+  NO_ACCESS,
 } from './support/login'
 import { linkFromMail } from './support/mail'
 import { authnRequest, responseTo, serveAcs, type TestSp } from './support/saml'
@@ -71,7 +72,7 @@ async function openTestSp(page: Page) {
   await expect(page.getByTestId('sp-name')).toHaveText(TEST_SP)
 }
 
-/** The SP answers with what it received when the IdP let the user in, and the IdP answers 403 on its own page otherwise. */
+/** The SP answers with what it received when the IdP let the user in, and the IdP sends them to its own page with 303 otherwise. */
 async function signInAtTestSp(page: Page): Promise<number> {
   const [resumed] = await Promise.all([
     page.waitForResponse((it) => it.url().startsWith(`${ACME}/saml/resume/`)),
@@ -312,7 +313,8 @@ test.describe.serial('an admin of the tenant', () => {
       page.waitForResponse((it) => it.url().startsWith(`${ACME}/saml/resume/`)),
       page.goto(authnRequest(ACME, service).url),
     ])
-    expect(refused.status()).toBe(403)
+    expect(refused.status()).toBe(303)
+    await expect(page).toHaveURL(NO_ACCESS)
   })
 
   test('lets a new user sign in to the test SP only while they are assigned to it', async ({ page, request, browser, context }) => {
@@ -341,7 +343,8 @@ test.describe.serial('an admin of the tenant', () => {
     await atConsole(guest.page, invitee)
     expect((await api(guest.page, 'GET', '/api/admin/service-providers')).status).toBe(403)
 
-    expect(await signInAtTestSp(guest.page)).toBe(403)
+    expect(await signInAtTestSp(guest.page)).toBe(303)
+    await expect(guest.page).toHaveURL(NO_ACCESS)
     expect(guest.page.url()).not.toContain(host('sp'))
 
     await openTestSp(page)
@@ -365,7 +368,8 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('assigned-user').filter({ hasText: invitee })).toHaveCount(0)
 
     await guest.context.clearCookies({ domain: host('sp') })
-    expect(await signInAtTestSp(guest.page)).toBe(403)
+    expect(await signInAtTestSp(guest.page)).toBe(303)
+    await expect(guest.page).toHaveURL(NO_ACCESS)
     expect(guest.page.url()).not.toContain(host('sp'))
     await guest.context.close()
   })

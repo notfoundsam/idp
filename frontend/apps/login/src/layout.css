@@ -8,3 +8,7 @@
 .auth-link {
   text-align: center;
 }
+
+.auth-reference {
+  white-space: nowrap;
+}

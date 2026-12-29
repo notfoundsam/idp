@@ -1,12 +1,16 @@
 package idp.federation.adapters.saml
 
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
+import java.time.Instant
+import java.util.UUID
 
 private const val HOSTILE = "\"><script>alert(1)</script><a href='x"
 
@@ -64,15 +68,31 @@ class SamlPagesTest :
                 page.csp.shouldBeNull()
                 page.html shouldContain "<meta http-equiv=\"refresh\" content=\"0;url=/saml/sso/1234\">"
                 page.html shouldNotContain "<script"
+                page.html shouldContain "<noscript><p><a href=\"/saml/sso/1234\">"
             }
         }
 
-        context("the error page") {
-            test("is a client error that tells nothing of the request") {
-                val page = SamlPages.error()
+        context("a login that ends without a Response") {
+            test("leads to a page of the login app that names the reference alone") {
+                val page = SamlPages.failed("K7QM-3XRD")
 
-                page.status shouldBe 400
-                page.csp.shouldBeNull()
+                page.status shouldBe 303
+                page.html shouldBe ""
+                page.location shouldBe "/login/failed?reference=K7QM-3XRD"
+            }
+
+            test("for lack of access names the service by its ID and the time") {
+                val id = UUID.fromString("3f1c9a52-6b0d-4e8a-9c47-1d2e5f8a7b36")
+
+                SamlPages.denied(id, "K7QM-3XRD", Instant.ofEpochSecond(1_800_000_000)).location shouldBe
+                    "/login/no-access?application=$id&reference=K7QM-3XRD&at=1800000000"
+            }
+
+            test("gets a reference of its own that nobody misreads") {
+                val references = List(500) { LoginReference.next() }
+
+                references.toSet() shouldHaveSize references.size
+                references.forEach { it shouldMatch Regex("[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}") }
             }
         }
     })

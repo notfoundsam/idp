@@ -66,14 +66,14 @@ class SsoEndpoint(
         response: HttpServletResponse,
     ) {
         val secret = browser ?: newSecret()
-        val pending = federation.claimRequest(id, secret) ?: return write(response, SamlPages.error())
+        val pending = federation.claimRequest(id, secret) ?: return write(response, replies.failed(LoginFailure.NO_REQUEST))
         val request = replies.stored(pending)
         val demands = checkNotNull(Demands.of(request))
         val access = authentication.startFlow(demands.continuation("$RESUME_PATH/$id"), session, secret)
         response.addHeader(HttpHeaders.SET_COOKIE, FlowCookie.issue(access.browserSecret))
         if (demands.passive && authentication.step(access).step != LoginStep.COMPLETE) {
             federation.discardRequest(id)
-            val sp = federation.serviceProvider(pending.spId) ?: return write(response, SamlPages.error())
+            val sp = federation.serviceProvider(pending.spId) ?: return write(response, replies.failed(LoginFailure.SP_CHANGED))
             return write(
                 response,
                 replies.error(ReplyTo(sp, pending.acsUrl, checkNotNull(request.id), pending.relayState), SamlError.NO_PASSIVE),
@@ -104,7 +104,9 @@ class SsoEndpoint(
         rejection: Rejection,
         replyTo: ReplyTo?,
     ): SamlPage {
-        securityEvents.warn("event=saml.request_rejected reason={} tenant={}", rejection, TenantContext.current().tenantId)
+        val reference = LoginReference.next()
+        val tenant = TenantContext.current().tenantId
+        securityEvents.warn("event=saml.request_rejected reason={} reference={} tenant={}", rejection, reference, tenant)
         val error =
             when (rejection) {
                 Rejection.NO_AUTHN_CONTEXT -> SamlError.NO_AUTHN_CONTEXT
@@ -112,7 +114,7 @@ class SsoEndpoint(
                 Rejection.SUBJECT_REQUESTED -> SamlError.REQUEST_UNSUPPORTED
                 else -> SamlError.REQUEST_DENIED
             }
-        return replyTo?.let { replies.error(it, error) } ?: SamlPages.error()
+        return replyTo?.let { replies.error(it, error) } ?: SamlPages.failed(reference)
     }
 
     private fun newSecret(): String =

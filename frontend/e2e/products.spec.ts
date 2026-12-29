@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { api, contextApi, userIdOf } from './support/admin'
 import { expectAccessible } from './support/axe'
 import { host } from './support/domain'
-import { ACME, acceptInvitation, atConsole, enrollTotp, fitsWidth, EXPENSES_ADMIN, NARROW, newBrowser } from './support/login'
+import { ACME, acceptInvitation, atConsole, enrollTotp, fitsWidth, EXPENSES_ADMIN, NARROW, newBrowser, NO_ACCESS } from './support/login'
 import { mailIds } from './support/mail'
 import { expensesIdOf } from './support/scim'
 import { expect, test } from './support/test'
@@ -52,6 +52,24 @@ test('two products share their users through the IdP, follow the console and log
       await reader.page.getByLabel('Amount').fill('12.50')
       await reader.page.getByRole('button', { name: 'Hand in' }).click()
       await expect(reader.page.locator('#expenses-total')).toHaveText('€12.50 handed in')
+    })
+
+    await test.step('a product that does not know the person says so, with a reference the admin finds in the journal', async () => {
+      await reader.page.goto(CLOCK_PAGE)
+      await reader.page.getByRole('link', { name: 'Sign in with the IdP' }).click()
+      await expect(reader.page).toHaveURL(NO_ACCESS)
+      await expect(reader.page.getByTestId('no-access')).toContainText('You do not have access to Time Clock')
+      await expect(reader.page.getByTestId('refusal')).toContainText(email)
+      const reference = new URL(reader.page.url()).searchParams.get('reference')
+      const journal = await api(page, 'GET', `/api/admin/audit?targetType=USER&targetId=${user}`)
+      expect(journal.body).toContain(`"reference":"${reference}"`)
+      await expectAccessible(reader.page)
+      await reader.page.setViewportSize(NARROW)
+      await fitsWidth(reader.page)
+
+      await reader.page.getByRole('link', { name: 'Back to Time Clock' }).click()
+      await expect(reader.page.locator('#tenant')).toHaveValue('acme')
+      await expect(reader.page.locator('#session')).toHaveText('Nobody is signed in here')
     })
 
     await test.step('a second product adds the same person, whom the IdP knows, and one login opens both', async () => {

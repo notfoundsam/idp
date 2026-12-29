@@ -11,6 +11,7 @@ import idp.audience.login.application.command.recovery.ConfirmEmailChange
 import idp.audience.login.application.command.recovery.ConfirmPasswordReset
 import idp.audience.login.application.command.recovery.RequestEmailChange
 import idp.audience.login.application.command.recovery.RequestPasswordReset
+import idp.audience.login.application.query.GetRefusedLogin
 import idp.sharedkernel.security.Role
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.throttle.TenantSize
@@ -125,11 +126,11 @@ class LoginThrottleConfigTest :
             LoginSecurityConfig.permissions.keys.containsAll(LoginThrottleConfig.rules.keys) shouldBe true
         }
 
-        test("only asking to change the email is not public, and every role of a user may do it") {
-            LoginSecurityConfig.permissions.filterValues { it != null }.keys shouldBe setOf(RequestEmailChange::class)
-            val permission = LoginSecurityConfig.permissions.getValue(RequestEmailChange::class)
+        test("only asking to change the email and reading a refused login are not public, and every role of a user may do both") {
+            val guarded = LoginSecurityConfig.permissions.filterValues { it != null }
+            guarded.keys shouldBe setOf(RequestEmailChange::class, GetRefusedLogin::class)
             UserRole.entries.forEach { role ->
-                LoginSecurityConfig.roles.getValue(Role(role.name)) shouldBe setOf(permission)
+                LoginSecurityConfig.roles.getValue(Role(role.name)) shouldBe guarded.values.toSet()
             }
         }
     })

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { pageAt, takeToken } from './pages'
+import { pageAt, refusalOf, takeToken } from './pages'
 
 function address(hash: string, pathname = '/invite', search = '') {
   const replaced: string[] = []
@@ -18,10 +18,34 @@ describe('pages', () => {
     expect(pageAt('/login/forgot-password')).toBe('forgot-password')
   })
 
+  test('a login that got no further opens the page that says so', () => {
+    expect(pageAt('/login/no-access')).toBe('no-access')
+    expect(pageAt('/login/failed')).toBe('failed')
+  })
+
   test('any other path of the app is the login', () => {
     expect(pageAt('/login/')).toBe('login')
     expect(pageAt('/login/any/path')).toBe('login')
     expect(pageAt('/invite/')).toBe('login')
+  })
+})
+
+describe('the refusal in an address', () => {
+  const application = '3f1c9a52-6b0d-4e8a-9c47-1d2e5f8a7b36'
+
+  test('is read as the IdP writes it', () => {
+    expect(refusalOf(`?application=${application}&reference=K7QM-3XRD&at=1800000000`)).toEqual({
+      application,
+      reference: 'K7QM-3XRD',
+      at: '2027-01-15T08:00:00.000Z',
+    })
+  })
+
+  test('loses every part that has another shape, so nobody puts words of their own on the page', () => {
+    const none = { application: null, reference: null, at: null }
+    expect(refusalOf('')).toEqual(none)
+    expect(refusalOf('?application=../../account/logout&reference=Call%20555-0100&at=soon')).toEqual(none)
+    expect(refusalOf(`?application=${application}x&reference=K7QM-3XRD%0Acall&at=18000000001`)).toEqual(none)
   })
 })
 

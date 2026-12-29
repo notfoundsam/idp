@@ -266,8 +266,8 @@ class SamlInteropTest :
         test("a user who is not assigned stops at the denial page and the SP gets nothing") {
             val reply = login(OUTSIDER)
 
-            reply.status shouldBe 403
-            reply.body shouldContain "do not have access"
+            reply.status shouldBe 303
+            reply.header("Location").shouldNotBeNull() shouldStartWith "/login/no-access?"
             reply.body shouldNotContain "SAMLResponse"
         }
 

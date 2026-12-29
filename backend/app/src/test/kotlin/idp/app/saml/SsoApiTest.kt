@@ -38,6 +38,15 @@ private const val REQUEST_DENIED = "urn:oasis:names:tc:SAML:2.0:status:RequestDe
 private val BOUNCE = Regex("""url=(/saml/sso/[0-9a-f-]{36})""")
 private val FLOW = Regex("""^/login/\?flow=([0-9a-f-]{36})$""")
 
+private val FAILED = Regex("""^/login/failed\?reference=([2-9A-Z]{4}-[2-9A-Z]{4})$""")
+
+/** The reference on the page for a failed login. */
+private fun Reply.failed(): String {
+    status shouldBe 303
+    body shouldBe ""
+    return FAILED.find(header("Location").shouldNotBeNull()).shouldNotBeNull().groupValues[1]
+}
+
 private fun Reply.bounce(): String = BOUNCE.find(body).shouldNotBeNull().groupValues[1]
 
 private fun Reply.flow(): String = FLOW.find(header("Location").shouldNotBeNull()).shouldNotBeNull().groupValues[1]
@@ -99,7 +108,7 @@ class SsoApiTest :
             test("with SAML parameters in the URL too is refused") {
                 val reply = Browser(application).form("/saml/sso?RelayState=other", formBody(postForm(authnRequest(), "state")))
 
-                reply.status shouldBe 400
+                reply.failed()
             }
 
             test("over the size limit is refused before anyone reads it") {
@@ -140,16 +149,13 @@ class SsoApiTest :
                 val bounce = browser.redirect().bounce()
                 browser.get(bounce).status shouldBe 303
 
-                val again = browser.get(bounce)
-
-                again.status shouldBe 400
-                again.body shouldContain "could not be accepted"
+                browser.get(bounce).failed()
             }
 
             test("with a repeated parameter is refused") {
                 val query = sp.redirectQuery(authnRequest(), "state")
 
-                Browser(application).get("/saml/sso?$query&${query.substringBefore('&')}").status shouldBe 400
+                Browser(application).get("/saml/sso?$query&${query.substringBefore('&')}").failed()
             }
         }
 
@@ -223,9 +229,7 @@ class SsoApiTest :
             test("shows the error page when the ACS is not one of the SP") {
                 val reply = Browser(application).redirect(authnRequest(acsUrl = "https://evil.example/acs"))
 
-                reply.status shouldBe 400
-                reply.body shouldNotContain "SAMLResponse"
-                reply.body shouldNotContain "evil.example"
+                reply.failed()
             }
 
             test("keeps a hostile RelayState a value of the form") {
@@ -250,15 +254,17 @@ class SsoApiTest :
                 val logger = LoggerFactory.getLogger("idp.security") as Logger
                 val events = ListAppender<ILoggingEvent>().also { it.start() }
                 logger.addAppender(events)
-                try {
-                    Browser(application).redirect(authnRequest(issuer = "https://unknown-sp.example/saml"), "relay-marker")
-                } finally {
-                    logger.detachAppender(events)
-                }
+                val reference =
+                    try {
+                        Browser(application).redirect(authnRequest(issuer = "https://unknown-sp.example/saml"), "relay-marker").failed()
+                    } finally {
+                        logger.detachAppender(events)
+                    }
 
                 val event = events.list.single().formattedMessage
                 event shouldContain "event=saml.request_rejected"
                 event shouldContain "reason=UNKNOWN_SP"
+                event shouldContain "reference=$reference"
                 event shouldContain "tenant=${environment.acme.context.tenantId}"
                 event shouldNotContain "unknown-sp"
                 event shouldNotContain "relay-marker"
@@ -267,16 +273,24 @@ class SsoApiTest :
             test("of an SP of another tenant is not known here") {
                 val reply = Browser(application, GLOBEX).redirect()
 
-                reply.status shouldBe 400
-                reply.body shouldNotContain "SAMLResponse"
+                reply.failed()
             }
         }
 
-        test("the way back to an unknown request shows the error page and starts no flow") {
+        test("the way back to an unknown request leads to the page for a failed login, whose reference finds the reason in the log") {
             val flows = environment.openFlows()
+            val logger = LoggerFactory.getLogger("idp.security") as Logger
+            val events = ListAppender<ILoggingEvent>().also { it.start() }
+            logger.addAppender(events)
 
-            Browser(application).get("/saml/sso/00000000-0000-4000-8000-000000000000").status shouldBe 400
+            val reference =
+                try {
+                    Browser(application).get("/saml/sso/00000000-0000-4000-8000-000000000000").failed()
+                } finally {
+                    logger.detachAppender(events)
+                }
 
             environment.openFlows() shouldBe flows
+            events.list.single().formattedMessage shouldContain "event=saml.login_failed reason=NO_REQUEST reference=$reference"
         }
     })

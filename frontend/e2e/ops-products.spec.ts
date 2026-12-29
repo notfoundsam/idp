@@ -1,7 +1,7 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { host } from './support/domain'
-import { ACME, acceptInvitation, atConsole, enrollTotp } from './support/login'
+import { ACME, acceptInvitation, atConsole, enrollTotp, NO_ACCESS } from './support/login'
 import { approveInUi, OPS, opsApi, signedInOperator } from './support/ops'
 import { callAsProduct } from './support/product'
 import { authnRequest, responseTo, serveAcs } from './support/saml'
@@ -113,6 +113,7 @@ test.describe('the products of ops', () => {
       page.waitForResponse((it) => it.url().startsWith(`${ACME}/saml/resume/`)),
       page.goto(authnRequest(ACME, expenses).url),
     ])
-    expect(refused.status()).toBe(403)
+    expect(refused.status()).toBe(303)
+    await expect(page).toHaveURL(NO_ACCESS)
   })
 })

@@ -220,7 +220,7 @@ export function createLogin({ client, release, reload, navigation }: LoginDepend
     state.login = login
   }
 
-  return { state, client, begin, beginInvitation, acceptInvitation, submit, enroll, fetchFor, answerChallenge, codesSaved, remember }
+  return { state, client, navigation, begin, beginInvitation, acceptInvitation, submit, enroll, fetchFor, answerChallenge, codesSaved, remember }
 }
 
 export type Login = ReturnType<typeof createLogin>

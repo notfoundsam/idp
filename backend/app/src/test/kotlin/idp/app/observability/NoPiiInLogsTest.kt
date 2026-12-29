@@ -122,8 +122,8 @@ class NoPiiInLogsTest :
             browser.password(flow).status shouldBe 200
             val reply = browser.get(browser.complete(flow).json().text("returnUrl"))
             val response = SAML_RESPONSE.find(reply.body).shouldNotBeNull().groupValues[1]
-            browser.get("/saml/sso?SAMLRequest=$FORGED_MESSAGE&RelayState=$FORGED_MESSAGE").status shouldBe 400
-            browser.form("/saml/sso", "SAMLRequest=$FORGED_MESSAGE&RelayState=$FORGED_MESSAGE").status shouldBe 400
+            browser.get("/saml/sso?SAMLRequest=$FORGED_MESSAGE&RelayState=$FORGED_MESSAGE").status shouldBe 303
+            browser.form("/saml/sso", "SAMLRequest=$FORGED_MESSAGE&RelayState=$FORGED_MESSAGE").status shouldBe 303
 
             console.text() shouldContain "event=saml.request_rejected"
             shouldHoldNothingPersonal(request, response, response.take(40), FORGED_MESSAGE, "<samlp:", "<saml2p:", "<saml2:")

@@ -557,19 +557,22 @@ class FederationService(
     /**
      * Checked on every Response, after the login, so a live session gets no further than a fresh one and an anonymous caller learns
      * nothing. Null when nothing lets [userId] into the SP or its product is stopped, which the journal records apart from the
-     * rollback. Reads only the fields the SP is given, and fixes the persistent NameID the first time this pair meets.
+     * rollback, with the [reference] the user is shown. Reads only the fields the SP is given, and fixes the persistent NameID the
+     * first time this pair meets.
      */
     fun signIn(
         spId: UUID,
         userId: UUID,
         ip: String? = null,
+        reference: String? = null,
     ): SamlSubject? {
         val target = AuditTarget.user(userId)
         val details = mapOf("sp_id" to spId.toString())
         return transaction.execute { dsl ->
             val sp = load(dsl, spId)
             if (!sp.enabled || !hasAccess(dsl, spId, userId)) {
-                audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_DENIED, target, ip, details))
+                val denied = details + listOfNotNull(reference?.let { "reference" to it })
+                audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_DENIED, target, ip, denied))
                 return@execute null
             }
             val format = sp.settings.nameIdFormat
