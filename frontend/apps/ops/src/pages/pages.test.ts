@@ -35,6 +35,7 @@ const closeDialog = async () => {
   inBody<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')[0]?.click()
   await settle()
 }
+const grant = (feature: string) => inBody<HTMLInputElement>(`[data-testid="grant-${feature}"]`)[0] as HTMLInputElement
 const valueOf = (selector: string) => document.body.querySelector<HTMLInputElement>(selector)?.value
 
 describe('the tenant requests', () => {
@@ -209,10 +210,11 @@ describe('a new tenant request', () => {
     page.answer('getRequest', requestOf({ id: 'r-new' }))
     await page.start()
     fill('#company', ' Acme Corp ')
-    fill('#subdomain', 'acme')
     fill('#contact', 'first@acme.test')
-    fill('#plan', 'HUB')
-    ;(inBody<HTMLInputElement>('[data-testid="grant-GROUPS"]')[0] as HTMLInputElement).click()
+    grant('CUSTOM_SUBDOMAIN').click()
+    grant('GROUPS').click()
+    await settle()
+    fill('#subdomain', 'acme')
     fill('#max-users', '25')
     await submitForm('[data-testid="tenant-request-form"]')
     expect(page.called('requestTenant')[0]?.args[0]).toEqual({
@@ -220,11 +222,66 @@ describe('a new tenant request', () => {
       customerRef: null,
       subdomain: 'acme',
       contact: 'first@acme.test',
-      plan: 'HUB',
-      grants: ['GROUPS'],
+      plan: 'FREE',
+      grants: ['CUSTOM_SUBDOMAIN', 'GROUPS'],
       overrides: { MAX_USERS: 25 },
     })
     expect(page.router.currentRoute.value.fullPath).toBe('/requests/r-new')
+  })
+
+  test('on HUB shows every feature as part of the plan, grants none of them and needs a subdomain', async () => {
+    const page = await signedInAt('/requests/new')
+    page.answer('requestTenant', { id: 'r-new' })
+    page.answer('getRequest', requestOf({ id: 'r-new' }))
+    await page.start()
+    expect(exists('subdomain-generated')).toBe(true)
+    expect(inBody('#subdomain')).toHaveLength(0)
+    grant('GROUPS').click()
+    fill('#company', 'Acme')
+    fill('#contact', 'first@acme.test')
+    fill('#plan', 'HUB')
+    await settle()
+    expect(grant('GROUPS')).toMatchObject({ checked: true, disabled: true })
+    expect(grant('CUSTOM_SUBDOMAIN')).toMatchObject({ checked: true, disabled: true })
+    expect(inBody<HTMLInputElement>('#subdomain')[0]?.required).toBe(true)
+    for (const refused of ['ab', 'Acme', 't-acme', 'ac--me', 'acme-', '1acme']) {
+      fill('#subdomain', refused)
+      await submitForm('[data-testid="tenant-request-form"]')
+      expect(inBody('#subdomain-error'), refused).toHaveLength(1)
+    }
+    expect(page.called('requestTenant')).toHaveLength(0)
+    fill('#subdomain', 'acme-2')
+    await submitForm('[data-testid="tenant-request-form"]')
+    expect(page.called('requestTenant')[0]?.args[0]).toMatchObject({ subdomain: 'acme-2', plan: 'HUB', grants: [] })
+  })
+
+  test('that goes back to FREE keeps the grants chosen before and drops the subdomain', async () => {
+    const page = await signedInAt('/requests/new')
+    page.answer('requestTenant', { id: 'r-new' })
+    page.answer('getRequest', requestOf({ id: 'r-new' }))
+    await page.start()
+    grant('GROUPS').click()
+    fill('#company', 'Acme')
+    fill('#contact', 'first@acme.test')
+    fill('#plan', 'HUB')
+    await settle()
+    fill('#subdomain', 'acme')
+    fill('#plan', 'FREE')
+    await submitForm('[data-testid="tenant-request-form"]')
+    expect(page.called('requestTenant')[0]?.args[0]).toMatchObject({ subdomain: null, plan: 'FREE', grants: ['GROUPS'] })
+  })
+
+  test('refused with a subdomain of its own names the likely reason', async () => {
+    const page = await signedInAt('/requests/new')
+    page.answer('requestTenant', refused(422))
+    await page.start()
+    fill('#company', 'Acme')
+    fill('#contact', 'first@acme.test')
+    fill('#plan', 'HUB')
+    await settle()
+    fill('#subdomain', 'demo')
+    await submitForm('[data-testid="tenant-request-form"]')
+    expect(testIds('submit-problem')[0]?.textContent).toContain('taken or reserved')
   })
 
   test('a refused request stays on the form and says so', async () => {
@@ -263,7 +320,7 @@ describe('a new tenant request', () => {
     fill('#plan', 'HUB')
     fill('#max-users', '')
     await submitForm('[data-testid="tenant-request-form"]')
-    expect(page.called('requestTenantEntitlements')[0]?.args).toEqual([TENANT_ID, { plan: 'HUB', grants: ['GROUPS'], overrides: {} }])
+    expect(page.called('requestTenantEntitlements')[0]?.args).toEqual([TENANT_ID, { plan: 'HUB', grants: [], overrides: {} }])
   })
 
   test('of a new admin invitation sends the address alone', async () => {

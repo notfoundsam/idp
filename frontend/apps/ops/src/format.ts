@@ -144,4 +144,9 @@ const FEATURE_SET = {
 /** Every feature of the contract, which the compiler keeps complete. */
 export const FEATURES = Object.keys(FEATURE_SET) as OpsFeature[]
 
-export const PLANS: readonly OpsPlan[] = ['FREE', 'HUB']
+const PLAN_FEATURES = { FREE: [], HUB: FEATURES } as const satisfies { [K in OpsPlan]: readonly OpsFeature[] }
+
+export const PLANS = Object.keys(PLAN_FEATURES) as OpsPlan[]
+
+/** What a plan brings by itself, as `Plan` of the backend has it. `ops` refuses a grant of it as redundant. */
+export const planHas = (plan: OpsPlan, feature: OpsFeature) => (PLAN_FEATURES[plan] as readonly OpsFeature[]).includes(feature)
