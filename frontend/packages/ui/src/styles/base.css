@@ -125,7 +125,27 @@ textarea {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
-  background: var(--color-surface);
+  background-color: var(--color-surface);
+}
+
+/* Safari gives a native select a height, padding and background of its own, so it takes the look of an input and an arrow drawn here. */
+select {
+  appearance: none;
+  padding-inline-end: var(--space-8);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%), linear-gradient(-45deg, transparent 50%, var(--color-text-muted) 50%);
+  background-repeat: no-repeat;
+  background-position:
+    right calc(var(--space-3) + 5px) center,
+    right var(--space-3) center;
+  background-size: 5px 5px;
+}
+
+/* Forced colours drop the gradients, and the arrow with them. */
+@media (forced-colors: active) {
+  select {
+    appearance: auto;
+  }
 }
 
 input[aria-invalid='true'],
@@ -137,7 +157,7 @@ textarea[aria-invalid='true'] {
 input:disabled,
 select:disabled,
 textarea:disabled {
-  background: var(--color-surface-muted);
+  background-color: var(--color-surface-muted);
   color: var(--color-text-muted);
 }
 
