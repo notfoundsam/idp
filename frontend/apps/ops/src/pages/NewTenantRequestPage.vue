@@ -33,6 +33,9 @@ const offered = ref<OpsProduct[] | null>(null)
 const products = ref<string[]>([])
 
 const tenant = ref<OpsTenant | null>(null)
+const withoutProducts = computed(
+  () => (offered.value ?? []).length > 0 && products.value.length === 0 && (props.kind === 'CREATE' || tenant.value !== null),
+)
 const busy = ref(false)
 const problem = ref<string | null>(null)
 
@@ -188,6 +191,9 @@ onMounted(async () => {
           {{ product.settings.name }}<template v-if="product.suspendedAt !== null"> (suspended)</template>
         </label>
       </fieldset>
+      <Banner v-if="withoutProducts" variant="warning" data-testid="no-product-chosen">
+        No product is chosen. Until a later request adds one, no product can bring its users to this tenant or let them in.
+      </Banner>
       <Field
         id="max-users"
         v-model="maxUsers"
