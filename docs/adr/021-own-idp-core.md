@@ -15,7 +15,7 @@ Accepted
 
 ## Rationale
 
-Keycloak brings what this IdP lacks, OIDC and the login through other providers, and years of use by many companies. Its flaws are searched for and fixed in public, while few eyes have seen our code. That is the main risk of an own core, and a security review by outsiders before the first customer is the way to lower it.
+Keycloak brings what this IdP lacks, OIDC and the login through other providers, and years of use by many companies.
 
 As a core it would replace at most a third of the backend. The approvals of operators, the plans, the catalog, the journal and the outbound SCIM would stay ours, since Keycloak has nothing like the first three and sends no accounts to services without an extension.
 
