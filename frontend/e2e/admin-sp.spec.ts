@@ -343,7 +343,8 @@ test.describe.serial('an admin of the tenant', () => {
     await atConsole(guest.page, invitee)
     expect((await api(guest.page, 'GET', '/api/admin/service-providers')).status).toBe(403)
 
-    expect(await signInAtTestSp(guest.page)).toBe(403)
+    expect(await signInAtTestSp(guest.page)).toBe(303)
+    await expect(guest.page).toHaveURL(NO_ACCESS)
     expect(guest.page.url()).not.toContain(host('sp'))
 
     await openTestSp(page)
@@ -367,7 +368,8 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('assigned-user').filter({ hasText: invitee })).toHaveCount(0)
 
     await guest.context.clearCookies({ domain: host('sp') })
-    expect(await signInAtTestSp(guest.page)).toBe(403)
+    expect(await signInAtTestSp(guest.page)).toBe(303)
+    await expect(guest.page).toHaveURL(NO_ACCESS)
     expect(guest.page.url()).not.toContain(host('sp'))
     await guest.context.close()
   })
