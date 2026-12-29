@@ -21,7 +21,7 @@ After a backend change run `make jars`, then `docker compose restart app`. The s
 | https://dashboard.idp.test | Homer, links to everything |
 | https://mail.idp.test | Mailpit |
 | https://sp.idp.test/simplesaml/ | SimpleSAMLphp, test Service Provider (`admin` / `admin`) |
-| https://handbook.idp.test | The product `Handbook`, played by `scim`: its accounts, what the IdP sent it, and its login |
+| https://expenses.idp.test, https://time-clock.idp.test | Products of ours, played by `scim`: their accounts, what the IdP sent them, and their login. More with `dev-tools/product.sh` |
 | https://ops.idp.test | `ops`, the operator UI and its API |
 | https://acme.idp.test, https://globex.idp.test | Tenants, `/api` and `/saml` go to `app`, `/login/` and `/console/` to `nginx` |
 | https://grafana.idp.test | Grafana, only after `make up-observability`, also on http://localhost:3000, whose port `IDP_GRAFANA_PORT` changes |
@@ -32,21 +32,35 @@ After a backend change run `make jars`, then `docker compose restart app`. The s
 docker compose exec scim node -e "fetch('http://scim:8080/scim/v2/Users', { headers: { Authorization: 'Bearer local-scim-token' } }).then((it) => it.json()).then((it) => console.log(it.Resources))"
 ```
 
-The same service plays the product `Handbook` at `http://scim:8080/handbook/scim/v2`, where it takes only tokens the IdP signed and checks them with `dev-tools/scim/token.mjs`, the example for the teams of our products.
+The same service plays our products at `http://scim:8080/<product>/scim/v2`, where they take only tokens the IdP signed and check them with `dev-tools/scim/token.mjs`, the example for the teams of our products.
 
-### Handbook
+### Products
 
-https://handbook.idp.test shows the product as its team would see it, for the tenant in the field at the top, `acme` at first:
+`Expenses` and `Time Clock` are there from the start, and `acme` holds both. A script adds others, which look and work the same but for what it is told:
 
-- **Accounts**, with how each came: over SCIM, through the product API or by its first login. The page follows by itself.
+```bash
+dev-tools/product.sh new "Team Wiki" --tenant acme --users 200   # registers it, gives it to acme and hires 200 people there
+dev-tools/product.sh new "Team Wiki" --no-patch --slow 700       # the same product, changed: whole accounts alone, slow answers
+dev-tools/product.sh list
+dev-tools/product.sh reset "Team Wiki"                           # forgets its users and its history
+```
+
+`new` registers the product in the catalog and gives it to each `--tenant` through a request, both approved at once by a local operator (`local-product` of `worker`). Its host is its name, `team-wiki.idp.test`. Traefik asks `scim` for the hosts every two seconds, so nothing restarts. Where `/etc/hosts` names the domains, the script says which line to add.
+
+The page of a product shows it as its team would see it, for the tenant in the field at the top, `acme` at first:
+
+- **Accounts**, with how each came: its own from `--users`, over SCIM, through the product API or by a first login. The page follows by itself.
 - **What happened**: every call of the IdP and to it, with its body, every login and every session that ended.
 - **Add** and **Let go** call the [product API](../docs/product-api.md). Whom it adds gets an invitation in Mailpit.
-- **Sign in with the IdP** is a login over SAML, which asks for MFA. `alice@acme.test` gets in once an admin let her into Handbook.
-- **Trouble** makes Handbook refuse the calls of the IdP or stay silent, to see what the console says and, after an hour, the operators.
+- **Sign in with the IdP** is a login over SAML, which asks for MFA. `alice@acme.test` gets in once an admin let her into the product.
+- **Trouble** makes the product refuse the calls of the IdP or stay silent, to see what the console says and, after an hour, the operators.
 
-To watch the sync, log in to the console of `acme` as an admin, whom `reinvite-local` of `worker` invites under any address, see [Operator](#operator), open Handbook under the services, let people in and turn its accounts on. Then change or block somebody there with Handbook beside it. A tenant that is not `acme` needs the product in its request and the plan `HUB`.
+What to try:
 
-`Handbook` keeps everything in memory, so `docker compose restart scim` empties it and ends the trouble. After a reset of the database do the same, or it still holds the accounts of before. `product-ids` writes the ID that the catalog gave it into the volume `idp-products` on every `up`, as an operator would tell it to the team. Its login checks the SAML Response with `infra/deploy/saml.mjs`, whose packages `make up` installs.
+- **One user, two products, any plan:** add an address in `Time Clock`, and the IdP creates the user and mails one invitation. Add it in `Expenses` as well: the IdP knows the user, so there is no second account and no second mail, but each product gets a subject of its own.
+- **Accounts from the IdP, on `HUB`:** log in to the console of `acme` as an admin, whom `reinvite-local` of `worker` invites under any address, see [Operator](#operator), open the product under the services, let people in and turn its accounts on. Then change or block somebody there with the product beside it. People of `--users` who are in the IdP as well keep their account.
+
+`--users` always hires the same people in the same order, so five in one product are among the two hundred of another. The data of a product stays in the volume `idp-products` over a restart, and starts empty once the database was reset, since the catalog then gives the product another ID. `product-ids` writes the catalog down for `scim` on every `up`. A login checks the SAML Response with `infra/deploy/saml.mjs`, whose packages `make up` installs.
 
 Only `EGRESS_ALLOW_LOCAL=true` of `app`, `worker` and `ops` allows such an address, and the deployed profiles refuse that.
 
@@ -62,7 +76,7 @@ In AWS the CloudFront Function `infra/web/spa-rewrite.js` does what `nginx.conf.
 
 The links of mails, `/invite`, `/reset-password` and `/confirm-email`, get the `index.html` of the login app, which reads the token from the URL fragment.
 
-`make test-e2e` runs the Playwright tests of `frontend/e2e` in the `e2e` container against the running environment. It first hands SimpleSAMLphp the metadata of `acme`, copies the mkcert CA into `dev-tools/certs` and runs `dev-tools/e2e-invitation.sh`, which reinvites `invitee@acme.test`, `passkey@acme.test`, `account@acme.test`, `admin@acme.test`, `services@acme.test`, `mobile@acme.test`, `axe@acme.test`, `directory@acme.test`, `import@acme.test`, `provisioning@acme.test` and `handbook@acme.test` as admins of `acme`, and `admin@globex.test`, `deputy@globex.test` and `mobile@globex.test` as admins of `globex`, through the `reinvite-local` command of `worker`, which requests the re-invites and approves them as the local approver, see [Operator](#operator), and waits until `worker` applied them after `OPS_CHANGE_DELAY`. It then puts `operator@ops.test`, `onboarding@ops.test`, `approver@ops.test`, `changes@ops.test`, `reviewer@ops.test`, `vetoer@ops.test`, `scheduler@ops.test`, `publisher@ops.test` and `curator@ops.test` back to invited operators of `ops` through the `local-operators` command of `worker`, each with a new enrolment link in Mailpit, so every spec of `ops` enrols a fresh virtual authenticator. The `mobile` users belong to the Playwright project `mobile`, a phone, and `axe@acme.test` to the accessibility checks. It also sets the user limit of `globex` to 1 through an entitlement request, below those three, so `frontend/e2e/admin-plans.spec.ts` finds a FREE tenant over its limit, as after a downgrade. `frontend/e2e/acceptance.spec.ts` creates two tenants on every run, one under a random `onb-*` subdomain and one under a generated `t-*` subdomain, through requests that `onboarding@ops.test` submits and `approver@ops.test` approves in the operator UI, and leaves them offboarding, so they disappear after the waiting period of `idp.tenants.offboarding-grace`. `frontend/e2e/admin-sp.spec.ts` rotates the signing key of `acme` and writes its new metadata into `dev-tools/simplesamlphp/metadata`, which the `e2e` container mounts. A report of a failed run stays in `frontend/e2e/playwright-report`. CI runs the same steps in the job `e2e`, half of the specs on each of two machines.
+`make test-e2e` runs the Playwright tests of `frontend/e2e` in the `e2e` container against the running environment. It first hands SimpleSAMLphp the metadata of `acme`, copies the mkcert CA into `dev-tools/certs` and runs `dev-tools/e2e-invitation.sh`, which reinvites `invitee@acme.test`, `passkey@acme.test`, `account@acme.test`, `admin@acme.test`, `services@acme.test`, `mobile@acme.test`, `axe@acme.test`, `directory@acme.test`, `import@acme.test`, `provisioning@acme.test` and `expenses@acme.test` as admins of `acme`, and `admin@globex.test`, `deputy@globex.test` and `mobile@globex.test` as admins of `globex`, through the `reinvite-local` command of `worker`, which requests the re-invites and approves them as the local approver, see [Operator](#operator), and waits until `worker` applied them after `OPS_CHANGE_DELAY`. It then puts `operator@ops.test`, `onboarding@ops.test`, `approver@ops.test`, `changes@ops.test`, `reviewer@ops.test`, `vetoer@ops.test`, `scheduler@ops.test`, `publisher@ops.test` and `curator@ops.test` back to invited operators of `ops` through the `local-operators` command of `worker`, each with a new enrolment link in Mailpit, so every spec of `ops` enrols a fresh virtual authenticator. The `mobile` users belong to the Playwright project `mobile`, a phone, and `axe@acme.test` to the accessibility checks. It also sets the user limit of `globex` to 1 through an entitlement request, below those three, so `frontend/e2e/admin-plans.spec.ts` finds a FREE tenant over its limit, as after a downgrade. `frontend/e2e/acceptance.spec.ts` creates two tenants on every run, one under a random `onb-*` subdomain and one under a generated `t-*` subdomain, through requests that `onboarding@ops.test` submits and `approver@ops.test` approves in the operator UI, and leaves them offboarding, so they disappear after the waiting period of `idp.tenants.offboarding-grace`. `frontend/e2e/admin-sp.spec.ts` rotates the signing key of `acme` and writes its new metadata into `dev-tools/simplesamlphp/metadata`, which the `e2e` container mounts. A report of a failed run stays in `frontend/e2e/playwright-report`. CI runs the same steps in the job `e2e`, half of the specs on each of two machines.
 
 Every local request reaches `app` from the one address Traefik sets, so compose raises every limit by caller a hundredfold with `THROTTLE_MULTIPLIER`. To try the real limits, run `THROTTLE_MULTIPLIER=1 docker compose up -d app`. `app` refuses the setting in the `prod` profile.
 
@@ -119,7 +133,7 @@ A machine runs one environment: the compose project is `idp` in every checkout, 
 
 In the `local` profile `worker` requests the tenants `acme` and `globex` as `local-seed` and approves them as `local-seed-approver`, as two operators of `ops` would, then provisions them from the outbox event like any other tenant. `acme` starts on the plan `HUB`, so its admins see every paid part of the console, and `globex` on `FREE` with `CUSTOM_SUBDOMAIN` granted, so it keeps its address. A later start of `worker` leaves a tenant that exists as it is, whatever changed on it, so put `acme` back on `HUB` after trying another plan on it, see [Operator](#operator). `make up` returns after the tenants are active, because the health check of `worker` waits for it. A new or changed tenant reaches `app` within `idp.tenants.cache-ttl`, 30 seconds by default.
 
-Before the tenants it registers the product `Handbook` in the catalog, without the delay, and `acme` holds it while `globex` does not, so the console of `acme` shows a service that no admin changes. `scim` plays that product, see [Handbook](#handbook). Some e2e tests answer at its address themselves, and call the product API with the key of `frontend/e2e/support/product.ts`, whose public half the seed registers. Each run leaves one `reader-*@acme.test` in `acme`.
+Before the tenants it registers the products `Expenses` and `Time Clock` in the catalog, without the delay, and `acme` holds both while `globex` holds none, so the console of `acme` shows services that no admin changes. `scim` plays them, see [Products](#products). Some e2e tests answer at the address of `Expenses` themselves, and call the product API with its key in `frontend/e2e/support/product.ts`, whose public half the seed registers. Each run leaves one `reader-*@acme.test` in `acme`.
 
 `worker` then adds fixtures to `acme`, once, so a restart changes nothing:
 

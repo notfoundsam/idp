@@ -66,7 +66,8 @@ root_leads_to_console() {
 # A healthy container is not routed yet: Traefik picks it up about a second later.
 wait_for_routes() {
   for _ in $(seq 1 15); do
-    reaches_spring acme.$IDP_DOMAIN && reaches_spring ops.$IDP_DOMAIN && expect_status acme.$IDP_DOMAIN /login/ 200 && return
+    reaches_spring acme.$IDP_DOMAIN && reaches_spring ops.$IDP_DOMAIN && expect_status acme.$IDP_DOMAIN /login/ 200 &&
+      expect_status time-clock.$IDP_DOMAIN / 200 && return
     sleep 1
   done
 }
@@ -173,7 +174,8 @@ check "http redirects to https" http_redirects
 check "mail.$IDP_DOMAIN" expect_status mail.$IDP_DOMAIN / 200
 check "dashboard.$IDP_DOMAIN" expect_status dashboard.$IDP_DOMAIN / 200
 check "sp.$IDP_DOMAIN" expect_status sp.$IDP_DOMAIN /simplesaml/module.php/core/welcome 200
-check "handbook.$IDP_DOMAIN" expect_status handbook.$IDP_DOMAIN / 200
+check "expenses.$IDP_DOMAIN" expect_status expenses.$IDP_DOMAIN / 200
+check "time-clock.$IDP_DOMAIN" expect_status time-clock.$IDP_DOMAIN / 200
 check "acme.$IDP_DOMAIN reaches app" reaches_spring acme.$IDP_DOMAIN
 check "globex.$IDP_DOMAIN reaches app" reaches_spring globex.$IDP_DOMAIN
 check "unknown tenant refused" unknown_tenant_refused

@@ -226,17 +226,17 @@ test.describe.serial('an admin of the tenant', () => {
 
   test('assigns users to a product of the platform, which it can neither change nor remove', async ({ page, context }) => {
     await signInWithCode(page, password, codes[5] ?? '')
-    const product: TestSp = { entityId: `https://${host('handbook')}/saml`, acs: `https://${host('handbook')}/acs` }
+    const product: TestSp = { entityId: `https://${host('expenses')}/saml`, acs: `https://${host('expenses')}/acs` }
 
     await page.goto(`${CONSOLE}admin/service-providers`)
     const row = page.getByTestId('service-provider-item').filter({ hasText: product.entityId })
     await expect(row.getByTestId('product-badge')).toHaveText('Product')
-    await row.getByRole('button', { name: 'Actions for Handbook' }).click()
+    await row.getByRole('button', { name: 'Actions for Expenses' }).click()
     await expect(page.getByRole('menuitem', { name: 'Journal of this service' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Remove service' })).toHaveCount(0)
     await page.keyboard.press('Escape')
 
-    await row.getByRole('link', { name: 'Handbook', exact: true }).click()
+    await row.getByRole('link', { name: 'Expenses', exact: true }).click()
     await expect(page).toHaveURL(SP_CARD)
     const id = SP_CARD.exec(page.url())?.[1] ?? ''
     await expect(page.getByTestId('product-note')).toBeVisible()

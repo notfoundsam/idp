@@ -7,12 +7,12 @@ const LIFETIME_SECONDS = 60
 const base64Url = (value: Buffer | string) => Buffer.from(value).toString('base64url')
 
 /**
- * The key of `Handbook`, the product `worker` seeds locally: its private half is the hash of this phrase, and `LocalSeed` holds the
+ * The key of `Expenses`, the product `worker` seeds locally: its private half is the hash of this phrase, and `LocalSeed` holds the
  * public one. It opens nothing anywhere else.
  */
-function handbookKey() {
+function expensesKey() {
   const ecdh = createECDH('prime256v1')
-  const secret = createHash('sha256').update('local key of the product Handbook').digest()
+  const secret = createHash('sha256').update('local key of the product Expenses').digest()
   ecdh.setPrivateKey(secret)
   const point = ecdh.getPublicKey()
   const x = base64Url(point.subarray(1, 33))
@@ -24,7 +24,7 @@ function handbookKey() {
 
 /** What the backend of a product sends with each call, written out as `docs/product-api.md` says, without a library. */
 export function productToken(product: string, audience = ACME): string {
-  const { key, kid } = handbookKey()
+  const { key, kid } = expensesKey()
   const now = Math.floor(Date.now() / 1000)
   const header = base64Url(JSON.stringify({ alg: 'ES256', kid }))
   const claims = base64Url(JSON.stringify({ iss: product, aud: audience, iat: now, exp: now + LIFETIME_SECONDS }))

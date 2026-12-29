@@ -22,7 +22,7 @@ async function ask(path, body) {
   const options = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenant, ...body }) }
   const response = await fetch(path, options)
   const answer = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(answer.error ?? `Handbook answered ${response.status}`)
+  if (!response.ok) throw new Error(answer.error ?? `The product answered ${response.status}`)
   return answer
 }
 
@@ -47,12 +47,12 @@ function accountRow(account, fresh) {
   button.addEventListener('click', () => act(button, '/users/removal', { id: account.id }))
   return element(
     'tr',
-    { className: [account.active ? '' : 'inactive', fresh ? 'fresh' : ''].join(' ').trim(), title: `Subject ${account.subject}` },
+    { className: [account.active ? '' : 'inactive', fresh ? 'fresh' : ''].join(' ').trim(), title: account.subject ? `Subject ${account.subject}` : 'Not in the IdP yet' },
     element('td', { text: account.email }),
     element('td', { text: account.name ?? '' }),
     element('td', { text: account.active ? 'Active' : 'Inactive', className: account.active ? 'active' : 'access' }),
     element('td', { text: account.source ?? '' }),
-    element('td', {}, ...(account.active && account.subject ? [button] : [])),
+    element('td', {}, ...(account.active ? [button] : [])),
   )
 }
 
@@ -68,7 +68,7 @@ function eventItem(event, fresh) {
     ...status,
   )
   if (event.call) {
-    const direction = event.kind === 'scim' ? 'IdP to Handbook' : 'Handbook to IdP'
+    const direction = event.kind === 'scim' ? 'From the IdP' : 'To the IdP'
     const details = element('details', {}, element('summary', { text: direction }), element('code', { text: event.call }))
     if (event.body) details.append(element('pre', { text: JSON.stringify(event.body, null, 2) }))
     item.append(details)
@@ -81,6 +81,8 @@ let newest
 let accounts = new Map()
 
 function render(state) {
+  $('product').textContent = document.title = state.product.name
+  document.documentElement.style.setProperty('--accent', state.product.accent)
   $('tenants').replaceChildren(...state.tenants.map((it) => element('option', { value: it })))
   $('session').textContent = state.signedInAs ? `Signed in as ${state.signedInAs}` : 'Nobody is signed in here'
   $('console').href = state.console
@@ -94,7 +96,7 @@ function render(state) {
   $('empty').hidden = state.accounts.length > 0
   accounts = now
 
-  // Only new events are added, so the details somebody opened stay open. A smaller number means that Handbook was restarted.
+  // Only new events are added, so the details somebody opened stay open. A smaller number means that the product was emptied.
   const latest = state.events[0]?.id ?? 0
   if (newest === undefined || latest < newest) $('events').replaceChildren()
   const added = state.events.filter((it) => $('events').childElementCount === 0 || it.id > newest)

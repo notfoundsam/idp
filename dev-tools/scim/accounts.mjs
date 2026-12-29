@@ -2,7 +2,6 @@
 import { randomUUID } from 'node:crypto'
 
 const FILTER = /^(userName|externalId) eq "((?:[^"\\]|\\.)*)"$/
-const CONFIGURATION = { patch: { supported: true }, filter: { supported: true, maxResults: 200 } }
 const ATTRIBUTES = ['userName', 'externalId', 'displayName', 'name', 'emails', 'active']
 
 export const failure = (status, detail) => ({
@@ -32,7 +31,7 @@ function list(accounts, filter) {
   return { status: 200, body: { schemas: ['urn:ietf:params:scim:api:messages:2.0:ListResponse'], totalResults: found.length, Resources: found } }
 }
 
-function change(accounts, id, method, body) {
+function change(accounts, id, method, body, patch) {
   const account = accounts.get(id)
   if (account === undefined) return failure(404, 'No such user')
   switch (method) {
@@ -42,6 +41,7 @@ function change(accounts, id, method, body) {
       accounts.set(id, { ...body, id })
       return { status: 200, body: accounts.get(id) }
     case 'PATCH': {
+      if (!patch) return failure(501, 'Not supported, see ServiceProviderConfig')
       if (!body.Operations?.every(({ path }) => ATTRIBUTES.includes(path))) return failure(400, 'An operation names an attribute that is not kept')
       const changes = Object.fromEntries(body.Operations.map(({ path, value }) => [path, value]))
       accounts.set(id, { ...account, ...changes })
@@ -55,11 +55,11 @@ function change(accounts, id, method, body) {
   }
 }
 
-/** Answers one call, whose [path] is what follows the SCIM URL, such as `/Users/<id>`. */
-export function serve(accounts, { method, path, filter, body }) {
+/** Answers one call, whose [path] is what follows the SCIM URL, such as `/Users/<id>`. Without [patch] the caller has to `PUT`. */
+export function serve(accounts, { method, path, filter, body, patch = true }) {
   const [resource, id] = path.slice(1).split('/').map(decodeURIComponent)
-  if (resource === 'ServiceProviderConfig') return { status: 200, body: CONFIGURATION }
+  if (resource === 'ServiceProviderConfig') return { status: 200, body: { patch: { supported: patch }, filter: { supported: true, maxResults: 200 } } }
   if (resource !== 'Users') return failure(404, 'Only users are kept')
-  if (id !== undefined) return change(accounts, id, method, body)
+  if (id !== undefined) return change(accounts, id, method, body, patch)
   return method === 'POST' ? create(accounts, body) : list(accounts, filter)
 }

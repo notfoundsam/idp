@@ -6,8 +6,8 @@ import { ACME } from './login'
 /** The services of the compose network that take accounts, which only `worker` and this container reach, see dev-tools/README.md. */
 export const SERVICE = 'http://scim:8080/scim/v2'
 export const SERVICE_TOKEN = 'local-scim-token'
-/** The product `Handbook` there, which takes tokens of the IdP alone. */
-export const HANDBOOK = 'http://scim:8080/handbook'
+/** The product `Expenses` there, which takes tokens of the IdP alone. */
+export const EXPENSES = 'http://scim:8080/expenses'
 
 export interface Account {
   id: string
@@ -23,17 +23,17 @@ export async function accountOf(request: APIRequestContext, email: string): Prom
   return ((await answer.json()) as { Resources: Account[] }).Resources[0] ?? null
 }
 
-/** What `Handbook` keeps for `acme`. */
-export async function handbookAccount(request: APIRequestContext, email: string): Promise<Account | null> {
-  const answer = await request.get(`${HANDBOOK}/accounts?tenant=${encodeURIComponent(ACME)}`, local)
+/** What `Expenses` keeps for `acme`. */
+export async function expensesAccount(request: APIRequestContext, email: string): Promise<Account | null> {
+  const answer = await request.get(`http://scim:8080/local/products/expenses/accounts?tenant=${encodeURIComponent(ACME)}`, local)
   return ((await answer.json()) as Account[]).find((it) => it.userName === email) ?? null
 }
 
-export async function handbookIdOf(page: Page): Promise<string> {
+export async function expensesIdOf(page: Page): Promise<string> {
   const answer = await api(page, 'GET', '/api/admin/service-providers')
   const { serviceProviders } = JSON.parse(answer.body) as { serviceProviders: { id: string; name: string }[] }
-  const id = serviceProviders.find((it) => it.name === 'Handbook')?.id
-  if (id === undefined) throw new Error('acme does not hold Handbook, run make up')
+  const id = serviceProviders.find((it) => it.name === 'Expenses')?.id
+  if (id === undefined) throw new Error('acme does not hold Expenses, run make up')
   return id
 }
 

@@ -89,7 +89,7 @@ test-deploy: deploy-install
 	  node --test '/app/infra/deploy/*.test.mjs'
 
 # infra/deploy is a pnpm project of its own, so the smoke test brings no package into the pages, see docs/release.md. The local
-# product Handbook checks its logins with the same packages.
+# products check their logins with the same packages.
 deploy-install:
 	docker compose run --rm --no-deps -v "$(CURDIR)/infra/deploy:/deploy" -w /deploy frontend corepack pnpm install --frozen-lockfile
 

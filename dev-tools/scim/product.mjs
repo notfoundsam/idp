@@ -1,5 +1,5 @@
 // One of our products as the IdP sees it: it takes accounts over SCIM, brings users through the product API and logs them in with SAML.
-// Everything is in memory and kept by tenant, and every step is noted, so its page can show what happened.
+// Everything is kept by tenant, and every step is noted, so its page can show what happened.
 import { randomBytes } from 'node:crypto'
 import { create, failure, serve } from './accounts.mjs'
 
@@ -25,23 +25,30 @@ const secret = () => randomBytes(32).toString('base64url')
 
 /**
  * `sp` holds the entity ID and the ACS, `tenantOf` checks the token of a SCIM call, `idp` calls the IdP, `token` signs for the product
- * API and `saml` gives infra/deploy/saml.mjs, whose packages only a login needs.
+ * API and `saml` gives infra/deploy/saml.mjs, whose packages only a login needs. `settings` tells how it behaves now, `tenants` is what
+ * [snapshot] gave before a restart, and `changed` hears of everything worth keeping. Sessions and logins under way are not kept.
  */
-export function product({ sp, tenantOf, idp, token, saml, now = Date.now }) {
-  const tenants = new Map()
+export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ patch: true, delayMs: 0 }), tenants: kept = {}, changed = () => {}, now = Date.now }) {
+  const tenants = new Map(
+    Object.entries(kept).map(([origin, it]) => [origin, { ...it, accounts: new Map(it.accounts), sources: new Map(it.sources) }]),
+  )
   const sessions = new Map()
   const logins = new Map()
-  let events = 0
+  let events = Math.max(0, ...[...tenants.values()].flatMap((it) => it.events.map((event) => event.id)))
 
   function at(origin) {
     if (!tenants.has(origin)) tenants.set(origin, { accounts: new Map(), sources: new Map(), events: [], fault: 'none' })
     return tenants.get(origin)
   }
 
+  const snapshot = () =>
+    Object.fromEntries([...tenants].map(([origin, it]) => [origin, { ...it, accounts: [...it.accounts], sources: [...it.sources] }]))
+
   function note(origin, event) {
     const { events: noted } = at(origin)
     noted.unshift({ id: ++events, at: new Date(now()).toISOString(), ...event })
     noted.length = Math.min(noted.length, MAX_EVENTS)
+    changed()
   }
 
   const bySubject = (origin, subject) => [...at(origin).accounts.values()].find((it) => it.externalId === subject)
@@ -71,7 +78,9 @@ export function product({ sp, tenantOf, idp, token, saml, now = Date.now }) {
     const tenant = at(origin)
     const id = path.split('/')[2]
     const before = tenant.accounts.get(id)?.userName
-    const answer = FAULTS[tenant.fault] ?? serve(tenant.accounts, { method, path, filter, body })
+    const { patch, delayMs } = settings()
+    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs))
+    const answer = FAULTS[tenant.fault] ?? serve(tenant.accounts, { method, path, filter, body, patch })
     if (method === 'POST' && answer.status === 201) tenant.sources.set(answer.body.id, 'SCIM')
     note(origin, {
       kind: 'scim',
@@ -98,12 +107,16 @@ export function product({ sp, tenantOf, idp, token, saml, now = Date.now }) {
 
   const refusal = ({ status, error }) => new Refused(`The IdP answered ${[status, error].filter(Boolean).join(' ')}`)
 
-  /** An account the product makes itself, known by the subject. The IdP finds it by that once an admin turns the accounts on. */
+  /**
+   * The account of whom the IdP named: known by the subject, and by the address for somebody the product had before it met the IdP, who
+   * gets the subject then.
+   */
   function keep(origin, { subject, email, name }, source) {
     const { accounts, sources } = at(origin)
-    const known = bySubject(origin, subject)
+    const same = (it) => it.externalId === undefined && it.userName.toLowerCase() === email.toLowerCase()
+    const known = bySubject(origin, subject) ?? [...accounts.values()].find(same)
     if (known !== undefined) {
-      accounts.set(known.id, { ...known, active: true })
+      accounts.set(known.id, { ...known, externalId: subject, active: true })
       return
     }
     const { status, body } = create(accounts, { externalId: subject, userName: email, ...(name ? { displayName: name } : {}), active: true })
@@ -119,10 +132,30 @@ export function product({ sp, tenantOf, idp, token, saml, now = Date.now }) {
     keep(origin, { subject: JSON.parse(answer.text).subject, email, name }, 'Product API')
   }
 
+  /** Users of the product alone, as before it was connected to the IdP. Those it has already stay as they are. */
+  function hire(origin, people) {
+    const { accounts, sources } = at(origin)
+    let hired = 0
+    for (const { email, name } of people) {
+      const { status, body } = create(accounts, { userName: email, displayName: name, active: true })
+      if (status !== 201) continue
+      sources.set(body.id, 'Product')
+      hired++
+    }
+    note(origin, { kind: 'local', title: `Hired ${hired}` })
+    return hired
+  }
+
   async function remove(origin, id) {
-    const { accounts } = at(origin)
+    const { accounts, sources } = at(origin)
     const account = accounts.get(id)
-    if (account?.externalId === undefined) throw new Refused('There is no such account')
+    if (account === undefined) throw new Refused('There is no such account')
+    if (account.externalId === undefined) {
+      accounts.delete(id)
+      sources.delete(id)
+      note(origin, { kind: 'local', title: 'Removed', who: account.userName })
+      return
+    }
     const answer = await callApi(origin, 'DELETE', `/users/${encodeURIComponent(account.externalId)}`)
     note(origin, { kind: 'api', title: 'Let a user go', who: account.userName, call: 'DELETE /api/product/users/{subject}', status: answer.status })
     // 404: the IdP was reset, or erased the user, so the product keeps an account nobody owns.
@@ -183,6 +216,7 @@ export function product({ sp, tenantOf, idp, token, saml, now = Date.now }) {
   function setFault(origin, fault) {
     if (!Object.hasOwn(FAULTS, fault)) throw new Refused('No such fault')
     at(origin).fault = fault
+    changed()
   }
 
   function stateOf(origin, session) {
@@ -204,7 +238,16 @@ export function product({ sp, tenantOf, idp, token, saml, now = Date.now }) {
     }
   }
 
+  const counts = () => [...tenants].map(([origin, it]) => [origin, it.accounts.size]).filter(([, count]) => count > 0)
+
+  function reset() {
+    tenants.clear()
+    sessions.clear()
+    logins.clear()
+    changed()
+  }
+
   const accountsOf = (origin) => [...(tenants.get(origin)?.accounts.values() ?? [])]
 
-  return { scim, add, remove, startLogin, finishLogin, logout, setFault, stateOf, accountsOf }
+  return { scim, add, hire, remove, reset, snapshot, counts, startLogin, finishLogin, logout, setFault, stateOf, accountsOf }
 }

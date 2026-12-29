@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { api, contextApi, registerSp, uniqueSp } from './support/admin'
 import { acceptInvitation, ACME, atConsole, CONSOLE, enrollTotp, PROVISIONING_ADMIN } from './support/login'
 import { productToken } from './support/product'
-import { accountOf, HANDBOOK, handbookAccount, handbookIdOf, SERVICE, SERVICE_TOKEN } from './support/scim'
+import { accountOf, EXPENSES, expensesAccount, expensesIdOf, SERVICE, SERVICE_TOKEN } from './support/scim'
 import { expect, test } from './support/test'
 
 test('the accounts in a service follow who is let in, who is not any more and who is erased', async ({ page, request, context }) => {
@@ -15,7 +15,7 @@ test('the accounts in a service follow who is let in, who is not any more and wh
   const sp = await registerSp(page, name, entityId)
   const status = page.getByTestId('provisioning-status')
   let user = ''
-  let handbook = ''
+  let expenses = ''
 
   try {
     user = (JSON.parse((await api(page, 'POST', '/api/admin/users', { email, role: 'USER' })).body) as { id: string }).id
@@ -55,25 +55,25 @@ test('the accounts in a service follow who is let in, who is not any more and wh
     expect((await api(page, 'GET', `/api/admin/audit?targetType=USER&targetId=${user}`)).body).toContain('provisioning.account_deleted')
 
     await test.step('a product of the platform needs neither an address nor a token', async () => {
-      handbook = await handbookIdOf(page)
-      const reader = `handbook-${randomBytes(4).toString('hex')}@acme.test`
+      expenses = await expensesIdOf(page)
+      const reader = `expenses-${randomBytes(4).toString('hex')}@acme.test`
       user = (JSON.parse((await api(page, 'POST', '/api/admin/users', { email: reader, role: 'USER' })).body) as { id: string }).id
-      expect((await api(page, 'POST', `/api/admin/service-providers/${handbook}/users`, { userIds: [user] })).status).toBe(204)
+      expect((await api(page, 'POST', `/api/admin/service-providers/${expenses}/users`, { userIds: [user] })).status).toBe(204)
 
-      await page.goto(`${CONSOLE}admin/service-providers/${handbook}/provisioning`)
+      await page.goto(`${CONSOLE}admin/service-providers/${expenses}/provisioning`)
       await expect(page.getByLabel('SCIM address')).toHaveCount(0)
       await page.getByRole('button', { name: 'Turn on', exact: true }).click()
       await page.getByRole('alertdialog').getByRole('button', { name: 'Turn on now' }).click()
       await expect(status).toHaveAttribute('data-status', 'DONE', { timeout: 30_000 })
-      expect((await handbookAccount(request, reader))?.active).toBe(true)
+      expect((await expensesAccount(request, reader))?.active).toBe(true)
 
-      expect((await api(page, 'POST', `/api/admin/service-providers/${handbook}/users/removal`, { userIds: [user] })).status).toBe(204)
-      await expect.poll(async () => (await handbookAccount(request, reader))?.active, { timeout: 30_000 }).toBe(false)
+      expect((await api(page, 'POST', `/api/admin/service-providers/${expenses}/users/removal`, { userIds: [user] })).status).toBe(204)
+      await expect.poll(async () => (await expensesAccount(request, reader))?.active, { timeout: 30_000 }).toBe(false)
     })
   } finally {
     // Asserting here would hide the failure of the test behind one of the cleanup.
     await contextApi(context, 'DELETE', `/api/admin/service-providers/${sp}`).catch(() => undefined)
-    if (handbook !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${handbook}/provisioning`).catch(() => undefined)
+    if (expenses !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${expenses}/provisioning`).catch(() => undefined)
     if (user !== '') await contextApi(context, 'DELETE', `/api/admin/users/${user}`).catch(() => undefined)
   }
 })
@@ -83,8 +83,8 @@ test('the keys of the IdP are public, and the product believes nothing else', as
   expect(published.headers()['cache-control']).toContain('max-age=300')
   expect(((await published.json()) as { keys: object[] }).keys).toHaveLength(1)
 
-  for (const token of [SERVICE_TOKEN, 'a.b.c', productToken('handbook', `${HANDBOOK}/scim/v2`)]) {
-    const answer = await request.get(`${HANDBOOK}/scim/v2/Users`, { headers: { Authorization: `Bearer ${token}` } })
+  for (const token of [SERVICE_TOKEN, 'a.b.c', productToken('expenses', `${EXPENSES}/scim/v2`)]) {
+    const answer = await request.get(`${EXPENSES}/scim/v2/Users`, { headers: { Authorization: `Bearer ${token}` } })
     expect(answer.status()).toBe(401)
   }
 })
