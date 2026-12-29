@@ -60,7 +60,7 @@ Dependabot looks every week for new versions at least 7 days old and opens one p
 
 The images that a release ships are pinned by digest next to their tag, so a rebuild of the same tag comes as a pull request too. Public ECR tells no publication dates, so a new image of Amazon Linux comes without the wait of 7 days.
 
-The backend runs on an image of its own, `backend/Dockerfile`: Corretto from the RPM of Amazon Linux 2023 on `scratch`, with the few libraries the JVM needs and no shell, package manager or curl. The dated tag of Amazon Linux names the release dnf installs from, so the pull request that raises it brings the fixes of the system and of Java together. `java-25-amazon-corretto-headless` keeps the major version, which moves with the toolchain of Gradle. The RPM database stays in the image, so Trivy finds every package, the JVM included.
+The backend runs on an image of its own, `backend/Dockerfile`: Corretto from the RPM of Amazon Linux 2023 on `scratch`, with the few libraries the JVM needs and no shell, package manager or curl. The dated tag of Amazon Linux names the release dnf installs from, so the pull request that raises it brings the fixes of the system and of Java together. `java-25-amazon-corretto-headless` keeps the major version, which moves with the toolchain of Gradle. The RPM database stays in the image, so Trivy finds every package, the JVM included. [ADR-022](../adr/022-java-and-its-image.md) compares it with ready images and says why it is Java 25.
 
 People raise what Dependabot does not:
 
