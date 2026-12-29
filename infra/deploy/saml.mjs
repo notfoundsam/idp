@@ -98,11 +98,12 @@ export function serviceProviderOf(metadata) {
 
 const escape = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
 
-// Unsigned, so the SP holds no key. It asks for a fresh login with MFA, so the password and the TOTP code both have to work.
-export function authnRequest({ id, issueInstant, destination, sp }) {
+// Unsigned, so the SP holds no key. It asks for MFA and, unless [forceAuthn] is off, for a fresh login, so the password and the TOTP
+// code both have to work.
+export function authnRequest({ id, issueInstant, destination, sp, forceAuthn = true }) {
   return (
     `<samlp:AuthnRequest xmlns:samlp="${SAMLP}" xmlns:saml="${SAML}" ID="${escape(id)}" Version="2.0" ` +
-    `IssueInstant="${issueInstant.toISOString()}" Destination="${escape(destination)}" ForceAuthn="true" ` +
+    `IssueInstant="${issueInstant.toISOString()}" Destination="${escape(destination)}" ForceAuthn="${forceAuthn}" ` +
     `AssertionConsumerServiceURL="${escape(sp.acs)}" ProtocolBinding="${POST}">` +
     `<saml:Issuer>${escape(sp.entityId)}</saml:Issuer>` +
     `<samlp:NameIDPolicy Format="${PERSISTENT}" AllowCreate="true"/>` +
@@ -172,6 +173,14 @@ function soleAssertion(response) {
   return assertions[0]
 }
 
+// The first value of each attribute by its name, from an assertion whose signature was checked.
+const attributesOf = (assertion) =>
+  Object.fromEntries(
+    childrenOf(assertion, SAML, 'AttributeStatement')
+      .flatMap((it) => childrenOf(it, SAML, 'Attribute'))
+      .map((it) => [attributeOf(it, 'Name'), childrenOf(it, SAML, 'AttributeValue').map(textOf)[0] ?? '']),
+  )
+
 // Checks a Response the way an SP has to, against the request it answers and the metadata of the IdP, and reads the assertion
 // only from what a signature covers. [skew] is in milliseconds.
 export function verifyResponse(xml, { idp, sp, requestId, now, contextClass = REFEDS_MFA, skew = 60_000 }) {
@@ -219,5 +228,5 @@ export function verifyResponse(xml, { idp, sp, requestId, now, contextClass = RE
   const statement = required(childOf(assertion, SAML, 'AuthnStatement'), 'The assertion has no AuthnStatement')
   const context = childOf(required(childOf(statement, SAML, 'AuthnContext'), 'The assertion has no AuthnContext'), SAML, 'AuthnContextClassRef')
   if (context === undefined || textOf(context) !== contextClass) refuse(`The login proved ${context && textOf(context)}, not ${contextClass}`)
-  return { nameId, signatures: verified.map(({ part, algorithm, fingerprint }) => ({ part, algorithm, fingerprint })) }
+  return { nameId, attributes: attributesOf(assertion), signatures: verified.map(({ part, algorithm, fingerprint }) => ({ part, algorithm, fingerprint })) }
 }

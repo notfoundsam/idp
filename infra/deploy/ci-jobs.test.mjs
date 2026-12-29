@@ -75,6 +75,11 @@ test('the local SCIM service runs the frontend, which tests its token check, and
   assert.deepEqual(jobsFor(['dev-tools/scim/token.mjs']), { ...NOTHING, frontend: true, e2e: true, codeql: ['javascript-typescript'] })
 })
 
+test('the SAML check of the release and its packages run e2e, since the local products log in with them', () => {
+  for (const path of ['infra/deploy/saml.mjs', 'infra/deploy/package.json', 'infra/deploy/pnpm-lock.yaml']) assert.equal(jobsFor([path]).e2e, true, path)
+  for (const path of ['infra/deploy/smoke-sso.mjs', 'infra/deploy/saml.test.mjs']) assert.equal(jobsFor([path]).e2e, false, path)
+})
+
 test('the headers and caching of the pages run the backend too, whose tests of ops compare its pages with them', () => {
   for (const path of ['infra/web/security-headers.json', 'infra/web/spa-routes.json']) {
     assert.equal(jobsFor([path]).backend, true, path)

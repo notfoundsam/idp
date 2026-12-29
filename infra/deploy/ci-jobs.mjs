@@ -26,13 +26,13 @@ const PATHS = {
 }
 
 // The whole local environment runs, so e2e runs unless every path is one it never starts: Terraform, the release scripts, the
-// other workflows and the unit tests.
+// other workflows and the unit tests. Of the release scripts the local products take the SAML check with its packages.
 const NOT_E2E = [
   /^LICENSE$/,
   /^\.gitignore$/,
   /^\.github\/dependabot\.yml$/,
   /^infra\/terraform\//,
-  /^infra\/deploy\//,
+  /^infra\/deploy\/(?!(saml\.mjs|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)/,
   /^\.github\/workflows\/(deploy|rollback|vulnerabilities)\.yml$/,
   /^backend\/(.+\/)?src\/(test|testFixtures)\//,
   /^dev-tools\/aws-emulator\//,

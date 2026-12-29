@@ -19,6 +19,7 @@ install: dns-mapping setup-ssl frontend-install jars
 # Docker on Linux would create the missing mount of SimpleSAMLphp as root, and fetch-idp-metadata.sh could not write there.
 up:
 	$(MAKE) -j2 jars java-image
+	$(MAKE) deploy-install
 	mkdir -p dev-tools/simplesamlphp/metadata
 	docker compose up -d --wait --wait-timeout 180
 	@command -v open >/dev/null && open https://dashboard.$(IDP_DOMAIN) || xdg-open https://dashboard.$(IDP_DOMAIN) || true
@@ -87,7 +88,8 @@ test-deploy: deploy-install
 	  -v "$(CURDIR)/backend/settings.gradle.kts:/app/backend/settings.gradle.kts:ro" frontend \
 	  node --test '/app/infra/deploy/*.test.mjs'
 
-# infra/deploy is a pnpm project of its own, so the smoke test brings no package into the pages, see docs/release.md.
+# infra/deploy is a pnpm project of its own, so the smoke test brings no package into the pages, see docs/release.md. The local
+# product Handbook checks its logins with the same packages.
 deploy-install:
 	docker compose run --rm --no-deps -v "$(CURDIR)/infra/deploy:/deploy" -w /deploy frontend corepack pnpm install --frozen-lockfile
 

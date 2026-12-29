@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Handbook</title>
+    <link rel="stylesheet" href="/page.css">
+    <script type="module" src="/page.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Handbook</h1>
+      <p>A stand-in for one of our products, in the local environment only</p>
+      <form id="choose">
+        <label for="tenant">Tenant</label>
+        <input id="tenant" list="tenants" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <datalist id="tenants"></datalist>
+        <button>Show</button>
+      </form>
+    </header>
+    <p id="message" role="alert" hidden></p>
+    <main>
+      <section aria-labelledby="session-title">
+        <h2 id="session-title">Session</h2>
+        <p id="session"></p>
+        <p>
+          <a id="login" class="button">Sign in with the IdP</a>
+          <button id="logout" type="button" hidden>Sign out</button>
+        </p>
+      </section>
+      <section aria-labelledby="fault-title">
+        <h2 id="fault-title">Trouble</h2>
+        <label for="fault">Handbook answers the IdP</label>
+        <select id="fault">
+          <option value="none">as it should</option>
+          <option value="error">500, as if it were broken</option>
+          <option value="token">401, as if the token were wrong</option>
+          <option value="busy">429, as if it were too busy</option>
+          <option value="silent">not at all</option>
+        </select>
+      </section>
+      <section class="wide" aria-labelledby="accounts-title">
+        <h2 id="accounts-title">Accounts of <span id="shown"></span></h2>
+        <form id="add">
+          <div>
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="off" required>
+          </div>
+          <div>
+            <label for="name">Name</label>
+            <input id="name" autocomplete="off">
+          </div>
+          <button>Add through the product API</button>
+        </form>
+        <p id="empty">
+          Nobody yet. The IdP sends its accounts once an admin of the tenant turned them on:
+          <a id="console">open the services in the console</a>, choose Handbook and then its accounts.
+        </p>
+        <div class="scroll" role="region" aria-labelledby="accounts-title" tabindex="0">
+          <table id="accounts" hidden>
+            <thead><tr><th>Email</th><th>Name</th><th>Access</th><th>Came by</th><th><span class="hidden">Actions</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="wide" aria-labelledby="events-title">
+        <h2 id="events-title">What happened</h2>
+        <ol id="events" reversed></ol>
+      </section>
+    </main>
+  </body>
+</html>

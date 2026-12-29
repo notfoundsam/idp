@@ -37,13 +37,13 @@ private val TENANTS =
 private val TIMEOUT: Duration = Duration.ofMinutes(2)
 private val POLL_INTERVAL: Duration = Duration.ofMillis(100)
 
-/** A product of the platform with nothing behind its pages: the e2e tests answer there themselves. `acme` holds it, `globex` does not. */
+/** A product of the platform, which `dev-tools/scim` plays, its pages included. `acme` holds it, `globex` does not. */
 private const val PRODUCT = "Handbook"
 
-/** Where `dev-tools/scim` plays the product and keeps its accounts, only inside the compose network. */
+/** Where the product takes its accounts, only inside the compose network. */
 private const val PRODUCT_SCIM = "http://scim:8080/handbook/scim/v2"
 
-/** The private half is in `frontend/e2e/support/product.ts`, which calls the API as the backend of the product. */
+/** The private half is in `dev-tools/scim/server.mjs` and `frontend/e2e/support/product.ts`, which call the API as the product. */
 private val PRODUCT_KEY =
     """
     -----BEGIN PUBLIC KEY-----
