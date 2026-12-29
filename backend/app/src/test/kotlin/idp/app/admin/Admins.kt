@@ -29,7 +29,11 @@ fun roleBody(role: UserRole) = """{"role":"$role"}"""
 fun inviteBody(
     email: String,
     role: UserRole,
-) = """{"email":"$email","role":"$role"}"""
+    vararg groups: Any?,
+): String {
+    val ids = groups.joinToString(",") { if (it == null) "null" else "\"$it\"" }
+    return if (groups.isEmpty()) """{"email":"$email","role":"$role"}""" else """{"email":"$email","role":"$role","groupIds":[$ids]}"""
+}
 
 fun searchBody(email: String) = """{"email":"$email"}"""
 

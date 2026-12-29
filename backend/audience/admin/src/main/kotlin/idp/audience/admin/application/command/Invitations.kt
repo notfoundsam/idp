@@ -1,8 +1,10 @@
 package idp.audience.admin.application.command
 
+import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
+import idp.sharedkernel.security.MayRequireFeatures
 import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.RequiresFreshAuthentication
 import idp.sharedkernel.security.UserRole
@@ -12,20 +14,31 @@ import java.util.UUID
 /**
  * Not a data class: `toString` must not print the email. The mail with the link leaves from `worker`, so the token never gets here.
  * The invited mailbox may get the admin role and keeps the account after the session is gone, so a stolen session alone must not be enough.
+ * [groupIds] let the user into the services of the groups from the start, which a plan without groups does not have.
  */
 @RequiresFeature(Feature.CONSOLE_USERS)
 class InviteUser(
     val email: String,
     val role: UserRole,
+    val groupIds: Set<UUID> = emptySet(),
 ) : Command<UUID>,
-    RequiresFreshAuthentication
+    RequiresFreshAuthentication,
+    MayRequireFeatures {
+    override val alsoRequired get() = if (groupIds.isEmpty()) emptySet() else setOf(Feature.GROUPS)
+}
 
+/** One transaction, so a group that is not there or belongs to the directory invites nobody. */
 class InviteUserHandler(
     private val identity: IdentityService,
+    private val groups: GroupService,
 ) : MessageHandler<InviteUser, UUID> {
     override val messageType = InviteUser::class
 
-    override fun handle(message: InviteUser): UUID = identity.invite(message.email, message.role, currentAdmin(), clientIp())
+    override fun handle(message: InviteUser): UUID {
+        val user = identity.invite(message.email, message.role, currentAdmin(), clientIp())
+        message.groupIds.forEach { groups.addMembers(it, listOf(user), currentAdmin(), clientIp()) }
+        return user
+    }
 }
 
 class ResendInvitation(

@@ -9,7 +9,7 @@ import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { useLogout } from '../../logout'
-import { isFull, ROLES, roleOf } from '../admin'
+import { GROUPS, hasStatus, isFull, ROLES, roleOf, useGroups, USERS } from '../admin'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
 import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore } from '../store'
@@ -46,11 +46,16 @@ function find() {
 const inviting = ref(false)
 const invitee = ref('')
 const role = ref<Role>('USER')
+const joins = useFeature('GROUPS')
+const groups = useGroups()
+/** The directory alone decides who is in a group it manages. */
+const offered = computed(() => (joins.value ? (groups.data.value ?? []).filter((it) => !it.managed) : []))
+const joining = ref<string[]>([])
 const invite = useMutation({
-  mutationFn: () => admin.inviteUser({ email: invitee.value.trim(), role: role.value }),
+  mutationFn: () => admin.inviteUser({ email: invitee.value.trim(), role: role.value, ...(joining.value.length > 0 ? { groupIds: joining.value } : {}) }),
   onSuccess: async (invited) => {
     store.notice = { key: 'notice.invited', name: invitee.value.trim() }
-    void queries.invalidateQueries({ queryKey: ENTITLEMENTS })
+    for (const queryKey of [ENTITLEMENTS, USERS, GROUPS]) void queries.invalidateQueries({ queryKey })
     await router.push({ name: 'user', params: { id: invited.id } })
   },
 })
@@ -65,6 +70,8 @@ watch(
     if (refusal !== null) inviting.value = false
   },
 )
+/** Gone, or handed to the directory since the page read them: the API invites nobody then. */
+const groupGone = computed(() => hasStatus(invite.error.value, 404) || (hasStatus(invite.error.value, 409) && !reachedUserLimit(invite.error.value)))
 const refused = computed(() => {
   const error = invite.error.value
   return lacksFeature(error) || (reachedUserLimit(error) && !full.value) ? error : null
@@ -75,6 +82,8 @@ watch(inviting, (open) => {
   invite.reset()
   invitee.value = ''
   role.value = 'USER'
+  joining.value = []
+  void groups.refetch()
 })
 
 /** The session of this page ends too, so the page signs out the way the account menu does. */
@@ -118,7 +127,18 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
               </select>
             </template>
           </Field>
-          <ProblemMessage :error="invite.error.value" :rejected="t('refused.invitation')" />
+          <fieldset v-if="offered.length > 0" class="invite-groups">
+            <legend class="invite-groups__legend">{{ t('nav.groups') }}</legend>
+            <p class="console-muted">{{ t('users.inviteGroups') }}</p>
+            <div class="invite-groups__list">
+              <label v-for="group in offered" :key="group.id" class="invite-groups__item">
+                <input v-model="joining" type="checkbox" name="invite-groups" :value="group.id" />
+                {{ group.name }}
+              </label>
+            </div>
+          </fieldset>
+          <Banner v-if="groupGone" variant="danger">{{ t('refused.inviteGroup') }}</Banner>
+          <ProblemMessage v-else :error="invite.error.value" :rejected="t('refused.invitation')" />
           <div class="console-actions">
             <Button type="submit" variant="primary" :loading="invite.isPending.value">{{ t('users.inviteSubmit') }}</Button>
           </div>
@@ -185,6 +205,31 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
 </template>
 
 <style scoped>
+.invite-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+}
+
+.invite-groups__legend {
+  font-weight: var(--weight-medium);
+}
+
+.invite-groups__list {
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.invite-groups__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  overflow-wrap: anywhere;
+}
+
 .users-usage {
   display: flex;
   flex-direction: column;

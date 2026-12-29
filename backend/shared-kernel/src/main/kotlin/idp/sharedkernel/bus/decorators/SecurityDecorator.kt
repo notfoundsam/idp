@@ -6,12 +6,14 @@ import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.bus.Message
 import idp.sharedkernel.security.AccessDeniedException
 import idp.sharedkernel.security.FeatureRequiredException
+import idp.sharedkernel.security.MayRequireFeatures
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.ReauthenticationRequiredException
 import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.security.RequiresFreshAuthentication
 import idp.sharedkernel.security.SecurityConfig
 import idp.sharedkernel.security.SecurityContext
+import idp.sharedkernel.tenant.Feature
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.web.ClientIp
 import java.time.Clock
@@ -49,10 +51,9 @@ class SecurityDecorator(
             deny(message, principal, ACCESS_DENIED)
             throw AccessDeniedException(authenticated = principal != null)
         }
-        val required = message.javaClass.getAnnotation(RequiresFeature::class.java)?.feature
-        if (required != null && TenantContext.currentOrNull()?.entitlements?.has(required) != true) {
-            deny(message, principal, FEATURE_REQUIRED, mapOf(FEATURE to required.name))
-            throw FeatureRequiredException(required)
+        requiredBy(message).find { TenantContext.currentOrNull()?.entitlements?.has(it) != true }?.let { missing ->
+            deny(message, principal, FEATURE_REQUIRED, mapOf(FEATURE to missing.name))
+            throw FeatureRequiredException(missing)
         }
         if (message is RequiresFreshAuthentication && !isFresh(principal)) {
             deny(message, principal, REAUTHENTICATION_REQUIRED)
@@ -60,6 +61,10 @@ class SecurityDecorator(
         }
         return next()
     }
+
+    private fun requiredBy(message: Message<*>): List<Feature> =
+        listOfNotNull(message.javaClass.getAnnotation(RequiresFeature::class.java)?.feature) +
+            (message as? MayRequireFeatures)?.alsoRequired.orEmpty()
 
     private fun deny(
         message: Message<*>,

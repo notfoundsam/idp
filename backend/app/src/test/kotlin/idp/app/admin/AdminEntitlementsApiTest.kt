@@ -20,6 +20,7 @@ import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -202,6 +203,19 @@ class AdminEntitlementsApiTest :
             environment.entitle(acme, Plan.HUB)
 
             paid.values.flatten().forEach { action -> withClue(action.name) { action.call(browser).status shouldBe action.succeeds } }
+        }
+
+        test("an invitation into a group needs the groups beside the users") {
+            val (browser, admin) = admin("group-invitation-admin")
+            environment.entitle(acme, Plan.FREE, Feature.CONSOLE_USERS)
+            val address = "ungrouped-${UUID.randomUUID()}@acme.test"
+
+            browser.post(USERS, inviteBody(address, UserRole.USER, UUID.randomUUID())).refusedFor(Feature.GROUPS)
+            browser.post(USERS, inviteBody(address, UserRole.USER)).status shouldBe 201
+
+            with(environment) { application.audit() }
+                .filter { it.actor == Actor.User(admin) }
+                .map { it.action to it.details?.get("feature") } shouldContain ("access.feature_required" to "GROUPS")
         }
 
         test("a single grant on FREE opens its actions and no others") {

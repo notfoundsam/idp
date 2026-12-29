@@ -7,6 +7,7 @@ import idp.sharedkernel.bus.decorators.SecurityDecorator
 import idp.sharedkernel.migration.update
 import idp.sharedkernel.security.AccessDeniedException
 import idp.sharedkernel.security.FeatureRequiredException
+import idp.sharedkernel.security.MayRequireFeatures
 import idp.sharedkernel.security.Permission
 import idp.sharedkernel.security.Principal
 import idp.sharedkernel.security.ReauthenticationRequiredException
@@ -52,9 +53,22 @@ private class RegisterApp :
 
 private class BlockUser : Command<String>
 
+@RequiresFeature(Feature.CONSOLE_USERS)
+private class Invite(
+    intoGroups: Boolean,
+) : Command<String>,
+    MayRequireFeatures {
+    override val alsoRequired = if (intoGroups) setOf(Feature.GROUPS) else emptySet()
+}
+
 private object AdminConfig : SecurityConfig {
     override val permissions =
-        mapOf<KClass<out Message<*>>, Permission?>(CreateGroup::class to MANAGE, RegisterApp::class to MANAGE, BlockUser::class to MANAGE)
+        mapOf<KClass<out Message<*>>, Permission?>(
+            CreateGroup::class to MANAGE,
+            RegisterApp::class to MANAGE,
+            BlockUser::class to MANAGE,
+            Invite::class to MANAGE,
+        )
     override val roles = mapOf(ADMIN to setOf(MANAGE))
 }
 
@@ -112,6 +126,18 @@ class SecurityDecoratorTest :
             shouldThrow<FeatureRequiredException> {
                 send(CreateGroup(), Entitlements(Plan.FREE, grants = setOf(Feature.CUSTOM_APPS)))
             }
+        }
+
+        test("a message that carries more asks for more, and without it for its own feature alone") {
+            val users = Entitlements(Plan.FREE, grants = setOf(Feature.CONSOLE_USERS))
+
+            send(Invite(intoGroups = false), users) shouldBe "done"
+            shouldThrow<FeatureRequiredException> { send(Invite(intoGroups = true), users) }.feature shouldBe Feature.GROUPS
+            shouldThrow<FeatureRequiredException> { send(Invite(intoGroups = true), Entitlements(Plan.FREE)) }.feature shouldBe
+                Feature.CONSOLE_USERS
+            send(Invite(intoGroups = true), Entitlements(Plan.HUB)) shouldBe "done"
+
+            audit.records.map { it.details["feature"] } shouldBe listOf("GROUPS", "CONSOLE_USERS")
         }
 
         test("an unmarked message passes on any plan and without entitlements") {
