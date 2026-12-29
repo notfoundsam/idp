@@ -132,21 +132,47 @@ services:
       - traefik.http.services.sp.loadbalancer.server.scheme=https
       - traefik.http.services.sp.loadbalancer.serverstransport=self-signed-backend@file
 
-  # A service that takes accounts of users over SCIM, which worker calls once an admin of a tenant connected it.
+  # Services that take accounts of users over SCIM, which worker calls once an admin of a tenant connected them. One is the product
+  # Handbook, whose pages show what it got. Its login needs the packages of infra/deploy, which `make up` installs.
   scim:
     image: node:24.24.0-alpine
-    command: ["node", "/scim/server.mjs"]
+    command: ["node", "/dev-tools/scim/server.mjs"]
     init: true
     environment:
       SCIM_TOKEN: local-scim-token
       IDP_DOMAIN: ${IDP_DOMAIN:-idp.test}
     volumes:
-      - ./dev-tools/scim:/scim:ro
+      - ./dev-tools/scim:/dev-tools/scim:ro
+      - ./infra/deploy:/infra/deploy:ro
+      - idp-products:/products:ro
+    depends_on:
+      product-ids:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
       interval: 5s
       timeout: 3s
       retries: 10
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.handbook.rule=Host(`handbook.${IDP_DOMAIN:-idp.test}`)
+      - traefik.http.routers.handbook.priority=100
+      - traefik.http.services.handbook.loadbalancer.server.port=8080
+
+  # Writes down the IDs the catalog gave the local products, which an operator would tell their teams.
+  product-ids:
+    image: postgres:18.7-alpine3.24
+    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-qtA", "-o", "/products/ids.json", "-c", "select json_object_agg(name, id) from platform.catalog_products"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: idp
+    volumes:
+      - idp-products:/products
+    depends_on:
+      worker:
+        condition: service_healthy
 
   dashboard:
     image: b4bz/homer:v26.12.2
@@ -546,6 +572,7 @@ volumes:
   idp-postgres:
   idp-openbao:
   idp-erasures:
+  idp-products:
   idp-lgtm:
   idp-frontend-node-modules:
   idp-corepack-cache:

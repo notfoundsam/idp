@@ -78,8 +78,13 @@ export function signedResponse({ key, issuer, sp, requestId, at, signed = ['asse
     status: 'urn:oasis:names:tc:SAML:2.0:status:Success',
     assertionIssuer: issuer,
     notOnOrAfter: iso(300_000),
+    attributes: {},
     ...fields,
   }
+  const attributes = Object.entries(values.attributes).map(
+    ([name, value]) => `<saml2:Attribute Name="${name}"><saml2:AttributeValue>${value}</saml2:AttributeValue></saml2:Attribute>`,
+  )
+  const statement = attributes.length === 0 ? '' : `<saml2:AttributeStatement>${attributes.join('')}</saml2:AttributeStatement>`
   const assertionId = `_${randomUUID().replace(/-/g, '')}`
   const responseId = `_${randomUUID().replace(/-/g, '')}`
   let xml =
@@ -92,7 +97,7 @@ export function signedResponse({ key, issuer, sp, requestId, at, signed = ['asse
     `NotOnOrAfter="${values.notOnOrAfter}" Recipient="${values.recipient}"/></saml2:SubjectConfirmation></saml2:Subject>` +
     `<saml2:Conditions NotBefore="${iso(0)}" NotOnOrAfter="${values.notOnOrAfter}"><saml2:AudienceRestriction><saml2:Audience>${values.audience}</saml2:Audience>` +
     `</saml2:AudienceRestriction></saml2:Conditions><saml2:AuthnStatement AuthnInstant="${iso(0)}"><saml2:AuthnContext>` +
-    `<saml2:AuthnContextClassRef>${values.contextClass}</saml2:AuthnContextClassRef></saml2:AuthnContext></saml2:AuthnStatement></saml2:Assertion></saml2p:Response>`
+    `<saml2:AuthnContextClassRef>${values.contextClass}</saml2:AuthnContextClassRef></saml2:AuthnContext></saml2:AuthnStatement>${statement}</saml2:Assertion></saml2p:Response>`
   const certificate = keyInfo ? key.certificate : undefined
   if (signed.includes('assertion')) xml = signatureOver(xml, "/*/*[local-name(.)='Assertion']", key.privateKey, algorithm, certificate)
   if (signed.includes('response')) xml = signatureOver(xml, '/*', key.privateKey, algorithm, certificate)

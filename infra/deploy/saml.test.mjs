@@ -49,6 +49,19 @@ test('the AuthnRequest goes deflated in the query and asks for MFA at the ACS of
   assert.ok(xml.includes(`<saml:AuthnContextClassRef>${REFEDS_MFA}</saml:AuthnContextClassRef>`))
 })
 
+test('an SP may go without a fresh login, for single sign-on', () => {
+  const request = (fields) => parseXml(authnRequest({ id: '_id', issueInstant: new Date(AT), destination: idp.sso, sp: SP, ...fields }), 'The request')
+  assert.equal(request({}).getAttribute('ForceAuthn'), 'true')
+  assert.equal(request({ forceAuthn: false }).getAttribute('ForceAuthn'), 'false')
+})
+
+test('the attributes come from the signed assertion', () => {
+  assert.deepEqual(check(respond()).attributes, {})
+  const xml = respond({ attributes: { mail: 'ada@acme.test', name: 'Ada' } })
+  assert.deepEqual(check(xml).attributes, { mail: 'ada@acme.test', name: 'Ada' })
+  assert.throws(() => check(xml.replace('ada@acme.test', 'eve@acme.test')), /does not match/)
+})
+
 test('a Response that the IdP signed with Santuario verifies with the certificate of its metadata', () => {
   const verified = verifyResponse(REAL.xml, { idp: REAL.idp, sp: SP, requestId: REAL.requestId, now: REAL.now })
   assert.equal(verified.nameId, 'BKIVTWIn78qUjuxm-a1pe-IrasT2yc2eh1MPUx4Qog8')

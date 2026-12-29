@@ -29,7 +29,7 @@ Each call carries `Authorization: Bearer <JWT>`, which the IdP signs with a key 
 
 **The keys** are a JWK set at `GET <iss>/api/product/keys`, the same at every tenant, without a login. Keep them for 5 minutes, as `Cache-Control` says, and read them again when a `kid` is unknown, but at most every 30 seconds. A new key is published before it signs, so nothing has to be done for a rotation.
 
-[`dev-tools/scim/token.mjs`](../dev-tools/scim/token.mjs) does all of this in Node without a library, and `token.test.mjs` beside it lists what has to be refused. The local environment runs it against the real `worker`. With a JWT library name the algorithm, the issuer and the audience in the call, none of them is checked by default everywhere.
+[`dev-tools/scim/token.mjs`](../dev-tools/scim/token.mjs) does all of this in Node without a library, and `token.test.mjs` beside it lists what has to be refused. The local environment runs it against the real `worker`, in the product [Handbook](../dev-tools/README.md#handbook), whose pages show each call. With a JWT library name the algorithm, the issuer and the audience in the call, none of them is checked by default everywhere.
 
 ## Calls
 
