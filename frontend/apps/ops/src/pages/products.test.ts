@@ -301,10 +301,27 @@ describe('the products of a tenant', () => {
     page.answer('listOperators', operatorsWith(true))
     await page.start()
     expect(inBody<HTMLInputElement>('[data-testid="product-Wiki"]')[0]).toMatchObject({ checked: true, disabled: false })
+    expect(exists('no-product-chosen')).toBe(false)
     expect(inBody<HTMLInputElement>('[data-testid="product-Chat"]')[0]?.disabled).toBe(true)
     await check('product-Board')
     await submitForm('[data-testid="tenant-request-form"]')
     expect(page.called('requestTenantEntitlements')[0]?.args[1]).toMatchObject({ products: [PRODUCT_ID, 'p2'] })
+  })
+
+  test('that nobody chose come with a warning, which stops no request', async () => {
+    const page = await signedInAt('/requests/new')
+    page.answer('listProducts', { products: [productOf()] })
+    page.answer('requestTenant', { id: 'r1' })
+    page.answer('getRequest', requestOf({ id: 'r1' }))
+    await page.start()
+    expect(textOf('no-product-chosen')).toContain('No product is chosen')
+    await check('product-Wiki')
+    expect(exists('no-product-chosen')).toBe(false)
+    await check('product-Wiki')
+    fill('#company', 'Acme Corp')
+    fill('#contact', 'first@acme.test')
+    await submitForm('[data-testid="tenant-request-form"]')
+    expect(page.called('requestTenant')[0]?.args[0]).toMatchObject({ products: [] })
   })
 
   test('that could not be read are left out of the request, so the tenant keeps them', async () => {

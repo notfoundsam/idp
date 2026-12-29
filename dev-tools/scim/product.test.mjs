@@ -186,7 +186,7 @@ test('everybody the IdP does not know yet is brought at once and noted once, and
   assert.deepEqual(state.accounts.map((it) => it.subject), ['subject-ada', 'subject-bob', undefined])
   assert.deepEqual(state.events.slice(0, 2).map((it) => [it.title, it.says]), [
     ['Brought 2 into the IdP', '1 are new there, 1 it knew already'],
-    ['Stopped after 2 of 3: The IdP answered 409 user_limit_reached', undefined],
+    ['Stopped after 2 of 3: The plan of this tenant holds no more users. The IdP answered 409 user_limit_reached', undefined],
   ])
 
   await product.bring(ACME)
@@ -224,8 +224,9 @@ test('only who is signed in uses the product, and an erased person leaves nothin
 
 test('a refusal of the IdP reaches the page and keeps nobody', async () => {
   const product = played({ answers: [{ status: 403, body: { error: 'product_not_enabled' } }, { status: 409 }] })
-  await assert.rejects(product.add(GLOBEX, 'ada@globex.test', 'Ada'), /answered 403 product_not_enabled/)
-  await assert.rejects(product.add(GLOBEX, 'ada@globex.test', 'Ada'), /answered 409$/)
+  await assert.rejects(product.add(GLOBEX, 'ada@globex.test', 'Ada'), /An operator gives it in ops.* answered 403 product_not_enabled$/)
+  assert.match(product.stateOf(GLOBEX).events[0].says, /does not hold the product/)
+  await assert.rejects(product.add(GLOBEX, 'ada@globex.test', 'Ada'), /^Refused: The IdP answered 409$|^Error: The IdP answered 409$/)
   assert.deepEqual(product.accountsOf(GLOBEX), [])
   await assert.rejects(product.remove(GLOBEX, 'nobody'), /no such account/)
 })

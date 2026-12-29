@@ -19,6 +19,16 @@ export const FAULTS = {
   silent: { status: null },
 }
 
+/** What a refusal of the product API means to a person at the page, see "Other answers" in docs/product-api.md. */
+const REFUSALS = {
+  '403 product_not_enabled':
+    'This tenant does not hold the product, or operators suspended it. An operator gives it in ops: Tenants, the tenant, Request other entitlements',
+  '409 user_limit_reached': 'The plan of this tenant holds no more users',
+  403: 'Operators suspended this tenant',
+  404: 'No tenant lives at this address',
+  503: 'The tenant got the product a moment ago. Try again in 30 seconds',
+}
+
 /** What a person at the page did wrong, or what the IdP refused, in words for that person. */
 export class Refused extends Error {}
 
@@ -115,7 +125,11 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ ki
     return { ...answer, error }
   }
 
-  const refusal = ({ status, error }) => new Refused(`The IdP answered ${[status, error].filter(Boolean).join(' ')}`)
+  const codeOf = ({ status, error }) => [status, error].filter(Boolean).join(' ')
+  const refusal = (answer) => {
+    const code = codeOf(answer)
+    return new Refused(Object.hasOwn(REFUSALS, code) ? `${REFUSALS[code]}. The IdP answered ${code}` : `The IdP answered ${code}`)
+  }
 
   /**
    * The account of whom the IdP named: known by the subject, and by the address for somebody the product had before it met the IdP, who
@@ -142,7 +156,7 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ ki
   async function add(origin, email, name) {
     const body = name === '' ? { email } : { email, name }
     const answer = await callApi(origin, 'PUT', '/users', body)
-    note(origin, { kind: 'api', title: 'Bring a user', who: email, call: 'PUT /api/product/users', status: answer.status, says: OUTCOMES[answer.status], body })
+    note(origin, { kind: 'api', title: 'Bring a user', who: email, call: 'PUT /api/product/users', status: answer.status, says: OUTCOMES[answer.status] ?? REFUSALS[codeOf(answer)], body })
     if (!Object.hasOwn(OUTCOMES, answer.status)) throw refusal(answer)
     keep(origin, { subject: JSON.parse(answer.text).subject, email, name }, 'Product API')
   }
