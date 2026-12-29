@@ -12,6 +12,7 @@ import idp.authentication.application.DeviceCookie
 import idp.authentication.application.SessionCookie
 import idp.federation.TestSp
 import idp.federation.application.FederationService
+import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.identity.application.ProfileChange
 import idp.identity.application.UserView
@@ -480,6 +481,42 @@ class AdminUsersApiTest :
                 }
 
                 audit(admin).filter { it.action == "user.created" }.size shouldBe 1
+            }
+
+            context("into groups") {
+                val groups = application.getBean(GroupService::class.java)
+
+                fun group() = acme.acting { groups.create("invited-${UUID.randomUUID()}", null, Actor.System) }
+
+                test("makes the user a member of each, which the journal records beside the invitation") {
+                    val (browser, admin) = admin("group-inviter")
+                    val (sales, support) = group() to group()
+
+                    val reply = browser.post(USERS, inviteBody(email("sales-newcomer"), UserRole.USER, sales, support, sales))
+
+                    reply.status shouldBe 201
+                    val id = UUID.fromString(reply.json().text("id"))
+                    acme.acting { groups.groupsOf(id) }.keys shouldBe setOf(sales, support)
+                    invitedEvents(id) shouldBe 1
+                    audit(admin).filter { it.target == AuditTarget.user(id) }.map { it.action }.sorted() shouldBe
+                        listOf("group.member_added", "group.member_added", "user.created")
+                }
+
+                test("invites nobody when one is not there or belongs to the directory, or the list is malformed") {
+                    val (browser, admin) = admin("group-refused-inviter")
+                    val sales = group()
+                    val managed = acme.acting { groups.createManaged("managed-${UUID.randomUUID()}", null, emptySet(), Actor.System) }.id
+                    val address = email("never-invited")
+
+                    browser.post(USERS, inviteBody(address, UserRole.USER, sales, UUID.randomUUID())).status shouldBe 404
+                    browser.post(USERS, inviteBody(address, UserRole.USER, sales, managed)).status shouldBe 409
+                    browser.post(USERS, inviteBody(address, UserRole.USER, sales, null)).status shouldBe 400
+                    browser.post(USERS, inviteBody(address, UserRole.USER, "x")).status shouldBe 400
+
+                    browser.search(address).found().shouldBeEmpty()
+                    acme.acting { groups.membersOf(setOf(sales)) }.shouldBeEmpty()
+                    audit(admin).map { it.action } shouldNotContain "user.created"
+                }
             }
 
             test("needs a fresh login, creates nobody and the refusal is audited") {

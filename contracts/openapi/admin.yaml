@@ -106,8 +106,16 @@ paths:
           $ref: "#/components/responses/NoSession"
         "403":
           $ref: "#/components/responses/PaidRefused"
+        "404":
+          description: The tenant has no such group. Nobody is invited
         "409":
-          $ref: "#/components/responses/UserLimit"
+          description: >-
+            With `user_limit_reached` the tenant has as many invited and active users as its plan allows. Without a body the directory of
+            the tenant manages one of the groups. Nobody is invited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserLimitReached"
         "413":
           $ref: "#/components/responses/TooLarge"
         "422":
@@ -1624,6 +1632,13 @@ components:
           type: string
         role:
           $ref: "#/components/schemas/Role"
+        groupIds:
+          type: [array, "null"]
+          maxItems: 500
+          description: Groups the user is in from the start. Needs `GROUPS`
+          items:
+            type: string
+            format: uuid
     RoleChangeRequest:
       type: object
       additionalProperties: false

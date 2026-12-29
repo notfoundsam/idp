@@ -103,7 +103,10 @@ class AdminConfiguration {
     fun adminThrottleConfig(): ThrottleConfig = AdminThrottleConfig
 
     @Bean
-    fun inviteUserHandler(identity: IdentityService) = InviteUserHandler(identity)
+    fun inviteUserHandler(
+        identity: IdentityService,
+        groups: GroupService,
+    ) = InviteUserHandler(identity, groups)
 
     @Bean
     fun resendInvitationHandler(identity: IdentityService) = ResendInvitationHandler(identity)

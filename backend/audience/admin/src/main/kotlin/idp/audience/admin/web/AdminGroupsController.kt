@@ -73,8 +73,14 @@ class GroupMembersResponse(
 private fun GroupView.summary() = GroupSummaryResponse(id, name, description, members, managed)
 
 private fun GroupListRequest.ids(): List<UUID> {
-    if (groupIds.isEmpty() || groupIds.size > MAX_GROUPS_PER_CALL) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
-    return groupIds.map { it ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST) }
+    if (groupIds.isEmpty()) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+    return groupIds.groupIds().toList()
+}
+
+/** The elements may be null as far as JSON goes, so they are checked rather than trusted. */
+internal fun List<UUID?>.groupIds(): Set<UUID> {
+    if (size > MAX_GROUPS_PER_CALL) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+    return map { it ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST) }.toSet()
 }
 
 @RestController

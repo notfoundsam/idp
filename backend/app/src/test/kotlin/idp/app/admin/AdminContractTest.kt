@@ -122,7 +122,7 @@ class AdminContractTest :
         }
 
         test("the request bodies name what the controller reads") {
-            requestFields(POST, USERS) shouldBe setOf("email", "role")
+            requestFields(POST, USERS) shouldBe setOf("email", "role", "groupIds")
             requestFields(PUT, ROLE) shouldBe setOf("role")
             requestFields(POST, SEARCH) shouldBe setOf("email")
             requestFields(PUT, POLICY) shouldBe setOf("mfaForUsers", "passkeyRequired", "sessionIdleSeconds", "sessionAbsoluteSeconds")
@@ -647,6 +647,8 @@ class AdminContractTest :
             val id = invited.json().text("id")
             browser.post(USERS, body).conforms(POST, USERS).status shouldBe 422
             browser.post(USERS, "{}").conforms(POST, USERS).status shouldBe 400
+            val lost = inviteBody("contract-lost@acme.test", UserRole.USER, UUID.randomUUID())
+            browser.post(USERS, lost).conforms(POST, USERS).status shouldBe 404
             browser.post(USERS, body, echoCsrf = false).conforms(POST, USERS).status shouldBe 403
             Browser(application).post(USERS, body).conforms(POST, USERS).status shouldBe 401
             browser.post(INVITATION.of(id)).conforms(POST, INVITATION).status shouldBe 204

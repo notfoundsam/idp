@@ -293,6 +293,17 @@ test.describe.serial('an admin of the tenant', () => {
     await serveAcs(page, service)
     expect(await responseTo(page, ACME, service)).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
 
+    await page.goto(`${CONSOLE}admin/users`)
+    await page.getByRole('button', { name: 'Invite a user' }).click()
+    const inviting = page.getByRole('dialog', { name: 'Invite a user' })
+    await inviting.getByLabel('Email of the new user').fill(`grouped-${randomBytes(4).toString('hex')}@acme.test`)
+    await inviting.getByLabel(`Sales ${sp.name}`).check()
+    await inviting.getByRole('button', { name: 'Invite', exact: true }).click()
+    await expect(page).toHaveURL(USER_CARD)
+    const newcomer = USER_CARD.exec(page.url())?.[1] ?? ''
+    await expect(page.getByTestId('service-provider').filter({ hasText: sp.name })).toContainText(`Through Sales ${sp.name}`)
+    expect((await contextApi(context, 'DELETE', `/api/admin/users/${newcomer}`)).status).toBe(204)
+
     await page.goto(`${CONSOLE}admin/groups/${group}`)
     await page.getByTestId('assigned-user').filter({ hasText: SP_ADMIN }).getByRole('checkbox').check()
     await page.getByRole('button', { name: 'Take the selected out' }).click()

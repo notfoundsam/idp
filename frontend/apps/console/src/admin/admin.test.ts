@@ -359,6 +359,36 @@ describe('users', () => {
     expect(dialog()).toBeNull()
   })
 
+  test('an invitation puts the user into the chosen groups, but offers none that the directory manages', async () => {
+    const page = await adminAt('/admin/users')
+    const group = (id: string, name: string, managed = false) => ({ id, name, description: null, members: 0, managed })
+    page.answer('listGroups', [group('g1', 'Sales'), group('g2', 'Support'), group('g3', 'From Entra ID', true)])
+    page.answer('inviteUser', refused(404), { id: ID })
+    page.answer('getUser', cardWith({ status: 'INVITED' }))
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Invite a user')
+    expect(inBody('.invite-groups__item').map((it) => it.textContent?.trim())).toEqual(['Sales', 'Support'])
+    await bodyGet('#invite-email').setValue('carol@acme.test')
+    await bodyGet('[name="invite-groups"][value="g2"]').setValue(true)
+    await bodyGet('[data-testid="invite-form"]').trigger('submit')
+    await settle()
+    expect(page.called('inviteUser')[0]?.args).toEqual([{ email: 'carol@acme.test', role: 'USER', groupIds: ['g2'] }])
+    expect(dialog()?.textContent).toContain(en('refused.inviteGroup'))
+
+    await bodyGet('[data-testid="invite-form"]').trigger('submit')
+    await settle()
+    expect(page.router.currentRoute.value.fullPath).toBe(`/admin/users/${ID}`)
+  })
+
+  test('an invitation without the feature for groups does not offer them', async () => {
+    const page = await adminAt('/admin/users', { ...FREE, features: ['CONSOLE_USERS'] })
+    page.answer('listGroups', [{ id: 'g1', name: 'Sales', description: null, members: 0, managed: false }])
+    const wrapper = await start(page)
+    await click(wrapper, 'Invite a user')
+    expect(inBody('.invite-groups')).toHaveLength(0)
+  })
+
   test('an invitation that is refused names why, and the dialog keeps the address', async () => {
     const page = await adminAt('/admin/users')
     page.answer('inviteUser', refused(422))

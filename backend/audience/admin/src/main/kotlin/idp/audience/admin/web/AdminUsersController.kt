@@ -44,6 +44,7 @@ private const val MAX_PAGE = 100
 class InvitationRequest(
     val email: String,
     val role: UserRole,
+    val groupIds: List<UUID?>? = null,
 )
 
 data class RoleChangeRequest(
@@ -207,7 +208,7 @@ class AdminUsersController(
     @ResponseStatus(HttpStatus.CREATED)
     fun invite(
         @RequestBody request: InvitationRequest,
-    ) = InvitedUserResponse(commands.dispatch(InviteUser(request.email, request.role)))
+    ) = InvitedUserResponse(commands.dispatch(InviteUser(request.email, request.role, request.groupIds.orEmpty().groupIds())))
 
     @PostMapping("/users/{id}/invitation")
     @ResponseStatus(HttpStatus.NO_CONTENT)

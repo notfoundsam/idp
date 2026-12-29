@@ -755,6 +755,8 @@ export interface components {
         InvitationRequest: {
             email: string;
             role: components["schemas"]["Role"];
+            /** @description Groups the user is in from the start. Needs `GROUPS` */
+            groupIds?: string[] | null;
         };
         RoleChangeRequest: {
             role: components["schemas"]["Role"];
@@ -1414,7 +1416,22 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["NoSession"];
             403: components["responses"]["PaidRefused"];
-            409: components["responses"]["UserLimit"];
+            /** @description The tenant has no such group. Nobody is invited */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description With `user_limit_reached` the tenant has as many invited and active users as its plan allows. Without a body the directory of the tenant manages one of the groups. Nobody is invited */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserLimitReached"];
+                };
+            };
             413: components["responses"]["TooLarge"];
             /** @description The address is not valid, or the tenant already has a user with it. The answer does not say which */
             422: {

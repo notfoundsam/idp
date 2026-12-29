@@ -8,6 +8,8 @@ Accepted.
 
 - **Groups give access:** `identity` owns groups and their members, `federation` the services a group opens. A user gets into a Service Provider when assigned directly or through a group, asked at every login. A Service Provider lists its direct users and its groups, never everybody a group brings.
 - **Giving is paid, taking is free:** creating a group, adding members and letting a group in need the feature `GROUPS`. Reading and everything that takes access away stay free on every plan, and a group keeps giving access after a downgrade.
+- **Invited into groups:** an invitation can name groups, and the user is in them from the start. All or nobody: a group that is gone or belongs to the directory invites nobody. It needs `GROUPS` beside `CONSOLE_USERS`.
+- **No service open to everybody:** a service has no switch that lets in the whole tenant. A group of everybody does that.
 - **A product takes away what it gave:** the `DELETE` of the product API ends the direct assignment alone. A group the admin let in still brings the user.
 - **SCIM 2.0 for the directory:** the audience `scim` of `app` serves RFC 7643 and 7644 at `/api/scim/v2` on the domain of the tenant, as far as Entra ID and Okta use it. Attributes the IdP does not keep are ignored, a password above all. The feature `DIRECTORY_IMPORT` is asked in the filter before the bus.
 - **Bearer tokens:** an admin creates at most 5 tokens of 256 random bits, each for at most a year. The value is shown once and stored as SHA-256. Every admin gets a mail 14 days before one ends. A revoked token keeps its row, so the journal can name it.
@@ -26,6 +28,8 @@ A directory reports people who left within the hour, where a list kept twice rep
 Entra ID and Okta authenticate to a customer-made app with a token typed into a form, so the signed tokens of our products are no choice here. A token that lies in another system for a year has to be weaker than an admin. With the right to change the address of an admin it would open their account through a password reset, so it has no such right. An expired token stops leavers from being blocked without anybody noticing, and that is why the mail exists.
 
 A group made by hand may open services that its members were chosen for one by one. If a directory could claim it by using its name, whoever fills that group in the directory would hand those services out without the admin of the IdP seeing it.
+
+A switch that opens a service to everybody would keep nobody's access on record, so turning it off would lock out the whole company at once, from a time clock for example. Membership of a group stays with each person, ends one by one, and the invitation, the file and the directory all fill it.
 
 The refusal for the plan stays out of the journal, because a directory goes on after a downgrade and repeats itself for each user of each sync.
 
