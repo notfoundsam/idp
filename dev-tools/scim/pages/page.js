@@ -155,19 +155,23 @@ function renderInside(state) {
 }
 
 function render(state) {
-  $('product').textContent = document.title = state.product.name
-  document.documentElement.style.setProperty('--accent', state.product.accent)
   $('tenants').replaceChildren(...state.tenants.map((it) => element('option', { value: it })))
   renderApp(state)
   renderUsers(state)
   renderInside(state)
+  if (!rendered) {
+    rendered = true
+    open()
+  }
 }
 
 const PAGES = ['app', 'users', 'inside']
+/** Until the first state is here, a page would offer a login to somebody who is signed in. */
+let rendered = false
 function open() {
   const page = PAGES.find((it) => `#${it}` === location.hash) ?? 'app'
   // Not the ID of the link, or the browser would scroll past the header.
-  for (const it of PAGES) $(`page-${it}`).hidden = it !== page
+  for (const it of PAGES) $(`page-${it}`).hidden = !rendered || it !== page
   for (const link of document.querySelectorAll('nav a')) {
     if (link.hash === `#${page}`) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
