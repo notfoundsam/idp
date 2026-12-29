@@ -1,5 +1,5 @@
 :root {
-  --accent: #17593a;
+  --accent: {{accent}};
   font: 16px/1.5 system-ui, sans-serif;
   color: #1c2b22;
   background: #f3f7f4;

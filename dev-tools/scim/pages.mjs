@@ -16,8 +16,11 @@ const FILES = Object.fromEntries(
     ['/', 'index.html', 'text/html; charset=utf-8'],
     ['/page.js', 'page.js', 'text/javascript; charset=utf-8'],
     ['/page.css', 'page.css', 'text/css; charset=utf-8'],
-  ].map(([path, file, type]) => [path, { type, content: readFileSync(new URL(`./pages/${file}`, import.meta.url)) }]),
+  ].map(([path, file, type]) => [path, { type, content: readFileSync(new URL(`./pages/${file}`, import.meta.url), 'utf8') }]),
 )
+
+const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+const escaped = (value) => value.replace(/[&<>"']/g, (it) => ESCAPES[it])
 
 const json = (status, value) => ({ status, type: 'application/json', content: JSON.stringify(value) })
 const text = (status, content) => ({ status, type: 'text/plain; charset=utf-8', content })
@@ -28,8 +31,8 @@ const gone = (name, sameSite) => `${cookie(name, '', sameSite)}; Max-Age=0`
 const cookiesOf = (header = '') => Object.fromEntries(header.split('; ').map((it) => [it.split('=', 1)[0], it.slice(it.indexOf('=') + 1)]))
 
 /**
- * `about` gives the name, the kind and the colour of the product, `domain` is the one of the environment, `origin` the one of the product, and a page
- * names a tenant by its subdomain.
+ * `about` gives the name, the kind and the colour of the product, `domain` is the one of the environment, `origin` the one of the
+ * product, and a page names a tenant by its subdomain.
  */
 export function pages({ product, about, origin, domain }) {
   function tenantOf(name) {
@@ -51,7 +54,12 @@ export function pages({ product, about, origin, domain }) {
     const cookies = cookiesOf(headers.cookie)
     const session = cookies[SESSION]
     if (method === 'GET') {
-      if (Object.hasOwn(FILES, url.pathname)) return { status: 200, ...FILES[url.pathname] }
+      if (Object.hasOwn(FILES, url.pathname)) {
+        // Filled in here, or every reload would show the page without its name and in another colour first.
+        const { name, accent } = about()
+        const { type, content } = FILES[url.pathname]
+        return { status: 200, type, content: content.replaceAll('{{name}}', () => escaped(name)).replaceAll('{{accent}}', () => accent) }
+      }
       if (url.pathname === '/state') {
         const tenant = tenantOf(url.searchParams.get('tenant'))
         const state = product.stateOf(tenant, session)

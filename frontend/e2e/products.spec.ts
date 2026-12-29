@@ -86,6 +86,20 @@ test('two products share their users through the IdP, follow the console and log
       await reader.page.getByRole('link', { name: 'Sign in with the IdP' }).click()
       await reader.page.getByRole('button', { name: 'Clock in' }).click()
       await expect(reader.page.locator('#clock-now')).toContainText('At work since')
+
+      let release = () => {}
+      const held = new Promise<void>((resolve) => (release = resolve))
+      await reader.page.route('**/state?*', async (route) => {
+        await held
+        await route.continue()
+      })
+      await reader.page.reload()
+      await expect(reader.page.getByRole('heading', { level: 1 })).toHaveText('Time Clock')
+      await expect(reader.page.getByRole('banner')).toHaveCSS('background-color', 'rgb(29, 78, 137)')
+      await expect(reader.page.getByRole('link', { name: 'Sign in with the IdP' })).toBeHidden()
+      release()
+      await expect(reader.page.locator('#session')).toHaveText(`Signed in as ${email}`)
+      await reader.page.unrouteAll({ behavior: 'wait' })
       await reader.page.goto(EXPENSES_PAGE)
       await expectAccessible(clock)
       await clock.close()
