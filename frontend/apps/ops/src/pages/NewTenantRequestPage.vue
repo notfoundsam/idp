@@ -5,7 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { problemOf } from '../api'
 import { useOps } from '../context'
-import { FEATURES, PLANS } from '../format'
+import { FEATURES, planHas, PLANS } from '../format'
 
 /**
  * One form for the three tenant requests: a new tenant, other entitlements of a tenant, and a new admin invitation. An entitlement
@@ -37,6 +37,19 @@ const busy = ref(false)
 const problem = ref<string | null>(null)
 
 const entitlements = computed(() => props.kind !== 'REINVITE')
+
+/** The plan brings the feature, or the operator grants it. Grants the plan brings stay as they were, for whoever goes back to FREE. */
+const has = (feature: OpsFeature) => planHas(plan.value, feature) || grants.value.includes(feature)
+const extraGrants = computed(() => grants.value.filter((it) => !planHas(plan.value, it)))
+const choosesSubdomain = computed(() => props.kind === 'CREATE' && has('CUSTOM_SUBDOMAIN'))
+
+function toggle(feature: OpsFeature) {
+  grants.value = grants.value.includes(feature) ? grants.value.filter((it) => it !== feature) : [...grants.value, feature]
+}
+
+/** The rule of `Subdomain` of the backend, but for the names it reserves. */
+const SUBDOMAIN = /^(?!t-)(?!.*--)[a-z][a-z0-9-]{1,28}[a-z0-9]$/
+const subdomainInvalid = computed(() => choosesSubdomain.value && subdomain.value.trim() !== '' && !SUBDOMAIN.test(subdomain.value.trim()))
 const maxUsersInvalid = computed(() => maxUsers.value.trim() !== '' && !/^\d{1,15}$/.test(maxUsers.value.trim()))
 
 const blankToNull = (value: string) => (value.trim() === '' ? null : value.trim())
@@ -47,17 +60,17 @@ function overrides(): OpsOverrides {
 }
 
 async function submit() {
-  if (maxUsersInvalid.value) return
+  if (maxUsersInvalid.value || subdomainInvalid.value) return
   busy.value = true
   problem.value = null
   try {
-    const target = { plan: plan.value, grants: [...grants.value], overrides: overrides(), ...(offered.value === null ? {} : { products: [...products.value] }) }
+    const target = { plan: plan.value, grants: extraGrants.value, overrides: overrides(), ...(offered.value === null ? {} : { products: [...products.value] }) }
     const created =
       props.kind === 'CREATE'
         ? await ops.client.requestTenant({
             companyName: companyName.value.trim(),
             customerRef: blankToNull(customerRef.value),
-            subdomain: blankToNull(subdomain.value),
+            subdomain: choosesSubdomain.value ? blankToNull(subdomain.value) : null,
             contact: contact.value.trim(),
             ...target,
           })
@@ -66,7 +79,7 @@ async function submit() {
           : await ops.client.requestAdminReinvite(props.tenantId ?? '', contact.value.trim())
     await router.push({ name: 'request', params: { id: created.id } })
   } catch (error) {
-    problem.value = problemOf(error, 'submit')
+    problem.value = problemOf(error, choosesSubdomain.value ? 'create' : 'submit')
   } finally {
     busy.value = false
   }
@@ -110,19 +123,7 @@ onMounted(async () => {
     </Banner>
     <template v-if="kind === 'CREATE'">
       <Field id="company" v-model="companyName" label="Company" maxlength="200" required autocomplete="off" />
-      <div class="form__row">
-        <Field id="customer-ref" v-model="customerRef" label="Customer reference" hint="CRM id or contract number, optional" maxlength="100" autocomplete="off" />
-        <Field
-          id="subdomain"
-          v-model="subdomain"
-          label="Subdomain"
-          hint="Only with CUSTOM_SUBDOMAIN, which then needs one; any other tenant gets a generated one"
-          minlength="3"
-          maxlength="30"
-          pattern="[a-z][a-z0-9\-]{1,28}[a-z0-9]"
-          autocomplete="off"
-        />
-      </div>
+      <Field id="customer-ref" v-model="customerRef" label="Customer reference" hint="CRM id or contract number, optional" maxlength="100" autocomplete="off" />
     </template>
     <Field
       v-if="kind !== 'ENTITLEMENTS'"
@@ -143,12 +144,34 @@ onMounted(async () => {
         </template>
       </Field>
       <fieldset class="choices">
-        <legend>Grants on top of the plan</legend>
+        <legend>Features, those of the plan and grants on top of it</legend>
         <label v-for="feature in FEATURES" :key="feature" class="choice">
-          <input v-model="grants" type="checkbox" :value="feature" :data-testid="`grant-${feature}`" />
+          <input
+            type="checkbox"
+            :checked="has(feature)"
+            :disabled="planHas(plan, feature)"
+            :data-testid="`grant-${feature}`"
+            @change="toggle(feature)"
+          />
           <span class="mono">{{ feature }}</span>
         </label>
       </fieldset>
+      <Field
+        v-if="choosesSubdomain"
+        id="subdomain"
+        v-model="subdomain"
+        label="Subdomain"
+        hint="The address of the tenant. 3 to 30 of a-z, 0-9 and hyphens, a letter first"
+        maxlength="30"
+        required
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        :error="subdomainInvalid ? '3 to 30 of a-z, 0-9 and single hyphens, a letter first, no hyphen last, and no t- at the start' : null"
+      />
+      <p v-else-if="kind === 'CREATE'" class="muted" data-testid="subdomain-generated">
+        The tenant gets a generated subdomain. Choosing one takes the plan HUB or the grant CUSTOM_SUBDOMAIN.
+      </p>
       <p v-if="offered === null" class="muted" data-testid="products-unknown">
         The products could not be read. {{ kind === 'CREATE' ? 'The tenant starts without any.' : 'The tenant keeps those it holds.' }}
       </p>

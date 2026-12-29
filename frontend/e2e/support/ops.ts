@@ -179,9 +179,9 @@ export async function requestTenantInUi(page: Page, form: TenantForm): Promise<s
   await page.goto(`${OPS}/`)
   await page.getByTestId('new-tenant-request').click()
   await page.getByLabel('Company', { exact: true }).fill(form.companyName)
-  if (form.subdomain !== '') await page.getByLabel('Subdomain', { exact: true }).fill(form.subdomain)
   await page.getByLabel('First admin', { exact: true }).fill(form.contact)
   await page.getByLabel('Plan', { exact: true }).selectOption(form.plan)
+  if (form.subdomain !== '') await page.getByLabel('Subdomain', { exact: true }).fill(form.subdomain)
   await page.getByTestId('submit-request').click()
   await page.waitForURL(new RegExp(`^${OPS}/requests/[0-9a-f-]{36}$`))
   return new URL(page.url()).pathname.split('/').at(-1) ?? ''
