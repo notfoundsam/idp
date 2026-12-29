@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expectAccessible } from './support/axe'
 import { acceptInvitation, ACME, ALICE, atConsole, AXE_ADMIN, CONSOLE, enrollTotp, enterLogin } from './support/login'
 import { expect, test } from './support/test'
@@ -13,6 +13,12 @@ async function expectMenu(page: Page, name: string | RegExp) {
   await expectAccessible(page)
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
+}
+
+/** Checks that [select] keeps no native look, which Safari draws with a height of its own beside the inputs. Chromium shows no difference in height. */
+async function expectOwnSelect(select: Locator) {
+  await expect(select).toHaveCSS('appearance', 'none')
+  await expect(select).toHaveCSS('background-image', /linear-gradient/)
 }
 
 test.describe('axe', () => {
@@ -62,6 +68,7 @@ test.describe('axe', () => {
     await expectAccessible(page)
     await page.getByRole('button', { name: 'Invite a user' }).click()
     await expect(page.getByRole('dialog', { name: 'Invite a user' })).toBeVisible()
+    await expectOwnSelect(page.getByRole('dialog').getByRole('combobox'))
     await expectAccessible(page)
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
