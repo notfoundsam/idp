@@ -227,6 +227,7 @@ test('a login leaves by a redirect and comes back with a session cookie', async 
   const state = JSON.parse((await ask('GET', '/state?tenant=acme', { headers: { cookie: session.split(';')[0] } })).content)
   assert.equal(state.signedInAs, 'ada@acme.test')
   assert.deepEqual(state.tenants, ['acme'])
+  assert.equal(state.console, `${ACME}/console/admin/service-providers`)
 
   assert.equal((await ask('POST', '/acs', { body: `${form}` })).status, 400)
   assert.equal((await ask('GET', '/login?tenant=nobody')).status, 400)
@@ -237,5 +238,6 @@ test('the page comes with a policy that runs only its own files', async () => {
   const { status, headers, content } = await ask('GET', '/')
   assert.equal(status, 200)
   assert.match(headers['Content-Security-Policy'], /^default-src 'none'; script-src 'self'; style-src 'self';/)
-  assert.doesNotMatch(content.toString('utf8'), / style=|<script>|<style>/)
+  const page = content.toString('utf8')
+  for (const inline of [' style=', '<script>', '<style>']) assert.ok(!page.includes(inline), inline)
 })

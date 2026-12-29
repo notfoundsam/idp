@@ -2,7 +2,6 @@ const EVERY_MS = 1000
 
 const $ = (id) => document.getElementById(id)
 const tenant = new URLSearchParams(location.search).get('tenant') || 'acme'
-const domain = location.hostname.slice(location.hostname.indexOf('.') + 1)
 
 /** Text goes in as text alone: an address or a name comes from whoever typed it. */
 function element(tag, { text, className, ...attributes } = {}, ...children) {
@@ -84,6 +83,7 @@ let accounts = new Map()
 function render(state) {
   $('tenants').replaceChildren(...state.tenants.map((it) => element('option', { value: it })))
   $('session').textContent = state.signedInAs ? `Signed in as ${state.signedInAs}` : 'Nobody is signed in here'
+  $('console').href = state.console
   $('login').hidden = Boolean(state.signedInAs)
   $('logout').hidden = !state.signedInAs
   if (document.activeElement !== $('fault')) $('fault').value = state.fault
@@ -113,7 +113,6 @@ async function refresh() {
 $('tenant').value = tenant
 $('shown').textContent = tenant
 $('login').href = `/login?tenant=${encodeURIComponent(tenant)}`
-$('console').href = `https://${encodeURIComponent(tenant)}.${domain}/console/admin/service-providers`
 $('choose').addEventListener('submit', (event) => {
   event.preventDefault()
   location.assign(`/?tenant=${encodeURIComponent($('tenant').value.trim())}`)

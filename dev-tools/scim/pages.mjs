@@ -48,8 +48,9 @@ export function pages({ product, origin, domain }) {
     if (method === 'GET') {
       if (Object.hasOwn(FILES, url.pathname)) return { status: 200, ...FILES[url.pathname] }
       if (url.pathname === '/state') {
-        const state = product.stateOf(tenantOf(url.searchParams.get('tenant')), session)
-        return json(200, { ...state, tenants: state.tenants.map(nameOf) })
+        const tenant = tenantOf(url.searchParams.get('tenant'))
+        const state = product.stateOf(tenant, session)
+        return json(200, { ...state, tenants: state.tenants.map(nameOf), console: `${tenant}/console/admin/service-providers` })
       }
       if (url.pathname === '/login') {
         const { location, browser } = await product.startLogin(tenantOf(url.searchParams.get('tenant')))
