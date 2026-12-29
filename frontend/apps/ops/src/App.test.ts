@@ -23,7 +23,7 @@ async function mounted(setup: ReturnType<typeof opsWith>, page: 'home' | 'enrol'
 function withEnvironment(label: string | Error = 'staging', credentials?: CredentialsContainer | null) {
   const setup = opsWith(credentials)
   setup.answer('getEnvironment', label instanceof Error ? label : { label })
-  setup.answer('listRequests', { requests: [] }, { requests: [] })
+  setup.answer('listRequests', { requests: [], next: null }, { requests: [], next: null })
   return setup
 }
 

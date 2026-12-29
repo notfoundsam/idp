@@ -44,6 +44,7 @@ import idp.audience.operator.application.query.ListOperators
 import idp.audience.operator.application.query.ListPasskeys
 import idp.audience.operator.application.query.ListProducts
 import idp.audience.operator.application.query.ListRequests
+import idp.audience.operator.application.query.ListTenants
 import idp.sharedkernel.bus.Message
 import idp.sharedkernel.security.Permission
 import idp.sharedkernel.security.Role
@@ -83,6 +84,7 @@ object OperatorSecurityConfig : SecurityConfig {
             OffboardTenant::class to MANAGE,
             CancelOffboarding::class to MANAGE,
             GetTenant::class to READ,
+            ListTenants::class to READ,
             SubmitTenantRequest::class to MANAGE,
             RequestAdminReinvite::class to MANAGE,
             CancelRequest::class to MANAGE,

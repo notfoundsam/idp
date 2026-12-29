@@ -12,6 +12,7 @@ import idp.sharedkernel.persistence.stored
 import idp.sharedkernel.scheduling.ScheduledOutcome
 import idp.sharedkernel.tenant.Entitlements
 import idp.sharedkernel.tenant.Feature
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantStatus
@@ -51,6 +52,7 @@ private const val LIMIT_OVERRIDDEN = "tenant.limit_overridden"
 private const val LIMIT_OVERRIDE_CLEARED = "tenant.limit_override_cleared"
 private const val PRODUCT_ADDED = "tenant.product_added"
 private const val PRODUCT_REMOVED = "tenant.product_removed"
+private const val MAX_SEARCH_LENGTH = 200
 private const val UNLIMITED = "unlimited"
 private const val REQUEST_SUBMITTED = "tenant.request_submitted"
 private const val REQUEST_APPROVED = "tenant.request_approved"
@@ -147,6 +149,35 @@ data class TenantView(
     /** Everything that must go to make the tenant's data unreadable, backups included. */
     val keks: List<String> get() = listOfNotNull(kekUri, previousKekUri)
 }
+
+/** The last tenant or request of the page before. */
+data class ListedCursor(
+    val createdAt: Instant,
+    val id: UUID,
+)
+
+/** Empty [statuses] mean every status. [text] is a part of the name or of the subdomain, in any case. */
+data class TenantFilter(
+    val text: String? = null,
+    val statuses: Set<TenantStatus> = emptySet(),
+    val plan: Plan? = null,
+)
+
+data class ListedTenant(
+    val id: UUID,
+    val name: String,
+    val address: String?,
+    val status: TenantStatus,
+    val plan: Plan,
+    val products: List<HeldProduct>,
+    val createdAt: Instant,
+)
+
+/** [next] starts the page after this one, null on the last. */
+class RequestPage(
+    val requests: List<TenantRequestView>,
+    val next: ListedCursor?,
+)
 
 data class TenantSite(
     val name: String,
@@ -359,11 +390,25 @@ class TenancyService(
 
     fun request(id: UUID): TenantRequestView? = transaction.execute { dsl -> requests.find(dsl, id) }?.view()
 
-    /** The newest first, up to the cap of the list. */
-    fun requests(status: String?): List<TenantRequestView> {
+    /**
+     * The newest first. What still waits for an operator is never cut off: the first page holds every such request besides up to [limit]
+     * decided ones, and the pages after it only decided ones.
+     */
+    fun requests(
+        status: String?,
+        limit: Int,
+        before: ListedCursor? = null,
+    ): RequestPage {
         val wanted =
             status?.let { name -> RequestStatus.entries.find { it.name == name } ?: throw InvalidRequest("No request status '$name'") }
-        return transaction.execute { dsl -> requests.list(dsl, wanted) }.map { it.view() }
+        val (waiting, decided) = (wanted?.let(::listOf) ?: RequestStatus.entries).partition { it.waiting }
+        return transaction.execute { dsl ->
+            val open = if (before == null && waiting.isNotEmpty()) requests.list(dsl, waiting) else emptyList()
+            val read = if (decided.isEmpty()) emptyList() else requests.page(dsl, decided, limit + 1, before)
+            val page = read.take(limit)
+            val next = if (read.size > limit) page.last().let { ListedCursor(it.createdAt, it.id) } else null
+            RequestPage((open + page).sortedByDescending { it.createdAt }.map { it.view() }, next)
+        }
     }
 
     fun suspend(
@@ -537,6 +582,21 @@ class TenancyService(
         }
 
     fun tenant(id: UUID): TenantView? = transaction.execute { dsl -> tenants.find(dsl, id)?.view() }
+
+    /** Up to [limit] tenants, the newest first. */
+    fun tenants(
+        filter: TenantFilter,
+        limit: Int,
+        before: ListedCursor? = null,
+    ): List<ListedTenant> {
+        val text = filter.text?.trim()?.ifEmpty { null }
+        if (text != null && (text.length > MAX_SEARCH_LENGTH || text.any(Char::isISOControl))) {
+            throw InvalidRequest("A search takes up to $MAX_SEARCH_LENGTH characters and no control characters")
+        }
+        return transaction.execute { dsl -> tenants.page(dsl, filter.copy(text = text), limit, before) }
+    }
+
+    fun address(tenantId: UUID): String? = transaction.execute { dsl -> tenants.domainOf(dsl, tenantId) }
 
     /** The first admin named in the tenant's creation request. Null once the tenant is active. */
     fun contact(tenantId: UUID): String? = transaction.execute { dsl -> requests.findCreationContact(dsl, tenantId) }?.contact(contacts)

@@ -43,7 +43,7 @@ onMounted(load)
 </script>
 
 <template>
-  <p><RouterLink :to="{ name: 'requests' }">← Tenant requests</RouterLink></p>
+  <p><RouterLink :to="{ name: 'tenants' }">← Tenants</RouterLink></p>
   <Banner v-if="problem" variant="danger" data-testid="tenant-problem">{{ problem }}</Banner>
   <p v-else-if="tenant === null" class="muted">Loading…</p>
   <template v-else>
@@ -54,6 +54,7 @@ onMounted(load)
     </PageHeader>
     <Section title="State">
       <DescriptionList>
+        <div><dt>Address</dt><dd class="mono" data-testid="tenant-address">{{ tenant.address ?? 'none' }}</dd></div>
         <div><dt>Id</dt><dd class="mono">{{ tenant.id }}</dd></div>
         <div v-if="tenant.provisioningStep !== null"><dt>Provisioning step</dt><dd class="mono">{{ tenant.provisioningStep }}</dd></div>
         <div v-if="tenant.offboardingAfter !== null">

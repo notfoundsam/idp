@@ -2,6 +2,7 @@ import {
   ApiError,
   type ClientOptions,
   type OpsClient,
+  type OpsListedTenant,
   type OpsCatalogChange,
   type OpsOperator,
   type OpsOperatorChange,
@@ -165,6 +166,7 @@ export function tenantOf(overrides: Partial<OpsTenant> = {}): OpsTenant {
   return {
     id: TENANT_ID,
     name: 'Acme Corp',
+    address: 'acme.idp.test',
     status: 'ACTIVE',
     provisioningStep: null,
     offboardingAfter: null,
@@ -173,6 +175,19 @@ export function tenantOf(overrides: Partial<OpsTenant> = {}): OpsTenant {
     overrides: { MAX_USERS: 50 },
     entitlements: { features: ['GROUPS'], limits: { MAX_USERS: 50 } },
     products: [],
+    ...overrides,
+  }
+}
+
+export function listedTenantOf(overrides: Partial<OpsListedTenant> = {}): OpsListedTenant {
+  return {
+    id: TENANT_ID,
+    name: 'Acme Corp',
+    address: 'acme.idp.test',
+    status: 'ACTIVE',
+    plan: 'FREE',
+    products: ['Wiki'],
+    createdAt: '2026-12-20T09:15:00Z',
     ...overrides,
   }
 }

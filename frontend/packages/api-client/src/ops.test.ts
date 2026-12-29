@@ -102,6 +102,9 @@ describe('the client of ops', () => {
     await client.requestAdminReinvite(id, 'a@acme.test')
     await client.listRequests()
     await client.listRequests('APPROVED')
+    await client.listRequests(undefined, { before: '2026-12-01T00:00:00Z', beforeId: 'r1' })
+    await client.listTenants()
+    await client.listTenants({ search: 'a&b', statuses: ['ACTIVE', 'SUSPENDED'], plan: 'FREE' }, { before: '2026-12-01T00:00:00Z', beforeId: 't1' })
     await client.getRequest(id)
     await client.approveRequest(id)
     await client.rejectRequest(id, 'unknown customer')
@@ -131,6 +134,9 @@ describe('the client of ops', () => {
       'POST /api/tenants/7c1f/requests/admin-reinvite',
       'GET /api/requests',
       'GET /api/requests?status=APPROVED',
+      'GET /api/requests?before=2026-12-01T00%3A00%3A00Z&beforeId=r1',
+      'GET /api/tenants',
+      'GET /api/tenants?search=a%26b&status=ACTIVE&status=SUSPENDED&plan=FREE&before=2026-12-01T00%3A00%3A00Z&beforeId=t1',
       'GET /api/requests/7c1f',
       'POST /api/requests/7c1f/approve',
       'POST /api/requests/7c1f/reject',
@@ -145,8 +151,8 @@ describe('the client of ops', () => {
     expect(JSON.parse(String(sent[10]?.init.body))).toEqual({ reason: 'not ours' })
     expect(JSON.parse(String(sent[11]?.init.body))).toEqual({ reason: 'not now' })
     expect(JSON.parse(String(sent[15]?.init.body))).toEqual({ contact: 'a@acme.test' })
-    expect(JSON.parse(String(sent[20]?.init.body))).toEqual({ reason: 'unknown customer' })
-    expect(JSON.parse(String(sent[21]?.init.body))).toEqual({ reason: 'wrong address' })
+    expect(JSON.parse(String(sent[23]?.init.body))).toEqual({ reason: 'unknown customer' })
+    expect(JSON.parse(String(sent[24]?.init.body))).toEqual({ reason: 'wrong address' })
   })
 
   test('an id from a page never leaves its segment of the path', async () => {

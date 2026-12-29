@@ -884,11 +884,141 @@ class TenancyServiceTest :
                     val second = requestCreation()
                     ops.cancelRequest(first, OPERATOR, RequestChannel.API)
 
-                    ops.requests(null).map { it.id }.shouldContainExactly(second, first)
-                    ops.requests("PENDING").map { it.id }.shouldContainExactly(second)
-                    ops.requests("CANCELLED").single().id shouldBe first
-                    ops.requests("APPROVED").shouldBeEmpty()
-                    shouldThrow<InvalidRequest> { ops.requests("pending") }
+                    fun listed(status: String?) = ops.requests(status, limit = 10).requests.map { it.id }
+                    listed(null).shouldContainExactly(second, first)
+                    listed("PENDING").shouldContainExactly(second)
+                    listed("CANCELLED").shouldContainExactly(first)
+                    listed("APPROVED").shouldBeEmpty()
+                    shouldThrow<InvalidRequest> { listed("pending") }
+                }
+            }
+
+            test("every request that waits is on the first page, and the decided ones go on page by page") {
+                Platform().run {
+                    fun at(seconds: Long): UUID {
+                        clock.offset = Duration.ofSeconds(seconds)
+                        return requestCreation()
+                    }
+                    val scheduled = at(0)
+                    sql.update(
+                        "UPDATE platform.tenant_requests SET kind = 'REINVITE', status = 'SCHEDULED', tenant_id = ?, " +
+                            "effective_at = now() WHERE id = ?",
+                        withoutRequest(),
+                        scheduled,
+                    )
+                    val pending = listOf(at(1), at(2))
+                    val decided = (3L..5L).map { at(it) }.onEach { ops.cancelRequest(it, OPERATOR, RequestChannel.API) }
+
+                    val first = ops.requests(null, limit = 2)
+                    first.requests.map { it.id } shouldBe listOf(decided[2], decided[1], pending[1], pending[0], scheduled)
+                    val second = ops.requests(null, limit = 2, first.next.shouldNotBeNull())
+                    second.requests.map { it.id } shouldBe listOf(decided[0])
+                    second.next.shouldBeNull()
+                    ops.requests("PENDING", limit = 1).run {
+                        requests.map { it.id } shouldBe pending.reversed()
+                        next.shouldBeNull()
+                    }
+                }
+            }
+        }
+
+        context("the list of tenants") {
+            fun Platform.listed(
+                filter: TenantFilter = TenantFilter(),
+                limit: Int = 50,
+                before: ListedCursor? = null,
+            ) = ops.tenants(filter, limit, before)
+
+            fun Platform.tenant(
+                name: String,
+                subdomain: String?,
+                status: TenantStatus = TenantStatus.ACTIVE,
+                plan: Plan = Plan.FREE,
+                age: Int = 0,
+            ): UUID =
+                withoutRequest(status, subdomain).also {
+                    val set = "name = ?, plan = ?, created_at = '2026-12-01T10:00:00.123456Z'::timestamptz - make_interval(secs => ?)"
+                    sql.update("UPDATE platform.tenants SET $set WHERE id = ?", name, plan.name, age, it)
+                }
+
+            test("shows each tenant with its address, plan and products, the newest first") {
+                Platform().run {
+                    val product = product()
+                    val older = active().also { give(it, setOf(product), Entitlements(Plan.HUB)) }
+                    sql.update("UPDATE platform.tenants SET created_at = now() - interval '1 day' WHERE id = ?", older)
+                    val newer = withoutRequest()
+
+                    val (first, second) = listed()
+
+                    first.id shouldBe newer
+                    first.address.shouldBeNull()
+                    first.products.shouldBeEmpty()
+                    second.id shouldBe older
+                    second.name shouldBe "Acme"
+                    second.address shouldBe domainsOf(older).single()
+                    second.address shouldBe ops.address(older)
+                    second.status shouldBe TenantStatus.ACTIVE
+                    second.plan shouldBe Plan.HUB
+                    second.products.map { it.productId } shouldBe listOf(product)
+                }
+            }
+
+            test("goes on after the last tenant of a page, also when several are of one moment") {
+                Platform().run {
+                    val all = listOf(0, 1, 1, 1, 2).mapIndexed { index, age -> tenant("T$index", "t$index", age = age) }
+
+                    val pages = mutableListOf(listed(limit = 2))
+                    while (pages.last().isNotEmpty()) {
+                        pages += listed(limit = 2, before = pages.last().last().let { ListedCursor(it.createdAt, it.id) })
+                    }
+
+                    pages.map { it.size } shouldBe listOf(2, 2, 1, 0)
+                    pages.flatten().map { it.id }.run {
+                        first() shouldBe all.first()
+                        last() shouldBe all.last()
+                        shouldContainExactlyInAnyOrder(all)
+                    }
+                }
+            }
+
+            test("finds a tenant by a part of its name or subdomain and by its address") {
+                Platform().run {
+                    val acme = tenant("Größe & Söhne 100%", "acme")
+                    val globex = tenant("Globex", "t-5cqphrx2")
+                    val nameless = tenant("A/S Under_score", null)
+
+                    fun found(text: String) = listed(TenantFilter(text)).map { it.id }
+                    found("größe") shouldBe listOf(acme)
+                    found("CME") shouldBe listOf(acme)
+                    found("  5CQ ") shouldBe listOf(globex)
+                    found("t-5cqphrx2.$BASE_DOMAIN") shouldBe listOf(globex)
+                    found("https://t-5cqphrx2.$BASE_DOMAIN/console/") shouldBe listOf(globex)
+                    found("A/S") shouldBe listOf(nameless)
+                    found("%") shouldBe listOf(acme)
+                    found("_") shouldBe listOf(nameless)
+                    found("https://").shouldBeEmpty()
+                    found(BASE_DOMAIN).shouldBeEmpty()
+                    found(" ") shouldHaveSize 3
+                }
+            }
+
+            test("keeps those of the wanted statuses and plan") {
+                Platform().run {
+                    val active = tenant("Active", "active")
+                    val hub = tenant("Hub", "hub", TenantStatus.SUSPENDED, Plan.HUB, age = 1)
+                    tenant("Leaving", "leaving", TenantStatus.OFFBOARDING, age = 2)
+
+                    fun kept(filter: TenantFilter) = listed(filter).map { it.id }
+                    kept(TenantFilter(statuses = setOf(TenantStatus.ACTIVE, TenantStatus.SUSPENDED))) shouldBe listOf(active, hub)
+                    kept(TenantFilter(plan = Plan.HUB)) shouldBe listOf(hub)
+                    kept(TenantFilter("active", setOf(TenantStatus.SUSPENDED))).shouldBeEmpty()
+                }
+            }
+
+            test("refuses a search that is too long or holds control characters") {
+                Platform().run {
+                    listOf("a".repeat(201), "a\u0000b").forEach { shouldThrow<InvalidRequest> { listed(TenantFilter(it)) } }
+                    listed(TenantFilter("a".repeat(200))).shouldBeEmpty()
                 }
             }
         }

@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import type { OpsRequest } from '@idp/api-client'
 import { Badge, Banner, Button, DataList, PageHeader, type DataColumn } from '@idp/ui'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
-import { problemOf } from '../api'
 import { useOps } from '../context'
 import { pendingFirst, progressOf, requestKindOf, requestSubjectOf, statusVariant, timeOf, whoOf } from '../format'
+import { usePaged } from '../paged'
 
 const { ops, open } = useOps()
 
-const requests = ref<OpsRequest[] | null>(null)
-const problem = ref<string | null>(null)
+const { items, next, problem, loading, load, more } = usePaged<OpsRequest>(async (cursor) => {
+  const page = await ops.client.listRequests(undefined, cursor)
+  return { items: page.requests, next: page.next }
+})
+const requests = computed(() => items.value && pendingFirst(items.value))
 
 const columns: DataColumn<OpsRequest>[] = [
   { key: 'status', label: 'Status' },
@@ -21,25 +24,19 @@ const columns: DataColumn<OpsRequest>[] = [
   { key: 'created', label: 'Submitted', value: (it) => timeOf(it.createdAt) },
 ]
 
-onMounted(async () => {
-  try {
-    requests.value = pendingFirst((await ops.client.listRequests()).requests)
-  } catch (error) {
-    problem.value = problemOf(error, 'load')
-  }
-})
+onMounted(load)
 </script>
 
 <template>
-  <PageHeader title="Tenant requests" description="The newest 100, waiting ones first. Nothing applies before the approvals.">
+  <PageHeader title="Tenant requests" description="Waiting ones first, then the newest. Nothing applies before the approvals.">
     <template #actions>
       <Button variant="primary" :disabled="!open" data-testid="new-tenant-request" @click="$router.push({ name: 'new-tenant' })">New tenant request</Button>
     </template>
   </PageHeader>
   <Banner v-if="problem" variant="danger" data-testid="requests-problem">{{ problem }}</Banner>
-  <p v-else-if="requests === null" class="muted">Loading…</p>
+  <p v-if="requests === null && loading" class="muted">Loading…</p>
   <DataList
-    v-else
+    v-if="requests !== null"
     label="Tenant requests"
     :columns="columns"
     :rows="requests"
@@ -56,6 +53,9 @@ onMounted(async () => {
       <RouterLink :to="{ name: 'request', params: { id: row.id } }" data-testid="request-link">{{ requestSubjectOf(row) }}</RouterLink>
     </template>
   </DataList>
+  <div v-if="next !== null" class="actions">
+    <Button :loading="loading" data-testid="more-requests" @click="more">Show older requests</Button>
+  </div>
 </template>
 
 <style scoped src="./page.css"></style>

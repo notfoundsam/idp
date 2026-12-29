@@ -143,7 +143,7 @@ class OpsCli(
                 },
             "requests" to
                 Operation("[status]", 0..1) { arguments ->
-                    queries.ask(ListRequests(arguments.positional.singleOrNull())).joinToString("\n") { it.line() }
+                    queries.ask(ListRequests(arguments.positional.singleOrNull())).requests.joinToString("\n") { it.line() }
                 },
             "request" to
                 Operation("<request-id>") { arguments ->

@@ -9,6 +9,7 @@ import {
   fakeCredentials,
   fill,
   inBody,
+  listedTenantOf,
   LOGIN_OPTIONS,
   ENROLMENT_OPTIONS,
   operatorOf,
@@ -47,6 +48,7 @@ describe('the tenant requests', () => {
         requestOf({ id: 'r-pending', companyName: 'Newer Inc', approvals: [] }),
         requestOf({ id: 'r-rejected', status: 'REJECTED', companyName: 'Gone Inc' }),
       ],
+      next: null,
     })
     await page.start()
     expect(testIds('request-row').map((it) => it.dataset.status)).toEqual(['PENDING', 'APPROVED', 'REJECTED'])
@@ -55,6 +57,24 @@ describe('the tenant requests', () => {
     page.answer('getRequest', requestOf({ id: 'r-pending' }))
     await clickTestId('request-link')
     expect(page.router.currentRoute.value.fullPath).toBe('/requests/r-pending')
+  })
+
+  test('go on with the older ones, and keep those shown when that fails', async () => {
+    const next = { before: '2026-12-01T00:00:00Z', beforeId: 'r1' }
+    const page = await signedInAt('/')
+    page.answer('listRequests', { requests: [requestOf({ id: 'r1', status: 'APPROVED' })], next }, refused(503), {
+      requests: [requestOf({ id: 'r0', status: 'APPROVED' })],
+      next: null,
+    })
+    await page.start()
+    await clickTestId('more-requests')
+    expect(testIds('requests-problem')[0]?.textContent).toContain('went wrong')
+    expect(testIds('request-row')).toHaveLength(1)
+    await clickTestId('more-requests')
+    expect(page.called('listRequests').map((it) => it.args)).toEqual([[undefined, undefined], [undefined, next], [undefined, next]])
+    expect(testIds('request-row')).toHaveLength(2)
+    expect(exists('requests-problem')).toBe(false)
+    expect(exists('more-requests')).toBe(false)
   })
 
   test('a list that does not load says so', async () => {
@@ -72,6 +92,77 @@ describe('the tenant requests', () => {
     expect(exists('login')).toBe(true)
     expect(exists('operator')).toBe(false)
     expect(page.router.currentRoute.value.fullPath).toBe('/operators')
+  })
+})
+
+describe('the tenants', () => {
+  const inUse = ['REQUESTED', 'APPROVED', 'PROVISIONING', 'ACTIVE', 'SUSPENDED']
+  const empty = { tenants: [], next: null }
+
+  test('are one click away and lead to each', async () => {
+    const page = await signedInAt('/')
+    page.answer('listRequests', { requests: [], next: null })
+    page.answer('listTenants', { tenants: [listedTenantOf(), listedTenantOf({ id: 't2', name: 'Bare', address: null, products: [] })], next: null })
+    page.answer('getTenant', tenantOf())
+    await page.start()
+    await clickTestId('nav-tenants')
+    expect(page.called('listTenants')[0]?.args[0]).toEqual({ search: undefined, statuses: inUse, plan: undefined })
+    const [first, second] = testIds('tenant-row').map((it) => it.textContent)
+    for (const shown of ['Acme Corp', 'acme.idp.test', 'ACTIVE', 'FREE', 'Wiki', '2026-12-20 09:15 UTC']) expect(first).toContain(shown)
+    expect(second).toContain('None')
+    await clickTestId('tenant-link')
+    expect(page.router.currentRoute.value.fullPath).toBe(`/tenants/${TENANT_ID}`)
+    expect(testIds('tenant-address')[0]?.textContent).toBe('acme.idp.test')
+  })
+
+  test('are narrowed by a search, a status and a plan, which the address of the page keeps', async () => {
+    const page = await signedInAt('/tenants')
+    page.answer('listTenants', empty, empty, empty, empty, empty)
+    await page.start()
+    expect(exists('no-tenants')).toBe(true)
+    fill('#tenant-search', ' 5cq ')
+    await submitForm('[data-testid="tenant-filter"]')
+    fill('#tenant-status-filter', 'OFFBOARDING')
+    await settle()
+    fill('#tenant-plan-filter', 'HUB')
+    await settle()
+    expect(page.router.currentRoute.value.query).toEqual({ search: '5cq', status: 'OFFBOARDING', plan: 'HUB' })
+    fill('#tenant-status-filter', 'ALL')
+    await settle()
+    expect(page.called('listTenants').map((it) => it.args[0])).toEqual([
+      { search: undefined, statuses: inUse, plan: undefined },
+      { search: '5cq', statuses: inUse, plan: undefined },
+      { search: '5cq', statuses: ['OFFBOARDING'], plan: undefined },
+      { search: '5cq', statuses: ['OFFBOARDING'], plan: 'HUB' },
+      { search: '5cq', statuses: [], plan: 'HUB' },
+    ])
+  })
+
+  test('opened from an address with filters show them, and an unknown one counts as none', async () => {
+    const page = await signedInAt('/tenants?search=acme&status=GONE&plan=FREE')
+    page.answer('listTenants', empty)
+    await page.start()
+    expect(page.called('listTenants')[0]?.args[0]).toEqual({ search: 'acme', statuses: inUse, plan: 'FREE' })
+    expect(valueOf('#tenant-search')).toBe('acme')
+  })
+
+  test('go on page by page', async () => {
+    const next = { before: '2026-12-01T00:00:00Z', beforeId: 't1' }
+    const page = await signedInAt('/tenants')
+    page.answer('listTenants', { tenants: [listedTenantOf({ id: 't1' })], next }, { tenants: [listedTenantOf({ id: 't0' })], next: null })
+    await page.start()
+    await clickTestId('more-tenants')
+    expect(page.called('listTenants')[1]?.args[1]).toEqual(next)
+    expect(testIds('tenant-row')).toHaveLength(2)
+    expect(exists('more-tenants')).toBe(false)
+  })
+
+  test('that do not load say so', async () => {
+    const page = await signedInAt('/tenants')
+    page.answer('listTenants', refused(503))
+    await page.start()
+    expect(testIds('tenants-problem')[0]?.textContent).toContain('went wrong')
+    expect(exists('no-tenants')).toBe(false)
   })
 })
 
@@ -803,7 +894,7 @@ describe('a scheduled change', () => {
 
   test('a scheduled request is listed with the time it takes effect', async () => {
     const page = await signedInAt('/')
-    page.answer('listRequests', { requests: [requestOf({ kind: 'REINVITE', status: 'SCHEDULED', effectiveAt: '2026-12-24T10:00:00Z' })] })
+    page.answer('listRequests', { requests: [requestOf({ kind: 'REINVITE', status: 'SCHEDULED', effectiveAt: '2026-12-24T10:00:00Z' })], next: null })
     await page.start()
     expect(testIds('request-row')[0]?.textContent).toContain('Takes effect 2026-12-24 10:00 UTC')
   })
@@ -812,7 +903,7 @@ describe('a scheduled change', () => {
 describe('outside the working hours', () => {
   test('a banner names the next opening and the window, and a new request cannot be started', async () => {
     const page = await signedInAt('/', { hours: CLOSED_HOURS })
-    page.answer('listRequests', { requests: [] })
+    page.answer('listRequests', { requests: [], next: null })
     await page.start()
     expect(testIds('next-opening')[0]?.textContent).toBe('2099-01-05 09:00 UTC (2099-01-05 10:00 Europe/Berlin)')
     expect(testIds('working-hours-closed')[0]?.textContent).toContain('10:00–15:00, MON–FRI, Europe/Berlin')
@@ -822,7 +913,7 @@ describe('outside the working hours', () => {
 
   test('inside them shows no banner', async () => {
     const page = await signedInAt('/')
-    page.answer('listRequests', { requests: [] })
+    page.answer('listRequests', { requests: [], next: null })
     await page.start()
     expect(exists('working-hours-closed')).toBe(false)
     expect(inBody<HTMLButtonElement>('[data-testid="new-tenant-request"]')[0]?.disabled).toBe(false)
@@ -830,7 +921,7 @@ describe('outside the working hours', () => {
 
   test('a next opening that has passed opens the page without a reload', async () => {
     const page = await signedInAt('/', { hours: { ...CLOSED_HOURS, nextOpening: '2020-01-06T09:00:00Z' } })
-    page.answer('listRequests', { requests: [] })
+    page.answer('listRequests', { requests: [], next: null })
     await page.start()
     expect(exists('working-hours-closed')).toBe(false)
   })
@@ -1015,7 +1106,7 @@ describe('my passkeys', () => {
 describe('the navigation', () => {
   test('leads to each section of a signed-in operator', async () => {
     const page = await signedInAt('/')
-    page.answer('listRequests', { requests: [] })
+    page.answer('listRequests', { requests: [], next: null })
     page.answer('listOperators', { operators: [] })
     page.answer('listOperatorChanges', { changes: [] })
     page.answer('listOwnPasskeys', { passkeys: [] })
@@ -1030,7 +1121,7 @@ describe('the navigation', () => {
 
   test('an unknown path goes to the requests', async () => {
     const page = await signedInAt('/nowhere')
-    page.answer('listRequests', { requests: [] })
+    page.answer('listRequests', { requests: [], next: null })
     await page.start()
     expect(page.router.currentRoute.value.name).toBe('requests')
   })

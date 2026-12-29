@@ -97,7 +97,9 @@ After a downgrade or a lowered override a tenant may hold more users than its li
 | Users or groups in one assignment or revocation, users added to or taken out of a group | 500 | `400` |
 | Members in one page of `GET /api/admin/groups/{id}/members` | 100 | The next page after the last one shown |
 | Records in one page of the journal, `GET /api/admin/audit` | 100, 50 when not asked | `400` |
-| Requests in one answer of `GET /api/requests` of `ops` and `cli requests`, operator changes in one answer of `GET /api/operator-changes`, changes in one of `GET /api/catalog-changes` | 100, newest first, besides every pending or scheduled operator change and every scheduled request, which stay listed while they can be decided or vetoed | Older ones are not listed |
+| Operator changes in one answer of `GET /api/operator-changes`, changes in one of `GET /api/catalog-changes` | 100, newest first, besides every pending or scheduled operator change, which stay listed while they can be decided or vetoed | Older ones are not listed |
+| Decided requests in one answer of `GET /api/requests` of `ops` and in `cli requests` | 100, newest first. Every pending or scheduled one is on the first page besides | The API goes on from `next`, the CLI does not list older ones |
+| Tenants in one answer of `GET /api/tenants` of `ops`, length of its search | 50 by default, at most 100, newest first. 200 characters | `400` for a larger page, `422` for a longer search |
 | Reason of a rejected or vetoed request or of a rejected or vetoed operator change | 500 characters | `422` |
 | Body without a length | Refused, a browser always sends one. A directory with a token may send chunks | `411` |
 | Body of a SCIM request | 1 MiB, read only after the token was checked | `413` |
