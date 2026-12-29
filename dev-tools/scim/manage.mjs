@@ -4,8 +4,8 @@ import { createPublicKey } from 'node:crypto'
 import { keyOf } from './idp.mjs'
 import { hostOf, phraseOf } from './products.mjs'
 
-function show({ name, url, accent, patch, delayMs, users }) {
-  const behaviour = [`accent ${accent}`, patch ? 'PATCH' : 'no PATCH', ...(delayMs > 0 ? [`answers after ${delayMs} ms`] : [])]
+function show({ name, url, kind, accent, patch, delayMs, users }) {
+  const behaviour = [kind, `accent ${accent}`, patch ? 'PATCH' : 'no PATCH', ...(delayMs > 0 ? [`answers after ${delayMs} ms`] : [])]
   const people = Object.entries(users).map(([tenant, count]) => `  ${count} at ${tenant}`)
   console.log([`${name}  ${url}`, `  ${behaviour.join(', ')}`, ...(people.length > 0 ? people : ['  no users yet'])].join('\n'))
 }

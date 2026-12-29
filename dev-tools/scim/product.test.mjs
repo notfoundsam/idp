@@ -164,12 +164,62 @@ test('what a product kept comes back after a restart, sessions do not, and a res
 
   const after = played({ tenants: JSON.parse(JSON.stringify(before.snapshot())) })
   const [was, is] = [before.stateOf(ACME, session), after.stateOf(ACME, session)]
-  assert.deepEqual(is, { ...was, signedInAs: undefined })
+  assert.deepEqual(is, { ...was, signedInAs: undefined, app: undefined })
   await after.scim('GET', '/Users')
   assert.equal(after.stateOf(ACME).events[0].id, was.events[0].id + 1)
   after.reset()
   assert.deepEqual(after.stateOf(ACME).accounts, [])
   assert.deepEqual(after.snapshot(), {})
+})
+
+test('everybody the IdP does not know yet is brought at once and noted once, and a refusal ends it', async () => {
+  const known = (id, status = 201) => ({ status, body: { subject: `subject-${id}`, status: 'INVITED' } })
+  const product = played({ answers: [known('ada'), known('bob', 200), { status: 409, body: { error: 'user_limit_reached' } }, known('cy')] })
+  product.hire(ACME, ['ada', 'bob', 'cy'].map((it) => ({ email: `${it}@acme.test`, name: it })))
+
+  const first = product.bring(ACME)
+  assert.deepEqual(product.stateOf(ACME).bringing, { done: 0, total: 3 })
+  await assert.rejects(product.bring(ACME), /on their way/)
+  await assert.rejects(first, /answered 409 user_limit_reached/)
+  const state = product.stateOf(ACME)
+  assert.equal(state.bringing, undefined)
+  assert.deepEqual(state.accounts.map((it) => it.subject), ['subject-ada', 'subject-bob', undefined])
+  assert.deepEqual(state.events.slice(0, 2).map((it) => [it.title, it.says]), [
+    ['Brought 2 into the IdP', '1 are new there, 1 it knew already'],
+    ['Stopped after 2 of 3: The IdP answered 409 user_limit_reached', undefined],
+  ])
+
+  await product.bring(ACME)
+  assert.equal(product.stateOf(ACME).accounts[2].subject, 'subject-cy')
+  await assert.rejects(product.bring(ACME), /knows everybody/)
+})
+
+test('adding says whether the IdP knew the person, as a second product finds out', async () => {
+  const product = played({ answers: [{ status: 201, body: { subject: 's1' } }, { status: 200, body: { subject: 's2' } }] })
+  await product.add(ACME, 'ada@acme.test', 'Ada')
+  await product.add(ACME, 'bob@acme.test', 'Bob')
+  const [bob, ada] = product.stateOf(ACME).events
+  assert.match(ada.says, /created the user and mails/)
+  assert.match(bob.says, /knew this person already/)
+})
+
+test('only who is signed in uses the product, and an erased person leaves nothing behind', async () => {
+  const product = played({ settings: () => ({ kind: 'expenses', patch: true, delayMs: 0 }) })
+  assert.throws(() => product.use(ACME, 'nobody', { amount: '5', text: 'Tea' }), /Sign in first/)
+  const { session } = await login(product)
+  product.use(ACME, session, { amount: '12.50', text: 'Taxi' })
+  assert.throws(() => product.use(ACME, session, { amount: '-1', text: 'Taxi' }), /The amount is a number/)
+  assert.throws(() => product.use(GLOBEX, session, { amount: '1', text: 'Tea' }), /Sign in first/)
+  const { app } = product.stateOf(ACME, session)
+  assert.equal(app.totalCents, 1250)
+  assert.deepEqual(app.entries.map((it) => [it.text, it.cents, it.by]), [['Taxi', 1250, 'ada@acme.test']])
+
+  const [{ id }] = product.accountsOf(ACME)
+  await product.scim('PATCH', `/Users/${id}`, { Operations: [{ op: 'replace', path: 'active', value: false }] })
+  assert.throws(() => product.use(ACME, session, { amount: '1', text: 'Tea' }), /Sign in first/)
+  assert.equal(product.snapshot()[ACME].entries.length, 1)
+  await product.scim('DELETE', `/Users/${id}`)
+  assert.equal(product.snapshot()[ACME].entries.length, 0)
 })
 
 test('a refusal of the IdP reaches the page and keeps nobody', async () => {

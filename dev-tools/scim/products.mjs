@@ -2,6 +2,7 @@
 // `product-ids` of compose writes them down, also when dev-tools/product.sh added one, and none of this needs a restart.
 import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { KINDS } from './apps.mjs'
 import { keyOf, tokenFor } from './idp.mjs'
 import { pages } from './pages.mjs'
 import { people } from './people.mjs'
@@ -10,7 +11,9 @@ import { tokenCheck } from './token.mjs'
 
 const SAVE_AFTER_MS = 300
 export const MAX_DELAY_MS = 60_000
-const DEFAULTS = { accent: '#17593a', patch: true, delayMs: 0 }
+const DEFAULTS = { kind: 'notes', accent: '#17593a', patch: true, delayMs: 0 }
+/** The products of the seed, which nobody configures. */
+const OF_SEED = { Expenses: { kind: 'expenses' }, 'Time Clock': { kind: 'clock', accent: '#1d4e89' } }
 
 /** The host label of a product, as `LocalProducts.hostOf` of `worker` counts it. */
 export const hostOf = (name) =>
@@ -25,9 +28,10 @@ export const phraseOf = (name) => `local key of the product ${name}`
 export function settingsOf(wanted, known = DEFAULTS) {
   const settings = { ...known, ...wanted }
   if (!/^#[0-9a-f]{6}$/i.test(settings.accent)) throw new Refused('The accent is a colour such as #17593a')
+  if (!KINDS.includes(settings.kind)) throw new Refused(`A product is one of ${KINDS.join(', ')}`)
   if (typeof settings.patch !== 'boolean') throw new Refused('patch is true or false')
   if (!Number.isInteger(settings.delayMs) || settings.delayMs < 0 || settings.delayMs > MAX_DELAY_MS) throw new Refused(`The delay is 0 to ${MAX_DELAY_MS} ms`)
-  return { accent: settings.accent, patch: settings.patch, delayMs: settings.delayMs }
+  return { kind: settings.kind, accent: settings.accent, patch: settings.patch, delayMs: settings.delayMs }
 }
 
 /** `folder` holds `ids.json` and, below `state`, a file of data for each product. */
@@ -78,7 +82,7 @@ export function products({ folder, domain, idp, saml, serves }) {
     const { id, name, host, entityId, scimUrl } = entry
     const origin = `https://${host}.${domain}`
     const kept = stored(entry)
-    let settings = settingsOf(kept.settings)
+    let settings = settingsOf(kept.settings, { ...DEFAULTS, ...(Object.hasOwn(OF_SEED, name) ? OF_SEED[name] : {}) })
     let saving
 
     function save() {
@@ -108,7 +112,7 @@ export function products({ folder, domain, idp, saml, serves }) {
       id,
       name,
       host,
-      page: pages({ product: played, about: () => ({ name, accent: settings.accent }), origin, domain }),
+      page: pages({ product: played, about: () => ({ name, kind: settings.kind, accent: settings.accent }), origin, domain }),
       configure(wanted) {
         settings = settingsOf(wanted, settings)
         save()

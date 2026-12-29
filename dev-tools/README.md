@@ -41,23 +41,23 @@ The same service plays our products at `http://scim:8080/<product>/scim/v2`, whe
 ```bash
 dev-tools/product.sh new "Team Wiki" --tenant acme --users 200   # registers it, gives it to acme and hires 200 people there
 dev-tools/product.sh new "Team Wiki" --no-patch --slow 700       # the same product, changed: whole accounts alone, slow answers
+dev-tools/product.sh new "Attendance" --kind clock --tenant acme # people clock in and out there, as in Time Clock
 dev-tools/product.sh list
 dev-tools/product.sh reset "Team Wiki"                           # forgets its users and its history
 ```
 
 `new` registers the product in the catalog and gives it to each `--tenant` through a request, both approved at once by a local operator (`local-product` of `worker`). Its host is its name, `team-wiki.idp.test`. Traefik asks `scim` for the hosts every two seconds, so nothing restarts. Where `/etc/hosts` names the domains, the script says which line to add.
 
-The page of a product shows it as its team would see it, for the tenant in the field at the top, `acme` at first:
+A product has three pages, for the tenant in the field **Company**, `acme` at first, and they follow by themselves:
 
-- **Accounts**, with how each came: its own from `--users`, over SCIM, through the product API or by a first login. The page follows by itself.
-- **What happened**: every call of the IdP and to it, with its body, every login and every session that ended.
-- **Add** and **Let go** call the [product API](../docs/product-api.md). Whom it adds gets an invitation in Mailpit.
-- **Sign in with the IdP** is a login over SAML, which asks for MFA. `alice@acme.test` gets in once an admin let her into the product.
-- **Trouble** makes the product refuse the calls of the IdP or stay silent, to see what the console says and, after an hour, the operators.
+- **Product** is what its people use. **Sign in with the IdP** is a login over SAML, which asks for MFA. Then they clock in and out, hand in expenses, or write notes, by the `--kind`. An erased user leaves nothing behind, a blocked one is signed out at once and keeps the data.
+- **Users** is what the admin of the product sees, with how each account came: its own from `--users`, over SCIM, through the product API or by a first login. **Add** and **Let go** call the [product API](../docs/product-api.md), and **Bring all into the IdP** does it for everybody the IdP does not know from here. Whom the IdP does not know at all gets an invitation in Mailpit.
+- **Behind the scenes** shows every call of the IdP and to it, with its body, every login and every session that ended. **Trouble** makes the product refuse the calls of the IdP or stay silent, to see what the console says and, after an hour, the operators.
 
 What to try:
 
-- **One user, two products, any plan:** add an address in `Time Clock`, and the IdP creates the user and mails one invitation. Add it in `Expenses` as well: the IdP knows the user, so there is no second account and no second mail, but each product gets a subject of its own.
+- **One user, two products, any plan:** add an address in `Time Clock`, and the IdP creates the user and mails one invitation. Add it in `Expenses` as well: the IdP knows the user, so there is no second account and no second mail, but each product gets a subject of its own. One login then opens both.
+- **A company that comes with its users:** give a tenant two products with `--users`, bring all of the first into the IdP and then all of the second. **Behind the scenes** counts whom the IdP knew already. On `FREE` it stops at the user limit.
 - **Accounts from the IdP, on `HUB`:** log in to the console of `acme` as an admin, whom `reinvite-local` of `worker` invites under any address, see [Operator](#operator), open the product under the services, let people in and turn its accounts on. Then change or block somebody there with the product beside it. People of `--users` who are in the IdP as well keep their account.
 
 `--users` always hires the same people in the same order, so five in one product are among the two hundred of another. The data of a product stays in the volume `idp-products` over a restart, and starts empty once the database was reset, since the catalog then gives the product another ID. `product-ids` writes the catalog down for `scim` on every `up`. A login checks the SAML Response with `infra/deploy/saml.mjs`, whose packages `make up` installs.

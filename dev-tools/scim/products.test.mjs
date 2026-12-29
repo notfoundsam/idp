@@ -67,6 +67,7 @@ test('data and behaviour outlive a restart, but not a database made anew', (t) =
   assert.deepEqual(after.at('expenses').describe(), {
     name: 'Expenses',
     url: 'https://expenses.idp.test',
+    kind: 'expenses',
     accent: '#aa0000',
     patch: false,
     delayMs: 0,
@@ -85,8 +86,8 @@ test('the few users of one product are among the many of another', () => {
 })
 
 test('settings that make no sense are refused, and the others stay', () => {
-  for (const wrong of [{ accent: 'red' }, { patch: 'no' }, { delayMs: -1 }, { delayMs: 1.5 }, { delayMs: 60_001 }]) assert.throws(() => settingsOf(wrong))
-  assert.deepEqual(settingsOf({ delayMs: 5, other: 1 }), { accent: '#17593a', patch: true, delayMs: 5 })
+  for (const wrong of [{ kind: 'mail' }, { kind: 'toString' }, { accent: 'red' }, { patch: 'no' }, { delayMs: -1 }, { delayMs: 1.5 }, { delayMs: 60_001 }]) assert.throws(() => settingsOf(wrong))
+  assert.deepEqual(settingsOf({ delayMs: 5, other: 1 }), { kind: 'notes', accent: '#17593a', patch: true, delayMs: 5 })
 })
 
 test('a host is the name in lower case with hyphens, as worker counts it', () => {

@@ -8,12 +8,14 @@ source dev-tools/domains.sh
 
 usage() {
   cat >&2 <<'TEXT'
-usage: dev-tools/product.sh new <name> [--tenant <subdomain>]... [--users <n>] [--accent <#rrggbb>] [--no-patch | --patch] [--slow <ms>]
+usage: dev-tools/product.sh new <name> [--tenant <subdomain>]... [--users <n>] [--kind clock|expenses|notes]
+                              [--accent <#rrggbb>] [--no-patch | --patch] [--slow <ms>]
        dev-tools/product.sh list
        dev-tools/product.sh reset <name>
 
 new    registers the product, or changes the one of that name, and gives it to the tenants
        --users    so many people of its own at each tenant named, whom the IdP does not know yet
+       --kind     what people do there: clock in and out, hand in expenses, or write notes, which is the default
        --accent   the colour of its pages
        --no-patch takes only whole accounts, --slow answers every call of the IdP that late
 list   the products with their address, behaviour and users
@@ -48,6 +50,7 @@ new() {
     case "$1" in
       --tenant) [[ "$2" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "a tenant is named by its subdomain, such as acme"; tenants+=("$2") ;;
       --users) [[ "$2" =~ ^[0-9]{1,4}$ ]] || fail "--users takes a number"; users="$2" ;;
+      --kind) [[ "$2" =~ ^(clock|expenses|notes)$ ]] || fail "--kind is clock, expenses or notes"; settings+=("\"kind\":\"$2\"") ;;
       --accent) [[ "$2" =~ ^#[0-9a-fA-F]{6}$ ]] || fail "--accent takes a colour such as #17593a"; settings+=("\"accent\":\"$2\"") ;;
       --slow) [[ "$2" =~ ^[0-9]{1,5}$ ]] || fail "--slow takes milliseconds"; settings+=("\"delayMs\":$((10#$2))") ;;
       *) usage ;;
