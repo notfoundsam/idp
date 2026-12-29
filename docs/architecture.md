@@ -131,7 +131,7 @@ The number of the turn is the version of its event, so a repeated or late one do
 - **i18n:** `createI18n` finds the language in `idp:locale`, then in the languages of the browser, else English, and `useI18n(dictionaries)` gives `t`, `n` and `d`. `@idp/ui`, `login` and `console` each have dictionaries `en`, `ru` and `ja` in `src/i18n`, typed from the English one, so a missing key or a wrong placeholder fails `vue-tsc`. Rich text is not supported: a text with a link is split into separate keys, never put through `v-html`. Only `LanguageSwitcher` and `UserMenu` write `idp:locale`.
 - **Hub:** `console/src/admin/hub` shows what the plan lacks. `HubBadge` marks a paid feature, `HubAction` stands in for a paid action and opens `HubExplanation` without calling the API, and `ReadOnlySettings` shows saved settings the plan may not change. The explanation names the sales contact of `GET /api/admin/entitlements`, and a mutation refused with `feature_required` or `user_limit_reached` opens it too. The Plan page, `admin/plan/PlanView.vue`, reached from the navigation and the plan badge of the top bar, lists the features the console shows (`SHOWN_FEATURES`): those it has pages for, and the own address, which an operator sets, the users against their limit in a `Meter` and the sales contact.
 
-[ADR-011](adr/011-design-system-and-i18n.md) gives the reasons.
+[ADR-011](adr/011-design-system-and-i18n.md) gives the reasons, and [ADR-020](adr/020-vue-for-the-pages.md) says why the pages are Vue apps and not rendered on the server.
 
 ## Actors
 
