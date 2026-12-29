@@ -55,6 +55,8 @@ import idp.audience.admin.application.query.ListGroupMembersHandler
 import idp.audience.admin.application.query.ListGroupsHandler
 import idp.audience.admin.application.query.ListServiceProvidersHandler
 import idp.audience.admin.application.query.ListSigningKeysHandler
+import idp.audience.admin.application.query.ListUsersHandler
+import idp.audience.admin.application.query.ListedUsers
 import idp.audience.admin.application.query.ReadJournalHandler
 import idp.audience.admin.application.query.salesContactOf
 import idp.audience.admin.web.AdminAuditController
@@ -152,6 +154,17 @@ class AdminConfiguration {
     fun findUserByEmailHandler(identity: IdentityService) = FindUserByEmailHandler(identity)
 
     @Bean
+    fun listedUsers(audit: AuditService) = ListedUsers(audit)
+
+    @Bean
+    fun listUsersHandler(
+        identity: IdentityService,
+        groups: GroupService,
+        federation: FederationService,
+        listed: ListedUsers,
+    ) = ListUsersHandler(identity, groups, federation, listed)
+
+    @Bean
     fun getUserCardHandler(
         identity: IdentityService,
         groups: GroupService,
@@ -179,7 +192,8 @@ class AdminConfiguration {
     fun getAssignedUsersHandler(
         federation: FederationService,
         identity: IdentityService,
-    ) = GetAssignedUsersHandler(federation, identity)
+        listed: ListedUsers,
+    ) = GetAssignedUsersHandler(federation, identity, listed)
 
     @Bean
     fun assignUsersHandler(federation: FederationService) = AssignUsersHandler(federation)
@@ -206,7 +220,11 @@ class AdminConfiguration {
     ) = GetGroupHandler(groups, federation)
 
     @Bean
-    fun listGroupMembersHandler(groups: GroupService) = ListGroupMembersHandler(groups)
+    fun listGroupMembersHandler(
+        groups: GroupService,
+        identity: IdentityService,
+        listed: ListedUsers,
+    ) = ListGroupMembersHandler(groups, identity, listed)
 
     @Bean
     fun createGroupHandler(groups: GroupService) = CreateGroupHandler(groups)

@@ -1134,6 +1134,75 @@ class IdentityServiceTest :
             }
         }
 
+        context("the list of people") {
+            fun TenantContext.createdAt(
+                identity: Identity,
+                user: UUID,
+                at: String,
+            ) = with(identity) { sql.update("UPDATE ${table("users")} SET created_at = ?::timestamptz WHERE id = ?", at, user) }
+
+            test("shows the newest first, page by page, also where users were created at the same time") {
+                val identity = Identity()
+                identity.run {
+                    val tenant = tenant()
+                    val old = tenant.acting { invite("old@acme.test", USER, ADMIN, name = NAME) }
+                    val twins = listOf("one@acme.test", "two@acme.test").map { tenant.invite(it) }
+                    tenant.createdAt(identity, old, "2026-01-01T00:00:00Z")
+                    twins.forEach { tenant.createdAt(identity, it, "2026-02-01T00:00:00.123456Z") }
+
+                    val pages =
+                        generateSequence(tenant.acting { people(PeopleFilter(), 1) }) { page ->
+                            val last = page.last()
+                            tenant
+                                .acting { people(PeopleFilter(), 1, PeopleCursor(last.createdAt, last.user.id)) }
+                                .ifEmpty { null }
+                        }.toList()
+
+                    pages.map { it.single().user.id } shouldContainExactly
+                        twins.sortedWith { a, b -> b.toString().compareTo(a.toString()) } + old
+                    val shown = pages.last().single()
+                    shown.email shouldBe "old@acme.test"
+                    shown.name shouldBe NAME
+                    pages.first().single().name shouldBe null
+                }
+            }
+
+            test("is narrowed by role, status and a set of users, and all of them together") {
+                Identity().run {
+                    val tenant = tenant()
+                    val admin = tenant.active("admin@acme.test", TENANT_ADMIN)
+                    val active = tenant.active("active@acme.test")
+                    val invited = tenant.invite("invited@acme.test")
+
+                    fun ids(filter: PeopleFilter) = tenant.acting { people(filter, 10) }.map { it.user.id }.toSet()
+
+                    ids(PeopleFilter()) shouldBe setOf(admin, active, invited)
+                    ids(PeopleFilter(role = TENANT_ADMIN)) shouldBe setOf(admin)
+                    ids(PeopleFilter(status = UserStatus.ACTIVE)) shouldBe setOf(admin, active)
+                    ids(PeopleFilter(among = setOf(active, invited, UUID.randomUUID()))) shouldBe setOf(active, invited)
+                    ids(PeopleFilter(USER, UserStatus.ACTIVE, setOf(admin, active, invited))) shouldBe setOf(active)
+                    ids(PeopleFilter(among = emptySet())) shouldBe emptySet()
+                }
+            }
+
+            test("names those of the asked users who are there") {
+                Identity().run {
+                    val tenant = tenant()
+                    val user = tenant.invite()
+                    val erased = tenant.invite("erased@acme.test")
+                    tenant.acting { eraseUser(erased, ADMIN) }
+
+                    val people = tenant.acting { people(listOf(user, erased)) }
+
+                    people.keys shouldBe setOf(user)
+                    people.getValue(user).email shouldBe EMAIL
+                    tenant().acting { people(listOf(user)) } shouldBe emptyMap()
+                    tenant.acting { people(emptyList()) } shouldBe emptyMap()
+                    people.toString() shouldNotContain EMAIL
+                }
+            }
+        }
+
         context("the claims of a user") {
             test("give each asked field and nothing more") {
                 Identity().run {

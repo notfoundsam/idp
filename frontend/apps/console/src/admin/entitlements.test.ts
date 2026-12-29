@@ -207,7 +207,7 @@ describe('the admin pages', () => {
   test('a refusal for the plan names it where the page still shows the action', async () => {
     const page = await adminAt(`/admin/service-providers/${SP}`, HUB, { ...HUB, features: ['CUSTOM_APPS'] })
     page.answer('getServiceProvider', { serviceProvider: provider, version: '"1"' })
-    page.answer('listAssignedUsers', [])
+    page.answer('listAssignedUsers', { users: [], next: null })
     page.answer('listAssignedGroups', [])
     page.answer('listGroups', [])
     page.answer('saveServiceProviderSettings', refused(403, 'feature_required'))

@@ -496,6 +496,13 @@ class FederationService(
 
     fun assignedUsers(spId: UUID): List<UUID> = transaction.execute { dsl -> assignments.usersOf(dsl, spId) }
 
+    /** Up to [limit] of [assignedUsers], from after [after]. */
+    fun assignedUsers(
+        spId: UUID,
+        after: UUID?,
+        limit: Int,
+    ): List<UUID> = transaction.execute { dsl -> assignments.page(dsl, spId, after, limit) }
+
     fun assignmentsOf(userId: UUID): List<UUID> = transaction.execute { dsl -> assignments.spsOf(dsl, userId) }
 
     /**

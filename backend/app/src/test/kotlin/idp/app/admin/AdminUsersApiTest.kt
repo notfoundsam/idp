@@ -134,6 +134,7 @@ class AdminUsersApiTest :
         fun Browser.everyCall(target: UUID): List<Reply> =
             listOf(
                 search(email("ordinary-target")),
+                get(USERS),
                 get(POLICY),
                 put(POLICY, policyBody(mfaForUsers = true), "If-Match", "\"0\""),
                 post(USERS, inviteBody(email("never-${UUID.randomUUID()}"), UserRole.USER)),
@@ -180,7 +181,7 @@ class AdminUsersApiTest :
                 stored(target).shouldNotBeNull().role shouldBe UserRole.USER
                 liveSessions(target) shouldBe 1
                 mfaForUsers() shouldBe false
-                audit(user).filter { it.action == ACCESS_DENIED } shouldHaveSize 13
+                audit(user).filter { it.action == ACCESS_DENIED } shouldHaveSize 14
             }
 
             test("an admin of another tenant has no session here") {
@@ -254,6 +255,112 @@ class AdminUsersApiTest :
 
                 listOf("{}", """{"prefix":"sought"}""", """{"email":"${email("searcher")}","exact":false}""")
                     .forEach { browser.post(SEARCH, it).status shouldBe 400 }
+            }
+        }
+
+        context("the list") {
+            fun Browser.group(vararg members: UUID): String {
+                val id = post("/api/admin/groups", groupBody("list-${UUID.randomUUID()}")).json().text("id")
+                post("/api/admin/groups/$id/members", usersBody(*members)).status shouldBe 204
+                return id
+            }
+
+            test("shows address, name, role and status, the newest first and page by page") {
+                val (browser, admin) = admin("lister")
+                val first = UUID.fromString(browser.post(USERS, inviteBody(email("listed-first"), UserRole.USER)).json().text("id"))
+                val (_, second) = member("listed-second")
+                acme.acting {
+                    application.getBean(IdentityService::class.java).updateProfile(second, ProfileChange("Sven", null), Actor.System)
+                }
+                val list = "$USERS?groupId=${browser.group(admin, first, second)}"
+
+                val page = browser.get("$list&limit=2")
+                val next = page.json().get("next")
+                val rest = browser.get("$list&limit=2&before=${next.text("before")}&beforeId=${next.text("beforeId")}")
+
+                page.found() + rest.found() shouldBe listOf(second, first, admin)
+                rest.json().get("next").isNull shouldBe true
+                page.users().first().run {
+                    text("email") shouldBe email("listed-second")
+                    text("name") shouldBe "Sven"
+                    text("role") shouldBe "USER"
+                    text("status") shouldBe "ACTIVE"
+                    propertyNames().toSet() shouldBe setOf("id", "email", "name", "role", "status")
+                }
+                page
+                    .users()
+                    .last()
+                    .get("name")
+                    .isNull shouldBe true
+            }
+
+            test("is narrowed by role, status, group and Service Provider, where a group counts as a way in") {
+                val (browser, admin) = admin("narrowing")
+                val (_, active) = member("narrowed-active")
+                val invited = UUID.fromString(browser.post(USERS, inviteBody(email("narrowed-waiting"), UserRole.USER)).json().text("id"))
+                val group = browser.group(admin, active, invited)
+                val inner = browser.group(active)
+                val federation = application.getBean(FederationService::class.java)
+                val sp =
+                    acme.acting {
+                        val metadata = TestSp("https://${UUID.randomUUID()}.example/saml").metadata().toByteArray()
+                        federation.registerServiceProvider("Narrow", metadata, Actor.System).also {
+                            federation.assign(it, listOf(invited), Actor.System)
+                            federation.assignGroups(it, listOf(UUID.fromString(inner)), Actor.System)
+                        }
+                    }
+
+                fun listed(query: String) =
+                    browser
+                        .get("$USERS?$query")
+                        .also { it.status shouldBe 200 }
+                        .found()
+                        .toSet()
+
+                listed("groupId=$group&role=TENANT_ADMIN") shouldBe setOf(admin)
+                listed("groupId=$group&status=ACTIVE") shouldBe setOf(admin, active)
+                listed("groupId=$group&role=USER&status=INVITED") shouldBe setOf(invited)
+                listed("serviceProviderId=$sp") shouldBe setOf(active, invited)
+                listed("serviceProviderId=$sp&groupId=$inner") shouldBe setOf(active)
+                listed("groupId=$inner&status=BLOCKED") shouldBe emptySet()
+            }
+
+            test("names nobody of another tenant") {
+                val (browser, _) = admin("own-lister")
+                val (_, theirs) = member("listed-elsewhere", globex)
+
+                browser.get("$USERS?limit=100").found() shouldNotContain theirs
+                browser.get("$USERS?groupId=${UUID.randomUUID()}").status shouldBe 404
+                browser.get("$USERS?serviceProviderId=${UUID.randomUUID()}").status shouldBe 404
+            }
+
+            test("a malformed query answers 400") {
+                val (browser, _) = admin("sloppy-lister")
+
+                listOf(
+                    "limit=0",
+                    "limit=101",
+                    "role=OWNER",
+                    "status=active",
+                    "groupId=x",
+                    "before=2026-01-01T00:00:00Z",
+                    "beforeId=${UUID.randomUUID()}",
+                ).forEach { browser.get("$USERS?$it").status shouldBe 400 }
+            }
+
+            test("the journal keeps that an admin read a list, once for however many pages") {
+                val (browser, admin) = admin("recorded-lister")
+                val (other, second) = admin("second-lister")
+                val group = browser.group(admin)
+
+                repeat(3) { browser.get(USERS).status shouldBe 200 }
+                browser.get("/api/admin/groups/$group/members").status shouldBe 200
+                other.get(USERS).status shouldBe 200
+
+                listOf(admin, second).forEach { reader ->
+                    val record = audit(reader).single { it.action == "users.listed" }
+                    record.target shouldBe AuditTarget.tenant(acme.context.tenantId)
+                }
             }
         }
 

@@ -50,6 +50,7 @@ const queries = useQueryClient()
 const id = toRef(props, 'id')
 const provider = useServiceProvider(id)
 const assigned = useAssignedUsers(id)
+const assignedUsers = computed(() => assigned.data.value?.pages.flatMap((page) => page.users) ?? [])
 const assignedGroups = useAssignedGroups(id)
 const groups = useGroups()
 const notice = ref<AdminNotice | null>(store.take())
@@ -235,13 +236,16 @@ function confirmRemoval() {
         <ProblemMessage :error="assigned.error.value" />
         <template v-if="assigned.data.value">
           <UserChecklist
-            v-if="assigned.data.value.length > 0"
-            :users="assigned.data.value"
+            v-if="assignedUsers.length > 0"
+            :users="assignedUsers"
             :submit-label="t('service.revoke')"
             :save="(ids) => changing(admin.unassignUsers(id, ids), usersOfProvider(), { key: 'notice.revoked', count: ids.length })"
             @started="notice = null"
           />
           <p v-else class="console-muted" data-testid="no-assigned-users">{{ t('service.nobody') }}</p>
+          <div v-if="assigned.hasNextPage.value" class="console-actions">
+            <Button :loading="assigned.isFetchingNextPage.value" @click="assigned.fetchNextPage()">{{ t('users.more') }}</Button>
+          </div>
         </template>
       </Section>
 

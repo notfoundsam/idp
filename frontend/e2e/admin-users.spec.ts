@@ -6,6 +6,7 @@ import {
   ACME,
   ADMIN_USER,
   ALICE,
+  BOB,
   atConsole,
   CONSOLE,
   enrollTotp,
@@ -75,6 +76,19 @@ test.describe.serial('an admin of the tenant', () => {
     await page.getByRole('button', { name: 'Find' }).click()
     await expect(page.getByTestId('no-user')).toHaveText('No user has the address alice@acme.')
     await expect(page.getByTestId('found-user')).toHaveCount(0)
+
+    const listed = page.getByTestId('listed-user')
+    await page.getByLabel('Gets into the service').selectOption({ label: 'SimpleSAMLphp' })
+    await expect(listed.filter({ hasText: ALICE.login })).toContainText('Active')
+    await expect(listed.filter({ hasText: BOB.login })).toHaveCount(0)
+    await page.getByLabel('Role', { exact: true }).selectOption('TENANT_ADMIN')
+    await expect(listed.filter({ hasText: ALICE.login })).toHaveCount(0)
+    await expect(page).toHaveURL(/\?service=[0-9a-f-]{36}&role=TENANT_ADMIN$/)
+    await page.getByLabel('Gets into the service').selectOption({ label: 'Any' })
+    await listed.getByRole('link', { name: ADMIN_USER, exact: true }).click()
+    await expect(page.getByTestId('user-email')).toHaveText(ADMIN_USER)
+    await page.goBack()
+    await expect(page.getByLabel('Role', { exact: true })).toHaveValue('TENANT_ADMIN')
 
     await invite(page, ALICE.login)
     await expect(page.getByRole('dialog', { name: 'Invite a user' }).getByRole('alert')).toContainText('already has it')

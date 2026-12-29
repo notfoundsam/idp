@@ -17,6 +17,7 @@ import idp.federation.application.ServiceProviderView
 import idp.federation.application.SignatureAlgorithm
 import idp.federation.application.SignedPart
 import idp.federation.application.SpSettings
+import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.security.UserRole
@@ -617,7 +618,7 @@ class AdminServiceProvidersApiTest :
                 audit(admin).map { it.action } shouldContain "access.reauthentication_required"
             }
 
-            test("the users of an SP come from one query, by ID, role and status") {
+            test("the users of an SP come from one query, with address, role and status") {
                 val (browser, admin) = admin("sp-lister")
                 val first = user("sp-listed-first")
                 val second = user("sp-listed-second")
@@ -633,10 +634,29 @@ class AdminServiceProvidersApiTest :
                 reply.json().get("users").values().single { it.text("id") == "$admin" }.run {
                     text("role") shouldBe "TENANT_ADMIN"
                     text("status") shouldBe "ACTIVE"
-                    propertyNames().toSet() shouldBe setOf("id", "role", "status")
+                    text("email") shouldBe email("sp-lister")
+                    propertyNames().toSet() shouldBe setOf("id", "email", "name", "role", "status")
                 }
-                reply.body shouldNotContain email("sp-listed-first")
+                reply.json().get("next").isNull shouldBe true
                 browser.get(users(UUID.randomUUID())).status shouldBe 404
+            }
+
+            test("the users of an SP come 100 at a time") {
+                val (browser, _) = admin("sp-crowded")
+                val id = register()
+                acme.acting {
+                    val identity = application.getBean(IdentityService::class.java)
+                    val crowd = (1..101).map { identity.invite("sp-crowd-$it@acme.test", UserRole.USER, Actor.System) }
+                    federation.assign(id, crowd, Actor.System)
+                }
+
+                val first = browser.get(users(id))
+                val second = browser.get("${users(id)}?after=${first.json().text("next")}")
+
+                first.userIds() shouldHaveSize 100
+                second.userIds() shouldHaveSize 1
+                (first.userIds() + second.userIds()) shouldHaveSize 101
+                second.json().get("next").isNull shouldBe true
             }
 
             test("a list is revoked in one call, a user never assigned changes nothing, and each revocation is audited") {

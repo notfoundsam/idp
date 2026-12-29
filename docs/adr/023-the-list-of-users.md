@@ -1,0 +1,21 @@
+# ADR-023: The list of users
+
+## Status
+
+Accepted
+
+## Decision
+
+- **An admin sees everybody:** the console lists the users of the tenant with address, name, role and status, the newest first, 50 at a time. The members of a group and the users of a service show the address and the name too, 100 at a time.
+- **What narrows it:** role, status, a group, and a service, which means everybody who gets in, also through a group. The filters travel in the URL as IDs and states, never as an address or a name.
+- **No search by a part and no order by name:** only the whole address finds a user, through the blind index ([data-protection.md](../security/data-protection.md)).
+- **What guards it:** each list takes 600 requests an hour for each admin, and `users.listed` in the journal of the tenant says that an admin read one, at most once an hour for each.
+- **Free on every plan:** it reads only, as the card of a user does, and needs no fresh login.
+
+## Rationale
+
+Until December 2026 no page showed the organisation: an admin had to know the whole address of a person, and groups and services named their users by ID. That kept a stolen session from learning who works for a tenant, but it stood in the way of every day: nobody could see who is an admin, who never accepted an invitation, or whom a service lets in.
+
+An admin may open the card of any user, so the list gives no right they did not have. What it changes is the effort of copying all of it. The limit makes that slow for a large organisation, and the record lets the tenant see afterwards who did it. A record for each page would bury the rest of the journal.
+
+Addresses and names are encrypted under a key of each user, so the database cannot compare them. A list sorted by name would have to open every user of the tenant for each page, and an index of parts of addresses would undo the encryption for whoever reads the database.

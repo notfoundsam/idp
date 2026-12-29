@@ -19,6 +19,71 @@ info:
     response states the backend's in `X-App-Version`, and a client older than the minimum gets 426.
 paths:
   /api/admin/users:
+    get:
+      operationId: listUsers
+      summary: >-
+        The users of the tenant, the newest first, with address and name. Both are sealed, so nothing sorts or searches by them, see
+        `searchUsers`. The next page starts from `next`. The journal keeps that an admin read a list, once an hour
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: before
+          in: query
+          description: When the last user already read was created. Comes only with `beforeId`
+          schema:
+            type: string
+            format: date-time
+        - name: beforeId
+          in: query
+          description: The ID of the last user already read. Comes only with `before`
+          schema:
+            type: string
+            format: uuid
+        - name: role
+          in: query
+          schema:
+            $ref: "#/components/schemas/Role"
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/UserStatus"
+        - name: groupId
+          in: query
+          description: Only the members of the group
+          schema:
+            type: string
+            format: uuid
+        - name: serviceProviderId
+          in: query
+          description: Only who gets into the Service Provider, directly or through a group
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: A page of users
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Users"
+        "400":
+          description: A limit out of range, a malformed value, or one of `before` and `beforeId` without the other
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: The tenant has no such group or no such Service Provider
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
     post:
       operationId: inviteUser
       summary: Create a user who waits for the invitation that is mailed to them
@@ -572,10 +637,18 @@ paths:
       - $ref: "#/components/parameters/Id"
     get:
       operationId: listAssignedUsers
-      summary: The users assigned to a Service Provider, by ID. The card of a user tells who they are
+      summary: >-
+        The users assigned to a Service Provider themselves, 100 at a time and by ID. Who gets in through a group is not among them
+      parameters:
+        - name: after
+          in: query
+          description: The `next` of the page before
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
-          description: The assigned users
+          description: A page of assigned users
           content:
             application/json:
               schema:
@@ -802,7 +875,7 @@ paths:
     get:
       operationId: listGroupMembers
       summary: >-
-        The members of a group, 100 at a time and by ID. The card of a user tells who they are
+        The members of a group, 100 at a time and by ID
       parameters:
         - name: after
           in: query
@@ -2046,7 +2119,7 @@ components:
         users:
           type: array
           items:
-            $ref: "#/components/schemas/AssignedUser"
+            $ref: "#/components/schemas/ListedUser"
         next:
           type: [string, "null"]
           format: uuid
@@ -2192,20 +2265,53 @@ components:
     AssignedUsers:
       type: object
       additionalProperties: false
-      required: [users]
+      required: [users, next]
       properties:
         users:
           type: array
           items:
-            $ref: "#/components/schemas/AssignedUser"
-    AssignedUser:
+            $ref: "#/components/schemas/ListedUser"
+        next:
+          type: [string, "null"]
+          format: uuid
+          description: Asks for the next page as `after`, null on the last
+    Users:
       type: object
       additionalProperties: false
-      required: [id, role, status]
+      required: [users, next]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListedUser"
+        next:
+          oneOf:
+            - $ref: "#/components/schemas/UserCursor"
+            - type: "null"
+          description: The query parameters of the next page, null on the last one
+    UserCursor:
+      type: object
+      additionalProperties: false
+      required: [before, beforeId]
+      properties:
+        before:
+          type: string
+          format: date-time
+        beforeId:
+          type: string
+          format: uuid
+    ListedUser:
+      type: object
+      additionalProperties: false
+      required: [id, email, name, role, status]
       properties:
         id:
           type: string
           format: uuid
+        email:
+          type: string
+        name:
+          type: [string, "null"]
         role:
           $ref: "#/components/schemas/Role"
         status:

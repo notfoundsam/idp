@@ -26,6 +26,8 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -499,6 +501,38 @@ class AuditTest :
                     next.map { it.action } shouldContainExactly listOf("first")
                     val nobody = AuditTarget.user(UUID.randomUUID())
                     TenantContext.with(context) { audit.read(limit = 10, target = nobody) }.shouldBeEmpty()
+                }
+            }
+
+            test("a record kept once in a while leaves out what the same user repeats within the window") {
+                Audit().run {
+                    val tenant = tenant()
+                    val (ada, bob) = tenant.user() to tenant.user()
+                    val window = Duration.ofHours(1)
+
+                    fun seen(
+                        user: UUID,
+                        action: String = "users.listed",
+                    ) = TenantContext.with(tenant) {
+                        transaction.execute { audit.recordOnceIn(window, record(Actor.User(user), action = action)) }
+                    }
+
+                    seen(ada)
+                    seen(ada)
+                    seen(bob)
+                    seen(ada, "users.exported")
+                    clock.offset = window.minusMinutes(1)
+                    seen(ada)
+                    tenant.entries().map { it.actor to it.action } shouldContainExactlyInAnyOrder
+                        listOf(
+                            Actor.User(ada) to "users.listed",
+                            Actor.User(bob) to "users.listed",
+                            Actor.User(ada) to "users.exported",
+                        )
+
+                    clock.offset = window.plusMinutes(1)
+                    seen(ada)
+                    tenant.entries() shouldHaveSize 4
                 }
             }
 

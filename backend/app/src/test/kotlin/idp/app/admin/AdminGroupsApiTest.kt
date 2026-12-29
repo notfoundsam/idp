@@ -8,6 +8,7 @@ import idp.app.login.text
 import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.identity.application.GroupService
+import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.security.UserRole
@@ -18,6 +19,7 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldStartWith
 import java.util.UUID
 
 private const val GROUPS = "/api/admin/groups"
@@ -120,23 +122,26 @@ class AdminGroupsApiTest :
         test("a page holds 100 members and names the next one") {
             val (browser, _) = admin("paging")
             val id = made("Crowd")
-            environment.sql.update(
-                "WITH added AS (INSERT INTO ${acme.table("users")} (id, email_index, email_ciphertext, role, status) " +
-                    "SELECT gen_random_uuid(), decode(md5('crowd' || g), 'hex'), decode('00', 'hex'), 'USER', 'ACTIVE' " +
-                    "FROM generate_series(1, 150) g RETURNING id) " +
-                    "INSERT INTO ${acme.table("group_members")} (group_id, user_id, added_at) SELECT ?, id, now() FROM added",
-                id,
-            )
+            val identity = application.getBean(IdentityService::class.java)
+            acme.acting {
+                val crowd = (1..120).map { identity.invite("crowd-$it@acme.test", UserRole.USER, Actor.System) }
+                groups.addMembers(id, crowd, Actor.System)
+            }
 
             val first = browser.get(members(id))
             val second = browser.get("${members(id)}?after=${first.json().text("next")}")
 
             (first.ids("users") to second.ids("users")).run {
                 this.first shouldHaveSize 100
-                this.second shouldHaveSize 50
-                (this.first + this.second).toSet() shouldHaveSize 150
+                this.second shouldHaveSize 20
+                (this.first + this.second).toSet() shouldHaveSize 120
             }
             second.json().get("next").isNull shouldBe true
+            first
+                .json()
+                .get("users")
+                .values()
+                .forEach { it.text("email") shouldStartWith "crowd-" }
         }
 
         test("what gives access needs a fresh login, what takes it away does not, but deleting a group does") {

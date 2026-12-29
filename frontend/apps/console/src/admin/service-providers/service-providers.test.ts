@@ -1,4 +1,4 @@
-import type { Entitlements, ServiceProvider, SigningKey, VersionedServiceProvider } from '@idp/api-client'
+import type { Entitlements, ListedUser, ServiceProvider, SigningKey, VersionedServiceProvider } from '@idp/api-client'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test } from 'vitest'
 import {
@@ -59,6 +59,15 @@ async function adminOnPhone(path: string) {
 const SP = '0b9f7e3c-5a1d-4c2e-8f6b-2d4a9c1e7b30'
 const CAROL = '5d2c8a90-7b1e-4f43-9c55-0e6a3b1f2d47'
 const DAVE = '9a1e6c42-3f0b-4d8e-b7a5-1c2d3e4f5a60'
+const listed = (id: string, overrides: Partial<ListedUser> = {}): ListedUser => ({
+  id,
+  email: `${id}@acme.test`,
+  name: null,
+  role: 'USER',
+  status: 'ACTIVE',
+  ...overrides,
+})
+const pageOf = (...users: ListedUser[]) => ({ users, next: null })
 const WIKI = { id: SP, entityId: 'https://wiki.example/saml', name: 'Wiki', product: false, enabled: true }
 
 const providerWith = (overrides: Partial<ServiceProvider> = {}): ServiceProvider => ({
@@ -100,7 +109,7 @@ describe('a product of the platform', () => {
   test('shows its settings to read, no removal, and still takes users', async () => {
     const page = await adminAt(`/admin/service-providers/${SP}`)
     page.answer('getServiceProvider', versioned('"1"', { ...BOARD, enabled: false }))
-    page.answer('listAssignedUsers', [])
+    page.answer('listAssignedUsers', pageOf())
     page.answer('listAssignedGroups', [])
     page.answer('listGroups', [])
     const wrapper = await start(page)
@@ -116,7 +125,7 @@ describe('a product of the platform', () => {
   test('says the same on the free plan, without the badge of Hub on its settings', async () => {
     const page = await adminAt(`/admin/service-providers/${SP}`, FREE)
     page.answer('getServiceProvider', versioned('"1"', BOARD))
-    page.answer('listAssignedUsers', [])
+    page.answer('listAssignedUsers', pageOf())
     page.answer('listAssignedGroups', [])
     page.answer('listGroups', [])
     const wrapper = await start(page)
@@ -254,7 +263,7 @@ describe('connecting a service', () => {
     page.answer('listServiceProviders', [])
     page.answer('registerServiceProvider', ...answers)
     page.answer('getServiceProvider', versioned('"1"'))
-    page.answer('listAssignedUsers', [])
+    page.answer('listAssignedUsers', pageOf())
     page.answer('listAssignedGroups', [])
     page.answer('listGroups', [])
     const wrapper = await start(page)
@@ -355,11 +364,12 @@ describe('the card of a service', () => {
   async function card({
     providers = [versioned('"1"')],
     assigned = [[]],
+    pages = assigned.map((it) => pageOf(...it)),
     entitlements = [HUB],
-  }: { providers?: unknown[]; assigned?: unknown[]; entitlements?: Entitlements[] } = {}) {
+  }: { providers?: unknown[]; assigned?: ListedUser[][]; pages?: unknown[]; entitlements?: Entitlements[] } = {}) {
     const page = await adminAt(`/admin/service-providers/${SP}`, ...entitlements)
     page.answer('getServiceProvider', ...providers)
-    page.answer('listAssignedUsers', ...assigned)
+    page.answer('listAssignedUsers', ...pages)
     page.answer('listAssignedGroups', [])
     page.answer('listGroups', [])
     return page
@@ -386,7 +396,7 @@ describe('the card of a service', () => {
   })
 
   test('says that access was revoked also when nobody is left assigned', async () => {
-    const page = await card({ assigned: [[{ id: CAROL, role: 'USER', status: 'ACTIVE' }], []] })
+    const page = await card({ assigned: [[listed(CAROL)], []] })
     page.answer('unassignUsers', undefined)
     const wrapper = await start(page)
     await wrapper.get(`#revoke-${CAROL}`).setValue(true)
@@ -399,7 +409,7 @@ describe('the card of a service', () => {
     const group = { id: 'g1', name: 'Sales', description: null, members: 3, managed: false }
     const page = await adminAt(`/admin/service-providers/${SP}`)
     page.answer('getServiceProvider', versioned('"1"'))
-    page.answer('listAssignedUsers', [])
+    page.answer('listAssignedUsers', pageOf())
     page.answer('listAssignedGroups', [], [group], [])
     page.answer('listGroups', [group])
     page.answer('assignGroups', undefined)
@@ -502,8 +512,8 @@ describe('the card of a service', () => {
       assigned: [
         [],
         [
-          { id: CAROL, role: 'USER', status: 'ACTIVE' },
-          { id: DAVE, role: 'TENANT_ADMIN', status: 'INVITED' },
+          listed(CAROL),
+          listed(DAVE, { role: 'TENANT_ADMIN', status: 'INVITED' }),
         ],
       ],
     })
@@ -592,16 +602,16 @@ describe('the card of a service', () => {
     const page = await card({
       assigned: [
         [
-          { id: CAROL, role: 'USER', status: 'ACTIVE' },
-          { id: DAVE, role: 'USER', status: 'BLOCKED' },
+          listed(CAROL),
+          listed(DAVE, { name: 'Dave Dale', status: 'BLOCKED' }),
         ],
-        [{ id: DAVE, role: 'USER', status: 'BLOCKED' }],
+        [listed(DAVE, { name: 'Dave Dale', status: 'BLOCKED' })],
       ],
     })
     page.answer('unassignUsers', undefined)
     const wrapper = await start(page)
     expect(button(wrapper, 'Revoke selected').element.disabled).toBe(true)
-    expect(wrapper.get(`label[for="revoke-${CAROL}"]`).text()).toBe(`User ${CAROL}`)
+    expect(wrapper.get(`label[for="revoke-${CAROL}"]`).text()).toBe(`${CAROL}@acme.test`)
 
     await wrapper.get(`#revoke-${CAROL}`).setValue(true)
     await submit(wrapper, 'revoke-form')
@@ -610,8 +620,23 @@ describe('the card of a service', () => {
     expect(wrapper.findAll('[data-testid="assigned-user"]').map((it) => it.text())).toEqual([expect.stringContaining(DAVE)])
   })
 
+  test('shows more of the users it has, a page at a time', async () => {
+    const page = await card({ pages: [{ users: [listed(CAROL)], next: CAROL }, { users: [listed(DAVE, { name: 'Dave Dale' })], next: null }] })
+    const wrapper = await start(page)
+    await click(wrapper, en('users.more'))
+    expect(page.called('listAssignedUsers').map((it) => it.args)).toEqual([
+      [SP, undefined],
+      [SP, CAROL],
+    ])
+    expect(wrapper.findAll('[data-testid="assigned-user"]').map((it) => it.text())).toEqual([
+      expect.stringContaining(`${CAROL}@acme.test`),
+      expect.stringContaining('Dave Dale'),
+    ])
+    expect(hasButton(wrapper, en('users.more'))).toBe(false)
+  })
+
   test('a revocation that fails is shown and keeps the users checked', async () => {
-    const page = await card({ assigned: [[{ id: CAROL, role: 'USER', status: 'ACTIVE' }]] })
+    const page = await card({ assigned: [[listed(CAROL)]] })
     page.answer('unassignUsers', refused(403, 'reauthentication_required'))
     const wrapper = await start(page)
     await wrapper.get(`#revoke-${CAROL}`).setValue(true)
@@ -666,7 +691,7 @@ describe('the card of a service', () => {
           settings: { nameIdFormat: 'EMAIL', signedPart: 'BOTH', signatureAlgorithm: 'RSA_SHA256', attributes: ['PHONE', 'EMAIL'] },
         }),
       ],
-      assigned: [[{ id: CAROL, role: 'USER', status: 'ACTIVE' }], []],
+      assigned: [[listed(CAROL)], []],
     })
     page.answer('unassignUsers', undefined)
     page.answer('removeServiceProvider', undefined)
@@ -709,7 +734,7 @@ describe('the card of a service', () => {
   })
 
   test('with only CONSOLE_USERS granted, users are assigned and the settings stay read-only', async () => {
-    const page = await card({ entitlements: [{ ...FREE, features: ['CONSOLE_USERS'] }], assigned: [[{ id: CAROL, role: 'USER', status: 'ACTIVE' }]] })
+    const page = await card({ entitlements: [{ ...FREE, features: ['CONSOLE_USERS'] }], assigned: [[listed(CAROL)]] })
     const wrapper = await start(page)
     expect(banners(wrapper)).toHaveLength(1)
     expect(has(wrapper, '[data-testid="read-only-settings"]')).toBe(true)
@@ -720,7 +745,7 @@ describe('the card of a service', () => {
   })
 
   test('with only CUSTOM_APPS granted, the settings are saved and users are revoked, but assigning is a Hub action', async () => {
-    const page = await card({ entitlements: [{ ...FREE, features: ['CUSTOM_APPS'] }], assigned: [[{ id: CAROL, role: 'USER', status: 'ACTIVE' }]] })
+    const page = await card({ entitlements: [{ ...FREE, features: ['CUSTOM_APPS'] }], assigned: [[listed(CAROL)]] })
     const wrapper = await start(page)
     expect(banners(wrapper)).toHaveLength(0)
     expect(hasButton(wrapper, 'Save settings')).toBe(true)
@@ -731,7 +756,7 @@ describe('the card of a service', () => {
   })
 
   test('while the plan is unread claims nothing of Hub, shows the saved settings as text, and still revokes and removes', async () => {
-    const page = await card({ entitlements: [refused(500) as unknown as Entitlements], assigned: [[{ id: CAROL, role: 'USER', status: 'ACTIVE' }]] })
+    const page = await card({ entitlements: [refused(500) as unknown as Entitlements], assigned: [[listed(CAROL)]] })
     const wrapper = await start(page)
     expect(banners(wrapper)).toHaveLength(0)
     expect(hubActions(wrapper)).toEqual([])
@@ -750,7 +775,7 @@ describe('the card of a service', () => {
   test('in Japanese', async () => {
     const page = await adminIn('ja', `/admin/service-providers/${SP}`, FREE)
     page.answer('getServiceProvider', versioned('"1"'))
-    page.answer('listAssignedUsers', [])
+    page.answer('listAssignedUsers', pageOf())
     page.answer('listAssignedGroups', [])
     page.answer('listGroups', [])
     const ja = textsIn('ja')

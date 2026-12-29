@@ -30,6 +30,7 @@ afterEach(async () => {
 })
 
 const ADMIN_OPERATIONS: Operation[] = [
+  'listUsers',
   'searchUsers',
   'inviteUser',
   'getUser',
@@ -193,12 +194,63 @@ describe('users', () => {
     expect(wrapper.get('[data-testid="no-user"]').text()).toBe('No user has the address carol@acme.')
   })
 
-  test('are never listed: the page asks for nothing until an address is searched', async () => {
+  test('are listed with address, name, role and status, and more of them on demand', async () => {
     const page = await adminAt('/admin/users')
+    const next = { before: '2026-12-01T00:00:00Z', beforeId: ID }
+    page.answer(
+      'listUsers',
+      { users: [{ id: ID, email: 'carol@acme.test', name: 'Carol Chan', role: 'TENANT_ADMIN', status: 'ACTIVE' }], next },
+      { users: [{ id: 'u2', email: 'dave@acme.test', name: null, role: 'USER', status: 'INVITED' }], next: null },
+    )
     const wrapper = await start(page)
     expect(page.called('searchUsers')).toHaveLength(0)
-    expect(wrapper.find('[data-testid="found-user"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="no-user"]').exists()).toBe(false)
+    const [carol] = wrapper.findAll('[data-testid="listed-user"]')
+    for (const shown of ['carol@acme.test', 'Carol Chan', 'Admin', 'Active']) expect(carol?.text()).toContain(shown)
+    expect(carol?.get('a').attributes('href')).toBe(`/console/admin/users/${ID}`)
+
+    await click(wrapper, en('users.more'))
+    expect(page.called('listUsers').map((it) => it.args)).toEqual([
+      [{}, undefined],
+      [{}, next],
+    ])
+    expect(wrapper.findAll('[data-testid="listed-user"]')[1]?.text()).toContain('Not given')
+    expect(hasButton(wrapper, en('users.more'))).toBe(false)
+  })
+
+  test('are narrowed by what the address of the page says, which each choice changes', async () => {
+    const page = await adminAt('/admin/users?role=USER&status=nonsense&group=g1')
+    page.answer('listGroups', [{ id: 'g1', name: 'Sales', description: null, members: 1, managed: false }])
+    page.answer('listServiceProviders', [{ id: 's1', name: 'Wiki', entityId: 'https://wiki.example', product: true, enabled: true }])
+    const wrapper = await start(page)
+    expect(page.called('listUsers')[0]?.args[0]).toEqual({ role: 'USER', groupId: 'g1' })
+    expect((wrapper.get('#filter-role').element as HTMLSelectElement).value).toBe('USER')
+    expect(wrapper.get('#filter-group').text()).toContain('Sales')
+    expect(wrapper.get('[data-testid="no-listed-users"]').text()).toContain(en('users.nobodyMatches'))
+
+    await wrapper.get('#filter-service').setValue('s1')
+    await settle()
+    await wrapper.get('#filter-role').setValue('')
+    await settle()
+    expect(page.router.currentRoute.value.query).toEqual({ status: 'nonsense', group: 'g1', service: 's1' })
+    expect(page.called('listUsers').at(-1)?.args[0]).toEqual({ groupId: 'g1', serviceProviderId: 's1' })
+  })
+
+  test('of a group that is gone lead back to everyone', async () => {
+    const page = await adminAt('/admin/users?group=g1')
+    page.answer('listUsers', refused(404), { users: [], next: null })
+    const wrapper = await start(page)
+    expect(wrapper.get('[data-testid="filter-gone"]').text()).toContain(en('users.filterGone'))
+    expect(wrapper.get('[data-testid="filter-gone"] a').attributes('href')).toBe('/console/admin/users')
+  })
+
+  test('that cannot be read say so, and the page still finds and invites', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('listUsers', refused(500))
+    const wrapper = await start(page)
+    expect(wrapper.get('[role="alert"]').text()).toContain('Something went wrong')
+    expect(wrapper.find('[data-testid="filter-gone"]').exists()).toBe(false)
+    expect(wrapper.find('#search-email').exists()).toBe(true)
+    expect(hasButton(wrapper, 'Invite a user')).toBe(true)
   })
 
   test('a failed search says so, and finds nobody', async () => {

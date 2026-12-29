@@ -7,7 +7,9 @@ import {
   type Role,
   type SamlAttribute,
   type SpSettings,
+  type UserCursor,
   type UserEvent,
+  type UserFilter,
   type UserStatus,
 } from '@idp/api-client'
 import type { BadgeVariant } from '@idp/ui'
@@ -106,6 +108,19 @@ export const timeoutsRefused = (t: ConsoleTranslate) =>
 
 export const metadataTooLarge = (t: ConsoleTranslate) => t('refused.metadataTooLarge', { kib: MAX_METADATA_KIB })
 
+export const STATUSES: readonly UserStatus[] = ['INVITED', 'ACTIVE', 'BLOCKED']
+
+export function useUsers(filter: Ref<UserFilter>) {
+  const { admin } = useConsole()
+  return useInfiniteQuery({
+    queryKey: computed(() => [...USERS, 'list', filter.value] as const),
+    queryFn: ({ pageParam }) => admin.listUsers(filter.value, pageParam),
+    initialPageParam: undefined as UserCursor | undefined,
+    getNextPageParam: (page) => page.next ?? undefined,
+    refetchOnWindowFocus: false,
+  })
+}
+
 export function useUserCard(id: Ref<string>) {
   const { admin } = useConsole()
   return useQuery({ queryKey: [...USERS, id] as const, queryFn: () => admin.getUser(id.value) })
@@ -196,7 +211,13 @@ export const assignedUsersKey = (id: string) => [...SERVICE_PROVIDERS, id, 'user
 
 export function useAssignedUsers(id: Ref<string>) {
   const { admin } = useConsole()
-  return useQuery({ queryKey: computed(() => assignedUsersKey(id.value)), queryFn: () => admin.listAssignedUsers(id.value) })
+  return useInfiniteQuery({
+    queryKey: computed(() => assignedUsersKey(id.value)),
+    queryFn: ({ pageParam }) => admin.listAssignedUsers(id.value, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next ?? undefined,
+    refetchOnWindowFocus: false,
+  })
 }
 
 export const assignedGroupsKey = (id: string) => [...SERVICE_PROVIDERS, id, 'groups'] as const

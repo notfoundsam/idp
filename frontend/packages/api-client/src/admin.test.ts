@@ -135,6 +135,16 @@ describe('provisioning', () => {
 })
 
 describe('users', () => {
+  test('the users are listed by what narrows them and from the cursor of the page before', async () => {
+    const { client, sent } = recording(() => json({ users: [], next: null }))
+    await client.listUsers()
+    await client.listUsers({ role: 'USER', status: undefined, groupId: 'g1' }, { before: '2026-12-01T00:00:00Z', beforeId: 'u1' })
+    expect(sent.map((it) => it.path)).toEqual([
+      '/api/admin/users',
+      '/api/admin/users?role=USER&groupId=g1&before=2026-12-01T00%3A00%3A00Z&beforeId=u1',
+    ])
+  })
+
   test('a search sends the whole address in the body, not the URL, and answers the hits', async () => {
     const hit = { id: 'a1', role: 'USER', status: 'ACTIVE' }
     const { client, sent } = recording(() => json({ users: [hit] }))
@@ -327,21 +337,23 @@ describe('Service Providers', () => {
   })
 
   test('users are listed, assigned and revoked by a list of IDs in one request each', async () => {
-    const assigned = { id: 'u1', role: 'USER', status: 'ACTIVE' }
-    const answers = [json({ users: [assigned] }), empty(), empty(), empty()]
+    const page = { users: [{ id: 'u1', email: 'u1@acme.test', name: null, role: 'USER', status: 'ACTIVE' }], next: 'u1' }
+    const answers = [json(page), json({ users: [], next: null }), empty(), empty(), empty()]
     const { client, sent } = recording(() => answers.shift() ?? empty())
-    await expect(client.listAssignedUsers(SP_ID)).resolves.toEqual([assigned])
+    await expect(client.listAssignedUsers(SP_ID)).resolves.toEqual(page)
+    await client.listAssignedUsers(SP_ID, 'u1')
     await client.assignUsers(SP_ID, ['u1', 'u2'])
     await client.unassignUsers(SP_ID, ['u2'])
     await client.removeServiceProvider(SP_ID)
     expect(sent.map((it) => `${it.init.method} ${it.path}`)).toEqual([
       `GET /api/admin/service-providers/${SP_ID}/users`,
+      `GET /api/admin/service-providers/${SP_ID}/users?after=u1`,
       `POST /api/admin/service-providers/${SP_ID}/users`,
       `POST /api/admin/service-providers/${SP_ID}/users/removal`,
       `DELETE /api/admin/service-providers/${SP_ID}`,
     ])
-    expect(sent[1]?.init.body).toBe('{"userIds":["u1","u2"]}')
-    expect(sent[2]?.init.body).toBe('{"userIds":["u2"]}')
+    expect(sent[2]?.init.body).toBe('{"userIds":["u1","u2"]}')
+    expect(sent[3]?.init.body).toBe('{"userIds":["u2"]}')
   })
 
   test('an id cannot leave the path it belongs to', async () => {

@@ -4,6 +4,8 @@ import idp.db.jooq.tenant.tables.UserProfiles.USER_PROFILES
 import idp.db.jooq.tenant.tables.Users.USERS
 import idp.db.jooq.tenant.tables.records.UsersRecord
 import idp.identity.application.DirectoryState
+import idp.identity.application.PeopleCursor
+import idp.identity.application.PeopleFilter
 import idp.identity.application.UserStanding
 import idp.identity.domain.User
 import idp.sharedkernel.persistence.VersionedUpdate
@@ -160,6 +162,28 @@ internal class Users {
             .set(USERS.EXTERNAL_ID_CIPHERTEXT, ciphertext)
             .where(USERS.ID.eq(id))
             .execute()
+    }
+
+    /** Each user with the time they were created, the newest first. */
+    fun page(
+        dsl: DSLContext,
+        filter: PeopleFilter,
+        limit: Int,
+        before: PeopleCursor? = null,
+    ): List<Pair<User, Instant>> {
+        val conditions =
+            listOfNotNull(
+                filter.role?.let { USERS.ROLE.eq(it.name) },
+                filter.status?.let { USERS.STATUS.eq(it.name) },
+                filter.among?.let { USERS.ID.eq(DSL.any(*it.toTypedArray())) },
+                before?.let { DSL.row(USERS.CREATED_AT, USERS.ID).lessThan(it.createdAt.atOffset(ZoneOffset.UTC), it.id) },
+            )
+        return dsl
+            .selectFrom(USERS)
+            .where(conditions)
+            .orderBy(USERS.CREATED_AT.desc(), USERS.ID.desc())
+            .limit(limit)
+            .fetch { toUser(it) to it.createdAt!!.toInstant() }
     }
 
     /** The users a directory manages, the oldest first, so a page stays the same while others are added. */

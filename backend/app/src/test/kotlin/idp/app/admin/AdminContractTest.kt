@@ -139,7 +139,31 @@ class AdminContractTest :
 
         test("the query of the journal names what the controller reads") {
             contract.queryParameters(GET, AUDIT) shouldBe setOf("limit", "before", "beforeId", "targetType", "targetId")
-            contract.queryParameters(GET, MEMBERS) shouldBe setOf("after")
+            listOf(MEMBERS, SP_USERS).forEach { contract.queryParameters(GET, it) shouldBe setOf("after") }
+            contract.queryParameters(GET, USERS) shouldBe
+                setOf("limit", "before", "beforeId", "role", "status", "groupId", "serviceProviderId")
+        }
+
+        test("the list of users conforms with everybody inside, also when refused") {
+            val (browser, _) = admin("contract-list-reader")
+            val (ordinary, _) = member("contract-list-onlooker")
+
+            val page = browser.get("$USERS?limit=1").conforms(GET, USERS)
+            page.status shouldBe 200
+            contract.shouldMatch(
+                page
+                    .json()
+                    .get("users")
+                    .values()
+                    .single(),
+                contract.schema("ListedUser"),
+            )
+            contract.shouldMatch(page.json().get("next"), contract.schema("UserCursor"))
+            browser.get("$USERS?status=BLOCKED").conforms(GET, USERS).status shouldBe 200
+            browser.get("$USERS?limit=0").conforms(GET, USERS).status shouldBe 400
+            browser.get("$USERS?groupId=${UUID.randomUUID()}").conforms(GET, USERS).status shouldBe 404
+            ordinary.get(USERS).conforms(GET, USERS).status shouldBe 403
+            Browser(application).get(USERS).conforms(GET, USERS).status shouldBe 401
         }
 
         test("the journal conforms with every record inside, also when refused") {

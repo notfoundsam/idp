@@ -6,7 +6,8 @@ import idp.federation.application.ServiceProviderView
 import idp.identity.application.GroupNotFound
 import idp.identity.application.GroupService
 import idp.identity.application.GroupView
-import idp.identity.application.UserView
+import idp.identity.application.IdentityService
+import idp.identity.application.PersonView
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
 import java.util.UUID
@@ -47,14 +48,21 @@ class ListGroupMembers(
     val groupId: UUID,
     val after: UUID?,
     val limit: Int,
-) : Query<List<UserView>>
+) : Query<List<PersonView>>
 
 class ListGroupMembersHandler(
     private val groups: GroupService,
-) : MessageHandler<ListGroupMembers, List<UserView>> {
+    private val identity: IdentityService,
+    private val listed: ListedUsers,
+) : MessageHandler<ListGroupMembers, List<PersonView>> {
     override val messageType = ListGroupMembers::class
 
-    override fun handle(message: ListGroupMembers): List<UserView> = groups.members(message.groupId, message.after, message.limit)
+    override fun handle(message: ListGroupMembers): List<PersonView> {
+        val page = groups.members(message.groupId, message.after, message.limit).map { it.id }
+        listed.record()
+        val people = identity.people(page)
+        return page.mapNotNull(people::get)
+    }
 }
 
 class GetAssignedGroups(

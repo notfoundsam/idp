@@ -294,7 +294,7 @@ test.describe.serial('an admin of the tenant', () => {
     expect(await responseTo(page, ACME, service)).toContain('urn:oasis:names:tc:SAML:2.0:status:Success')
 
     await page.goto(`${CONSOLE}admin/groups/${group}`)
-    await page.getByLabel(`User ${me}`).check()
+    await page.getByTestId('assigned-user').filter({ hasText: SP_ADMIN }).getByRole('checkbox').check()
     await page.getByRole('button', { name: 'Take the selected out' }).click()
     await expect(page.getByTestId('no-members')).toBeVisible()
     const [refused] = await Promise.all([
@@ -340,18 +340,18 @@ test.describe.serial('an admin of the tenant', () => {
     await page.getByRole('button', { name: 'Assign selected' }).click()
     await expect(page.getByTestId('admin-notice')).toHaveText('1 user can sign in to it now.')
     assigned = true
-    await expect(page.getByTestId('assigned-user').filter({ hasText: user })).toHaveCount(1)
+    await expect(page.getByTestId('assigned-user').filter({ hasText: invitee })).toHaveCount(1)
 
     await guest.context.clearCookies({ domain: host('sp') })
     expect(await signInAtTestSp(guest.page)).toBe(200)
     await guest.page.waitForURL(SP_WHOAMI)
     expect(await guest.page.locator('body').innerText()).toContain('nameId')
 
-    await page.getByLabel(`User ${user}`).check()
+    await page.getByTestId('assigned-user').filter({ hasText: invitee }).getByRole('checkbox').check()
     await page.getByRole('button', { name: 'Revoke selected' }).click()
     await expect(page.getByTestId('admin-notice')).toContainText('1 user can no longer sign in to it')
     assigned = false
-    await expect(page.getByTestId('assigned-user').filter({ hasText: user })).toHaveCount(0)
+    await expect(page.getByTestId('assigned-user').filter({ hasText: invitee })).toHaveCount(0)
 
     await guest.context.clearCookies({ domain: host('sp') })
     expect(await signInAtTestSp(guest.page)).toBe(403)

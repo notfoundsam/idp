@@ -31,8 +31,6 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 import java.util.UUID
 
-private const val MEMBERS_PAGE = 100
-
 /** Below what a tenant can have, and about 20 KiB of IDs. */
 private const val MAX_GROUPS_PER_CALL = 500
 
@@ -67,8 +65,8 @@ data class GroupResponse(
 )
 
 /** [next] asks for the page after this one, null on the last. */
-data class GroupMembersResponse(
-    val users: List<AssignedUserResponse>,
+class GroupMembersResponse(
+    val users: List<ListedUserResponse>,
     val next: UUID?,
 )
 
@@ -121,17 +119,11 @@ class AdminGroupsController(
         @PathVariable id: UUID,
     ) = commands.dispatch(DeleteGroup(id))
 
-    /** By ID like the users of a Service Provider. One more member than shown tells whether there is a next page. */
     @GetMapping("/groups/{id}/members")
     fun members(
         @PathVariable id: UUID,
         @RequestParam("after", required = false) after: UUID?,
-    ): GroupMembersResponse {
-        val read = queries.ask(ListGroupMembers(id, after, MEMBERS_PAGE + 1))
-        val page = read.take(MEMBERS_PAGE)
-        val next = if (read.size > MEMBERS_PAGE) page.last().id else null
-        return GroupMembersResponse(page.map { AssignedUserResponse(it.id, it.role, it.status) }, next)
-    }
+    ): GroupMembersResponse = peoplePage(queries.ask(ListGroupMembers(id, after, PEOPLE_PAGE + 1)), ::GroupMembersResponse)
 
     @PostMapping("/groups/{id}/members")
     @ResponseStatus(HttpStatus.NO_CONTENT)

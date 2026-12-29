@@ -13,6 +13,7 @@ import { isFull, ROLES, roleOf } from '../admin'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
 import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore } from '../store'
+import UserList from './UserList.vue'
 import UserMarks from './UserMarks.vue'
 
 const { admin } = useConsole()
@@ -154,6 +155,8 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
         <p v-else class="console-muted" data-testid="no-user">{{ t('users.noUser', { email: found.email }) }}</p>
       </template>
     </Section>
+
+    <UserList />
 
     <Section :title="t('import.title')" :description="t('import.description')">
       <RouterLink :to="{ name: 'import' }" class="users-import">{{ t('users.import') }}</RouterLink>

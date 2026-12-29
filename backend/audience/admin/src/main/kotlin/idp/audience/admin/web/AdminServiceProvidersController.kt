@@ -19,8 +19,6 @@ import idp.federation.application.SignedPart
 import idp.federation.application.SpSettings
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
-import idp.sharedkernel.security.UserRole
-import idp.sharedkernel.security.UserStatus
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -133,14 +131,10 @@ data class ServiceProviderResponse(
     val enabled: Boolean,
 )
 
-data class AssignedUserResponse(
-    val id: UUID,
-    val role: UserRole,
-    val status: UserStatus,
-)
-
-data class AssignedUsersResponse(
-    val users: List<AssignedUserResponse>,
+/** [next] asks for the page after this one, null on the last. */
+class AssignedUsersResponse(
+    val users: List<ListedUserResponse>,
+    val next: UUID?,
 )
 
 data class SigningKeyResponse(
@@ -297,7 +291,8 @@ class AdminServiceProvidersController(
     @GetMapping("/service-providers/{id}/users")
     fun assignedUsers(
         @PathVariable id: UUID,
-    ) = AssignedUsersResponse(queries.ask(GetAssignedUsers(id)).map { AssignedUserResponse(it.id, it.role, it.status) })
+        @RequestParam("after", required = false) after: UUID?,
+    ): AssignedUsersResponse = peoplePage(queries.ask(GetAssignedUsers(id, after, PEOPLE_PAGE + 1)), ::AssignedUsersResponse)
 
     @PostMapping("/service-providers/{id}/users")
     @ResponseStatus(HttpStatus.NO_CONTENT)
