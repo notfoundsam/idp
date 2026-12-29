@@ -1,6 +1,19 @@
+import type { Page } from '@playwright/test'
 import { expectAccessible } from './support/axe'
 import { acceptInvitation, ACME, ALICE, atConsole, AXE_ADMIN, CONSOLE, enrollTotp, enterLogin } from './support/login'
 import { expect, test } from './support/test'
+
+/** Opens the menu of the button [name], on a background of its own, or its items run into the text of the page below. */
+async function expectMenu(page: Page, name: string | RegExp) {
+  await page.getByRole('button', { name }).first().click()
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  await expect(menu).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(menu).toHaveCSS('border-top-width', '1px')
+  await expectAccessible(page)
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+}
 
 test.describe('axe', () => {
   test('finds nothing serious or critical on the steps of the sign-in that ask for the email and the password', async ({ page }) => {
@@ -20,12 +33,24 @@ test.describe('axe', () => {
     await expect(expectAccessible(page)).rejects.toThrow(/button-name \(critical\)/)
   })
 
+  test('fails a page with an element that the styles of its class do not reach', async ({ page }) => {
+    await page.goto(`${ACME}/login/`)
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await page.evaluate(() => {
+      const bare = document.createElement('div')
+      bare.className = 'card-page__card'
+      document.body.append(bare)
+    })
+    await expect(expectAccessible(page)).rejects.toThrow(/misses \.card-page__card/)
+  })
+
   test('finds nothing serious or critical on the sign-in methods, every page of an admin and a dialog', async ({ page, request }) => {
     await acceptInvitation(page, request, AXE_ADMIN)
     await enrollTotp(page)
     await atConsole(page, AXE_ADMIN)
     await expect(page.getByTestId('totp-status')).toBeVisible()
     await expectAccessible(page)
+    await expectMenu(page, 'Account menu')
 
     await page.getByRole('link', { name: 'Sessions' }).click()
     await expect(page.getByTestId('session').first()).toBeVisible()
@@ -51,8 +76,9 @@ test.describe('axe', () => {
     await expectAccessible(page)
 
     await page.getByRole('link', { name: 'Services' }).click()
-    await expect(page.getByTestId(/^(service-provider-item|no-service-providers)$/).first()).toBeVisible()
+    await expect(page.getByTestId('service-provider-item').first()).toBeVisible()
     await expectAccessible(page)
+    await expectMenu(page, /^Actions for/)
 
     await page.getByRole('link', { name: 'Groups' }).click()
     await expect(page.getByTestId(/^(group-item|no-groups)$/).first()).toBeVisible()

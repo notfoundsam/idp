@@ -74,7 +74,7 @@ function picked(value: unknown) {
   border-radius: var(--radius-full);
 }
 
-.user-menu {
+:deep(.user-menu) {
   min-width: 13rem;
 }
 
