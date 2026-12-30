@@ -4,7 +4,7 @@ import { DialogClose, DialogContent, DialogOverlay, DialogPortal, DialogRoot, Di
 import { UI_TEXTS, useI18n } from '../i18n'
 import { NO_DESCRIPTION } from './overlay'
 
-/** A panel that slides in from the start side, for the navigation of a narrow screen. */
+/** A panel that slides in from the start side, for the navigation of a narrow screen. On a phone it takes the whole screen. */
 defineProps<{ title: string }>()
 const open = defineModel<boolean>('open', { default: false })
 const { t } = useI18n(UI_TEXTS)
@@ -14,7 +14,7 @@ const { t } = useI18n(UI_TEXTS)
   <DialogRoot v-model:open="open">
     <DialogTrigger v-if="$slots.trigger" as-child><slot name="trigger" /></DialogTrigger>
     <DialogPortal>
-      <DialogOverlay class="overlay" />
+      <DialogOverlay class="overlay drawer-overlay" />
       <DialogContent class="drawer" v-bind="NO_DESCRIPTION">
         <header class="drawer__header">
           <DialogTitle class="drawer__title">{{ title }}</DialogTitle>
@@ -31,6 +31,14 @@ const { t } = useI18n(UI_TEXTS)
 <style scoped src="./overlay.css"></style>
 
 <style scoped>
+/*
+ * Safari on iOS 26 paints the strip behind its toolbar in the colour of the fixed element that covers the bottom of the screen, and
+ * keeps the first one it finds. So on a phone the panel covers it from the start, without an overlay or a slide before it.
+ */
+.drawer-overlay {
+  display: none;
+}
+
 .drawer {
   position: fixed;
   inset-block: 0;
@@ -38,13 +46,23 @@ const { t } = useI18n(UI_TEXTS)
   z-index: var(--z-dialog);
   display: flex;
   flex-direction: column;
-  width: min(20rem, calc(100vw - var(--space-12)));
+  width: 100%;
   background: var(--color-surface);
-  box-shadow: var(--shadow-lg);
 }
 
-.drawer[data-state='open'] {
-  animation: drawer-in var(--duration) ease-out;
+@media (min-width: 640px) {
+  .drawer-overlay {
+    display: block;
+  }
+
+  .drawer {
+    width: 20rem;
+    box-shadow: var(--shadow-lg);
+  }
+
+  .drawer[data-state='open'] {
+    animation: drawer-in var(--duration) ease-out;
+  }
 }
 
 .drawer__header {
