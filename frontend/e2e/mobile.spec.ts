@@ -22,11 +22,12 @@ import { expect, test } from './support/test'
 
 const CARD = /\/console\/admin\/users\/([0-9a-f-]{36})$/
 
-/** Below 1024px the navigation is a drawer behind ☰, which closes once a link of it is tapped. */
+/** Below 1024px the navigation is a drawer behind ☰, which closes once a link of it is tapped. On a phone it covers the whole screen. */
 async function navigate(page: Page, link: string) {
   await page.getByRole('button', { name: 'Open the navigation' }).tap()
   const drawer = page.getByRole('dialog', { name: 'Navigation' })
   await expect(drawer.getByRole('link', { name: link, exact: true })).toBeVisible()
+  expect(await drawer.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() })
   await fitsWidth(page)
   await expectAccessible(page)
   await drawer.getByRole('link', { name: link, exact: true }).tap()
