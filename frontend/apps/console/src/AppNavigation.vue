@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { useI18n } from '@idp/ui'
-import { AppWindow, FolderSync, KeyRound, Layers, MonitorSmartphone, ScrollText, ShieldCheck, Users, UsersRound } from '@lucide/vue'
-import { useId, type Component } from 'vue'
+import { AppWindow, FolderSync, House, KeyRound, Layers, MonitorSmartphone, ScrollText, ShieldCheck, Users, UsersRound } from '@lucide/vue'
+import { computed, useId, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { CONSOLE_TEXTS, type ConsoleTexts } from './i18n'
 
-defineProps<{ admin: boolean }>()
+const props = defineProps<{ admin: boolean }>()
 const emit = defineEmits<{ navigated: [] }>()
 
 interface Item {
@@ -28,6 +28,7 @@ const GROUPS: readonly Group[] = [
     label: 'shell.administration',
     admin: true,
     items: [
+      { name: 'home', label: 'nav.overview', icon: House },
       { name: 'users', label: 'nav.users', icon: Users, within: ['user', 'import'] },
       { name: 'groups', label: 'nav.groups', icon: UsersRound, within: ['group'] },
       { name: 'directory', label: 'nav.directory', icon: FolderSync },
@@ -57,7 +58,9 @@ function follow(event: MouseEvent, navigate: (event: MouseEvent) => unknown) {
   void navigate(event)
 }
 
-const current = (item: Item) => route.name === item.name || item.within?.some((it) => it === route.name) === true
+/** The first page of a user who is no admin is that of their sign-in methods. */
+const shown = computed(() => (route.name === 'home' && !props.admin ? 'security' : route.name))
+const current = (item: Item) => shown.value === item.name || item.within?.some((it) => it === shown.value) === true
 </script>
 
 <template>

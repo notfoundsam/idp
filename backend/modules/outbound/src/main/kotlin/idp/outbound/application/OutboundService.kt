@@ -172,6 +172,9 @@ class OutboundService(
             }
         }
 
+    /** The services whose accounts fail now and are tried again. */
+    fun failing(): List<UUID> = transaction.execute { dsl -> connections.failing(dsl).filter { it.failure() != null }.map { it.spId } }
+
     /** Something changed that a service may have to learn of. What it was, the sync finds out. */
     fun request(spId: UUID) {
         transaction.execute { dsl ->

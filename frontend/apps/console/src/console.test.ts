@@ -57,10 +57,26 @@ describe('every page', () => {
     expect(wrapper.find('[data-testid="account-email"]').exists()).toBe(false)
   })
 
-  test('an unknown path leads to the sign-in methods', async () => {
+  test('the first page of a user is that of their sign-in methods, which stays marked in the menu', async () => {
+    const wrapper = await start(await signedIn('/'))
+    expect(wrapper.get('h1').text()).toBe('Sign-in methods')
+    expect(wrapper.findAll('a[aria-current="page"]').map((it) => it.text())).toEqual(['Sign-in methods'])
+  })
+
+  test('the first page reads an account that fails only once, and shows the way to the sign-in methods', async () => {
+    const page = await consoleAt('/')
+    page.answer('getSessions', refused(503))
+    page.answer('getFactors', factorsWith())
+    const wrapper = await start(page)
+    await settle()
+    expect(wrapper.get('h1').text()).toBe('Sign-in methods')
+    expect(page.called('getSessions').length).toBeLessThanOrEqual(2)
+  })
+
+  test('an unknown path leads to the first page', async () => {
     const page = await signedIn('/nowhere')
     const wrapper = await start(page)
-    expect(page.router.currentRoute.value.name).toBe('security')
+    expect(page.router.currentRoute.value.name).toBe('home')
     expect(wrapper.get('h1').text()).toBe('Sign-in methods')
   })
 })
@@ -583,7 +599,7 @@ describe('a new release', () => {
     await wrapper.findAll('a').find((it) => it.text() === 'Sessions')?.trigger('click')
     await settle()
     expect(page.browser.assigned).toEqual(['/console/sessions'])
-    expect(page.router.currentRoute.value.name).toBe('security')
+    expect(page.router.currentRoute.value.name).toBe('home')
   })
 
   test('that the server requires asks for a reload and keeps the form', async () => {

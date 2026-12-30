@@ -384,6 +384,9 @@ class FederationService(
     fun runningProduct(productId: UUID): UUID? =
         transaction.execute { dsl -> serviceProviders.ofProducts(dsl).find { it.productId == productId && it.enabled }?.id }
 
+    /** Whether anybody gets into any service, directly or through a group, a group without members included. */
+    fun anyAccess(): Boolean = transaction.execute { dsl -> assignments.any(dsl) || groupAssignments.any(dsl) }
+
     /** The name of each product in this tenant, one that is stopped included. */
     fun productNames(): Map<UUID, String> =
         transaction.execute { dsl -> serviceProviders.ofProducts(dsl).associate { checkNotNull(it.productId) to it.name } }

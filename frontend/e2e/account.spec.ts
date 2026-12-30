@@ -22,6 +22,8 @@ import { virtualAuthenticator } from './support/passkey'
 import { expect, test } from './support/test'
 import { freshTotp, totp } from './support/totp'
 
+/** The first page of an admin is the overview, so their own factors have a page of their own. */
+const SECURITY = `${CONSOLE}security`
 const SECOND_BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) e2e-second-browser'
 
 async function shownCodes(page: Page): Promise<string[]> {
@@ -60,6 +62,8 @@ test.describe.serial('the account of a user', () => {
     await page.getByRole('button', { name: 'I have saved them' }).click()
     await page.waitForURL(CONSOLE)
     await expect(page.getByTestId('account-email')).toHaveText(ACCOUNT_USER)
+    await page.getByRole('link', { name: 'Sign-in methods' }).click()
+    await expect(page).toHaveURL(SECURITY)
     await expect(page.getByTestId('totp-status')).toHaveText('An authenticator app is set up.')
 
     await expect(page.locator('#new-password-hint')).toContainText('15 or more is recommended')
@@ -173,12 +177,12 @@ test.describe.serial('the account of a user', () => {
     context,
   }) => {
     await signIn(page, ACCOUNT_USER, password, (it) => enterRecoveryCode(it, codes[4] ?? ''))
-    for (const path of ['', 'sessions']) {
+    for (const path of ['', 'security', 'sessions']) {
       await page.goto(`${CONSOLE}${path}`)
       await expect(page.getByTestId('account-email')).toHaveText(ACCOUNT_USER)
       await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible()
     }
-    await page.goto(CONSOLE)
+    await page.goto(SECURITY)
     await page.getByRole('button', { name: 'Account menu' }).click()
     await page.getByRole('menuitemradio', { name: '日本語' }).click()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('サインイン方法')
@@ -201,7 +205,7 @@ test.describe.serial('the account of a user', () => {
     await fitsWidth(page)
     await page.setViewportSize({ width: 1280, height: 720 })
 
-    await page.goto(CONSOLE)
+    await page.goto(SECURITY)
     await expect(page.getByTestId('totp-status')).toBeVisible()
     await page.getByRole('link', { name: 'Sessions' }).click()
     await expect(page.getByTestId('session').first()).toBeVisible()
@@ -214,7 +218,7 @@ test.describe.serial('the account of a user', () => {
     // Nothing answers now, so whatever the page shows of the account would come from what it kept.
     await page.route('**/api/**', (route) => route.abort('internetdisconnected'))
     await page.goBack()
-    await expect(page).toHaveURL(CONSOLE)
+    await expect(page).toHaveURL(SECURITY)
     await expect(page.getByRole('alert').first()).toContainText('could not be reached')
     await expect(page.getByTestId('account-email')).toHaveCount(0)
     await expect(page.getByTestId('totp-status')).toHaveCount(0)

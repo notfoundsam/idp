@@ -190,6 +190,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What an admin sees first: what needs them, how many users, groups and services the tenant has, and the last changes of the organisation without the routine */
+        get: operations["getOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/policy": {
         parameters: {
             query?: never;
@@ -1151,6 +1168,47 @@ export interface components {
         };
         /** @enum {string} */
         AuditTargetType: "USER" | "TENANT" | "SERVICE_PROVIDER" | "SIGNING_KEY" | "GROUP" | "DIRECTORY_TOKEN" | "USER_IMPORT";
+        Overview: {
+            users: {
+                /** Format: int64 */
+                INVITED: number;
+                /** Format: int64 */
+                ACTIVE: number;
+                /** Format: int64 */
+                BLOCKED: number;
+            };
+            /** Format: int32 */
+            activeAdmins: number;
+            /** Format: int32 */
+            groups: number;
+            /** Format: int32 */
+            serviceProviders: number;
+            /** @description Whether a service is open to any user or group */
+            accessGiven: boolean;
+            /** @description The tokens of the directory that end within 14 days or have ended, not revoked yet */
+            expiringTokens: components["schemas"]["ExpiringToken"][];
+            /** @description The services that refuse the accounts they are given now */
+            failingServices: components["schemas"]["FailingService"][];
+            /** @description Whether a rotation of the signing keys waits to be completed */
+            rotationStarted: boolean;
+            events: components["schemas"]["AuditEntry"][];
+            /** @description The names of what the events point at, as in `AuditJournal` */
+            names: {
+                [key: string]: string;
+            };
+        };
+        ExpiringToken: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        FailingService: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         AuditJournal: {
             entries: components["schemas"]["AuditEntry"][];
             /** @description By ID, the email of each user and the name of each group, service, product and directory token that the records point at, in the target and in the `sp_id` and `group_id` of the details. What is gone has none */
@@ -1741,6 +1799,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Entitlements"];
+                };
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The overview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
                 };
             };
             401: components["responses"]["NoSession"];

@@ -47,6 +47,7 @@ import idp.audience.admin.application.query.GetDirectoryHandler
 import idp.audience.admin.application.query.GetEntitlementsHandler
 import idp.audience.admin.application.query.GetGroupHandler
 import idp.audience.admin.application.query.GetLatestUserImportHandler
+import idp.audience.admin.application.query.GetOverviewHandler
 import idp.audience.admin.application.query.GetPolicyHandler
 import idp.audience.admin.application.query.GetProvisioningHandler
 import idp.audience.admin.application.query.GetServiceProviderHandler
@@ -64,6 +65,7 @@ import idp.audience.admin.web.AdminAuditController
 import idp.audience.admin.web.AdminDirectoryController
 import idp.audience.admin.web.AdminEntitlementsController
 import idp.audience.admin.web.AdminGroupsController
+import idp.audience.admin.web.AdminOverviewController
 import idp.audience.admin.web.AdminPolicyController
 import idp.audience.admin.web.AdminProvisioningController
 import idp.audience.admin.web.AdminServiceProvidersController
@@ -384,6 +386,20 @@ class AdminConfiguration {
         identity: IdentityService,
         @Value("\${idp.sales-contact}") salesContact: String,
     ) = GetEntitlementsHandler(identity, salesContactOf(salesContact))
+
+    @Bean
+    fun getOverviewHandler(
+        identity: IdentityService,
+        groups: GroupService,
+        federation: FederationService,
+        outbound: OutboundService,
+        tokens: DirectoryTokenService,
+        audit: AuditService,
+        names: JournalNames,
+    ) = GetOverviewHandler(identity, groups, federation, outbound, tokens, audit, names)
+
+    @Bean
+    fun adminOverviewController(queries: QueryBus) = AdminOverviewController(queries)
 
     @Bean
     fun adminAuditController(queries: QueryBus) = AdminAuditController(queries)

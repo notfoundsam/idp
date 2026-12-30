@@ -40,6 +40,7 @@ export type AuditTargetType = Schemas['AuditTargetType']
 export type AuditAction = Schemas['AuditAction']
 export type AuditEntry = Schemas['AuditEntry']
 export type JournalKind = Schemas['JournalKind']
+export type Overview = Schemas['Overview']
 export type AuditCursor = Schemas['AuditCursor']
 export type AuditJournal = Schemas['AuditJournal']
 export type Entitlements = Schemas['Entitlements']
@@ -237,6 +238,7 @@ export function createAdminClient(options: ClientOptions) {
     listSigningKeys: async () => (await call<Schemas['SigningKeys']>('GET', '/api/admin/signing-keys')).keys,
     startKeyRotation: async () => (await call<Schemas['Created']>('POST', '/api/admin/signing-keys/rotation')).id,
     completeKeyRotation: () => call<undefined>('POST', '/api/admin/signing-keys/rotation/completion'),
+    getOverview: () => call<Overview>('GET', '/api/admin/overview'),
     readAuditJournal: (query: JournalQuery = {}) => call<AuditJournal>('GET', journalPath(query)),
   }
 }

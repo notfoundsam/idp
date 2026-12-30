@@ -236,6 +236,14 @@ internal class Users {
     fun countInvitedOrActive(dsl: DSLContext): Long =
         dsl.fetchCount(USERS, USERS.STATUS.`in`(UserStatus.INVITED.name, UserStatus.ACTIVE.name)).toLong()
 
+    fun countByStatus(dsl: DSLContext): Map<UserStatus, Long> =
+        dsl
+            .select(USERS.STATUS, DSL.count())
+            .from(USERS)
+            .groupBy(USERS.STATUS)
+            .fetch()
+            .associate { UserStatus.valueOf(it.value1()!!) to it.value2().toLong() }
+
     fun activeAdmins(dsl: DSLContext): List<UUID> =
         dsl
             .select(USERS.ID)

@@ -127,6 +127,7 @@ describe('the admin pages', () => {
     const wrapper = await start(await adminAt('/sessions'))
     const links = wrapper.get('[data-testid="admin-nav"]').findAll('a')
     expect(links.map((it) => [it.text(), it.attributes('href')])).toEqual([
+      ['Overview', '/console/'],
       ['Users', '/console/admin/users'],
       ['Groups', '/console/admin/groups'],
       ['Directory sync', '/console/admin/directory'],
@@ -137,10 +138,10 @@ describe('the admin pages', () => {
     ])
   })
 
-  test('lead to the users first', async () => {
+  test('lead to the overview first', async () => {
     const page = await adminAt('/admin')
     await start(page)
-    expect(page.router.currentRoute.value.name).toBe('users')
+    expect(page.router.currentRoute.value.name).toBe('home')
   })
 
   test.each([

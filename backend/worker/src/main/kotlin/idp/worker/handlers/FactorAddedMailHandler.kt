@@ -21,7 +21,7 @@ class FactorAddedMailHandler private constructor(
 
     override fun handle(event: OutboxEvent) {
         val site = tenancy.siteOf(event)
-        val variables = mapOf("tenant" to site.name, "factor" to factor, "link" to "https://${site.host}/console/")
+        val variables = mapOf("tenant" to site.name, "factor" to factor, "link" to "https://${site.host}/console/security")
         mail.send(Mail(event.aggregateId, MailTemplate.FACTOR_ADDED, variables))
     }
 

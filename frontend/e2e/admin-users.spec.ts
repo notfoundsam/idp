@@ -62,7 +62,7 @@ test.describe.serial('an admin of the tenant', () => {
     codes = (await enrollTotp(page)).codes
     await atConsole(page, ADMIN_USER)
 
-    await page.getByRole('link', { name: 'Users' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Users' }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/users`)
     await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible()
     await expect(page.getByTestId('user-count')).toContainText(/Invited and active users\s*\d+, unlimited/)
@@ -267,7 +267,7 @@ test.describe.serial('an admin of the tenant', () => {
     await enterPassword(page, password)
     await enterRecoveryCode(page, codes[2] ?? '')
     await atConsole(page, ADMIN_USER)
-    await page.getByRole('link', { name: 'Users' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Users' }).click()
     await page.getByRole('button', { name: 'Sign everyone out' }).click()
     await page.getByRole('alertdialog', { name: 'Sign everyone out?' }).getByRole('button', { name: 'Sign everyone out now' }).click()
     await expect(page.getByTestId('signed-out')).toBeVisible()

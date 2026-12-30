@@ -40,7 +40,7 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
   const read = await entitlements(page)
   expect(read.plan).toBe('FREE')
 
-  await page.getByRole('link', { name: 'Users' }).click()
+  await page.getByTestId('admin-nav').getByRole('link', { name: 'Users' }).click()
   await expect(page.getByTestId('user-count')).toContainText(`${read.usage.MAX_USERS} of 1`)
   await expect(page.getByTestId('user-count')).toHaveAttribute('data-state', 'danger')
   await expect(page.getByTestId('user-limit')).toContainText('nobody can be invited or unblocked')
@@ -87,7 +87,7 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
   await reset.getByRole('button', { name: 'Cancel' }).click()
   await expect(reset).toHaveCount(0)
 
-  await page.getByRole('link', { name: 'Services' }).click()
+  await page.getByTestId('admin-nav').getByRole('link', { name: 'Services' }).click()
   await expect(page.getByRole('heading', { name: 'Connected services' })).toBeVisible()
   await expect(page.getByTestId('import-form')).toHaveCount(0)
   await page.getByTestId('hub-action').filter({ hasText: 'Connect a service' }).click()

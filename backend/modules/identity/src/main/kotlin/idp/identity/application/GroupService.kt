@@ -168,6 +168,8 @@ class GroupService(
 
     fun groups(): List<GroupView> = transaction.execute { dsl -> groups.all(dsl).map { (group, count) -> group.view(count) } }
 
+    fun count(): Int = transaction.execute { dsl -> groups.count(dsl) }
+
     /** Those of [ids] the tenant still has. */
     fun names(ids: Collection<UUID>): Map<UUID, String> =
         if (ids.isEmpty()) emptyMap() else transaction.execute { dsl -> groups.names(dsl, ids) }

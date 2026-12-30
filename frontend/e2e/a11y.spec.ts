@@ -54,6 +54,9 @@ test.describe('axe', () => {
     await acceptInvitation(page, request, AXE_ADMIN)
     await enrollTotp(page)
     await atConsole(page, AXE_ADMIN)
+    await expect(page.getByTestId('overview-number').first()).toBeVisible()
+    await expectAccessible(page)
+    await page.getByRole('link', { name: 'Sign-in methods' }).click()
     await expect(page.getByTestId('totp-status')).toBeVisible()
     await expectAccessible(page)
     await expectMenu(page, 'Account menu')
@@ -62,7 +65,7 @@ test.describe('axe', () => {
     await expect(page.getByTestId('session').first()).toBeVisible()
     await expectAccessible(page)
 
-    await page.getByRole('link', { name: 'Users' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Users' }).click()
     await expect(page.getByTestId('user-count')).toBeVisible()
     await expect(page.getByTestId('listed-user').first()).toBeVisible()
     await expectAccessible(page)
@@ -82,12 +85,12 @@ test.describe('axe', () => {
     await expect(page.getByTestId('user-status')).toBeVisible()
     await expectAccessible(page)
 
-    await page.getByRole('link', { name: 'Services' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Services' }).click()
     await expect(page.getByTestId('service-provider-item').first()).toBeVisible()
     await expectAccessible(page)
     await expectMenu(page, /^Actions for/)
 
-    await page.getByRole('link', { name: 'Groups' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Groups' }).click()
     await expect(page.getByTestId(/^(group-item|no-groups)$/).first()).toBeVisible()
     await expectAccessible(page)
 
@@ -95,7 +98,7 @@ test.describe('axe', () => {
     await expect(page.getByTestId(/^(directory-token|no-directory-tokens)$/).first()).toBeVisible()
     await expectAccessible(page)
 
-    await page.getByRole('link', { name: 'Services' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Services' }).click()
     await page.getByTestId('signing-keys-link').click()
     await expect(page.getByTestId('signing-key').first()).toBeVisible()
     await expectAccessible(page)

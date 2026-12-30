@@ -112,6 +112,12 @@ class DirectoryTokenService(
         }
     }
 
+    /** Those an admin has to replace or revoke: the ones a mail warned of, and the ones that ended since. */
+    fun expiring(): List<DirectoryTokenView> {
+        val until = clock.instant().plus(WARNING)
+        return tokens().filter { it.expiresAt <= until }
+    }
+
     /** Tells once about each token that ends soon: when one runs out, leavers silently stop being blocked. */
     fun announceExpiring() {
         val now = clock.instant()

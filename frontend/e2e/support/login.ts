@@ -97,6 +97,8 @@ export async function acceptInvitation(page: Page, request: APIRequestContext, c
 export async function atConsole(page: Page, login: string, origin = ACME) {
   await page.waitForURL(`${origin}/console/`)
   await expect(page.getByTestId('account-email')).toHaveText(login)
+  // The last thing the first page reads, of an admin and of anybody else.
+  await expect(page.getByTestId(/^(overview-number|totp-status)$/).first()).toBeVisible()
 }
 
 /** Signs in at `acme` with the password and the second factor [secondFactor] enters, and waits for the console. */

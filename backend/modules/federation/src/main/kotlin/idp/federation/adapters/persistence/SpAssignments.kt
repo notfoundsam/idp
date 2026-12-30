@@ -8,6 +8,8 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 internal class SpAssignments {
+    fun any(dsl: DSLContext): Boolean = dsl.fetchExists(SP_ASSIGNMENTS)
+
     /** False when the pair is already there, so a repeat changes nothing. */
     fun add(
         dsl: DSLContext,
