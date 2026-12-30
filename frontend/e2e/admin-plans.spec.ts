@@ -68,6 +68,9 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
     /Directory sync.*In Hub/,
     /Own address.*Included/,
   ])
+  // A long description beside the badge once squeezed its icon out.
+  const icons = await page.getByTestId('plan-feature').getByTestId('hub-badge').locator('svg').all()
+  expect(await Promise.all(icons.map(async (it) => (await it.boundingBox())?.width))).toEqual(icons.map(() => 12))
   await expect(page.getByTestId('plan-users')).toContainText(`${read.usage.MAX_USERS} of 1`)
   await expect(page.getByTestId('plan-users')).toHaveAttribute('data-state', 'danger')
   await expect(page.getByTestId('sales-contact')).toHaveAttribute('href', 'mailto:sales@idp.test')

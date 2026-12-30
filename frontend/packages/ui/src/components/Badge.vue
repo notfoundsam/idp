@@ -11,6 +11,7 @@ withDefaults(defineProps<{ variant?: BadgeVariant }>(), { variant: 'neutral' })
 <style scoped>
 .badge {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-0-5) var(--space-2);

@@ -71,6 +71,11 @@ svg {
   max-width: 100%;
 }
 
+/* The rule above lets a flex row shrink an icon to nothing beside a long text. */
+svg {
+  flex: none;
+}
+
 code,
 kbd,
 samp,
