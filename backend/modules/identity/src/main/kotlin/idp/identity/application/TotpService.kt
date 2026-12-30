@@ -126,6 +126,13 @@ class TotpService(
         return issued.map { it.value }
     }
 
+    /** Empty for a user who still has codes, so another factor does not void those saved for the first. */
+    fun recoveryCodesForNewFactor(
+        userId: UUID,
+        actor: Actor,
+        ip: String? = null,
+    ): List<String> = if (recoveryCodesLeft(userId) == 0) issueRecoveryCodes(userId, actor, ip) else emptyList()
+
     fun recoveryCodesLeft(userId: UUID): Int = transaction.execute { dsl -> recoveryCodes.count(dsl, userId) }
 
     /**

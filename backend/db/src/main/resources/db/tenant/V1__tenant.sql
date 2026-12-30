@@ -191,6 +191,14 @@ CREATE TABLE passkey_challenges (
 
 CREATE INDEX passkey_challenges_expires_at ON passkey_challenges (expires_at);
 
+-- One row per user: a new code replaces the old one. The token travels in a QR code, the code is typed next to the login.
+CREATE TABLE device_codes (
+    user_id    uuid PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    token_hash bytea       NOT NULL UNIQUE,
+    code_hash  bytea       NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+
 -- One row, inserted here, so a new tenant logs in under the defaults before anyone sets a policy. The bounds are the ones
 -- TenantPolicy checks on every load: idle 5 to 60 minutes, absolute from idle up to 24 hours.
 CREATE TABLE tenant_policies (

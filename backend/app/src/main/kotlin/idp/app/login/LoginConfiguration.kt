@@ -2,11 +2,13 @@ package idp.app.login
 
 import idp.audience.login.LoginSecurityConfig
 import idp.audience.login.LoginThrottleConfig
+import idp.audience.login.application.command.BeginDevicePasskeyHandler
 import idp.audience.login.application.command.BeginPasskeyEnrollmentHandler
 import idp.audience.login.application.command.BeginPasskeyLoginHandler
 import idp.audience.login.application.command.BeginTotpEnrollmentHandler
 import idp.audience.login.application.command.CompleteFlowHandler
 import idp.audience.login.application.command.ConfirmTotpEnrollmentHandler
+import idp.audience.login.application.command.FinishDevicePasskeyHandler
 import idp.audience.login.application.command.FinishPasskeyEnrollmentHandler
 import idp.audience.login.application.command.LoginAttempts
 import idp.audience.login.application.command.StartFlowHandler
@@ -22,12 +24,14 @@ import idp.audience.login.application.command.recovery.RequestEmailChangeHandler
 import idp.audience.login.application.command.recovery.RequestPasswordResetHandler
 import idp.audience.login.application.query.GetFlowHandler
 import idp.audience.login.application.query.GetRefusedLoginHandler
+import idp.audience.login.web.DeviceController
 import idp.audience.login.web.FlowController
 import idp.audience.login.web.RecoveryController
 import idp.audience.login.web.RefusedLoginController
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.TrustedDeviceService
 import idp.federation.application.FederationService
+import idp.identity.application.DeviceCodeService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.PasswordService
@@ -136,6 +140,21 @@ class LoginConfiguration {
     ) = FinishPasskeyEnrollmentHandler(authentication, passkeys, totp, attempts)
 
     @Bean
+    fun beginDevicePasskeyHandler(
+        codes: DeviceCodeService,
+        identity: IdentityService,
+        passkeys: PasskeyService,
+        audit: AuditLog,
+    ) = BeginDevicePasskeyHandler(codes, identity, passkeys, audit)
+
+    @Bean
+    fun finishDevicePasskeyHandler(
+        codes: DeviceCodeService,
+        totp: TotpService,
+        audit: AuditLog,
+    ) = FinishDevicePasskeyHandler(codes, totp, audit)
+
+    @Bean
     fun completeFlowHandler(
         authentication: AuthenticationService,
         audit: AuditLog,
@@ -181,6 +200,9 @@ class LoginConfiguration {
 
     @Bean
     fun recoveryController(commands: CommandBus) = RecoveryController(commands)
+
+    @Bean
+    fun deviceController(commands: CommandBus) = DeviceController(commands)
 
     @Bean
     fun refusedLoginController(queries: QueryBus) = RefusedLoginController(queries)

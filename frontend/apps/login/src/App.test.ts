@@ -98,6 +98,7 @@ describe('steps on screen', () => {
     const { wrapper } = await mounted(setup, {} as CredentialsContainer)
     expect(wrapper.text()).toContain(loginEn['secondFactor.passkeyOnPhone'])
     expect(wrapper.text()).toContain(loginEn['secondFactor.passkeyOutOfReach'])
+    expect(wrapper.get('a[href="/add-device"]').text()).toBe(loginEn['secondFactor.addThisDevice'])
     const only = loginWith()
     only.answer('startFlow', flowAt('SECOND_FACTOR', ['PASSKEY']))
     const { wrapper: alone } = await mounted(only, {} as CredentialsContainer)
@@ -370,6 +371,8 @@ const SCREENS: readonly Screen[] = [
   { name: 'a forgotten password', page: 'forgot-password', title: 'title.forgotPassword', shows: 'forgot.back' },
   { name: 'a reset link', page: 'reset-password', token: 'mail-token', title: 'title.resetPassword', shows: 'reset.newLink' },
   { name: 'a new address', page: 'confirm-email', token: 'mail-token', title: 'title.confirmEmail', shows: 'confirmEmail.submit' },
+  { name: 'the link of a new device', page: 'add-device', token: 'qr-token', credentials: true, title: 'title.addDevice', shows: 'addDevice.intro' },
+  { name: 'the code of a new device', page: 'add-device', credentials: true, title: 'title.addDevice', shows: 'addDevice.typed' },
   { name: 'a service without access', page: 'no-access', search: REFUSED, refused: true, title: 'title.noAccess', shows: 'noAccess.switch' },
   { name: 'a failed login', page: 'failed', search: '?reference=K7QM-3XRD', title: 'title.failed', shows: 'failed.text' },
 ]
@@ -389,6 +392,99 @@ describe.each<[Locale, string]>([
     expect(wrapper.text()).toContain(LOGIN_TEXTS[locale][screen.shows])
     expect(wrapper.get('[data-testid="auth-host"]').text()).toBe('acme.idp.test')
     expect((wrapper.get('[data-testid="language-switcher"]').element as HTMLSelectElement).value).toBe(locale)
+  })
+})
+
+describe('a new device', () => {
+  const OPTIONS = {
+    email: 'grace@acme.test',
+    options: {
+      challenge: 'AQ',
+      rpId: 'acme.idp.test',
+      userHandle: 'Ag',
+      algorithms: [-7],
+      excludeCredentials: [],
+      residentKey: 'required',
+      userVerification: 'required',
+      attestation: 'none',
+    },
+  }
+  const PASSKEY = { attestationObject: 'Ag', clientDataJson: 'Aw' }
+
+  function creating(answer?: DOMException) {
+    const asked: CredentialCreationOptions[] = []
+    const buffer = (value: number) => new Uint8Array([value]).buffer
+    const create = async (options: CredentialCreationOptions) => {
+      asked.push(options)
+      if (answer) throw answer
+      return { type: 'public-key', rawId: buffer(1), response: { attestationObject: buffer(2), clientDataJSON: buffer(3) } }
+    }
+    return { asked, credentials: { create } as unknown as CredentialsContainer }
+  }
+
+  test('follows the link, creates a passkey named by the account and is sent to sign in', async () => {
+    const setup = loginWith()
+    setup.answer('beginDevicePasskey', OPTIONS)
+    setup.answer('finishDevicePasskey', { recoveryCodes: [] })
+    const { asked, credentials } = creating()
+    const { wrapper } = await mounted(setup, credentials, 'add-device', 'qr-token')
+    expect(setup.calls).toEqual([])
+    expect(wrapper.find('input').exists()).toBe(false)
+
+    await submitted(wrapper)
+
+    expect(setup.calls).toEqual([
+      { operation: 'beginDevicePasskey', args: [{ token: 'qr-token' }] },
+      { operation: 'finishDevicePasskey', args: [{ proof: { token: 'qr-token' }, passkey: PASSKEY }] },
+    ])
+    expect(asked[0]?.publicKey?.user.name).toBe('grace@acme.test')
+    expect(wrapper.get('[data-testid="device-added"]').text()).toBe(loginEn['addDevice.done'])
+    expect(wrapper.find('[data-testid="recovery-codes"]').exists()).toBe(false)
+    expect(wrapper.get('a.button--primary').attributes('href')).toBe('/login/')
+  })
+
+  test('without a link takes the email and the code, and shows the first recovery codes', async () => {
+    const setup = loginWith()
+    setup.answer('beginDevicePasskey', OPTIONS)
+    setup.answer('finishDevicePasskey', { recoveryCodes: ['one', 'two'] })
+    const { wrapper } = await mounted(setup, creating().credentials, 'add-device')
+    await wrapper.get('#login').setValue(' grace@acme.test ')
+    await wrapper.get('#device-code').setValue(' ABCDE-FGHIJ ')
+    await submitted(wrapper)
+    expect(setup.calls[0]?.args).toEqual([{ login: 'grace@acme.test', code: 'ABCDE-FGHIJ' }])
+    expect(wrapper.findAll('[data-testid="recovery-codes"] li').map((it) => it.text())).toEqual(['one', 'two'])
+  })
+
+  test('says that a code is refused and keeps what was typed', async () => {
+    const setup = loginWith()
+    setup.answer('beginDevicePasskey', refused(422))
+    const { asked, credentials } = creating()
+    const { wrapper } = await mounted(setup, credentials, 'add-device')
+    await wrapper.get('#login').setValue('grace@acme.test')
+    await wrapper.get('#device-code').setValue('ABCDE-FGHIJ')
+    await submitted(wrapper)
+    expect(asked).toEqual([])
+    expect(wrapper.get('[role="alert"]').text()).toBe(loginEn['addDevice.refused'])
+    expect((wrapper.get('#device-code').element as HTMLInputElement).value).toBe('ABCDE-FGHIJ')
+  })
+
+  test.each([
+    ['NotAllowedError', 'addDevice.notCreated', 0],
+    ['InvalidStateError', 'addDevice.alreadyHere', 1],
+  ] as const)('a browser that answers %s spends no code and says why', async (name, text, links) => {
+    const setup = loginWith()
+    setup.answer('beginDevicePasskey', OPTIONS)
+    const { wrapper } = await mounted(setup, creating(new DOMException('No', name)).credentials, 'add-device', 'qr-token')
+    await submitted(wrapper)
+    expect(setup.calls.map((it) => it.operation)).toEqual(['beginDevicePasskey'])
+    expect(wrapper.get('[role="alert"]').text()).toBe(loginEn[text])
+    expect(wrapper.findAll('a[href="/login/"]')).toHaveLength(links)
+  })
+
+  test('a browser without passkeys is told so and shows no form', async () => {
+    const { wrapper } = await mounted(loginWith(), null, 'add-device', 'qr-token')
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(wrapper.get('[role="alert"]').text()).toBe(loginEn['addDevice.unsupported'])
   })
 })
 

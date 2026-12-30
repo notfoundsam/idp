@@ -12,6 +12,7 @@ private const val KIND = "kind"
 internal const val INVITATION = "invitation"
 internal const val PASSWORD_RESET = "password_reset"
 internal const val EMAIL_CHANGE = "email_change"
+internal const val DEVICE_CODE = "device_code"
 
 /** The token stays out of the record, and so does a target: a refused token names nobody. */
 internal fun AuditLog.tokenRefused(kind: String) =

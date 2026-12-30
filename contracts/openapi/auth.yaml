@@ -431,6 +431,68 @@ paths:
           $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/device/passkey/options:
+    post:
+      operationId: beginDevicePasskey
+      summary: Get the options to register a passkey on a new device
+      description: >-
+        Takes what `/api/account/device-code` gave to a device where the user is signed in. It spends nothing, so a passkey the user
+        cancelled can be tried again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceProof"
+      responses:
+        "200":
+          description: The options for `navigator.credentials.create`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevicePasskeyOptions"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          $ref: "#/components/responses/DeviceCodeRefused"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyLoginRequests"
+  /api/device/passkey:
+    post:
+      operationId: finishDevicePasskey
+      summary: Register the passkey of a new device and spend the code
+      description: It opens no session, the device signs in with the passkey afterwards. The user gets a mail about it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DevicePasskeyRequest"
+      responses:
+        "200":
+          description: The device is added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceAdded"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          $ref: "#/components/responses/DeviceCodeRefused"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyLoginRequests"
   /api/password-reset:
     post:
       operationId: requestPasswordReset
@@ -580,6 +642,9 @@ components:
     Rejected:
       description: >-
         The credential is wrong, the next attempt has to wait, or this account cannot log in. The answer does not say which
+    DeviceCodeRefused:
+      description: >-
+        The code is unknown, spent or expired, nobody has this login, or the passkey did not verify. The answer does not say which
     TokenRefused:
       description: >-
         The token is unknown, spent or expired, the address is taken, or the password breaks the policy. The answer does not say which
@@ -789,6 +854,46 @@ components:
           type: string
         userVerification:
           type: string
+    DeviceProof:
+      type: object
+      additionalProperties: false
+      description: Either the token of the link, or the login and the code
+      properties:
+        token:
+          type: string
+        login:
+          type: string
+        code:
+          type: string
+    DevicePasskeyRequest:
+      type: object
+      additionalProperties: false
+      required: [proof, passkey]
+      properties:
+        proof:
+          $ref: "#/components/schemas/DeviceProof"
+        passkey:
+          $ref: "#/components/schemas/PasskeyEnrollmentRequest"
+    DevicePasskeyOptions:
+      type: object
+      additionalProperties: false
+      required: [email, options]
+      properties:
+        email:
+          type: string
+          description: Names the passkey on the device
+        options:
+          $ref: "#/components/schemas/PasskeyEnrollmentOptions"
+    DeviceAdded:
+      type: object
+      additionalProperties: false
+      required: [recoveryCodes]
+      properties:
+        recoveryCodes:
+          type: array
+          description: Shown once, empty when the user has codes from before
+          items:
+            type: string
     PasskeyEnrollmentOptions:
       type: object
       additionalProperties: false

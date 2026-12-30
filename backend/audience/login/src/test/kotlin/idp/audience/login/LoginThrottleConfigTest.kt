@@ -1,6 +1,8 @@
 package idp.audience.login
 
+import idp.audience.login.application.command.BeginDevicePasskey
 import idp.audience.login.application.command.BeginPasskeyLogin
+import idp.audience.login.application.command.FinishDevicePasskey
 import idp.audience.login.application.command.StartFlow
 import idp.audience.login.application.command.SubmitLogin
 import idp.audience.login.application.command.SubmitPasskey
@@ -111,6 +113,13 @@ class LoginThrottleConfigTest :
             LoginThrottleConfig.rules.getValue(AcceptInvitation::class) shouldBe credential
             LoginThrottleConfig.rules.getValue(ConfirmPasswordReset::class) shouldBe credential
             LoginThrottleConfig.rules.getValue(ConfirmEmailChange::class) shouldBe credential
+        }
+
+        test("a code for a new device is limited like a credential at both of its steps") {
+            val credential = LoginThrottleConfig.rules.getValue(SubmitPassword::class)
+
+            LoginThrottleConfig.rules.getValue(BeginDevicePasskey::class) shouldBe credential
+            LoginThrottleConfig.rules.getValue(FinishDevicePasskey::class) shouldBe credential
         }
 
         test("what sends a mail is far slower than guessing: a person needs one or two") {

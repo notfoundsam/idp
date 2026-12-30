@@ -18,6 +18,7 @@ import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.webauthn.AssertionCheck
 import idp.sharedkernel.webauthn.PasskeyVerifier
+import org.jooq.DSLContext
 import java.security.SecureRandom
 import java.time.Clock
 import java.time.Duration
@@ -114,6 +115,15 @@ class PasskeyService(
         host: String,
         actor: Actor,
         ip: String? = null,
+    ): UUID = register(userId, attestation, host, AuditRecord(actor, IdentityEvents.PASSKEY_REGISTERED, AuditTarget.user(userId), ip)) {}
+
+    /** [permit] joins the transaction that stores the passkey, so what allowed it is spent together with it or not at all. */
+    internal fun register(
+        userId: UUID,
+        attestation: PasskeyAttestation,
+        host: String,
+        record: AuditRecord,
+        permit: (DSLContext) -> Unit,
     ): UUID {
         val challenge = verifier.challengeOf(attestation.clientDataJson) ?: throw PasskeyNotValid()
         val now = clock.instant()
@@ -132,10 +142,11 @@ class PasskeyService(
                 now,
             )
         transaction.execute { dsl ->
+            permit(dsl)
             if (!passkeys.add(dsl, credential)) throw PasskeyNotValid()
             val version = users.find(dsl, userId)?.version ?: throw UserNotFound(userId)
             outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, version, IdentityEvents.PASSKEY_REGISTERED))
-            audit.recordChange(AuditRecord(actor, IdentityEvents.PASSKEY_REGISTERED, AuditTarget.user(userId), ip))
+            audit.recordChange(record)
         }
         return credential.id
     }

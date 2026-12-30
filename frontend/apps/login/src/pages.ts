@@ -1,7 +1,8 @@
 export const LOGIN_PATH = '/login/'
 export const FORGOT_PASSWORD_PATH = '/login/forgot-password'
+export const ADD_DEVICE_PATH = '/add-device'
 
-export type Page = 'login' | 'forgot-password' | 'invite' | 'reset-password' | 'confirm-email' | 'no-access' | 'failed'
+export type Page = 'login' | 'forgot-password' | 'invite' | 'reset-password' | 'confirm-email' | 'add-device' | 'no-access' | 'failed'
 
 const PAGES: ReadonlyMap<string, Page> = new Map<string, Page>([
   [FORGOT_PASSWORD_PATH, 'forgot-password'],
@@ -10,9 +11,10 @@ const PAGES: ReadonlyMap<string, Page> = new Map<string, Page>([
   ['/invite', 'invite'],
   ['/reset-password', 'reset-password'],
   ['/confirm-email', 'confirm-email'],
+  [ADD_DEVICE_PATH, 'add-device'],
 ])
 
-/** The links in mails lead to their own paths outside `/login/`, and nginx serves this app there too. */
+/** The links in mails and in the QR code of a new device lead to paths outside `/login/`, and nginx serves this app there too. */
 export function pageAt(pathname: string): Page {
   return PAGES.get(pathname) ?? 'login'
 }
@@ -44,7 +46,7 @@ export interface Address {
 }
 
 /**
- * A mail keeps its token in the fragment, which no request carries. The page drops the fragment before it calls the API, so the
+ * A mail or a QR code keeps its token in the fragment, which no request carries. The page drops the fragment before it calls the API, so the
  * token is not left in the address bar, the history or a bookmark.
  */
 export function takeToken({ location, history }: Address): string | null {

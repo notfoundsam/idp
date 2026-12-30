@@ -28,6 +28,7 @@ private const val TOTP = "/api/account/totp"
 private const val TOTP_CONFIRMATION = "/api/account/totp/confirmation"
 private const val PASSKEY_OPTIONS = "/api/account/passkeys/options"
 private const val PASSKEYS = "/api/account/passkeys"
+private const val DEVICE_CODE = "/api/account/device-code"
 private const val PASSKEY = "/api/account/passkeys/{id}"
 private const val RECOVERY_CODES = "/api/account/recovery-codes"
 private const val SESSIONS = "/api/account/sessions"
@@ -157,6 +158,7 @@ class AccountContractTest :
             val options = browser.post(PASSKEY_OPTIONS).conforms(POST, PASSKEY_OPTIONS).json()
             val answer = PasskeyDevice().attestation(options)
 
+            browser.post(DEVICE_CODE).conforms(POST, DEVICE_CODE).status shouldBe 200
             browser.post(PASSKEYS, "{}").conforms(POST, PASSKEYS).status shouldBe 400
             browser.post(PASSKEYS, answer).conforms(POST, PASSKEYS).status shouldBe 200
             browser.post(PASSKEYS, answer).conforms(POST, PASSKEYS).status shouldBe 422
@@ -196,6 +198,7 @@ class AccountContractTest :
                 Triple(DELETE, TOTP, browser.delete(TOTP)),
                 Triple(POST, PASSKEY_OPTIONS, browser.post(PASSKEY_OPTIONS)),
                 Triple(POST, PASSKEYS, browser.post(PASSKEYS, """{"attestationObject":"AAAA","clientDataJson":"AAAA"}""")),
+                Triple(POST, DEVICE_CODE, browser.post(DEVICE_CODE)),
                 Triple(DELETE, PASSKEY, browser.delete(passkey)),
                 Triple(POST, RECOVERY_CODES, browser.post(RECOVERY_CODES)),
                 Triple(DELETE, SESSIONS, browser.delete(SESSIONS)),
@@ -207,6 +210,7 @@ class AccountContractTest :
             anonymous.post(TOTP_CONFIRMATION, codeBody("000000")).conforms(POST, TOTP_CONFIRMATION).status shouldBe 401
             anonymous.delete(TOTP).conforms(DELETE, TOTP).status shouldBe 401
             anonymous.post(PASSKEY_OPTIONS).conforms(POST, PASSKEY_OPTIONS).status shouldBe 401
+            anonymous.post(DEVICE_CODE).conforms(POST, DEVICE_CODE).status shouldBe 401
             anonymous.delete(passkey).conforms(DELETE, PASSKEY).status shouldBe 401
             anonymous.post(RECOVERY_CODES).conforms(POST, RECOVERY_CODES).status shouldBe 401
         }

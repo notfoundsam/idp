@@ -44,6 +44,5 @@ internal fun AuditLog.credentialRefused(
     factor: LoginFactor,
 ) = recordDenial(AuditRecord(user, CREDENTIAL_REFUSED, AuditTarget.user(user.id), clientIp(), mapOf(FACTOR to factor.name)))
 
-/** A new factor issues codes only to a user without any, so adding a second factor does not void codes saved for the first. */
 internal fun TotpService.codesForNewFactor(user: Actor.User): IssuedCodes =
-    IssuedCodes(if (recoveryCodesLeft(user.id) == 0) issueRecoveryCodes(user.id, user, clientIp()) else emptyList())
+    IssuedCodes(recoveryCodesForNewFactor(user.id, user, clientIp()))

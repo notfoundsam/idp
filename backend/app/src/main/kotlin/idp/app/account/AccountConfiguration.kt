@@ -9,6 +9,7 @@ import idp.audience.account.application.command.ConfirmTotpSetupHandler
 import idp.audience.account.application.command.EndOtherSessionsHandler
 import idp.audience.account.application.command.EndSessionHandler
 import idp.audience.account.application.command.FinishPasskeySetupHandler
+import idp.audience.account.application.command.IssueDeviceCodeHandler
 import idp.audience.account.application.command.LogoutHandler
 import idp.audience.account.application.command.RemovePasskeyHandler
 import idp.audience.account.application.command.RemoveTotpHandler
@@ -18,6 +19,7 @@ import idp.audience.account.application.query.GetSessionsHandler
 import idp.audience.account.web.AccountController
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.TrustedDeviceService
+import idp.identity.application.DeviceCodeService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.PasswordService
@@ -96,6 +98,9 @@ class AccountConfiguration {
         totp: TotpService,
         audit: AuditLog,
     ) = FinishPasskeySetupHandler(passkeys, totp, audit)
+
+    @Bean
+    fun issueDeviceCodeHandler(codes: DeviceCodeService) = IssueDeviceCodeHandler(codes)
 
     @Bean
     fun removePasskeyHandler(

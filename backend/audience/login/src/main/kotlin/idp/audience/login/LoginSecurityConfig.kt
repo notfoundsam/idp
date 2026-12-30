@@ -1,10 +1,12 @@
 package idp.audience.login
 
+import idp.audience.login.application.command.BeginDevicePasskey
 import idp.audience.login.application.command.BeginPasskeyEnrollment
 import idp.audience.login.application.command.BeginPasskeyLogin
 import idp.audience.login.application.command.BeginTotpEnrollment
 import idp.audience.login.application.command.CompleteFlow
 import idp.audience.login.application.command.ConfirmTotpEnrollment
+import idp.audience.login.application.command.FinishDevicePasskey
 import idp.audience.login.application.command.FinishPasskeyEnrollment
 import idp.audience.login.application.command.StartFlow
 import idp.audience.login.application.command.SubmitLogin
@@ -50,6 +52,8 @@ object LoginSecurityConfig : SecurityConfig {
             BeginPasskeyEnrollment::class to null,
             FinishPasskeyEnrollment::class to null,
             CompleteFlow::class to null,
+            BeginDevicePasskey::class to null,
+            FinishDevicePasskey::class to null,
             AcceptInvitation::class to null,
             RequestPasswordReset::class to null,
             ConfirmPasswordReset::class to null,

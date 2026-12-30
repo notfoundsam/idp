@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import { UI_TEXTS, useI18n } from './i18n'
 import { qrModules } from './qr'
 
-const props = defineProps<{ value: string }>()
+/** [label] says what the code holds, a key for an authenticator app when left out. */
+const props = defineProps<{ value: string; label?: string }>()
 
 const { t } = useI18n(UI_TEXTS)
 const code = computed(() => qrModules(props.value))
@@ -15,7 +16,7 @@ const code = computed(() => qrModules(props.value))
     width="200"
     height="200"
     role="img"
-    :aria-label="t('qrCode.label')"
+    :aria-label="label ?? t('qrCode.label')"
     shape-rendering="crispEdges"
     data-testid="qr-code"
   >

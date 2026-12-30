@@ -1,9 +1,11 @@
 package idp.audience.login
 
+import idp.audience.login.application.command.BeginDevicePasskey
 import idp.audience.login.application.command.BeginPasskeyEnrollment
 import idp.audience.login.application.command.BeginPasskeyLogin
 import idp.audience.login.application.command.BeginTotpEnrollment
 import idp.audience.login.application.command.ConfirmTotpEnrollment
+import idp.audience.login.application.command.FinishDevicePasskey
 import idp.audience.login.application.command.FinishPasskeyEnrollment
 import idp.audience.login.application.command.StartFlow
 import idp.audience.login.application.command.SubmitLogin
@@ -71,6 +73,8 @@ object LoginThrottleConfig : ThrottleConfig {
             SubmitPasskey::class to CREDENTIAL,
             ConfirmTotpEnrollment::class to CREDENTIAL,
             FinishPasskeyEnrollment::class to CREDENTIAL,
+            BeginDevicePasskey::class to CREDENTIAL,
+            FinishDevicePasskey::class to CREDENTIAL,
             AcceptInvitation::class to CREDENTIAL,
             ConfirmPasswordReset::class to CREDENTIAL,
             ConfirmEmailChange::class to CREDENTIAL,

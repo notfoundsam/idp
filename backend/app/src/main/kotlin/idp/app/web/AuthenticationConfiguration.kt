@@ -3,6 +3,7 @@ package idp.app.web
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.LoginPressureService
 import idp.authentication.application.TrustedDeviceService
+import idp.identity.application.DeviceCodeService
 import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
@@ -44,6 +45,14 @@ class AuthenticationConfiguration {
         transaction: TenantTransaction,
         audit: AuditLog,
     ) = PasskeyService(transaction, audit, OutboxPublisher())
+
+    @Bean
+    fun deviceCodeService(
+        transaction: TenantTransaction,
+        identity: IdentityService,
+        passkeys: PasskeyService,
+        audit: AuditLog,
+    ) = DeviceCodeService(transaction, identity, passkeys, audit)
 
     @Bean
     fun passwordService(

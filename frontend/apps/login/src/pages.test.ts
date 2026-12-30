@@ -11,10 +11,11 @@ function address(hash: string, pathname = '/invite', search = '') {
 }
 
 describe('pages', () => {
-  test('each link of a mail opens its own page', () => {
+  test('each link of a mail or a QR code opens its own page', () => {
     expect(pageAt('/invite')).toBe('invite')
     expect(pageAt('/reset-password')).toBe('reset-password')
     expect(pageAt('/confirm-email')).toBe('confirm-email')
+    expect(pageAt('/add-device')).toBe('add-device')
     expect(pageAt('/login/forgot-password')).toBe('forgot-password')
   })
 

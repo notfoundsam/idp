@@ -7,6 +7,7 @@ import idp.audience.account.application.command.ConfirmTotpSetup
 import idp.audience.account.application.command.EndOtherSessions
 import idp.audience.account.application.command.EndSession
 import idp.audience.account.application.command.FinishPasskeySetup
+import idp.audience.account.application.command.IssueDeviceCode
 import idp.audience.account.application.command.Logout
 import idp.audience.account.application.command.RemovePasskey
 import idp.audience.account.application.command.RemoveTotp
@@ -36,6 +37,7 @@ object AccountSecurityConfig : SecurityConfig {
             RemoveTotp::class to OWN_ACCOUNT,
             BeginPasskeySetup::class to OWN_ACCOUNT,
             FinishPasskeySetup::class to OWN_ACCOUNT,
+            IssueDeviceCode::class to OWN_ACCOUNT,
             RemovePasskey::class to OWN_ACCOUNT,
             RenewRecoveryCodes::class to OWN_ACCOUNT,
             GetSessions::class to OWN_ACCOUNT,

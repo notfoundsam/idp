@@ -47,6 +47,7 @@ private const val TOTP = "/api/account/totp"
 private const val TOTP_CONFIRMATION = "/api/account/totp/confirmation"
 private const val PASSKEY_OPTIONS = "/api/account/passkeys/options"
 private const val PASSKEYS = "/api/account/passkeys"
+private const val DEVICE_CODE = "/api/account/device-code"
 private const val RECOVERY_CODES = "/api/account/recovery-codes"
 private const val SESSIONS = "/api/account/sessions"
 private const val LOGOUT = "/api/account/logout"
@@ -443,6 +444,7 @@ class AccountApiTest :
                         browser.delete(TOTP),
                         browser.post(PASSKEY_OPTIONS),
                         browser.post(PASSKEYS, """{"attestationObject":"AAAA","clientDataJson":"AAAA"}"""),
+                        browser.post(DEVICE_CODE),
                         browser.delete("$PASSKEYS/$passkey"),
                         browser.post(RECOVERY_CODES),
                     )
@@ -765,6 +767,7 @@ class AccountApiTest :
                 browser.get(FACTORS).status shouldBe 401
                 browser.post(PASSWORD_CHANGE, passwordChangeBody(PASSWORD, NEW_PASSWORD)).status shouldBe 401
                 browser.post(TOTP).status shouldBe 401
+                browser.post(DEVICE_CODE).status shouldBe 401
                 browser.delete("$PASSKEYS/${UUID.randomUUID()}").status shouldBe 401
                 browser.get(SESSIONS).status shouldBe 401
                 browser.delete(SESSIONS).status shouldBe 401

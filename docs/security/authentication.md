@@ -24,6 +24,7 @@ Every session starts from a completed `AuthFlow`, and no other code opens one. T
 | Password alone | Something known | Single factor, only where a tenant relaxed MFA for the `USER` role |
 | Password, then enrolling a factor | Something known, then a new factor | Multi-factor from then on. Until then the password alone stands behind the enrollment, so that login trusts no device |
 | Invitation and a new password | Access to the mailbox, then a password of one's choice | Single factor. The flow goes on as after a password, so MFA follows unless a tenant relaxed it for the `USER` role |
+| Code for a new device | A device signed in at most 10 minutes ago, then a code of 10 minutes that works once | Registers a passkey and opens no session, see [ADR-024](../adr/024-adding-another-device.md) |
 | Password reset | Access to the mailbox | Replaces the password and opens no session. Other factors still apply |
 | Operator passkey | A device and a local check, a discoverable passkey of `ops.<domain>` with user verification | Multi-factor, phishing-resistant. The only login of `ops`, see [sessions.md](sessions.md#the-session-of-ops) |
 | Operator enrolment link | Access to the mailbox, a token of 256 bits valid 72 hours | Enrols the first passkey of an invited operator and opens no session |

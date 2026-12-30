@@ -35,6 +35,7 @@ describe('requests', () => {
     await client.confirmTotp('123456')
     await client.beginPasskey()
     await client.addPasskey({ attestationObject: 'a', clientDataJson: 'c' })
+    await client.issueDeviceCode()
     await client.renewRecoveryCodes()
     await client.getSessions()
     expect(sent.map((it) => `${it.init.method} ${it.path}`)).toEqual([
@@ -43,6 +44,7 @@ describe('requests', () => {
       'POST /api/account/totp/confirmation',
       'POST /api/account/passkeys/options',
       'POST /api/account/passkeys',
+      'POST /api/account/device-code',
       'POST /api/account/recovery-codes',
       'GET /api/account/sessions',
     ])

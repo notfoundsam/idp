@@ -104,6 +104,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/device-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a one-time code that lets a new device register a passkey
+         * @description The code lives for 10 minutes, registers one passkey and opens nothing else. The next one cancels it, and so does a new password. The new device follows a link with the token to `/add-device#token=`, or its user types the login and the code there.
+         */
+        post: operations["issueDeviceCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/passkeys/{id}": {
         parameters: {
             query?: never;
@@ -213,6 +233,14 @@ export interface components {
         PasskeyRegistrationRequest: {
             attestationObject: string;
             clientDataJson: string;
+        };
+        DeviceCode: {
+            /** @description For the link in the QR code */
+            token: string;
+            /** @description To type next to the login */
+            code: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         ReauthenticationRequired: {
             /** @enum {string} */
@@ -557,6 +585,31 @@ export interface operations {
             403: components["responses"]["Refused"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["CredentialRejected"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    issueDeviceCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The code, shown once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceCode"];
+                };
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Refused"];
+            413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
         };

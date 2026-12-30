@@ -13,6 +13,10 @@ export type PasskeyLoginRequest = Schemas['PasskeyLoginRequest']
 export type PasskeyEnrollmentOptions = Schemas['PasskeyEnrollmentOptions']
 export type PasskeyEnrollmentRequest = Schemas['PasskeyEnrollmentRequest']
 export type StartFlowRequest = Schemas['StartFlowRequest']
+export type DeviceProof = Schemas['DeviceProof']
+export type DevicePasskeyOptions = Schemas['DevicePasskeyOptions']
+export type DevicePasskeyRequest = Schemas['DevicePasskeyRequest']
+export type DeviceAdded = Schemas['DeviceAdded']
 export type RefusedLogin = Schemas['RefusedLogin']
 
 export const UPGRADE_REQUIRED = 426
@@ -140,6 +144,8 @@ export function createClient(options: ClientOptions) {
     finishPasskeyEnrollment: (id: string, answer: PasskeyEnrollmentRequest) =>
       call<EnrolledFlow>('POST', flow(id, '/enrollment/passkey'), answer),
     completeFlow: (id: string) => call<Completed>('POST', flow(id, '/complete')),
+    beginDevicePasskey: (proof: DeviceProof) => call<DevicePasskeyOptions>('POST', '/api/device/passkey/options', proof),
+    finishDevicePasskey: (request: DevicePasskeyRequest) => call<DeviceAdded>('POST', '/api/device/passkey', request),
     requestPasswordReset: (login: string) => call<undefined>('POST', '/api/password-reset', { login }),
     confirmPasswordReset: (token: string, password: string) =>
       call<undefined>('POST', '/api/password-reset/confirmation', { token, password }),

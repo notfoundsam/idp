@@ -3,6 +3,7 @@ import { PageHeader, useI18n } from '@idp/ui'
 import { computed } from 'vue'
 import EndSessionsOffer from '../components/EndSessionsOffer.vue'
 import NewRecoveryCodes from '../components/NewRecoveryCodes.vue'
+import NewDeviceSection from '../components/NewDeviceSection.vue'
 import PasskeysSection from '../components/PasskeysSection.vue'
 import PasswordSection from '../components/PasswordSection.vue'
 import ProblemMessage from '../components/ProblemMessage.vue'
@@ -28,6 +29,7 @@ const email = computed(() => sessions.data.value?.email ?? null)
     <template v-if="factors.data.value">
       <TotpSection :factors="factors.data.value" :email="email" />
       <PasskeysSection :factors="factors.data.value" :email="email" />
+      <NewDeviceSection />
       <RecoveryCodesSection :factors="factors.data.value" />
     </template>
   </div>
