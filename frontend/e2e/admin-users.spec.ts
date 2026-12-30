@@ -188,7 +188,7 @@ test.describe.serial('an admin of the tenant', () => {
     await enterRecoveryCode(page, codes[0] ?? '')
     await atConsole(page, ADMIN_USER)
     try {
-      await page.getByRole('link', { name: 'Policy' }).click()
+      await page.getByRole('link', { name: 'Sign-in policy' }).click()
       await expect(page).toHaveURL(`${CONSOLE}admin/policy`)
       await expect(page.getByLabel('Users sign in with a second factor')).toBeChecked()
       await expect(page.getByLabel('Everyone signs in with a passkey')).not.toBeChecked()

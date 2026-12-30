@@ -233,7 +233,7 @@ test.describe.serial('an admin of the tenant', () => {
     const row = page.getByTestId('service-provider-item').filter({ hasText: product.entityId })
     await expect(row.getByTestId('product-badge')).toHaveText('Product')
     await row.getByRole('button', { name: 'Actions for Expenses' }).click()
-    await expect(page.getByRole('menuitem', { name: 'Journal of this service' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Audit log of this service' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Remove service' })).toHaveCount(0)
     await page.keyboard.press('Escape')
 
@@ -384,7 +384,8 @@ test.describe.serial('an admin of the tenant', () => {
       expect(certificatesIn(await handMetadataToSimpleSaml(request))).toBe(1)
     })
 
-    await page.getByTestId('admin-nav').getByRole('link', { name: 'Signing keys' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Services' }).click()
+    await page.getByTestId('signing-keys-link').click()
     await expect(page.getByTestId('metadata-url')).toHaveText(`${ACME}/saml/metadata`)
     await expect(page.getByTestId('signing-key')).toHaveCount(1)
     const before = await page.getByTestId('key-fingerprint').innerText()
@@ -417,7 +418,7 @@ test.describe.serial('an admin of the tenant', () => {
     expect(await alice.page.locator('body').innerText()).toContain(ALICE.login)
     await alice.context.close()
 
-    await page.getByTestId('admin-nav').getByRole('link', { name: 'Journal' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Audit log' }).click()
     const ofThisRotation = page.getByTestId('audit-entry').filter({ hasText: nextId })
     await expect(ofThisRotation.filter({ hasText: 'saml.key_rotation_started' })).toHaveCount(1)
     await expect(ofThisRotation.filter({ hasText: 'saml.key_rotation_completed' })).toHaveCount(1)
@@ -433,7 +434,7 @@ test.describe.serial('an admin of the tenant', () => {
     })
     await page.route(/\/api\/admin\/audit$/, (route) => route.continue({ url: `${route.request().url()}?limit=5` }))
 
-    await page.getByTestId('admin-nav').getByRole('link', { name: 'Journal' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Audit log' }).click()
     await expect(page.getByTestId('audit-entry')).toHaveCount(5)
     const first = await page.getByTestId('audit-entry').allInnerTexts()
     await page.getByRole('button', { name: 'Show older records' }).click()

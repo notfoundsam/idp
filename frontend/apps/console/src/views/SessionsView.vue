@@ -34,8 +34,8 @@ const browserOf = (session: Session) => session.userAgent ?? t('sessions.unknown
 const columns = computed<DataColumn<Session>[]>(() => [
   { key: 'browser', label: t('sessions.browser') },
   { key: 'address', label: t('sessions.address'), value: (it) => it.ip ?? t('sessions.unknownAddress') },
-  { key: 'signedIn', label: t('sessions.signedIn'), value: (it) => d(it.authenticatedAt) },
-  { key: 'lastSeen', label: t('sessions.lastSeen'), value: (it) => d(it.lastSeenAt) },
+  { key: 'signedIn', label: t('sessions.signedIn'), nowrap: true, value: (it) => d(it.authenticatedAt) },
+  { key: 'lastSeen', label: t('sessions.lastSeen'), nowrap: true, value: (it) => d(it.lastSeenAt) },
 ])
 
 /** The session of this browser ends only by signing out, from the account menu. */

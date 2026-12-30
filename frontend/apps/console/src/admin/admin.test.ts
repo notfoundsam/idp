@@ -129,11 +129,10 @@ describe('the admin pages', () => {
     expect(links.map((it) => [it.text(), it.attributes('href')])).toEqual([
       ['Users', '/console/admin/users'],
       ['Groups', '/console/admin/groups'],
-      ['Directory', '/console/admin/directory'],
+      ['Directory sync', '/console/admin/directory'],
       ['Services', '/console/admin/service-providers'],
-      ['Signing keys', '/console/admin/signing-keys'],
-      ['Policy', '/console/admin/policy'],
-      ['Journal', '/console/admin/audit'],
+      ['Sign-in policy', '/console/admin/policy'],
+      ['Audit log', '/console/admin/audit'],
       ['Plan', '/console/admin/plan'],
     ])
   })
@@ -852,7 +851,7 @@ describe('the policy in Japanese', () => {
     page.answer('getEntitlements', HUB)
     page.answer('getPolicy', policyOf('"3"'))
     const wrapper = await start(page)
-    expect(wrapper.get('h1').text()).toBe('ポリシー')
+    expect(wrapper.get('h1').text()).toBe('サインインポリシー')
     expect(wrapper.get('label[for="idle-minutes"]').text()).toBe('アイドルタイムアウト（分）')
     expect(wrapper.text()).toContain('5〜60 分。')
     expect(wrapper.text()).toContain('アイドルタイムアウトから 1440 分まで。')

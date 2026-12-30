@@ -60,27 +60,26 @@ describe('the shell', () => {
     expect(opener()).toBeUndefined()
   })
 
-  test('shows an admin the administration too, in its established names', async () => {
+  test('shows an admin the administration first, then their own pages', async () => {
     const wrapper = await start(await adminAt('/sessions'))
     expect(groups(wrapper.element)).toEqual([
-      {
-        label: 'My account',
-        links: [
-          ['Sign-in methods', '/console/'],
-          ['Sessions', '/console/sessions'],
-        ],
-      },
       {
         label: 'Administration',
         links: [
           ['Users', '/console/admin/users'],
           ['Groups', '/console/admin/groups'],
-          ['Directory', '/console/admin/directory'],
+          ['Directory sync', '/console/admin/directory'],
           ['Services', '/console/admin/service-providers'],
-          ['Signing keys', '/console/admin/signing-keys'],
-          ['Policy', '/console/admin/policy'],
-          ['Journal', '/console/admin/audit'],
+          ['Sign-in policy', '/console/admin/policy'],
+          ['Audit log', '/console/admin/audit'],
           ['Plan', '/console/admin/plan'],
+        ],
+      },
+      {
+        label: 'My account',
+        links: [
+          ['Sign-in methods', '/console/'],
+          ['Sessions', '/console/sessions'],
         ],
       },
     ])
@@ -109,6 +108,12 @@ describe('the shell', () => {
     await page.router.push('/admin/users/5d2c8a90-7b1e-4f43-9c55-0e6a3b1f2d47')
     await settle()
     expect(current(wrapper.element)).toEqual(['Users'])
+  })
+
+  test('keeps the services marked on their signing keys', async () => {
+    const page = await adminAt('/admin/signing-keys')
+    page.answer('listSigningKeys', [])
+    expect(current((await start(page)).element)).toEqual(['Services'])
   })
 
   test('without the account shows no email but still the account menu', async () => {
@@ -147,7 +152,7 @@ describe('the drawer of a phone', () => {
     page.resize(PHONE)
     await settle()
     await openDrawer()
-    expect(groups(drawer() as HTMLElement).map((it) => it.label)).toEqual(['My account', 'Administration'])
+    expect(groups(drawer() as HTMLElement).map((it) => it.label)).toEqual(['Administration', 'My account'])
 
     const users = [...(drawer()?.querySelectorAll('a') ?? [])].find((it) => it.textContent?.trim() === 'Users')
     users?.click()

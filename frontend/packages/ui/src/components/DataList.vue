@@ -4,6 +4,8 @@ export interface DataColumn<T> {
   readonly label: string
   /** The text of the cell, unless the slot `cell-<key>` renders it. */
   readonly value?: (row: T) => string
+  /** Keeps the text of the column on one line in the table, such as a date. */
+  readonly nowrap?: boolean
 }
 </script>
 
@@ -64,7 +66,7 @@ const currentOf = (row: T) => (props.currentRow ? String(isCurrent(row)) : undef
           :data-status="rowStatus?.(row)"
           :class="{ 'data-list__row--current': isCurrent(row) }"
         >
-          <td v-for="column in columns" :key="column.key">
+          <td v-for="column in columns" :key="column.key" :class="{ 'data-list__cell--nowrap': column.nowrap }">
             <slot :name="`cell-${column.key}`" :row="row">{{ column.value?.(row) }}</slot>
           </td>
           <td v-if="actions" class="data-list__actions">
@@ -124,6 +126,10 @@ const currentOf = (row: T) => (props.currentRow ? String(isCurrent(row)) : undef
   border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
   overflow-wrap: anywhere;
+}
+
+.data-list .data-list__cell--nowrap {
+  white-space: nowrap;
 }
 
 .data-list__row--current td:first-child {

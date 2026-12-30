@@ -24,9 +24,9 @@ const press = (key: string, target: Element | null | undefined = document.active
   target?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
 const focused = (element: () => Element | null) => vi.waitFor(() => expect(document.activeElement).toBe(element()))
 
-function mountMenu(options: { language?: Locale; items?: MenuItem[] } = {}) {
+function mountMenu(options: { language?: Locale; items?: MenuItem[]; account?: string } = {}) {
   const plugin = i18n(options.language)
-  const wrapper = mount(UserMenu, { props: { label: 'Account menu', items: options.items ?? items }, attachTo: document.body, global: { plugins: [plugin] } })
+  const wrapper = mount(UserMenu, { props: { label: 'Account menu', items: options.items ?? items, account: options.account }, attachTo: document.body, global: { plugins: [plugin] } })
   return { wrapper, plugin }
 }
 
@@ -50,6 +50,18 @@ describe('the user menu', () => {
     expect(trigger().getAttribute('aria-label')).toBe('Account menu')
     expect(trigger().querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
     expect(menu()).toBeNull()
+    wrapper.unmount()
+  })
+
+  test('says above the language who is signed in, and nothing without an account', async () => {
+    const named = mountMenu({ account: 'alice@acme.test' })
+    await open()
+    expect(menu()?.firstElementChild?.textContent).toBe('alice@acme.test')
+    named.wrapper.unmount()
+
+    const { wrapper } = mountMenu()
+    await open()
+    expect(menu()?.querySelector('.user-menu__account')).toBeNull()
     wrapper.unmount()
   })
 

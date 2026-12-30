@@ -180,6 +180,10 @@ const actionsOf = (provider: ServiceProviderSummary): MenuItem[] => [
         </DataList>
       </template>
     </Section>
+
+    <Section :title="t('nav.signingKeys')" :description="t('keys.offer')">
+      <RouterLink :to="{ name: 'signing-keys' }" data-testid="signing-keys-link">{{ t('keys.open') }}</RouterLink>
+    </Section>
   </div>
 
   <ConfirmDialog

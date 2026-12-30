@@ -97,7 +97,7 @@ describe('the journal', () => {
     journal.answer('readAuditJournal', page([entryWith()]))
     const wrapper = await start(journal)
     expect(wrapper.get('table caption').text()).toBe('Records')
-    expect(headers(wrapper)).toEqual(['Time', 'Action', 'By', 'Target', 'Address', 'Details'])
+    expect(headers(wrapper)).toEqual(['Time', 'Action', 'By', 'Target', 'IP address', 'Details'])
     expect(rows(wrapper)[0]?.element.tagName).toBe('TR')
     expect(rows(wrapper)[0]?.findAll('td').map((it) => it.text())[0]).toBe(
       new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-11-04T09:00:00.123456Z')),
@@ -112,7 +112,7 @@ describe('the journal', () => {
     expect(wrapper.find('table').exists()).toBe(false)
     const card = rows(wrapper)[0]
     expect(card?.element.tagName).toBe('LI')
-    expect(card?.findAll('dt').map((it) => it.text())).toEqual(['Time', 'Action', 'By', 'Target', 'Address', 'Details'])
+    expect(card?.findAll('dt').map((it) => it.text())).toEqual(['Time', 'Action', 'By', 'Target', 'IP address', 'Details'])
     expect(card?.get('[data-testid="audit-action"]').text()).toBe('sp.settings_changed')
     expect(card?.find('a').attributes('href')).toBe(`/console/admin/users/${ADMIN}`)
     expect(card?.get('[data-testid="audit-target"]').attributes('href')).toBe(`/console/admin/audit?targetType=SERVICE_PROVIDER&targetId=${SP}`)
@@ -143,8 +143,8 @@ describe('the journal', () => {
       page([entryWith(), entryWith({ id: 'e2', actorType: 'SYSTEM', actorId: null, actorName: null, targetType: null, targetId: null, ip: null, details: {} })]),
     )
     const wrapper = await start(journal)
-    expect(wrapper.get('h1').text()).toBe('ジャーナル')
-    expect(headers(wrapper)).toEqual(['日時', '操作', '実行者', '対象', 'アドレス', '詳細'])
+    expect(wrapper.get('h1').text()).toBe('監査ログ')
+    expect(headers(wrapper)).toEqual(['日時', '操作', '実行者', '対象', 'IP アドレス', '詳細'])
     const [first, second] = rows(wrapper)
     expect(first?.findAll('td').map((it) => it.text())[0]).toBe(
       new Intl.DateTimeFormat('ja', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-11-04T09:00:00.123456Z')),

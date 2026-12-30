@@ -3,6 +3,7 @@ import type { SigningKey } from '@idp/api-client'
 import { Badge, Banner, Button, ConfirmDialog, DataList, PageHeader, Section, useI18n, type DataColumn, type MenuItem } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import BackLink from '../../components/BackLink.vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
@@ -60,8 +61,8 @@ async function completeRotation() {
 const columns = computed<DataColumn<SigningKey>[]>(() => [
   { key: 'status', label: t('keys.status') },
   { key: 'fingerprint', label: t('keys.fingerprint') },
-  { key: 'created', label: t('keys.created'), value: (it) => d(it.createdAt) },
-  { key: 'validUntil', label: t('keys.validUntil'), value: (it) => d(it.notAfter) },
+  { key: 'created', label: t('keys.created'), nowrap: true, value: (it) => d(it.createdAt) },
+  { key: 'validUntil', label: t('keys.validUntil'), nowrap: true, value: (it) => d(it.notAfter) },
 ])
 
 const actionsOf = (key: SigningKey): MenuItem[] =>
@@ -78,6 +79,7 @@ const actionsOf = (key: SigningKey): MenuItem[] =>
 </script>
 
 <template>
+  <BackLink :to="{ name: 'service-providers' }">{{ t('keys.back') }}</BackLink>
   <PageHeader ref="header" :title="t('nav.signingKeys')" :description="t('keys.description')">
     <template v-if="keys.data.value" #actions>
       <ConfirmDialog

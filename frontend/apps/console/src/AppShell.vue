@@ -50,7 +50,7 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
       <div class="app-bar__end">
         <slot name="plan" />
         <span v-if="email" class="app-bar__email" data-testid="account-email">{{ email }}</span>
-        <UserMenu :label="t('shell.accountMenu')" :items="userItems" />
+        <UserMenu :label="t('shell.accountMenu')" :account="email" :items="userItems" />
       </div>
     </header>
     <aside v-if="wide" class="app-sidebar">
@@ -79,7 +79,7 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
 }
 
 .app-shell--wide {
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   grid-template-areas:
     'bar bar'
     'sidebar main';
@@ -144,6 +144,7 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
 }
 
 .app-bar__email {
+  display: none;
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
@@ -177,6 +178,10 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
 @media (min-width: 640px) {
   .app-bar {
     padding: var(--space-1) var(--space-4);
+  }
+
+  .app-bar__email {
+    display: inline;
   }
 
   .app-main {

@@ -56,7 +56,7 @@ watch(creating, (open) => {
 
 const columns = computed<DataColumn<GroupSummary>[]>(() => [
   { key: 'name', label: t('groups.name') },
-  { key: 'description', label: t('groups.descriptionField'), value: (it) => it.description ?? t('journal.none') },
+  { key: 'description', label: t('groups.descriptionField'), value: (it) => it.description ?? '—' },
   { key: 'members', label: t('groups.members'), value: (it) => n(it.members) },
 ])
 </script>

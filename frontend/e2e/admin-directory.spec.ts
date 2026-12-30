@@ -39,7 +39,7 @@ test('a directory brings in a user, whose group opens a service and a product wi
     await provisionedAt(page, provider)
     expenses = await expensesIdOf(page)
     expect((await api(page, 'POST', `/api/admin/service-providers/${expenses}/provisioning/activation`)).status).toBe(204)
-    await page.getByTestId('admin-nav').getByRole('link', { name: 'Directory' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Directory sync' }).click()
     await expect(page.getByTestId('scim-address')).toHaveText(`${ACME}/api/scim/v2`)
     await page.getByRole('button', { name: 'Create a token' }).click()
     const creating = page.getByRole('dialog', { name: 'Create a token' })
@@ -91,7 +91,7 @@ test('a directory brings in a user, whose group opens a service and a product wi
     await expect(page.getByRole('button', { name: 'Unblock' })).toHaveCount(0)
     expect((await directory.call('DELETE', `/Groups/${group}`)).status()).toBe(204)
 
-    await page.getByTestId('admin-nav').getByRole('link', { name: 'Directory' }).click()
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Directory sync' }).click()
     await expect(page.getByTestId('directory-token').filter({ hasText: suffix })).not.toContainText('Not yet')
     await page.getByRole('button', { name: 'Disconnect the directory' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Disconnect', exact: true }).click()
