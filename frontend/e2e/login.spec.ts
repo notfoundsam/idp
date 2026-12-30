@@ -24,6 +24,7 @@ import {
   paste,
   saveRecoveryCodes,
   sessionCookie,
+  signOut,
   SP_WHOAMI,
 } from './support/login'
 import { expectAccessible } from './support/axe'
@@ -58,7 +59,8 @@ test.describe('login through an SP', () => {
     expect(Object.values(said.attributes ?? {}).flat()).toContain(ALICE.login)
   })
 
-  test('a device that can keep a passkey is offered one after the code, and declining it leads on to the SP', async ({ page }) => {
+  test('a device that can keep a passkey is offered one after the code, declining it leads on to the SP, and a logout does not bring it back', async ({ page }) => {
+    const wide = page.viewportSize()
     await page.setViewportSize(NARROW)
     await virtualAuthenticator(page)
     await page.goto(SP_WHOAMI)
@@ -73,6 +75,17 @@ test.describe('login through an SP', () => {
     await page.getByRole('button', { name: 'Not now' }).click()
     await page.waitForURL(SP_WHOAMI)
     expect((JSON.parse((await page.locator('body').innerText()).trim()) as Whoami).nameId).toBeTruthy()
+
+    if (wide) await page.setViewportSize(wide)
+    await page.goto(`${ACME}/console/`)
+    await atConsole(page, ALICE.login)
+    await signOut(page)
+    expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([])
+    await page.goto(`${ACME}/login/`)
+    await enterLogin(page, ALICE.login)
+    await enterPassword(page, ALICE.password)
+    await enterTotp(page, ALICE)
+    await atConsole(page, ALICE.login)
   })
 
   test('a user who is not assigned to the SP proves every factor and is still refused there', async ({ page }) => {

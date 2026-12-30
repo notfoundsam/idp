@@ -1,8 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { createPasskeyOffer, OFFERED_KEY, platformVerifiesUser, type PasskeyOfferDependencies } from './passkeyOffer'
-
-const NOW = 1_800_000_000_000
-const DAY = 24 * 60 * 60 * 1000
+import { createPasskeyOffer, platformVerifiesUser, type PasskeyOfferDependencies } from './passkeyOffer'
 
 const OPTIONS = {
   challenge: 'AQID',
@@ -16,7 +13,6 @@ const OPTIONS = {
 }
 
 function setup(changes: Partial<PasskeyOfferDependencies> = {}, create?: () => Promise<unknown>) {
-  const stored = new Map<string, string>()
   const added: unknown[] = []
   const asked: CredentialCreationOptions[] = []
   const buffer = (value: number) => new Uint8Array([value]).buffer
@@ -37,67 +33,41 @@ function setup(changes: Partial<PasskeyOfferDependencies> = {}, create?: () => P
       },
     } as unknown as CredentialsContainer,
     verifiesUser: async () => true,
-    storage: () => ({ getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value) }),
-    now: () => NOW,
     ...changes,
   })
-  return { offer, stored, added, asked }
+  return { offer, added, asked }
 }
 
-describe('when a passkey is offered', () => {
-  test('on a device that verifies its user and was never asked', async () => {
-    expect(await setup().offer.due()).toBe(true)
+describe('when a passkey may be offered', () => {
+  test('on a device that verifies its user', async () => {
+    expect(await setup().offer.possible()).toBe(true)
   })
 
   test('not without passkeys in the browser, nor without a lock on the device', async () => {
-    expect(await setup({ credentials: null }).offer.due()).toBe(false)
-    expect(await setup({ verifiesUser: async () => false }).offer.due()).toBe(false)
-    expect(await setup({ verifiesUser: () => Promise.reject(new Error('blocked')) }).offer.due()).toBe(false)
-  })
-
-  test('again only 30 days after it was declined', async () => {
-    const { offer, stored } = setup()
-    offer.postpone()
-    expect(stored.get(OFFERED_KEY)).toBe(String(NOW))
-    expect(await offer.due()).toBe(false)
-    stored.set(OFFERED_KEY, String(NOW - 30 * DAY + 1))
-    expect(await offer.due()).toBe(false)
-    stored.set(OFFERED_KEY, String(NOW - 30 * DAY))
-    expect(await offer.due()).toBe(true)
-  })
-
-  test('never where the browser blocks storage, which could not remember the answer', async () => {
-    const { offer } = setup({
-      storage: () => {
-        throw new DOMException('Blocked', 'SecurityError')
-      },
-    })
-    expect(await offer.due()).toBe(false)
-    expect(() => offer.postpone()).not.toThrow()
+    expect(await setup({ credentials: null }).offer.possible()).toBe(false)
+    expect(await setup({ verifiesUser: async () => false }).offer.possible()).toBe(false)
+    expect(await setup({ verifiesUser: () => Promise.reject(new Error('blocked')) }).offer.possible()).toBe(false)
   })
 })
 
 describe('adding the passkey', () => {
-  test('asks for one of this device under the email of the user, stores it and asks no more', async () => {
-    const { offer, stored, added, asked } = setup()
+  test('asks for one of this device under the email of the user and stores it', async () => {
+    const { offer, added, asked } = setup()
     expect(await offer.accept()).toEqual(['aaaa-bbbb'])
     expect(asked[0]?.publicKey?.authenticatorSelection?.authenticatorAttachment).toBe('platform')
     expect(asked[0]?.publicKey?.user.name).toBe('alice@acme.test')
     expect(added).toEqual([{ attestationObject: 'Bw', clientDataJson: 'CA' }])
-    expect(stored.has(OFFERED_KEY)).toBe(true)
   })
 
-  test('a device that already has one adds nothing and asks no more', async () => {
-    const { offer, stored, added } = setup({}, () => Promise.reject(new DOMException('Registered', 'InvalidStateError')))
+  test('a device that already has one adds nothing', async () => {
+    const { offer, added } = setup({}, () => Promise.reject(new DOMException('Registered', 'InvalidStateError')))
     expect(await offer.accept()).toEqual([])
     expect(added).toEqual([])
-    expect(stored.has(OFFERED_KEY)).toBe(true)
   })
 
-  test('a cancelled one fails and may be tried again', async () => {
-    const { offer, stored } = setup({}, () => Promise.reject(new DOMException('Cancelled', 'NotAllowedError')))
+  test('a cancelled one fails, so the page can offer another try', async () => {
+    const { offer } = setup({}, () => Promise.reject(new DOMException('Cancelled', 'NotAllowedError')))
     await expect(offer.accept()).rejects.toThrow(DOMException)
-    expect(stored.has(OFFERED_KEY)).toBe(false)
   })
 })
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Field, registerPasskey, TotpSetup, useI18n } from '@idp/ui'
+import { Banner, Button, Field, registerPasskey, TotpSetup, useI18n } from '@idp/ui'
 import { computed, ref } from 'vue'
 import { LOGIN_TEXTS } from '../i18n'
 import type { Login } from '../login'
@@ -14,6 +14,7 @@ const props = defineProps<{
 const { t } = useI18n(LOGIN_TEXTS)
 const factors = computed(() => props.login.state.flow?.factors ?? [])
 const passkeyOffered = computed(() => factors.value.includes('PASSKEY') && props.credentials !== null)
+const totpOffered = computed(() => factors.value.includes('TOTP'))
 const secret = ref<string | null>(null)
 const code = ref('')
 
@@ -39,7 +40,8 @@ async function passkey(credentials: CredentialsContainer) {
 
 <template>
   <section data-step="ENROLL_MFA" class="auth-stack">
-    <p>{{ t('enroll.intro') }}</p>
+    <Banner v-if="!passkeyOffered && !totpOffered" variant="danger">{{ t('enroll.passkeyImpossible') }}</Banner>
+    <p v-else>{{ t('enroll.intro') }}</p>
     <form v-if="secret" class="auth-stack" @submit.prevent="confirmTotp">
       <TotpSetup :secret="secret" :host="host" :account="login.state.login" />
       <Field
@@ -68,7 +70,7 @@ async function passkey(credentials: CredentialsContainer) {
         {{ t('enroll.passkey') }}
       </Button>
       <Button
-        v-if="factors.includes('TOTP')"
+        v-if="totpOffered"
         :variant="passkeyOffered ? 'secondary' : 'primary'"
         block
         :loading="!passkeyOffered && login.state.busy"

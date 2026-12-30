@@ -71,31 +71,30 @@ export function passkeyCredentials(attachment: AuthenticatorAttachment = 'platfo
   } as unknown as CredentialsContainer
 }
 
-/** An offer that is due or not as the test says, and answers with [accepted]. */
-export function fakeOffer(due = false) {
+/** An offer on a device that can keep a passkey or not, as the test says, which answers with [accepted]. */
+export function fakeOffer(possible = false) {
   const offer = {
     accepted: [] as string[] | Error,
     calls: [] as string[],
-    due: async () => {
-      offer.calls.push('due')
-      return due
+    possible: async () => {
+      offer.calls.push('possible')
+      return possible
     },
     accept: async () => {
       offer.calls.push('accept')
       if (offer.accepted instanceof Error) throw offer.accepted
       return offer.accepted
     },
-    postpone: () => void offer.calls.push('postpone'),
   }
   return offer satisfies PasskeyOffer
 }
 
-export function loginWith(options: { search?: string; version?: string; reloads?: boolean; offered?: boolean } = {}) {
+export function loginWith(options: { search?: string; version?: string; reloads?: boolean; canKeepPasskey?: boolean } = {}) {
   const scripted = scriptedClient()
   const release = reactive(new Release(options.version ?? '1.0.0'))
   const navigation = fakeNavigation(options.search)
   const reloads = { count: 0 }
-  const offer = fakeOffer(options.offered)
+  const offer = fakeOffer(options.canKeepPasskey)
   const login = createLogin({
     client: scripted.client,
     release,

@@ -132,11 +132,12 @@ export function createLogin({ client, release, reload, navigation, offer }: Logi
   }
 
   /** The flow is spent by the time of the offer, so the address becomes the destination, and a reload goes on there. */
-  async function complete(id: string, offerPasskey: boolean): Promise<void> {
+  async function complete(id: string, lacksPasskey: boolean): Promise<void> {
     state.phase = 'leaving'
-    const completed = await client.completeFlow(id)
+    const mayOfferPasskey = lacksPasskey && (await offer.possible())
+    const completed = await client.completeFlow(id, { mayOfferPasskey })
     destination = completed.returnUrl ?? DIRECT_LOGIN_TARGET
-    if (!offerPasskey || !(await offer.due())) return leave()
+    if (!completed.offerPasskey) return leave()
     navigation.replace(destination)
     clearProblem()
     state.flow = null
@@ -149,7 +150,6 @@ export function createLogin({ client, release, reload, navigation, offer }: Logi
   }
 
   function declinePasskey(): void {
-    offer.postpone()
     leave()
   }
 

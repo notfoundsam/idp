@@ -1,5 +1,5 @@
 import type { BrowserContext, Page, Response } from '@playwright/test'
-import { ACME, atConsole, CAROL, enterLogin, enterPassword, enterTotp, newBrowser } from './support/login'
+import { ACME, atConsole, CAROL, enterLogin, enterPassword, enterTotp, newBrowser, signOut } from './support/login'
 import { expect, test } from './support/test'
 
 const DEVICE_COOKIE = '__Host-device'
@@ -28,12 +28,6 @@ async function signInWithMfa(page: Page): Promise<Response> {
   ])
   await atConsole(page, CAROL.login)
   return completed
-}
-
-async function signOut(page: Page) {
-  await page.getByRole('button', { name: 'Account menu' }).click()
-  await page.getByRole('menuitem', { name: 'Sign out' }).click()
-  await expect(page.getByTestId('signed-out')).toBeVisible()
 }
 
 test.describe('the trusted device', () => {

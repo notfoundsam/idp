@@ -262,7 +262,7 @@ export interface paths {
         put?: never;
         /**
          * Finish the flow, which consumes it
-         * @description Sets `__Host-session` and `__Host-csrf` when the flow proved something new. Otherwise the browser keeps the cookies it has. Also sets `__Host-device`, or renews it, when the login proved MFA or a passkey.
+         * @description Sets `__Host-session` and `__Host-csrf` when the flow proved something new. Otherwise the browser keeps the cookies it has. Also sets `__Host-device`, or renews it, when the login proved MFA or a passkey. Sets `__Host-passkey-offers`, which counts the offers of a passkey in this browser, when the request allows one and the flow proved something new.
          */
         post: operations["completeFlow"];
         delete?: never;
@@ -487,9 +487,15 @@ export interface components {
         Step: "IDENTIFY" | "PASSWORD" | "SECOND_FACTOR" | "ENROLL_MFA" | "COMPLETE";
         /** @enum {string} */
         Factor: "PASSWORD" | "TOTP" | "PASSKEY" | "RECOVERY_CODE";
+        CompleteFlowRequest: {
+            /** @description Whether this device can keep a passkey and the login used none of it */
+            mayOfferPasskey?: boolean;
+        };
         Completed: {
             /** @description Where to send the browser. Empty for a login that came from no Service Provider */
             returnUrl: string | null;
+            /** @description Whether the page offers a passkey for this device before it goes on. A browser is offered one twice, 30 days apart */
+            offerPasskey: boolean;
         };
         TotpEnrollment: {
             /** @description Base32 */
@@ -996,7 +1002,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CompleteFlowRequest"];
+            };
+        };
         responses: {
             /** @description Where the browser goes next */
             200: {
@@ -1011,6 +1021,7 @@ export interface operations {
             403: components["responses"]["CsrfRejected"];
             409: components["responses"]["StepConflict"];
             410: components["responses"]["Expired"];
+            413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
         };
