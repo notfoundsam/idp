@@ -8,6 +8,7 @@ import idp.audience.admin.application.command.StartUserImport
 import idp.audience.admin.application.command.SyncProvisioning
 import idp.audience.admin.application.command.UploadUserImport
 import idp.audience.admin.application.query.GetAssignedUsers
+import idp.audience.admin.application.query.GetOverview
 import idp.audience.admin.application.query.ListGroupMembers
 import idp.audience.admin.application.query.ListUsers
 import idp.audience.admin.application.query.ReadJournal
@@ -39,6 +40,7 @@ object AdminThrottleConfig : ThrottleConfig {
             ListUsers::class to listOf(ThrottleRule(ThrottleLimit(600, HOUR), ThrottleDimension.USER)),
             GetAssignedUsers::class to listOf(ThrottleRule(ThrottleLimit(600, HOUR), ThrottleDimension.USER)),
             ListGroupMembers::class to listOf(ThrottleRule(ThrottleLimit(600, HOUR), ThrottleDimension.USER)),
+            GetOverview::class to listOf(ThrottleRule(ThrottleLimit(600, HOUR), ThrottleDimension.USER)),
             ReadJournal::class to listOf(ThrottleRule(ThrottleLimit(600, HOUR), ThrottleDimension.USER)),
         )
 }

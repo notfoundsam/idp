@@ -50,7 +50,8 @@ async function opened(page: Page, origin: string, path: string, shown: Locator) 
  */
 async function everyPageFits(page: Page, origin: string, admin: string, service?: string, group?: string) {
   await page.setViewportSize(NARROW)
-  await opened(page, origin, '', page.getByTestId('totp-status'))
+  await opened(page, origin, '', page.getByTestId('overview-number'))
+  await opened(page, origin, 'security', page.getByTestId('totp-status'))
   await opened(page, origin, 'sessions', page.getByTestId('session'))
 
   await opened(page, origin, 'admin/users', page.getByTestId('user-count'))

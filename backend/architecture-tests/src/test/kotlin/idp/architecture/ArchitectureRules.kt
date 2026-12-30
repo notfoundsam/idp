@@ -194,6 +194,7 @@ object ArchitectureRules {
             "audience.admin.application.command.PauseProvisioning" to "stops what an admin started under a former plan",
             "audience.admin.application.command.RemoveProvisioning" to "protective: a service no longer trusted gets no more users",
             "audience.admin.application.query.GetEntitlements" to "tells the console what the plan gives",
+            "audience.admin.application.query.GetOverview" to "reads only",
         )
 
     /**

@@ -26,13 +26,14 @@ export const routes = [
     path: '/',
     component: () => import('./AccountLayout.vue'),
     children: [
-      { path: '', name: 'security', component: () => import('./views/SecurityView.vue') },
+      { path: '', name: 'home', component: () => import('./views/HomeView.vue') },
+      { path: 'security', name: 'security', component: () => import('./views/SecurityView.vue') },
       { path: 'sessions', name: 'sessions', component: () => import('./views/SessionsView.vue') },
       {
         path: 'admin',
         component: () => import('./admin/AdminSection.vue'),
         children: [
-          { path: '', redirect: { name: 'users' } },
+          { path: '', redirect: { name: 'home' } },
           { path: 'users', name: 'users', component: () => import('./admin/users/UsersView.vue') },
           { path: 'users/import', name: 'import', component: () => import('./admin/users/import/ImportView.vue') },
           { path: 'users/:id', name: 'user', component: () => import('./admin/users/UserView.vue'), props: true },

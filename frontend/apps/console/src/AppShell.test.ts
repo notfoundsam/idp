@@ -50,7 +50,7 @@ describe('the shell', () => {
       {
         label: 'My account',
         links: [
-          ['Sign-in methods', '/console/'],
+          ['Sign-in methods', '/console/security'],
           ['Sessions', '/console/sessions'],
         ],
       },
@@ -66,6 +66,7 @@ describe('the shell', () => {
       {
         label: 'Administration',
         links: [
+          ['Overview', '/console/'],
           ['Users', '/console/admin/users'],
           ['Groups', '/console/admin/groups'],
           ['Directory sync', '/console/admin/directory'],
@@ -78,7 +79,7 @@ describe('the shell', () => {
       {
         label: 'My account',
         links: [
-          ['Sign-in methods', '/console/'],
+          ['Sign-in methods', '/console/security'],
           ['Sessions', '/console/sessions'],
         ],
       },

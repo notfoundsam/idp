@@ -7,7 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
-import { actionOf, hasStatus, JOURNAL_KINDS, targetOf, targetTypeOf, useJournal, type JournalFilter } from '../admin'
+import { aboutOf, actionOf, hasStatus, JOURNAL_KINDS, targetOf, targetTypeOf, useJournal, type JournalFilter } from '../admin'
 import EventDetails from './EventDetails.vue'
 import EventTarget from './EventTarget.vue'
 import EventActor from './EventActor.vue'
@@ -77,12 +77,6 @@ async function reset() {
   await router.push({ name: 'audit' })
 }
 
-/** The second thing a record is about, such as the service somebody got, by its name. */
-function aboutOf({ details }: AuditEntry): string | undefined {
-  const id = details?.sp_id ?? details?.group_id
-  return id === undefined ? undefined : names.value.get(id)
-}
-
 const columns = computed<DataColumn<AuditEntry>[]>(() => [
   { key: 'time', label: t('journal.time'), nowrap: true, value: (it) => d(it.occurredAt) },
   { key: 'action', label: t('journal.action') },
@@ -143,7 +137,7 @@ const columns = computed<DataColumn<AuditEntry>[]>(() => [
         empty-test-id="no-audit-entries"
       >
         <template #cell-action="{ row }">
-          <EventDetails :entry="row" :names="names">{{ actionOf(t, row.action, aboutOf(row)) }}</EventDetails>
+          <EventDetails :entry="row" :names="names">{{ actionOf(t, row.action, aboutOf(row, names)) }}</EventDetails>
         </template>
         <template #cell-actor="{ row }"><EventActor :entry="row" /></template>
         <template #cell-target="{ row }"><EventTarget :entry="row" :names="names" /></template>

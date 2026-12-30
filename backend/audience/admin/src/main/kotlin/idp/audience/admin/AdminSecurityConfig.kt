@@ -45,6 +45,7 @@ import idp.audience.admin.application.query.GetDirectory
 import idp.audience.admin.application.query.GetEntitlements
 import idp.audience.admin.application.query.GetGroup
 import idp.audience.admin.application.query.GetLatestUserImport
+import idp.audience.admin.application.query.GetOverview
 import idp.audience.admin.application.query.GetPolicy
 import idp.audience.admin.application.query.GetProvisioning
 import idp.audience.admin.application.query.GetServiceProvider
@@ -70,6 +71,7 @@ private val MANAGE_GROUPS = Permission("admin.groups")
 private val MANAGE_DIRECTORY = Permission("admin.directory")
 private val READ_AUDIT = Permission("admin.audit")
 private val READ_ENTITLEMENTS = Permission("admin.entitlements")
+private val READ_OVERVIEW = Permission("admin.overview")
 
 /**
  * Only an admin of the tenant of the request. A session belongs to the tenant whose schema holds it, so an admin of another tenant has
@@ -133,6 +135,7 @@ object AdminSecurityConfig : SecurityConfig {
             CancelUserImport::class to MANAGE_DIRECTORY,
             ReadJournal::class to READ_AUDIT,
             GetEntitlements::class to READ_ENTITLEMENTS,
+            GetOverview::class to READ_OVERVIEW,
         )
 
     override val roles: Map<Role, Set<Permission>> =
@@ -147,6 +150,7 @@ object AdminSecurityConfig : SecurityConfig {
                     MANAGE_DIRECTORY,
                     READ_AUDIT,
                     READ_ENTITLEMENTS,
+                    READ_OVERVIEW,
                 ),
         )
 }

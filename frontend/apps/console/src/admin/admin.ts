@@ -2,6 +2,7 @@ import {
   ApiError,
   type AuditAction,
   type AuditCursor,
+  type AuditEntry,
   type AuditTarget,
   type AuditTargetType,
   type Entitlements,
@@ -23,6 +24,7 @@ import { CONSOLE_TEXTS, type ConsoleTexts, type ConsoleTranslate } from '../i18n
 export const ROLES: readonly Role[] = ['USER', 'TENANT_ADMIN']
 
 export const USERS = ['admin', 'users'] as const
+export const OVERVIEW = ['admin', 'overview'] as const
 export const POLICY = ['admin', 'policy'] as const
 export const SERVICE_PROVIDERS = ['admin', 'service-providers'] as const
 export const GROUPS = ['admin', 'groups'] as const
@@ -125,6 +127,12 @@ export function actionOf(t: ConsoleTranslate, action: AuditAction, about?: strin
   return about === undefined ? text : `${text}: ${about}`
 }
 
+/** The second thing a record is about, such as the service somebody got, by its name. */
+export function aboutOf({ details }: AuditEntry, names: ReadonlyMap<string, string>): string | undefined {
+  const id = details?.sp_id ?? details?.group_id
+  return id === undefined ? undefined : names.get(id)
+}
+
 /** What narrows the audit log, as the address of its page holds it. The days are those of the browser, both included. */
 export interface JournalFilter {
   target?: AuditTarget
@@ -153,6 +161,11 @@ export const timeoutsRefused = (t: ConsoleTranslate) =>
 export const metadataTooLarge = (t: ConsoleTranslate) => t('refused.metadataTooLarge', { kib: MAX_METADATA_KIB })
 
 export const STATUSES: readonly UserStatus[] = ['INVITED', 'ACTIVE', 'BLOCKED']
+
+export function useOverview() {
+  const { admin } = useConsole()
+  return useQuery({ queryKey: OVERVIEW, queryFn: () => admin.getOverview() })
+}
 
 export function useUsers(filter: Ref<UserFilter>) {
   const { admin } = useConsole()

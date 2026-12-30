@@ -1,4 +1,4 @@
-import { ApiError, Release, type AccountClient, type AdminClient, type Entitlements, type Factors, type Sessions } from '@idp/api-client'
+import { ApiError, Release, type AccountClient, type AdminClient, type Entitlements, type Factors, type Overview, type Sessions } from '@idp/api-client'
 import { createI18n, translator, type Locale, type MatchMedia, type MediaQuery } from '@idp/ui'
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { vi } from 'vitest'
@@ -169,6 +169,21 @@ export const HUB: Entitlements = {
 
 export const FREE: Entitlements = { plan: 'FREE', features: [], limits: { MAX_USERS: 100 }, usage: { MAX_USERS: 12 }, salesContact: null }
 
+/** An organisation at work that needs nothing. */
+export const overviewWith = (overrides: Partial<Overview> = {}): Overview => ({
+  users: { INVITED: 0, ACTIVE: 12, BLOCKED: 1 },
+  activeAdmins: 2,
+  groups: 3,
+  serviceProviders: 4,
+  accessGiven: true,
+  expiringTokens: [],
+  failingServices: [],
+  rotationStarted: false,
+  events: [],
+  names: {},
+  ...overrides,
+})
+
 /** The console of an admin, whose layout reads the sessions and the first page the factors, and whose admin pages the entitlements. */
 export async function adminAt(path: string, ...entitlements: Entitlements[]) {
   const page = await consoleAt(path)
@@ -176,6 +191,7 @@ export async function adminAt(path: string, ...entitlements: Entitlements[]) {
   page.answer('getFactors', factorsWith())
   page.answer('getEntitlements', ...(entitlements.length > 0 ? entitlements : [HUB]))
   page.fallback('listUsers', { users: [], next: null })
+  page.fallback('getOverview', overviewWith())
   if (path.split('?')[0] === '/admin/users') {
     page.fallback('listGroups', [])
     page.fallback('listServiceProviders', [])

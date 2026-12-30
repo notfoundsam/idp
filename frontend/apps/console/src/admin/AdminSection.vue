@@ -7,6 +7,7 @@ import { useEntitlements } from './entitlements'
 import HubExplanation from './hub/HubExplanation.vue'
 import { useAdminStore } from './store'
 
+defineSlots<{ default?: () => unknown }>()
 const { t } = useI18n(CONSOLE_TEXTS)
 const sessions = useSessions()
 const isAdmin = useIsAdmin()
@@ -35,7 +36,7 @@ function explained(open: boolean) {
           </Banner>
         </div>
         <div class="admin-page">
-          <RouterView />
+          <slot><RouterView /></slot>
         </div>
         <HubExplanation v-if="store.refusal" :reason="store.refusal" :open="true" @update:open="explained" />
       </template>

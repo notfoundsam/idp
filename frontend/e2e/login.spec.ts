@@ -8,6 +8,7 @@ import {
   atConsole,
   BOB,
   CAROL,
+  CONSOLE,
   enterLogin,
   enterPassword,
   enterTotp,
@@ -272,6 +273,7 @@ test.describe.serial('an invited user', () => {
     await enterTotp(page, secret)
     await page.getByRole('button', { name: 'Add a passkey' }).click()
     await atConsole(page, INVITEE)
+    await page.goto(`${CONSOLE}security`)
     await expect(page.getByTestId('passkey')).toHaveCount(1)
     expect(await authenticator.passkeys()).toEqual([{ rpId: host('acme'), discoverable: true }])
     await expect.poll(async () => (await mailIds(request, INVITEE, 'A passkey was added')).length, { timeout: 30_000 }).toBe(earlier.length + 1)
@@ -337,6 +339,7 @@ test.describe('a new device', () => {
     await enterPassword(page, CAROL.password)
     await enterTotp(page, CAROL)
     await atConsole(page, CAROL.login)
+    await page.goto(`${CONSOLE}security`)
     const issue = async () => {
       const [response] = await Promise.all([
         page.waitForResponse((it) => it.url().endsWith('/api/account/device-code')),

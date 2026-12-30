@@ -380,6 +380,27 @@ paths:
           $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/admin/overview:
+    get:
+      operationId: getOverview
+      summary: >-
+        What an admin sees first: what needs them, how many users, groups and services the tenant has, and the last changes of the
+        organisation without the routine
+      responses:
+        "200":
+          description: The overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Overview"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/admin/policy:
     get:
       operationId: getPolicy
@@ -2388,6 +2409,93 @@ components:
     AuditTargetType:
       type: string
       enum: [USER, TENANT, SERVICE_PROVIDER, SIGNING_KEY, GROUP, DIRECTORY_TOKEN, USER_IMPORT]
+    Overview:
+      type: object
+      additionalProperties: false
+      required:
+        - users
+        - activeAdmins
+        - groups
+        - serviceProviders
+        - accessGiven
+        - expiringTokens
+        - failingServices
+        - rotationStarted
+        - events
+        - names
+      properties:
+        users:
+          type: object
+          additionalProperties: false
+          required: [INVITED, ACTIVE, BLOCKED]
+          properties:
+            INVITED:
+              type: integer
+              format: int64
+            ACTIVE:
+              type: integer
+              format: int64
+            BLOCKED:
+              type: integer
+              format: int64
+        activeAdmins:
+          type: integer
+          format: int32
+        groups:
+          type: integer
+          format: int32
+        serviceProviders:
+          type: integer
+          format: int32
+        accessGiven:
+          type: boolean
+          description: Whether a service is open to any user or group
+        expiringTokens:
+          type: array
+          description: The tokens of the directory that end within 14 days or have ended, not revoked yet
+          items:
+            $ref: "#/components/schemas/ExpiringToken"
+        failingServices:
+          type: array
+          description: The services that refuse the accounts they are given now
+          items:
+            $ref: "#/components/schemas/FailingService"
+        rotationStarted:
+          type: boolean
+          description: Whether a rotation of the signing keys waits to be completed
+        events:
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        names:
+          type: object
+          description: The names of what the events point at, as in `AuditJournal`
+          additionalProperties:
+            type: string
+    ExpiringToken:
+      type: object
+      additionalProperties: false
+      required: [id, name, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+    FailingService:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
     AuditJournal:
       type: object
       additionalProperties: false

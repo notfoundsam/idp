@@ -605,6 +605,10 @@ class IdentityService(
         }
     }
 
+    /** Every status is there, also one nobody has. */
+    fun countByStatus(): Map<UserStatus, Long> =
+        transaction.execute { dsl -> users.countByStatus(dsl) }.let { found -> UserStatus.entries.associateWith { found[it] ?: 0 } }
+
     fun invitedOrActiveCount(): Long = transaction.execute { dsl -> users.countInvitedOrActive(dsl) }
 
     /** The admin invited at provisioning, until someone erases them. Null before that step. */

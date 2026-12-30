@@ -57,7 +57,7 @@ class AuditJournalResponse(
     val next: AuditCursorResponse?,
 )
 
-private fun AuditEntryView.response(names: Map<UUID, String>): AuditEntryResponse {
+internal fun AuditEntryView.recordResponse(names: Map<UUID, String>): AuditEntryResponse {
     val (actorType, actorId) = actor.typeAndId()
     return AuditEntryResponse(
         id,
@@ -108,6 +108,6 @@ class AdminAuditController(
         val journal = queries.ask(ReadJournal(size + 1, cursor, AuditFilter(target, personId, kind?.actions, from, until)))
         val entries = journal.entries.take(size)
         val next = if (journal.entries.size > size) entries.last().let { AuditCursorResponse(it.occurredAt, it.id) } else null
-        return AuditJournalResponse(entries.map { it.response(journal.names) }, journal.names, next)
+        return AuditJournalResponse(entries.map { it.recordResponse(journal.names) }, journal.names, next)
     }
 }
