@@ -135,13 +135,13 @@ describe('provisioning', () => {
 })
 
 describe('users', () => {
-  test('the users are listed by what narrows them and from the cursor of the page before', async () => {
+  test('the users are listed by what narrows them and from the page asked for', async () => {
     const { client, sent } = recording(() => json({ users: [], next: null }))
     await client.listUsers()
-    await client.listUsers({ role: 'USER', status: undefined, groupId: 'g1' }, { before: '2026-12-01T00:00:00Z', beforeId: 'u1' })
+    await client.listUsers({ role: 'USER', status: undefined, groupId: 'g1' }, 100)
     expect(sent.map((it) => it.path)).toEqual([
       '/api/admin/users',
-      '/api/admin/users?role=USER&groupId=g1&before=2026-12-01T00%3A00%3A00Z&beforeId=u1',
+      '/api/admin/users?role=USER&groupId=g1&offset=100',
     ])
   })
 

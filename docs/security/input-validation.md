@@ -70,7 +70,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Items | Rule | Otherwise |
 |---|---|---|
 | Idle and absolute timeout of the policy | The absolute timeout is at least the idle one | `422` |
-| `before` and `beforeId` of the journal and of the users | Both or neither, a cursor is a time and an ID together | `400` |
+| `before` and `beforeId` of the journal | Both or neither, a cursor is a time and an ID together | `400` |
 | `targetType` and `targetId` of the journal | Both or neither | `400` |
 | `from` and `until` of the journal | Each on its own, or `from` before `until` | `400` |
 | Metadata that asks for signed AuthnRequests | Must carry a signing certificate | `422` |

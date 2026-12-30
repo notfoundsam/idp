@@ -5,6 +5,7 @@ import {
   adminAt,
   bodyButton,
   bodyGet,
+  button,
   click,
   clickInBody,
   consoleAt,
@@ -195,27 +196,53 @@ describe('users', () => {
     expect(wrapper.get('[data-testid="no-user"]').text()).toBe('No user has the address carol@acme.')
   })
 
-  test('are listed with address, name, role and status, and more of them on demand', async () => {
+  const listedUser = (id: string, email = `${id}@acme.test`) => ({ id, email, name: null, role: 'USER', status: 'INVITED' })
+
+  test('are listed with address, name, role and status', async () => {
     const page = await adminAt('/admin/users')
-    const next = { before: '2026-12-01T00:00:00Z', beforeId: ID }
-    page.answer(
-      'listUsers',
-      { users: [{ id: ID, email: 'carol@acme.test', name: 'Carol Chan', role: 'TENANT_ADMIN', status: 'ACTIVE' }], next },
-      { users: [{ id: 'u2', email: 'dave@acme.test', name: null, role: 'USER', status: 'INVITED' }], next: null },
-    )
+    page.answer('listUsers', { users: [{ id: ID, email: 'carol@acme.test', name: 'Carol Chan', role: 'TENANT_ADMIN', status: 'ACTIVE' }, listedUser('u2')], total: 2 })
     const wrapper = await start(page)
     expect(page.called('searchUsers')).toHaveLength(0)
-    const [carol] = wrapper.findAll('[data-testid="listed-user"]')
+    expect(page.called('listUsers').map((it) => it.args)).toEqual([[{}, 0]])
+    const [carol, other] = wrapper.findAll('[data-testid="listed-user"]')
     for (const shown of ['carol@acme.test', 'Carol Chan', 'Admin', 'Active']) expect(carol?.text()).toContain(shown)
     expect(carol?.get('a').attributes('href')).toBe(`/console/admin/users/${ID}`)
+    expect(other?.text()).toContain('Not given')
+    expect(wrapper.find('[data-testid="pager-range"]').exists()).toBe(false)
+  })
 
-    await click(wrapper, en('users.more'))
-    expect(page.called('listUsers').map((it) => it.args)).toEqual([
-      [{}, undefined],
-      [{}, next],
-    ])
-    expect(wrapper.findAll('[data-testid="listed-user"]')[1]?.text()).toContain('Not given')
-    expect(hasButton(wrapper, en('users.more'))).toBe(false)
+  test('come in pages, which the address names and a filter takes back to the first', async () => {
+    const page = await adminAt('/admin/users?status=INVITED&page=2')
+    page.answer('listUsers', { users: [listedUser('u51')], total: 101 }, { users: [listedUser('u101')], total: 101 }, { users: [listedUser('u1')], total: 101 })
+    const wrapper = await start(page)
+    expect(page.called('listUsers')[0]?.args).toEqual([{ status: 'INVITED' }, 50])
+    expect(wrapper.get('[data-testid="pager-range"]').text()).toBe('51–100 of 101')
+
+    await click(wrapper, 'Next')
+    expect(page.router.currentRoute.value.query).toEqual({ status: 'INVITED', page: '3' })
+    expect(page.called('listUsers')[1]?.args).toEqual([{ status: 'INVITED' }, 100])
+    expect(wrapper.get('[data-testid="pager-range"]').text()).toBe('101–101 of 101')
+    expect(button(wrapper, 'Next').attributes('disabled')).toBeDefined()
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(en('users.listTitle'))
+
+    await wrapper.get('#filter-role').setValue('USER')
+    await settle()
+    expect(page.router.currentRoute.value.query).toEqual({ status: 'INVITED', role: 'USER' })
+    expect(page.called('listUsers')[2]?.args).toEqual([{ role: 'USER', status: 'INVITED' }, 0])
+    expect(button(wrapper, 'Back').attributes('disabled')).toBeDefined()
+  })
+
+  test('of a page past the end give way to the last one there is, and what is no page is the first', async () => {
+    const page = await adminAt('/admin/users?page=9')
+    page.answer('listUsers', { users: [], total: 60 }, { users: [listedUser('u51')], total: 60 })
+    const wrapper = await start(page)
+    expect(page.router.currentRoute.value.query).toEqual({ page: '2' })
+    expect(wrapper.get('[data-testid="pager-range"]').text()).toBe('51–60 of 60')
+    wrapper.unmount()
+
+    const other = await adminAt('/admin/users?page=-3')
+    await start(other)
+    expect(other.called('listUsers')[0]?.args[1]).toBe(0)
   })
 
   test('are narrowed by what the address of the page says, which each choice changes', async () => {
@@ -238,7 +265,7 @@ describe('users', () => {
 
   test('of a group that is gone lead back to everyone', async () => {
     const page = await adminAt('/admin/users?group=g1')
-    page.answer('listUsers', refused(404), { users: [], next: null })
+    page.answer('listUsers', refused(404), { users: [], total: 0 })
     const wrapper = await start(page)
     expect(wrapper.get('[data-testid="filter-gone"]').text()).toContain(en('users.filterGone'))
     expect(wrapper.get('[data-testid="filter-gone"] a').attributes('href')).toBe('/console/admin/users')
@@ -261,7 +288,7 @@ describe('users', () => {
 
     async function listed(...entitlements: Entitlements[]) {
       const page = await adminAt('/admin/users', ...entitlements)
-      page.answer('listUsers', { users: [person(ID, 'carol@acme.test'), person(DAVE, 'dave@acme.test')], next: null })
+      page.answer('listUsers', { users: [person(ID, 'carol@acme.test'), person(DAVE, 'dave@acme.test')], total: 2 })
       page.answer('listGroups', [group('g1', 'Sales'), group('g2', 'From Entra ID', true)])
       page.answer('listServiceProviders', [{ id: 's1', name: 'Wiki', entityId: 'https://wiki.example', product: true, enabled: true }])
       return page
@@ -273,19 +300,19 @@ describe('users', () => {
       page.answer('assignUsers', undefined)
       page.answer('addGroupMembers', undefined)
       const wrapper = await start(page)
-      expect(wrapper.findAll('#give-target option').map((it) => it.text())).toEqual([en('users.givePick'), 'Wiki', 'Sales'])
-      expect(giving(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-testid="give-form"]').exists()).toBe(false)
 
       await wrapper.get('[aria-label="Select dave@acme.test"]').setValue(true)
-      await wrapper.get('#give-target').setValue('service:s1')
-      expect(giving(wrapper).text()).toBe('Give to 1 user')
+      expect(wrapper.findAll('[name="give-target"] option').map((it) => it.text())).toEqual([en('users.givePick'), 'Wiki', 'Sales'])
+      await wrapper.get('[name="give-target"]').setValue('service:s1')
+      expect(giving(wrapper).text()).toBe('Give access to 1 user')
       await submit(wrapper, 'give-form')
       expect(page.called('assignUsers')[0]?.args).toEqual(['s1', [DAVE]])
       expect(wrapper.get('[data-testid="given"]').text()).toBe('1 user can sign in to Wiki now.')
-      expect(giving(wrapper).attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-testid="give-form"]').exists()).toBe(false)
 
       await wrapper.get('[name="select-all"]').setValue(true)
-      await wrapper.get('#give-target').setValue('group:g1')
+      await wrapper.get('[name="give-target"]').setValue('group:g1')
       await submit(wrapper, 'give-form')
       expect(page.called('addGroupMembers')[0]?.args).toEqual(['g1', [ID, DAVE]])
       expect(wrapper.get('[data-testid="given"]').text()).toBe('2 users are in the group Sales now.')
@@ -296,10 +323,10 @@ describe('users', () => {
       page.answer('assignUsers', refused(403, 'reauthentication_required'), refused(404))
       const wrapper = await start(page)
       await wrapper.get('[name="select-all"]').setValue(true)
-      await wrapper.get('#give-target').setValue('service:s1')
+      await wrapper.get('[name="give-target"]').setValue('service:s1')
       await submit(wrapper, 'give-form')
       expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
-      expect(giving(wrapper).text()).toBe('Give to 2 users')
+      expect(giving(wrapper).text()).toBe('Give access to 2 users')
 
       await submit(wrapper, 'give-form')
       expect(wrapper.text()).toContain(en('refused.userGone'))
@@ -311,17 +338,21 @@ describe('users', () => {
       await wrapper.get('[name="select-all"]').setValue(true)
       await wrapper.get('#filter-role').setValue('USER')
       await settle()
-      expect(giving(wrapper).text()).toBe('Give to 0 users')
+      expect(wrapper.find('[data-testid="give-form"]').exists()).toBe(false)
+      expect((wrapper.get('[name="select-all"]').element as HTMLInputElement).checked).toBe(false)
     })
 
     test('get what the plan has: nothing on FREE, groups alone with GROUPS', async () => {
       const free = await start(await listed(FREE))
+      expect(free.find('[data-testid="hub-action"]').text()).not.toContain(en('users.give'))
+      await free.get('[name="select-all"]').setValue(true)
       expect(free.find('[data-testid="give-form"]').exists()).toBe(false)
       expect(free.text()).toContain(en('users.give'))
       free.unmount()
 
       const wrapper = await start(await listed({ ...FREE, features: ['GROUPS'] }))
-      expect(wrapper.findAll('#give-target option').map((it) => it.text())).toEqual([en('users.givePick'), 'Sales'])
+      await wrapper.get('[name="select-all"]').setValue(true)
+      expect(wrapper.findAll('[name="give-target"] option').map((it) => it.text())).toEqual([en('users.givePick'), 'Sales'])
     })
   })
 
@@ -447,7 +478,7 @@ describe('users', () => {
     page.answer('getEntitlements', HUB)
     const wrapper = await start(page)
     expect(wrapper.get('h1').text()).toBe('Пользователи')
-    expect(wrapper.text()).toContain('Найти пользователя')
+    expect(wrapper.text()).toContain('Адрес электронной почты')
     expect(wrapper.text()).toContain('Опасная зона')
     expect(hasButton(wrapper, 'Пригласить пользователя')).toBe(true)
     expect(wrapper.get('[data-testid="user-count"]').text()).toContain('12, без ограничений')

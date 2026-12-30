@@ -8,7 +8,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The users of the tenant, the newest first, with address and name. Both are sealed, so nothing sorts or searches by them, see `searchUsers`. The next page starts from `next`. The journal keeps that an admin read a list, once an hour */
+        /** The users of the tenant, the newest first, with address and name. Both are sealed, so nothing sorts or searches by them, see `searchUsers`. `total` counts everybody the filters keep. The journal keeps that an admin read a list, once an hour */
         get: operations["listUsers"];
         put?: never;
         /** Create a user who waits for the invitation that is mailed to them */
@@ -1131,14 +1131,11 @@ export interface components {
         };
         Users: {
             users: components["schemas"]["ListedUser"][];
-            /** @description The query parameters of the next page, null on the last one */
-            next: components["schemas"]["UserCursor"] | null;
-        };
-        UserCursor: {
-            /** Format: date-time */
-            before: string;
-            /** Format: uuid */
-            beforeId: string;
+            /**
+             * Format: int32
+             * @description Everybody the filters keep, on whatever page
+             */
+            total: number;
         };
         ListedUser: {
             /** Format: uuid */
@@ -1411,10 +1408,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                /** @description When the last user already read was created. Comes only with `beforeId` */
-                before?: string;
-                /** @description The ID of the last user already read. Comes only with `before` */
-                beforeId?: string;
+                /** @description How many users the pages before hold */
+                offset?: number;
                 role?: components["schemas"]["Role"];
                 status?: components["schemas"]["UserStatus"];
                 /** @description Only the members of the group */
@@ -1437,7 +1432,7 @@ export interface operations {
                     "application/json": components["schemas"]["Users"];
                 };
             };
-            /** @description A limit out of range, a malformed value, or one of `before` and `beforeId` without the other */
+            /** @description A limit or an offset out of range, or a malformed value */
             400: {
                 headers: {
                     [name: string]: unknown;

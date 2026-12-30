@@ -23,7 +23,7 @@ paths:
       operationId: listUsers
       summary: >-
         The users of the tenant, the newest first, with address and name. Both are sealed, so nothing sorts or searches by them, see
-        `searchUsers`. The next page starts from `next`. The journal keeps that an admin read a list, once an hour
+        `searchUsers`. `total` counts everybody the filters keep. The journal keeps that an admin read a list, once an hour
       parameters:
         - name: limit
           in: query
@@ -33,18 +33,14 @@ paths:
             minimum: 1
             maximum: 100
             default: 50
-        - name: before
+        - name: offset
           in: query
-          description: When the last user already read was created. Comes only with `beforeId`
+          description: How many users the pages before hold
           schema:
-            type: string
-            format: date-time
-        - name: beforeId
-          in: query
-          description: The ID of the last user already read. Comes only with `before`
-          schema:
-            type: string
-            format: uuid
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
         - name: role
           in: query
           schema:
@@ -73,7 +69,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Users"
         "400":
-          description: A limit out of range, a malformed value, or one of `before` and `beforeId` without the other
+          description: A limit or an offset out of range, or a malformed value
         "401":
           $ref: "#/components/responses/NoSession"
         "403":
@@ -2337,28 +2333,16 @@ components:
     Users:
       type: object
       additionalProperties: false
-      required: [users, next]
+      required: [users, total]
       properties:
         users:
           type: array
           items:
             $ref: "#/components/schemas/ListedUser"
-        next:
-          oneOf:
-            - $ref: "#/components/schemas/UserCursor"
-            - type: "null"
-          description: The query parameters of the next page, null on the last one
-    UserCursor:
-      type: object
-      additionalProperties: false
-      required: [before, beforeId]
-      properties:
-        before:
-          type: string
-          format: date-time
-        beforeId:
-          type: string
-          format: uuid
+        total:
+          type: integer
+          format: int32
+          description: Everybody the filters keep, on whatever page
     ListedUser:
       type: object
       additionalProperties: false

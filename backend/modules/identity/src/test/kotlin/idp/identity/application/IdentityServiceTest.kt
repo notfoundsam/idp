@@ -1150,13 +1150,10 @@ class IdentityServiceTest :
                     tenant.createdAt(identity, old, "2026-01-01T00:00:00Z")
                     twins.forEach { tenant.createdAt(identity, it, "2026-02-01T00:00:00.123456Z") }
 
-                    val pages =
-                        generateSequence(tenant.acting { people(PeopleFilter(), 1) }) { page ->
-                            val last = page.last()
-                            tenant
-                                .acting { people(PeopleFilter(), 1, PeopleCursor(last.createdAt, last.user.id)) }
-                                .ifEmpty { null }
-                        }.toList()
+                    val pages = (0..2).map { tenant.acting { people(PeopleFilter(), 1, offset = it) } }
+                    tenant.acting { people(PeopleFilter(), 1, offset = 3) }.shouldBeEmpty()
+                    tenant.acting { countPeople(PeopleFilter()) } shouldBe 3
+                    tenant.acting { countPeople(PeopleFilter(among = setOf(old, UUID.randomUUID()))) } shouldBe 1
 
                     pages.map { it.single().user.id } shouldContainExactly
                         twins.sortedWith { a, b -> b.toString().compareTo(a.toString()) } + old

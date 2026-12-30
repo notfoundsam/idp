@@ -143,12 +143,6 @@ class PeopleFilter(
     val among: Set<UUID>? = null,
 )
 
-/** The last user of the page before. */
-data class PeopleCursor(
-    val createdAt: Instant,
-    val id: UUID,
-)
-
 /** What a user lets other systems know of them. Each one is a field of its own, decrypted only when asked for. */
 enum class UserClaim {
     EMAIL,
@@ -580,8 +574,10 @@ class IdentityService(
     fun people(
         filter: PeopleFilter,
         limit: Int,
-        before: PeopleCursor? = null,
-    ): List<PersonView> = transaction.execute { dsl -> opened(dsl, users.page(dsl, filter, limit, before)) }
+        offset: Int = 0,
+    ): List<PersonView> = transaction.execute { dsl -> opened(dsl, users.page(dsl, filter, limit, offset)) }
+
+    fun countPeople(filter: PeopleFilter): Int = transaction.execute { dsl -> users.count(dsl, filter) }
 
     /** Those of [userIds] the tenant has. */
     fun people(userIds: Collection<UUID>): Map<UUID, PersonView> =

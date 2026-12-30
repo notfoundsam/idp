@@ -142,7 +142,7 @@ class AdminContractTest :
                 setOf("limit", "before", "beforeId", "targetType", "targetId", "personId", "kind", "from", "until")
             listOf(MEMBERS, SP_USERS).forEach { contract.queryParameters(GET, it) shouldBe setOf("after") }
             contract.queryParameters(GET, USERS) shouldBe
-                setOf("limit", "before", "beforeId", "role", "status", "groupId", "serviceProviderId")
+                setOf("limit", "offset", "role", "status", "groupId", "serviceProviderId")
         }
 
         test("the list of users conforms with everybody inside, also when refused") {
@@ -159,7 +159,6 @@ class AdminContractTest :
                     .single(),
                 contract.schema("ListedUser"),
             )
-            contract.shouldMatch(page.json().get("next"), contract.schema("UserCursor"))
             browser.get("$USERS?status=BLOCKED").conforms(GET, USERS).status shouldBe 200
             browser.get("$USERS?limit=0").conforms(GET, USERS).status shouldBe 400
             browser.get("$USERS?groupId=${UUID.randomUUID()}").conforms(GET, USERS).status shouldBe 404

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { ListedUser, UserFilter } from '@idp/api-client'
-import { Badge, Banner, Button, DataList, Field, Section, useI18n, type DataColumn } from '@idp/ui'
-import { computed, ref, watch } from 'vue'
+import { Badge, Banner, DataList, Field, FilterBar, ListPager, useI18n, type DataColumn } from '@idp/ui'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { CONSOLE_TEXTS } from '../../i18n'
-import { hasStatus, roleOf, ROLES, statusBadgeOf, STATUSES, statusOf, useGroups, useServiceProviders, useUsers } from '../admin'
+import { hasStatus, roleOf, ROLES, statusBadgeOf, STATUSES, statusOf, useGroups, USERS_ON_PAGE, useServiceProviders, useUsers } from '../admin'
 import GiveAccess from './GiveAccess.vue'
 
 /** Every user of the tenant, the newest first. What narrows the list is in the address of the page, so going back from a card keeps it. */
@@ -22,24 +22,46 @@ const filter = computed<UserFilter>(() => ({
   groupId: text(route.query.group),
   serviceProviderId: text(route.query.service),
 }))
-const narrowed = computed(() => Object.values(filter.value).some((it) => it !== undefined))
+const active = computed(() => Object.values(filter.value).filter((it) => it !== undefined).length)
 
 const narrowBy = (name: 'role' | 'status' | 'group' | 'service') =>
   computed({
     get: () => text(route.query[name]) ?? '',
-    set: (value) => void router.replace({ query: { ...route.query, [name]: value === '' ? undefined : value } }),
+    set: (value) => void router.replace({ query: { ...route.query, [name]: value === '' ? undefined : value, page: undefined } }),
   })
 const role = narrowBy('role')
 const status = narrowBy('status')
 const group = narrowBy('group')
 const service = narrowBy('service')
 
-const list = useUsers(filter)
-const users = computed(() => list.data.value?.pages.flatMap((page) => page.users) ?? [])
+const page = computed(() => {
+  const wanted = Number(route.query.page ?? 1)
+  return Number.isSafeInteger(wanted) && wanted > 0 ? wanted : 1
+})
+const list = useUsers(filter, page)
+const users = computed(() => list.data.value?.users ?? [])
+const total = computed(() => list.data.value?.total ?? 0)
+
+const top = useTemplateRef<HTMLElement>('top')
+const pageOf = (to: number) => ({ query: { ...route.query, page: to === 1 ? undefined : String(to) } })
+
+/** The new page starts in sight, and a keyboard or a screen reader goes on from there. */
+async function go(to: number) {
+  await router.push(pageOf(to))
+  await nextTick()
+  top.value?.scrollIntoView()
+  top.value?.focus({ preventScroll: true })
+}
+
+/** Users were erased, or a link is old: the last page there is shows instead of an empty one. */
+watch([list.data, list.isPlaceholderData], ([read, stale]) => {
+  if (read === undefined || stale || read.users.length > 0 || read.total === 0) return
+  void router.replace(pageOf(Math.ceil(read.total / USERS_ON_PAGE)))
+})
 
 /** Only users the list shows can be selected, so nobody gets access unseen. */
 const selected = ref<string[]>([])
-watch(filter, () => {
+watch([filter, page], () => {
   selected.value = []
 })
 const everybody = computed({
@@ -51,7 +73,7 @@ const everybody = computed({
 
 const columns = computed<DataColumn<ListedUser>[]>(() => [
   { key: 'selected', label: t('users.select') },
-  { key: 'email', label: t('users.searchEmail') },
+  { key: 'email', label: t('users.email') },
   { key: 'name', label: t('user.name'), value: (it) => it.name ?? t('user.noName') },
   { key: 'role', label: t('user.role'), value: (it) => roleOf(t, it.role) },
   { key: 'status', label: t('user.status') },
@@ -59,8 +81,8 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
 </script>
 
 <template>
-  <Section :title="t('users.listTitle')" :description="t('users.listDescription')">
-    <div class="user-filter" role="group" :aria-label="t('users.filter')">
+  <div ref="top" class="user-list" tabindex="-1" role="group" :aria-label="t('users.listTitle')">
+    <FilterBar :label="t('users.filter')" :active="active">
       <Field id="filter-role" :label="t('user.role')">
         <template #default="{ control }">
           <select v-bind="control" v-model="role">
@@ -93,9 +115,9 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
           </select>
         </template>
       </Field>
-    </div>
+    </FilterBar>
 
-    <Banner v-if="narrowed && (hasStatus(list.error.value, 404) || hasStatus(list.error.value, 400))" variant="warning" data-testid="filter-gone">
+    <Banner v-if="active > 0 && (hasStatus(list.error.value, 404) || hasStatus(list.error.value, 400))" variant="warning" data-testid="filter-gone">
       {{ t('users.filterGone') }}
       <template #actions>
         <RouterLink :to="{ name: 'users' }">{{ t('users.showAll') }}</RouterLink>
@@ -105,11 +127,13 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
     <p v-if="list.isPending.value && !list.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
 
     <template v-if="list.data.value && !list.error.value">
-      <GiveAccess :selected="selected" @given="selected = []" />
-      <label v-if="users.length > 0" class="user-all">
-        <input v-model="everybody" type="checkbox" name="select-all" />
-        {{ t('users.selectAll') }}
-      </label>
+      <div v-if="users.length > 0" class="user-tools">
+        <label class="user-all">
+          <input v-model="everybody" type="checkbox" name="select-all" />
+          {{ t('users.selectAll') }}
+        </label>
+        <GiveAccess :selected="selected" @given="selected = []" />
+      </div>
       <DataList
         :label="t('users.listTitle')"
         :columns="columns"
@@ -130,19 +154,28 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
           <Badge :variant="statusBadgeOf(row.status)">{{ statusOf(t, row.status) }}</Badge>
         </template>
       </DataList>
-      <div v-if="list.hasNextPage.value" class="console-actions">
-        <Button :loading="list.isFetchingNextPage.value" @click="list.fetchNextPage()">{{ t('users.more') }}</Button>
-      </div>
+      <ListPager :page="page" :size="USERS_ON_PAGE" :total="total" @go="go" />
     </template>
-  </Section>
+  </div>
 </template>
 
 <style scoped>
-.user-filter {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
-  gap: var(--space-3) var(--space-4);
-  margin-bottom: var(--space-4);
+.user-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  scroll-margin-top: calc(var(--space-12) + var(--space-6));
+}
+
+.user-list:focus {
+  outline: none;
+}
+
+.user-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
 }
 
 .user-all {

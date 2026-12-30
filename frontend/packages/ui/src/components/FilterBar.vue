@@ -9,7 +9,7 @@ defineProps<{
   active: number
 }>()
 defineEmits<{ submit: [] }>()
-defineSlots<{ default: () => unknown; actions: () => unknown }>()
+defineSlots<{ default: () => unknown; actions?: () => unknown }>()
 
 const wide = useMediaQuery(WIDE)
 </script>
@@ -22,7 +22,7 @@ const wide = useMediaQuery(WIDE)
     </summary>
     <form class="filter-bar__form" role="search" :aria-label="label" @submit.prevent="$emit('submit')">
       <div class="filter-bar__fields"><slot /></div>
-      <div class="filter-bar__actions"><slot name="actions" /></div>
+      <div v-if="$slots.actions" class="filter-bar__actions"><slot name="actions" /></div>
     </form>
   </component>
 </template>

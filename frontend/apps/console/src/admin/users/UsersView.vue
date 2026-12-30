@@ -100,10 +100,11 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
           :limit="entitlements.data.value.limits.MAX_USERS"
           data-testid="user-count"
         />
-        <p class="console-muted users-usage__hint">{{ t('plan.usersHint') }}</p>
+        <p v-if="entitlements.data.value.limits.MAX_USERS !== null" class="console-muted users-usage__hint">{{ t('plan.usersHint') }}</p>
       </div>
     </template>
     <template v-if="entitlements.data.value" #actions>
+      <RouterLink :to="{ name: 'import' }" class="users-import">{{ t('users.import') }}</RouterLink>
       <HubAction v-if="!managesUsers" :label="t('users.invite')" reason="CONSOLE_USERS" variant="primary" />
       <HubAction v-else-if="full" :label="t('users.invite')" reason="user-limit" variant="primary" />
       <Dialog v-else v-model:open="inviting" :title="t('users.invite')" :description="t('users.inviteDescription')">
@@ -152,12 +153,19 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
     <Banner v-if="full" variant="warning" data-testid="user-limit">{{ limitText }}</Banner>
     <ProblemMessage v-if="!inviting" :error="refused" />
 
-    <Section :title="t('users.findTitle')" :description="t('users.findDescription')">
-      <form class="console-form users-search" data-testid="search-form" @submit.prevent="find">
-        <Field id="search-email" v-model="wanted" :label="t('users.searchEmail')" name="search-email" type="email" autocomplete="off" required />
-        <div class="console-actions">
-          <Button type="submit" variant="primary" :loading="search.isPending.value">{{ t('users.find') }}</Button>
-        </div>
+    <Section>
+      <form class="users-search" data-testid="search-form" @submit.prevent="find">
+        <Field
+          id="search-email"
+          v-model="wanted"
+          :label="t('users.searchEmail')"
+          name="search-email"
+          type="email"
+          autocomplete="off"
+          :placeholder="t('users.findHint')"
+          required
+        />
+        <Button type="submit" :loading="search.isPending.value">{{ t('users.find') }}</Button>
       </form>
       <ProblemMessage :error="search.error.value" />
       <template v-if="found">
@@ -174,12 +182,7 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
         </ul>
         <p v-else class="console-muted" data-testid="no-user">{{ t('users.noUser', { email: found.email }) }}</p>
       </template>
-    </Section>
-
-    <UserList />
-
-    <Section :title="t('import.title')" :description="t('import.description')">
-      <RouterLink :to="{ name: 'import' }" class="users-import">{{ t('users.import') }}</RouterLink>
+      <UserList />
     </Section>
 
     <Section :title="t('page.dangerZone')" danger>
@@ -242,11 +245,21 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
 }
 
 .users-search {
-  max-width: 28rem;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  max-width: 36rem;
+}
+
+.users-search > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .users-import {
-  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
 }
 
 .users-found {
