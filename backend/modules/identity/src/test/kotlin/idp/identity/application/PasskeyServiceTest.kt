@@ -78,6 +78,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -93,6 +94,7 @@ private val ADMIN = Actor.User(UUID.randomUUID())
 private val FLOW = UUID.randomUUID()
 private val KEY_CACHE_TTL: Duration = Duration.ofMinutes(1)
 private val CHALLENGE_TTL: Duration = Duration.ofMinutes(5)
+private val CODE_TTL: Duration = Duration.ofMinutes(10)
 private val OBJECTS = ObjectConverter()
 private val MALFORMED_CLIENT_DATA =
     mapOf(
@@ -320,6 +322,7 @@ private class PasskeyFixture {
     val identity = IdentityService(transaction, keys, audit, OutboxPublisher(), clock)
     val service = PasskeyService(transaction, audit, OutboxPublisher(), clock)
     val totp = TotpService(transaction, keys, audit, OutboxPublisher(), clock)
+    val codes = DeviceCodeService(transaction, identity, service, audit, clock)
 
     fun TenantContext.recoveryCodes(user: UUID): Int =
         TenantContext.with(this) { totp.issueRecoveryCodes(user, ADMIN) }.size.also { audit.changes.clear() }
@@ -347,6 +350,16 @@ private class PasskeyFixture {
 
     fun TenantContext.user(email: String = EMAIL): UUID =
         TenantContext.with(this) { identity.invite(email, UserRole.USER, ADMIN, IP) }.also { audit.changes.clear() }
+
+    fun <T> TenantContext.coding(block: DeviceCodeService.() -> T): T = TenantContext.with(this) { codes.block() }
+
+    fun TenantContext.activeUser(): UUID =
+        user().also { user ->
+            TenantContext.with(this) { identity.acceptInvitation(identity.issueInvitation(user, ADMIN).shouldNotBeNull(), ADMIN) }
+            audit.changes.clear()
+        }
+
+    fun TenantContext.deviceCodes(): List<Map<String, Any?>> = sql.queryForList("SELECT * FROM ${table("device_codes")}")
 
     fun TenantContext.registered(
         user: UUID,
@@ -1389,6 +1402,84 @@ class PasskeyServiceTest :
 
                     cleanup.name shouldBe "passkey-challenges"
                     tenant.challenges().single()["challenge"] shouldBe live
+                }
+            }
+        }
+
+        context("a passkey of a new device") {
+            test("goes in with the link, spends the code and is recorded as such, and the owner hears of it") {
+                PasskeyFixture().run {
+                    val tenant = tenant()
+                    val user = tenant.activeUser()
+                    val issued = tenant.coding { issue(user, ADMIN, IP) }
+                    issued.expiresAt shouldBe clock.now.plus(CODE_TTL)
+                    val row = tenant.deviceCodes().single()
+                    row["token_hash"] shouldBe sha256(issued.token.toByteArray())
+                    row["code_hash"] shouldBe sha256(issued.code.replace("-", "").toByteArray())
+                    val link = DeviceProof.Link(issued.token)
+                    tenant.coding { ownerOf(link) } shouldBe user
+
+                    val attestation = Device().attestation(tenant.acting { beginRegistration(user) })
+                    tenant.coding { register(link, attestation, HOST, IP) } shouldBe user
+
+                    tenant.credentials(user) shouldHaveSize 1
+                    tenant.deviceCodes().shouldBeEmpty()
+                    audit.changes.map { it.action } shouldContainExactly listOf("user.device_code_issued", "user.passkey_registered")
+                    audit.changes.last().actor shouldBe Actor.User(user)
+                    audit.changes.last().details shouldBe mapOf("with" to "device_code")
+                    tenant.events(user) shouldBe listOf("user.passkey_registered")
+                }
+            }
+
+            test("a refused passkey and a failure to store it keep the code") {
+                PasskeyFixture().run {
+                    val tenant = tenant()
+                    val user = tenant.activeUser()
+                    val typed = tenant.coding { issue(user, ADMIN) }.let { DeviceProof.Typed(EMAIL, it.code) }
+                    val elsewhere = Device().attestation(tenant.acting { beginRegistration(user) }, origin = https(OTHER_HOST))
+
+                    shouldThrow<DeviceCodeNotValid> { tenant.coding { register(typed, elsewhere, HOST) } }
+                    val failing = Device().attestation(tenant.acting { beginRegistration(user) })
+                    audit.failing = true
+                    shouldThrow<IllegalStateException> { tenant.coding { register(typed, failing, HOST) } }
+                    audit.failing = false
+
+                    tenant.credentials(user).shouldBeEmpty()
+                    val honest = Device().attestation(tenant.acting { beginRegistration(user) })
+                    tenant.coding { register(typed, honest, HOST) } shouldBe user
+                }
+            }
+
+            test("of devices that race for one code, one gets in") {
+                PasskeyFixture().run {
+                    val tenant = tenant()
+                    val user = tenant.activeUser()
+                    val link = DeviceProof.Link(tenant.coding { issue(user, ADMIN) }.token)
+                    val answers = ConcurrentLinkedQueue(List(4) { Device().attestation(tenant.acting { beginRegistration(user) }) })
+
+                    val outcomes = inParallel(4) { runCatching { tenant.coding { register(link, answers.remove(), HOST) } } }
+
+                    outcomes.count { it.isSuccess } shouldBe 1
+                    outcomes.mapNotNull { it.exceptionOrNull() }.forEach { (it is DeviceCodeNotValid) shouldBe true }
+                    tenant.credentials(user) shouldHaveSize 1
+                }
+            }
+
+            test("a code ends after ten minutes, cleanup removes it, and nobody without an account gets one") {
+                PasskeyFixture().run {
+                    val tenant = tenant()
+                    val user = tenant.activeUser()
+                    val link = DeviceProof.Link(tenant.coding { issue(user, ADMIN) }.token)
+                    clock.now = clock.now.plus(CODE_TTL).minusSeconds(1)
+                    tenant.coding { ownerOf(link) } shouldBe user
+
+                    clock.now = clock.now.plusSeconds(1)
+                    tenant.coding { ownerOf(link) }.shouldBeNull()
+                    val now = clock.now.atOffset(ZoneOffset.UTC)
+                    TenantContext.with(tenant) { transaction.execute { dsl -> identity.recoveryCleanup.delete(dsl, now) } }
+
+                    tenant.deviceCodes().shouldBeEmpty()
+                    shouldThrow<UserNotFound> { tenant.coding { issue(UUID.randomUUID(), ADMIN) } }
                 }
             }
         }

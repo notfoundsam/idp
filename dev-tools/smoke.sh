@@ -187,6 +187,7 @@ check "deep link of the login falls back to the page" expect_status acme.$IDP_DO
 check "static files not listed" expect_status acme.$IDP_DOMAIN /login/assets/ 404
 check "invitation link opens the login" expect_status acme.$IDP_DOMAIN /invite 200
 check "reset link opens the login" expect_status acme.$IDP_DOMAIN /reset-password 200
+check "link of a new device opens the login" expect_status acme.$IDP_DOMAIN /add-device 200
 check "confirmation link opens the login" expect_status acme.$IDP_DOMAIN /confirm-email 200
 check "/ leads to the console" root_leads_to_console
 check "nginx serves the routes of spa-routes.json" spa_routes_on_nginx

@@ -35,6 +35,9 @@ private const val PASSWORD_RESET = "/api/password-reset"
 private const val CONFIRM_RESET = "/api/password-reset/confirmation"
 private const val EMAIL_CHANGE = "/api/email-change"
 private const val CONFIRM_EMAIL = "/api/email-change/confirmation"
+private const val ISSUE_DEVICE_CODE = "/api/account/device-code"
+private const val DEVICE_OPTIONS = "/api/device/passkey/options"
+private const val DEVICE_PASSKEY = "/api/device/passkey"
 private const val REFUSED_LOGIN = "/api/refused-logins/{id}"
 private const val GET = "GET"
 private const val VIEWER_HEADER = "CloudFront-Viewer-Address"
@@ -103,6 +106,8 @@ class FlowContractTest :
             requestFields(CONFIRM_RESET) shouldBe setOf("token", "password")
             requestFields(EMAIL_CHANGE) shouldBe setOf("email")
             requestFields(CONFIRM_EMAIL) shouldBe setOf("token")
+            requestFields(DEVICE_OPTIONS) shouldBe setOf("token", "login", "code")
+            requestFields(DEVICE_PASSKEY) shouldBe setOf("proof", "passkey")
         }
 
         test("accepting an invitation conforms, also when refused") {
@@ -205,6 +210,26 @@ class FlowContractTest :
             val second = next.startFlow()
             val options = next.post(path(PASSKEY_OPTIONS, second)).conforms(POST, PASSKEY_OPTIONS)
             next.post(path(PASSKEY, second), device.assertion(options.json())).conforms(POST, PASSKEY).status shouldBe 200
+        }
+
+        test("the whole path of a new device conforms, also when refused") {
+            with(environment) { application.user("adds@acme.test", acme, role = UserRole.USER) }
+            val issued =
+                Browser(application)
+                    .loggedIn("adds@acme.test")
+                    .post(ISSUE_DEVICE_CODE)
+                    .json()
+            val proof = tokenBody(issued.text("token"))
+            val browser = Browser(application)
+
+            browser.post(DEVICE_OPTIONS, "{}").conforms(POST, DEVICE_OPTIONS).status shouldBe 400
+            browser.post(DEVICE_OPTIONS, tokenBody("made-up")).conforms(POST, DEVICE_OPTIONS).status shouldBe 422
+            val begun = browser.post(DEVICE_OPTIONS, proof).conforms(POST, DEVICE_OPTIONS)
+            begun.status shouldBe 200
+            val passkey = PasskeyDevice().attestation(begun.json().get("options"))
+            browser.post(DEVICE_PASSKEY, "{}").conforms(POST, DEVICE_PASSKEY).status shouldBe 400
+            browser.post(DEVICE_PASSKEY, devicePasskeyBody(proof, passkey)).conforms(POST, DEVICE_PASSKEY).status shouldBe 200
+            browser.post(DEVICE_PASSKEY, devicePasskeyBody(proof, passkey)).conforms(POST, DEVICE_PASSKEY).status shouldBe 422
         }
 
         test("a recovery code conforms, also when refused") {

@@ -1,5 +1,6 @@
 package idp.identity.adapters.persistence
 
+import idp.db.jooq.tenant.tables.DeviceCodes.DEVICE_CODES
 import idp.db.jooq.tenant.tables.EmailChangeNotices.EMAIL_CHANGE_NOTICES
 import idp.db.jooq.tenant.tables.EmailChanges.EMAIL_CHANGES
 import idp.db.jooq.tenant.tables.PasswordResets.PASSWORD_RESETS
@@ -71,6 +72,7 @@ internal class RecoveryCleanup : TenantCleanup {
     ) {
         dsl.deleteFrom(PASSWORD_RESETS).where(PASSWORD_RESETS.EXPIRES_AT.le(now)).execute()
         dsl.deleteFrom(EMAIL_CHANGES).where(EMAIL_CHANGES.EXPIRES_AT.le(now)).execute()
+        dsl.deleteFrom(DEVICE_CODES).where(DEVICE_CODES.EXPIRES_AT.le(now)).execute()
         dsl.deleteFrom(EMAIL_CHANGE_NOTICES).where(EMAIL_CHANGE_NOTICES.EXPIRES_AT.le(now)).execute()
     }
 }

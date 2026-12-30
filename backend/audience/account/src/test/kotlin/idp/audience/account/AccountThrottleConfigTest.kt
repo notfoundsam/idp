@@ -3,6 +3,7 @@ package idp.audience.account
 import idp.audience.account.application.command.ChangePassword
 import idp.audience.account.application.command.ConfirmTotpSetup
 import idp.audience.account.application.command.FinishPasskeySetup
+import idp.audience.account.application.command.IssueDeviceCode
 import idp.sharedkernel.throttle.ThrottleDimension
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
@@ -14,8 +15,9 @@ private const val GUESSES_A_MINUTE = 10L
 
 class AccountThrottleConfigTest :
     FunSpec({
-        test("each way to guess a credential from a session is limited") {
-            AccountThrottleConfig.rules.keys shouldBe setOf(ChangePassword::class, ConfirmTotpSetup::class, FinishPasskeySetup::class)
+        test("each way to guess a credential from a session is limited, and so are the codes for a new device") {
+            AccountThrottleConfig.rules.keys shouldBe
+                setOf(ChangePassword::class, ConfirmTotpSetup::class, FinishPasskeySetup::class, IssueDeviceCode::class)
         }
 
         test("the limit follows the user, at most as fast as guessing at login") {

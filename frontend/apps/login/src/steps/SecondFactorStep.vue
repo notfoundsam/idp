@@ -4,6 +4,7 @@ import { Banner, Button, Field, useI18n } from '@idp/ui'
 import { computed, ref } from 'vue'
 import { LOGIN_TEXTS } from '../i18n'
 import type { Login } from '../login'
+import { ADD_DEVICE_PATH } from '../pages'
 import ProblemMessage from './ProblemMessage.vue'
 
 const props = defineProps<{
@@ -58,6 +59,10 @@ function submitCode() {
       </Button>
       <div class="second-factor__elsewhere">
         <p>{{ t('secondFactor.passkeyOnPhone') }}</p>
+        <p>
+          {{ t('secondFactor.signedInElsewhere') }}
+          <a :href="ADD_DEVICE_PATH">{{ t('secondFactor.addThisDevice') }}</a>
+        </p>
         <p v-if="offered.length > 1">{{ t('secondFactor.passkeyOutOfReach') }}</p>
       </div>
     </div>

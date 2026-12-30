@@ -26,6 +26,7 @@ import idp.authentication.application.SessionCookie
 import idp.identity.application.PasskeyAssertion
 import idp.identity.application.PasskeyAttestation
 import idp.identity.application.PasskeyCeremony
+import idp.identity.application.PasskeyRegistrationOptions
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
 import jakarta.servlet.http.HttpServletRequest
@@ -154,14 +155,26 @@ data class PasskeyEnrollmentOptionsResponse(
     val attestation: String,
 )
 
-private fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+internal fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
-private fun decoded(value: String): ByteArray =
+internal fun decoded(value: String): ByteArray =
     try {
         Base64.getUrlDecoder().decode(value)
     } catch (_: IllegalArgumentException) {
         throw ResponseStatusException(HttpStatus.BAD_REQUEST)
     }
+
+internal fun PasskeyRegistrationOptions.response(host: String) =
+    PasskeyEnrollmentOptionsResponse(
+        encoded(challenge),
+        host,
+        encoded(userHandle),
+        algorithms,
+        excludeCredentials.map(::encoded),
+        residentKey = PasskeyCeremony.RESIDENT_KEY,
+        userVerification = PasskeyCeremony.USER_VERIFICATION,
+        attestation = PasskeyCeremony.ATTESTATION,
+    )
 
 private fun FlowView.response() = FlowResponse(id, step.response(), factors.response())
 
@@ -276,19 +289,7 @@ class FlowController(
         @PathVariable id: UUID,
         @CookieValue(FlowCookie.NAME, required = false) browser: String?,
         http: HttpServletRequest,
-    ): PasskeyEnrollmentOptionsResponse {
-        val options = commands.dispatch(BeginPasskeyEnrollment(access(id, browser)))
-        return PasskeyEnrollmentOptionsResponse(
-            encoded(options.challenge),
-            http.serverName,
-            encoded(options.userHandle),
-            options.algorithms,
-            options.excludeCredentials.map(::encoded),
-            residentKey = PasskeyCeremony.RESIDENT_KEY,
-            userVerification = PasskeyCeremony.USER_VERIFICATION,
-            attestation = PasskeyCeremony.ATTESTATION,
-        )
-    }
+    ): PasskeyEnrollmentOptionsResponse = commands.dispatch(BeginPasskeyEnrollment(access(id, browser))).response(http.serverName)
 
     @PostMapping("/{id}/enrollment/passkey")
     fun enrollPasskey(

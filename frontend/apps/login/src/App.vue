@@ -28,6 +28,7 @@ const InvitationStep = defineAsyncComponent(() => import('./steps/InvitationStep
 const ForgotPassword = defineAsyncComponent(() => import('./views/ForgotPassword.vue'))
 const ResetPassword = defineAsyncComponent(() => import('./views/ResetPassword.vue'))
 const ConfirmEmail = defineAsyncComponent(() => import('./views/ConfirmEmail.vue'))
+const AddDevice = defineAsyncComponent(() => import('./views/AddDevice.vue'))
 const NoAccess = defineAsyncComponent(() => import('./views/NoAccess.vue'))
 const LoginFailed = defineAsyncComponent(() => import('./views/LoginFailed.vue'))
 
@@ -46,6 +47,8 @@ function titleOf(): string {
       return t('title.resetPassword')
     case 'confirm-email':
       return t('title.confirmEmail')
+    case 'add-device':
+      return t('title.addDevice')
     case 'no-access':
       return t('title.noAccess')
     case 'failed':
@@ -84,6 +87,7 @@ onMounted(async () => {
     <ForgotPassword v-if="page === 'forgot-password'" :client="login.client" />
     <ResetPassword v-else-if="page === 'reset-password'" :client="login.client" :token="token" />
     <ConfirmEmail v-else-if="page === 'confirm-email'" :client="login.client" :token="token" />
+    <AddDevice v-else-if="page === 'add-device'" :client="login.client" :token="token" :credentials="credentials" />
     <NoAccess v-else-if="page === 'no-access'" :client="login.client" :refusal="refusal" :leave="login.navigation.assign" />
     <LoginFailed v-else-if="page === 'failed'" :reference="refusal.reference" />
     <template v-else>

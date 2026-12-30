@@ -32,6 +32,7 @@ export {
   type UiTranslate,
 } from './i18n'
 export { default as NewPassword } from './NewPassword.vue'
+export { default as QrCode } from './QrCode.vue'
 export { default as RecoveryCodeList } from './RecoveryCodeList.vue'
 export { default as TotpSetup } from './TotpSetup.vue'
 export { default as UpdateBanner } from './UpdateBanner.vue'

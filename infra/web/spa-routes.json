@@ -24,6 +24,7 @@
     { "uri": "/invite", "file": "/login/index.html", "cache": "pages" },
     { "uri": "/reset-password", "file": "/login/index.html", "cache": "pages" },
     { "uri": "/confirm-email", "file": "/login/index.html", "cache": "pages" },
+    { "uri": "/add-device", "file": "/login/index.html", "cache": "pages" },
     { "uri": "/login/assets/", "file": "/login/assets/", "missing": true },
     { "uri": "/console/assets/", "file": "/console/assets/", "missing": true },
     { "uri": "/login/assets/gone-00000000.js", "file": "/login/assets/gone-00000000.js", "missing": true },

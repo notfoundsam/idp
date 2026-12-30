@@ -11,6 +11,7 @@ export type TotpSetup = Schemas['TotpSetup']
 export type RecoveryCodes = Schemas['RecoveryCodes']
 export type PasskeySetupOptions = Schemas['PasskeySetupOptions']
 export type PasskeyRegistrationRequest = Schemas['PasskeyRegistrationRequest']
+export type DeviceCode = Schemas['DeviceCode']
 export type PasswordChangeRequest = Schemas['PasswordChangeRequest']
 
 export const REAUTHENTICATION_REQUIRED: Schemas['ReauthenticationRequired']['error'] = 'reauthentication_required'
@@ -34,6 +35,7 @@ export function createAccountClient(options: ClientOptions) {
     beginPasskey: () => call<PasskeySetupOptions>('POST', '/api/account/passkeys/options'),
     addPasskey: (answer: PasskeyRegistrationRequest) => call<RecoveryCodes>('POST', '/api/account/passkeys', answer),
     removePasskey: (id: string) => call<undefined>('DELETE', passkey(id)),
+    issueDeviceCode: () => call<DeviceCode>('POST', '/api/account/device-code'),
     renewRecoveryCodes: () => call<RecoveryCodes>('POST', '/api/account/recovery-codes'),
     getSessions: () => call<Sessions>('GET', '/api/account/sessions'),
     endOtherSessions: () => call<undefined>('DELETE', '/api/account/sessions'),

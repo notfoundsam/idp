@@ -1,5 +1,6 @@
 package idp.identity.application
 
+import idp.identity.adapters.persistence.DeviceCodes
 import idp.identity.adapters.persistence.EmailChangeNotices
 import idp.identity.adapters.persistence.EmailChanges
 import idp.identity.adapters.persistence.InvitationCleanup
@@ -179,6 +180,7 @@ class IdentityService(
     private val totps = Totps()
     private val recoveryCodes = RecoveryCodes()
     private val passkeys = Passkeys()
+    private val deviceCodes = DeviceCodes()
     private val userImports = UserImports()
     private val random = SecureRandom()
 
@@ -739,6 +741,7 @@ class IdentityService(
         totps.delete(dsl, userId)
         recoveryCodes.delete(dsl, userId)
         passkeys.deleteOfUser(dsl, userId)
+        deviceCodes.delete(dsl, userId)
     }
 
     private fun load(

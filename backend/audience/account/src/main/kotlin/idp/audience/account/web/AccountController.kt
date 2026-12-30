@@ -7,6 +7,7 @@ import idp.audience.account.application.command.ConfirmTotpSetup
 import idp.audience.account.application.command.EndOtherSessions
 import idp.audience.account.application.command.EndSession
 import idp.audience.account.application.command.FinishPasskeySetup
+import idp.audience.account.application.command.IssueDeviceCode
 import idp.audience.account.application.command.IssuedCodes
 import idp.audience.account.application.command.Logout
 import idp.audience.account.application.command.RemovePasskey
@@ -97,6 +98,13 @@ class RecoveryCodesResponse(
     val recoveryCodes: List<String>,
 )
 
+/** Not a data class: `toString` must not print the token or the code. */
+class DeviceCodeResponse(
+    val token: String,
+    val code: String,
+    val expiresAt: Instant,
+)
+
 data class PasskeySetupOptionsResponse(
     val challenge: String,
     val rpId: String,
@@ -177,6 +185,12 @@ class AccountController(
     ): RecoveryCodesResponse {
         val attestation = PasskeyAttestation(decoded(request.attestationObject), decoded(request.clientDataJson))
         return commands.dispatch(FinishPasskeySetup(attestation, http.serverName)).response()
+    }
+
+    @PostMapping("/device-code")
+    fun issueDeviceCode(): DeviceCodeResponse {
+        val issued = commands.dispatch(IssueDeviceCode())
+        return DeviceCodeResponse(issued.token, issued.code, issued.expiresAt)
     }
 
     @DeleteMapping("/passkeys/{id}")

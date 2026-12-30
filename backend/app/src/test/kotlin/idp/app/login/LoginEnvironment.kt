@@ -403,6 +403,17 @@ fun codeBody(code: String) = """{"code":"$code"}"""
 
 fun tokenBody(token: String) = """{"token":"$token"}"""
 
+fun typedCodeBody(
+    login: String,
+    code: String,
+) = """{"login":"$login","code":"$code"}"""
+
+/** Both are JSON: the proof as [tokenBody] or [typedCodeBody] gives it, and the attestation of a device. */
+fun devicePasskeyBody(
+    proof: String,
+    passkey: String,
+) = """{"proof":$proof,"passkey":$passkey}"""
+
 fun emailBody(email: String) = """{"email":"$email"}"""
 
 fun invitationBody(

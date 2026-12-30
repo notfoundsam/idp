@@ -281,6 +281,39 @@ describe('passkeys', () => {
   })
 })
 
+describe('another device', () => {
+  const ISSUED = { token: 'device-token', code: 'ABCDE-FGHIJ', expiresAt: '2026-11-03T09:10:00Z' }
+
+  test('gets a QR code with the link and a code to type, which go once the user is done, and the passkeys are read anew', async () => {
+    const page = await signedIn()
+    page.answer('getFactors', factorsWith({ passkeys: [PASSKEY] }))
+    page.answer('issueDeviceCode', ISSUED)
+    const wrapper = await start(page)
+    expect(wrapper.find('[data-testid="new-device"]').exists()).toBe(false)
+
+    await click(wrapper, consoleEn['newDevice.add'])
+    const qr = wrapper.get('[data-testid="new-device"] [data-testid="qr-code"]')
+    expect(qr.attributes('aria-label')).toBe(consoleEn['newDevice.qrCode'])
+    expect(qr.get('path').attributes('d')).toBe(qrModules('https://acme.idp.test/add-device#token=device-token').path)
+    expect(wrapper.get('[data-testid="device-code"]').text()).toBe('ABCDE-FGHIJ')
+    expect(wrapper.get('[data-testid="new-device"]').text()).toContain('acme.idp.test/add-device')
+    expect(wrapper.text()).not.toContain('device-token')
+
+    await click(wrapper, consoleEn['newDevice.done'])
+    expect(wrapper.find('[data-testid="new-device"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="passkey"]')).toHaveLength(1)
+  })
+
+  test('asks to sign in again when the login is old', async () => {
+    const page = await signedIn()
+    page.answer('issueDeviceCode', refused(403, 'reauthentication_required'))
+    const wrapper = await start(page)
+    await click(wrapper, consoleEn['newDevice.add'])
+    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(wrapper.find('[data-testid="new-device"]').exists()).toBe(false)
+  })
+})
+
 describe('recovery codes', () => {
   test('are renewed and shown once', async () => {
     const page = await signedIn('/', factorsWith({ totp: true, recoveryCodesLeft: 3 }))
@@ -497,7 +530,7 @@ describe('the account pages in another language', () => {
     const page = await signedIn('/', factorsWith({ totp: true, recoveryCodesLeft: 7 }), { languages: ['ja'] })
     const wrapper = await start(page)
     expect(wrapper.get('h1').text()).toBe('サインイン方法')
-    expect(wrapper.findAll('h2').map((it) => it.text())).toEqual(['パスワード', '認証アプリ', 'パスキー', 'リカバリーコード'])
+    expect(wrapper.findAll('h2').map((it) => it.text())).toEqual(['パスワード', '認証アプリ', 'パスキー', '別のデバイス', 'リカバリーコード'])
     expect(wrapper.get('[data-testid="totp-status"]').text()).toBe('認証アプリは設定済みです。')
     expect(wrapper.get('[data-testid="recovery-codes-left"]').text()).toBe('リカバリーコードは残り 7 個です。')
     expect(wrapper.get('label[for="current-password"]').text()).toBe('現在のパスワード')

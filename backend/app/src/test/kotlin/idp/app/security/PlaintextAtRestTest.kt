@@ -196,6 +196,9 @@ class PlaintextAtRestTest :
             browser(GLOBEX).post("/api/email-change/confirmation", tokenBody(change)).status shouldBe 204
             again.post("/api/email-change", emailBody(PENDING)).status shouldBe 202
             keep("pending email change token", environment.globex.acting { identity.issueEmailChange(user, Actor.System) }!!)
+            val device = again.post("/api/account/device-code").also { it.status shouldBe 200 }.json()
+            keep("waiting device token", device.text("token"))
+            keep("waiting device code", device.text("code"))
             keep("pending reset token", environment.globex.acting { identity.issuePasswordReset(user, Actor.System) }!!)
 
             val refused = browser(GLOBEX)
@@ -267,6 +270,7 @@ class PlaintextAtRestTest :
                 "totp_credentials",
                 "recovery_codes",
                 "passkey_credentials",
+                "device_codes",
                 "email_changes",
                 "email_change_notices",
                 "password_resets",

@@ -173,6 +173,30 @@ paths:
           $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/account/device-code:
+    post:
+      operationId: issueDeviceCode
+      summary: Get a one-time code that lets a new device register a passkey
+      description: >-
+        The code lives for 10 minutes, registers one passkey and opens nothing else. The next one cancels it, and so does a new
+        password. The new device follows a link with the token to `/add-device#token=`, or its user types the login and the code there.
+      responses:
+        "200":
+          description: The code, shown once
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceCode"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/account/passkeys/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -377,6 +401,20 @@ components:
           type: string
         clientDataJson:
           type: string
+    DeviceCode:
+      type: object
+      additionalProperties: false
+      required: [token, code, expiresAt]
+      properties:
+        token:
+          type: string
+          description: For the link in the QR code
+        code:
+          type: string
+          description: To type next to the login
+        expiresAt:
+          type: string
+          format: date-time
     ReauthenticationRequired:
       type: object
       additionalProperties: false

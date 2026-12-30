@@ -3,10 +3,11 @@
 var HOME = '/console/'
 var APP = /^\/(login|console)(\/.*)?$/
 var ASSET = /^\/(login|console)\/assets\//
-var MAIL_LINKS = {
+var SHORT_LINKS = {
   '/invite': '/login/index.html',
   '/reset-password': '/login/index.html',
   '/confirm-email': '/login/index.html',
+  '/add-device': '/login/index.html',
 }
 var CACHE_PAGES = 'no-cache'
 var CACHE_ASSETS = 'public, max-age=31536000, immutable'
@@ -20,8 +21,8 @@ function answer(statusCode, statusDescription, location) {
 function route(request) {
   var uri = request.uri
   if (uri === '/') return answer(302, 'Found', HOME)
-  if (Object.prototype.hasOwnProperty.call(MAIL_LINKS, uri)) {
-    request.uri = MAIL_LINKS[uri]
+  if (Object.prototype.hasOwnProperty.call(SHORT_LINKS, uri)) {
+    request.uri = SHORT_LINKS[uri]
     return request
   }
   var app = APP.exec(uri)

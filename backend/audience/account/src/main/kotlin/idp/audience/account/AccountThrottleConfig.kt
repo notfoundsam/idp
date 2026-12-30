@@ -3,6 +3,7 @@ package idp.audience.account
 import idp.audience.account.application.command.ChangePassword
 import idp.audience.account.application.command.ConfirmTotpSetup
 import idp.audience.account.application.command.FinishPasskeySetup
+import idp.audience.account.application.command.IssueDeviceCode
 import idp.sharedkernel.bus.Message
 import idp.sharedkernel.throttle.ThrottleConfig
 import idp.sharedkernel.throttle.ThrottleDimension
@@ -20,5 +21,6 @@ object AccountThrottleConfig : ThrottleConfig {
             ChangePassword::class to CREDENTIAL,
             ConfirmTotpSetup::class to CREDENTIAL,
             FinishPasskeySetup::class to CREDENTIAL,
+            IssueDeviceCode::class to CREDENTIAL,
         )
 }

@@ -290,6 +290,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/device/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the options to register a passkey on a new device
+         * @description Takes what `/api/account/device-code` gave to a device where the user is signed in. It spends nothing, so a passkey the user cancelled can be tried again.
+         */
+        post: operations["beginDevicePasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/device/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register the passkey of a new device and spend the code
+         * @description It opens no session, the device signs in with the passkey afterwards. The user gets a mail about it.
+         */
+        post: operations["finishDevicePasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/password-reset": {
         parameters: {
             query?: never;
@@ -460,6 +500,25 @@ export interface components {
             rpId: string;
             userVerification: string;
         };
+        /** @description Either the token of the link, or the login and the code */
+        DeviceProof: {
+            token?: string;
+            login?: string;
+            code?: string;
+        };
+        DevicePasskeyRequest: {
+            proof: components["schemas"]["DeviceProof"];
+            passkey: components["schemas"]["PasskeyEnrollmentRequest"];
+        };
+        DevicePasskeyOptions: {
+            /** @description Names the passkey on the device */
+            email: string;
+            options: components["schemas"]["PasskeyEnrollmentOptions"];
+        };
+        DeviceAdded: {
+            /** @description Shown once, empty when the user has codes from before */
+            recoveryCodes: string[];
+        };
         PasskeyEnrollmentOptions: {
             challenge: string;
             rpId: string;
@@ -527,6 +586,13 @@ export interface components {
         };
         /** @description The credential is wrong, the next attempt has to wait, or this account cannot log in. The answer does not say which */
         Rejected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
+        /** @description The code is unknown, spent or expired, nobody has this login, or the passkey did not verify. The answer does not say which */
+        DeviceCodeRefused: {
             headers: {
                 [name: string]: unknown;
             };
@@ -986,6 +1052,66 @@ export interface operations {
             };
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    beginDevicePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceProof"];
+            };
+        };
+        responses: {
+            /** @description The options for `navigator.credentials.create` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevicePasskeyOptions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["CsrfRejected"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["DeviceCodeRefused"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyLoginRequests"];
+        };
+    };
+    finishDevicePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DevicePasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description The device is added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceAdded"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["CsrfRejected"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["DeviceCodeRefused"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyLoginRequests"];
         };
     };
     requestPasswordReset: {

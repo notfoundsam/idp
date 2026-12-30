@@ -7,6 +7,7 @@ import {
   ALICE,
   atConsole,
   BOB,
+  CAROL,
   enterLogin,
   enterPassword,
   enterTotp,
@@ -16,6 +17,7 @@ import {
   GLOBEX,
   INVITEE,
   NARROW,
+  newBrowser,
   newPassword,
   PASSKEY_USER,
   paste,
@@ -321,6 +323,76 @@ test.describe('a user with a passkey', () => {
     await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
     await expect(page.getByRole('alert')).toContainText('did not work')
     expect(await sessionCookie(context, GLOBEX)).toBeUndefined()
+  })
+})
+
+test.describe('a new device', () => {
+  test('is added with the code of a device that is signed in, by typing it or by the link, and signs in with a passkey of its own', async ({
+    page,
+    browser,
+  }) => {
+    await page.setViewportSize(NARROW)
+    await page.goto(`${ACME}/login/`)
+    await enterLogin(page, CAROL.login)
+    await enterPassword(page, CAROL.password)
+    await enterTotp(page, CAROL)
+    await atConsole(page, CAROL.login)
+    const issue = async () => {
+      const [response] = await Promise.all([
+        page.waitForResponse((it) => it.url().endsWith('/api/account/device-code')),
+        page.getByRole('button', { name: 'Add another device' }).click(),
+      ])
+      return (await response.json()) as { token: string; code: string }
+    }
+
+    const typed = await issue()
+    await expect(page.getByRole('img', { name: 'QR code of the link for the new device' })).toBeVisible()
+    await expect(page.getByTestId('device-code')).toHaveText(typed.code)
+    await fitsWidth(page)
+    await expectAccessible(page)
+    await page.getByRole('button', { name: 'Done' }).click()
+
+    const laptop = await newBrowser(browser)
+    await laptop.page.setViewportSize(NARROW)
+    const authenticator = await virtualAuthenticator(laptop.page)
+    await laptop.page.goto(`${ACME}/add-device`)
+    await laptop.page.getByLabel('Email').fill(CAROL.login)
+    await laptop.page.getByLabel('Code from the other device').fill(typed.code.toLowerCase())
+    await fitsWidth(laptop.page)
+    await expectAccessible(laptop.page)
+    await laptop.page.getByRole('button', { name: 'Create a passkey' }).click()
+    await expect(laptop.page.getByTestId('device-added')).toBeVisible()
+    expect(await authenticator.passkeys()).toEqual([{ rpId: host('acme'), discoverable: true }])
+    expect(await sessionCookie(laptop.context)).toBeUndefined()
+    await laptop.page.getByRole('link', { name: 'Sign in' }).click()
+    await laptop.page.getByRole('button', { name: 'Sign in with a passkey' }).click()
+    await atConsole(laptop.page, CAROL.login)
+    await laptop.context.close()
+
+    const scanned = await issue()
+    const phone = await newBrowser(browser)
+    await virtualAuthenticator(phone.page)
+    const link = `${ACME}/add-device#token=${scanned.token}`
+    await phone.page.goto(link)
+    await expect(phone.page.getByRole('heading', { name: 'Add this device' })).toBeVisible()
+    expect(phone.page.url()).toBe(`${ACME}/add-device`)
+    await phone.page.getByRole('button', { name: 'Create a passkey' }).click()
+    await expect(phone.page.getByTestId('device-added')).toBeVisible()
+    await phone.context.close()
+
+    const late = await newBrowser(browser)
+    await virtualAuthenticator(late.page)
+    await late.page.goto(link)
+    await late.page.getByRole('button', { name: 'Create a passkey' }).click()
+    await expect(late.page.getByRole('alert')).toContainText('expired or was already used')
+    await late.context.close()
+
+    await page.getByRole('button', { name: 'Done' }).click()
+    await expect(page.getByTestId('passkey')).not.toHaveCount(0)
+    for (let left = await page.getByTestId('passkey').count(); left > 0; left--) {
+      await page.getByTestId('passkey').first().getByRole('button').click()
+      await expect(page.getByTestId('passkey')).toHaveCount(left - 1)
+    }
   })
 })
 

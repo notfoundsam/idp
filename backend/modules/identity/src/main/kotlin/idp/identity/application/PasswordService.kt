@@ -2,6 +2,7 @@ package idp.identity.application
 
 import idp.identity.adapters.crypto.HashLimit
 import idp.identity.adapters.crypto.PasswordHasher
+import idp.identity.adapters.persistence.DeviceCodes
 import idp.identity.adapters.persistence.Passwords
 import idp.identity.adapters.wordlist.BannedPasswords
 import idp.identity.domain.credential.PasswordCredential
@@ -33,6 +34,7 @@ class PasswordService internal constructor(
     private val clock: Clock,
 ) {
     private val passwords = Passwords()
+    private val deviceCodes = DeviceCodes()
 
     constructor(
         transaction: TenantTransaction,
@@ -62,7 +64,7 @@ class PasswordService internal constructor(
         return PreparedPassword(userId, limit.run { hasher.hash(password) })
     }
 
-    /** Joins the transaction of the caller when there is one. */
+    /** Joins the transaction of the caller when there is one. A waiting device code goes too: someone else may have asked for it. */
     fun store(
         prepared: PreparedPassword,
         actor: Actor,
@@ -70,6 +72,7 @@ class PasswordService internal constructor(
     ) {
         transaction.execute { dsl ->
             passwords.replace(dsl, PasswordCredential.new(prepared.userId, prepared.hash))
+            deviceCodes.delete(dsl, prepared.userId)
             audit.recordChange(AuditRecord(actor, PASSWORD_SET, AuditTarget.user(prepared.userId), ip))
         }
     }
