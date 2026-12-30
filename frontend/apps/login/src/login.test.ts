@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { DIRECT_LOGIN_TARGET } from './login'
-import { FLOW_ID, flowAt, loginWith, refused } from './testing'
+import { FLOW_ID, flowAt, loginWith, passkeyCredentials, refused } from './testing'
 
 describe('starting', () => {
   test('a page opened by an SP reads the flow named in its URL', async () => {
@@ -167,13 +167,13 @@ describe('steps', () => {
     answer('submitPasskey', flowAt('COMPLETE'))
     answer('completeFlow', { returnUrl: null })
     await login.begin()
-    await login.answerChallenge(
-      (id) => login.client.beginPasskeyLogin(id),
-      (id, options) => {
+    const device = passkeyCredentials()
+    await login.submitPasskey({
+      get: () => {
         login.state.flow = { ...flowAt('IDENTIFY'), id: 'another-flow' }
-        return login.client.submitPasskey(id, { challenge: options.challenge } as never)
+        return device.get()
       },
-    )
+    } as unknown as CredentialsContainer)
     const flows = calls.filter((call) => call.operation.includes('Passkey')).map((call) => call.args[0])
     expect(flows).toEqual([FLOW_ID, FLOW_ID])
   })
@@ -314,5 +314,153 @@ describe('releases', () => {
     await login.submit((id) => login.client.submitPassword(id, 'secret'))
     expect(login.state.phase).toBe('step')
     expect(login.state.problem).toBe('outdated')
+  })
+})
+
+describe('a passkey for this device', () => {
+  const OPTIONS = { challenge: 'AAAA', rpId: 'acme.idp.test', userVerification: 'required' }
+  const RESUME = `/saml/resume/${FLOW_ID}`
+
+  /** Up to the second factor, past a password typed on this page. */
+  async function atSecondFactor(offered = true) {
+    const setup = loginWith({ offered })
+    setup.answer('startFlow', flowAt('PASSWORD'))
+    setup.answer('submitPassword', flowAt('SECOND_FACTOR', ['PASSKEY', 'TOTP', 'RECOVERY_CODE']))
+    setup.answer('completeFlow', { returnUrl: RESUME })
+    setup.answer('beginPasskeyLogin', OPTIONS)
+    await setup.login.begin()
+    await setup.login.submit((id) => setup.login.client.submitPassword(id, 'secret'))
+    return setup
+  }
+
+  async function offeredAfterCode() {
+    const setup = await atSecondFactor()
+    setup.answer('submitRecoveryCode', flowAt('COMPLETE'))
+    await setup.login.submit((id) => setup.login.client.submitRecoveryCode(id, 'aaaa-bbbb'))
+    return setup
+  }
+
+  test('is offered after a password and a code, once the session is open, and a reload would go on to the SP', async () => {
+    const { login, navigation, calls } = await offeredAfterCode()
+    expect(calls.at(-1)?.operation).toBe('completeFlow')
+    expect(login.state.phase).toBe('passkey-offer')
+    expect(navigation.replaced).toBe(RESUME)
+    expect(navigation.assigned).toEqual([])
+  })
+
+  test('is offered after a passkey of a phone, on the first step and after the password', async () => {
+    const first = loginWith({ offered: true })
+    first.answer('startFlow', flowAt('IDENTIFY'))
+    first.answer('beginPasskeyLogin', OPTIONS)
+    first.answer('submitPasskey', flowAt('COMPLETE'))
+    first.answer('completeFlow', { returnUrl: null })
+    await first.login.begin()
+    await first.login.submitPasskey(passkeyCredentials('cross-platform'))
+    expect(first.login.state.phase).toBe('passkey-offer')
+
+    const second = await atSecondFactor()
+    second.answer('submitPasskey', flowAt('COMPLETE'))
+    await second.login.submitPasskey(passkeyCredentials('cross-platform'))
+    expect(second.login.state.phase).toBe('passkey-offer')
+  })
+
+  test('is not offered after a passkey of this device', async () => {
+    const { login, answer, navigation, offer } = await atSecondFactor()
+    answer('submitPasskey', flowAt('COMPLETE'))
+    await login.submitPasskey(passkeyCredentials('platform'))
+    expect(navigation.assigned).toEqual([RESUME])
+    expect(offer.calls).toEqual([])
+  })
+
+  test('a passkey that was refused does not count, the code after it does', async () => {
+    const { login, answer } = await atSecondFactor()
+    answer('submitPasskey', refused(422))
+    answer('submitTotp', flowAt('COMPLETE'))
+    await login.submitPasskey(passkeyCredentials('platform'))
+    expect(login.state.problem).toBe('rejected')
+    await login.submit((id) => login.client.submitTotp(id, '123456'))
+    expect(login.state.phase).toBe('passkey-offer')
+  })
+
+  test('is not offered when only the second factor was proved here: the session may be too old to add one', async () => {
+    const { login, answer, navigation, offer } = loginWith({ offered: true })
+    answer('startFlow', flowAt('SECOND_FACTOR', ['TOTP']))
+    answer('submitTotp', flowAt('COMPLETE'))
+    answer('completeFlow', { returnUrl: RESUME })
+    await login.begin()
+    await login.submit((id) => login.client.submitTotp(id, '123456'))
+    expect(navigation.assigned).toEqual([RESUME])
+    expect(offer.calls).toEqual([])
+  })
+
+  test('is not offered after a password alone, nor right after a factor was set up', async () => {
+    const alone = loginWith({ offered: true })
+    alone.answer('startFlow', flowAt('PASSWORD'))
+    alone.answer('submitPassword', flowAt('COMPLETE'))
+    alone.answer('completeFlow', { returnUrl: null })
+    await alone.login.begin()
+    await alone.login.submit((id) => alone.login.client.submitPassword(id, 'secret'))
+    expect(alone.navigation.assigned).toEqual([DIRECT_LOGIN_TARGET])
+
+    const enrolled = loginWith({ offered: true })
+    enrolled.answer('startFlow', flowAt('PASSWORD'))
+    enrolled.answer('submitPassword', flowAt('ENROLL_MFA', ['TOTP']))
+    enrolled.answer('confirmTotpEnrollment', { ...flowAt('COMPLETE'), recoveryCodes: ['aaaa-bbbb'] })
+    enrolled.answer('completeFlow', { returnUrl: null })
+    await enrolled.login.begin()
+    await enrolled.login.submit((id) => enrolled.login.client.submitPassword(id, 'secret'))
+    await enrolled.login.enroll((id) => enrolled.login.client.confirmTotpEnrollment(id, '123456'))
+    await enrolled.login.codesSaved()
+    expect(enrolled.navigation.assigned).toEqual([DIRECT_LOGIN_TARGET])
+    expect([...alone.offer.calls, ...enrolled.offer.calls]).toEqual([])
+  })
+
+  test('a device that cannot keep one, or was asked lately, goes straight on', async () => {
+    const { login, answer, navigation } = await atSecondFactor(false)
+    answer('submitTotp', flowAt('COMPLETE'))
+    await login.submit((id) => login.client.submitTotp(id, '123456'))
+    expect(navigation.assigned).toEqual([RESUME])
+    expect(navigation.replaced).toBe(`/login/?flow=${FLOW_ID}`)
+  })
+
+  test('an added passkey goes on to the SP', async () => {
+    const { login, navigation } = await offeredAfterCode()
+    await login.acceptPasskey()
+    expect(navigation.assigned).toEqual([RESUME])
+  })
+
+  test('recovery codes that came with it are shown before that', async () => {
+    const { login, navigation, offer } = await offeredAfterCode()
+    offer.accepted = ['cccc-dddd']
+    await login.acceptPasskey()
+    expect(login.state.phase).toBe('recovery-codes')
+    expect(login.state.recoveryCodes).toEqual(['cccc-dddd'])
+    expect(navigation.assigned).toEqual([])
+    await login.codesSaved()
+    expect(navigation.assigned).toEqual([RESUME])
+  })
+
+  test('declining goes on and is remembered', async () => {
+    const { login, navigation, offer } = await offeredAfterCode()
+    login.declinePasskey()
+    expect(offer.calls).toEqual(['due', 'postpone'])
+    expect(navigation.assigned).toEqual([RESUME])
+  })
+
+  test('a passkey the browser did not make keeps the offer on screen', async () => {
+    const { login, navigation, offer } = await offeredAfterCode()
+    offer.accepted = new DOMException('Cancelled', 'NotAllowedError')
+    await login.acceptPasskey()
+    expect(login.state.phase).toBe('passkey-offer')
+    expect(login.state.problem).toBe('rejected')
+    expect(login.state.busy).toBe(false)
+    expect(navigation.assigned).toEqual([])
+  })
+
+  test('a session that may not add one goes on instead of failing the login', async () => {
+    const { login, navigation, offer } = await offeredAfterCode()
+    offer.accepted = refused(403, null, 'reauthentication_required')
+    await login.acceptPasskey()
+    expect(navigation.assigned).toEqual([RESUME])
   })
 })

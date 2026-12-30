@@ -1,13 +1,18 @@
 import { ApiError, type Client, type EnrolledFlow, type Flow, type Release, type Step } from '@idp/api-client'
+import { answerWithPasskey } from '@idp/ui'
 import { reactive } from 'vue'
 import { LOGIN_PATH } from './pages'
+import type { PasskeyOffer } from './passkeyOffer'
 import { troubleOf } from './problems'
 
 export const DIRECT_LOGIN_TARGET = '/console/'
 
 const KNOWN_STEPS: ReadonlySet<string> = new Set<Step>(['IDENTIFY', 'PASSWORD', 'SECOND_FACTOR', 'ENROLL_MFA', 'COMPLETE'])
 
-export type Phase = 'loading' | 'invitation' | 'step' | 'recovery-codes' | 'leaving' | 'expired' | 'failed'
+export type Phase = 'loading' | 'invitation' | 'step' | 'recovery-codes' | 'passkey-offer' | 'leaving' | 'expired' | 'failed'
+
+/** The phases with a form of their own, which stays on screen beside a problem. */
+const KEPT_PHASES: ReadonlySet<Phase> = new Set<Phase>(['step', 'recovery-codes', 'invitation', 'passkey-offer'])
 
 export type Problem = 'rejected' | 'throttled' | 'new-device-limited' | 'outdated' | 'unreachable' | 'broken-link' | 'unexpected'
 
@@ -22,6 +27,7 @@ export interface LoginDependencies {
   release: Release
   reload: () => boolean
   navigation: Navigation
+  offer: PasskeyOffer
 }
 
 export interface LoginState {
@@ -48,7 +54,7 @@ const flowUrl = (id: string) => `${LOGIN_PATH}?${new URLSearchParams({ flow: id 
  * Walks a flow the way the server leads it. A new release is loaded with a full reload when the page moves to another step, so a
  * form being filled in is never lost: the flow is in the URL and the reload goes on from where it stands.
  */
-export function createLogin({ client, release, reload, navigation }: LoginDependencies) {
+export function createLogin({ client, release, reload, navigation, offer }: LoginDependencies) {
   const state = reactive<LoginState>({
     phase: 'loading',
     flow: null,
@@ -58,7 +64,10 @@ export function createLogin({ client, release, reload, navigation }: LoginDepend
     busy: false,
     login: null,
   })
-  let afterCodes: Flow | null = null
+  let afterCodes: (() => Promise<void>) | null = null
+  let passwordProved = false
+  let passkeyUsed: 'none' | 'here' | 'elsewhere' = 'none'
+  let destination = DIRECT_LOGIN_TARGET
   let invitation: string | null = null
   let invitationFlow: string | null = null
 
@@ -103,7 +112,9 @@ export function createLogin({ client, release, reload, navigation }: LoginDepend
       if (!reload()) fail('unexpected')
       return
     }
-    if (next.step === 'COMPLETE') return complete(next.id)
+    const from = state.phase === 'step' ? state.flow?.step : undefined
+    if (from === 'PASSWORD' && next.step !== 'PASSWORD') passwordProved = true
+    if (next.step === 'COMPLETE') return complete(next.id, lacksPasskeyHere(from))
     const moved = state.phase !== 'step' || state.flow?.step !== next.step
     if (moved && release.newer && reload()) return
     state.flow = next
@@ -111,16 +122,63 @@ export function createLogin({ client, release, reload, navigation }: LoginDepend
     if (moved) clearProblem()
   }
 
-  async function complete(id: string): Promise<void> {
+  /**
+   * A code, or a passkey of another device, means that this one may have none. Only a login whose first factor was proved on this
+   * page counts, because a passkey is added only by a session whose full login is fresh.
+   */
+  function lacksPasskeyHere(from: Step | undefined): boolean {
+    if (passkeyUsed === 'elsewhere') return from === 'IDENTIFY' || passwordProved
+    return passkeyUsed === 'none' && from === 'SECOND_FACTOR' && passwordProved
+  }
+
+  /** The flow is spent by the time of the offer, so the address becomes the destination, and a reload goes on there. */
+  async function complete(id: string, offerPasskey: boolean): Promise<void> {
     state.phase = 'leaving'
     const completed = await client.completeFlow(id)
-    navigation.assign(completed.returnUrl ?? DIRECT_LOGIN_TARGET)
+    destination = completed.returnUrl ?? DIRECT_LOGIN_TARGET
+    if (!offerPasskey || !(await offer.due())) return leave()
+    navigation.replace(destination)
+    clearProblem()
+    state.flow = null
+    state.phase = 'passkey-offer'
+  }
+
+  function leave(): void {
+    state.phase = 'leaving'
+    navigation.assign(destination)
+  }
+
+  function declinePasskey(): void {
+    offer.postpone()
+    leave()
+  }
+
+  /** The user is signed in already, so a session that may not add a passkey only ends the offer. */
+  async function acceptPasskey(): Promise<void> {
+    state.busy = true
+    clearProblem()
+    try {
+      const codes = await offer.accept()
+      if (codes.length === 0) return leave()
+      showCodes(codes, async () => leave())
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return leave()
+      const trouble = troubleOf(error)
+      problem(trouble.problem, trouble.retryAfter)
+    } finally {
+      state.busy = false
+    }
+  }
+
+  function showCodes(codes: string[], next: () => Promise<void>): void {
+    afterCodes = next
+    state.recoveryCodes = codes
+    state.phase = 'recovery-codes'
   }
 
   function enrolled(result: EnrolledFlow): void {
-    afterCodes = { id: result.id, step: result.step, factors: result.factors }
-    state.recoveryCodes = result.recoveryCodes
-    state.phase = 'recovery-codes'
+    const next: Flow = { id: result.id, step: result.step, factors: result.factors }
+    showCodes(result.recoveryCodes, () => show(next))
   }
 
   async function codesSaved(): Promise<void> {
@@ -128,12 +186,13 @@ export function createLogin({ client, release, reload, navigation }: LoginDepend
     if (next === null) return
     afterCodes = null
     state.recoveryCodes = []
-    await attempt(() => show(next))
+    await attempt(next)
   }
 
   async function submit(action: (id: string) => Promise<Flow>): Promise<void> {
     const id = state.flow?.id
     if (id === undefined) return
+    passkeyUsed = 'none'
     await attempt(async () => show(await action(id)))
   }
 
@@ -155,13 +214,14 @@ export function createLogin({ client, release, reload, navigation }: LoginDepend
   }
 
   /** A challenge belongs to the flow that asked for it, so its answer goes to that flow even when the page has moved on meanwhile. */
-  async function answerChallenge<T>(
-    challenge: (id: string) => Promise<T>,
-    respond: (id: string, issued: T) => Promise<Flow>,
-  ): Promise<void> {
+  async function submitPasskey(credentials: CredentialsContainer): Promise<void> {
     const id = state.flow?.id
     if (id === undefined) return
-    await attempt(async () => show(await respond(id, await challenge(id))))
+    await attempt(async () => {
+      const { request, elsewhere } = await answerWithPasskey(credentials, await client.beginPasskeyLogin(id))
+      passkeyUsed = elsewhere ? 'elsewhere' : 'here'
+      await show(await client.submitPasskey(id, request))
+    })
   }
 
   async function attempt(action: () => Promise<void>): Promise<void> {
@@ -196,7 +256,7 @@ export function createLogin({ client, release, reload, navigation }: LoginDepend
 
   function problem(kind: Problem, retryAfter: number | null = null): void {
     if (state.phase === 'leaving' && state.flow !== null) state.phase = 'step'
-    if (state.phase !== 'step' && state.phase !== 'recovery-codes' && state.phase !== 'invitation') state.phase = 'failed'
+    if (!KEPT_PHASES.has(state.phase)) state.phase = 'failed'
     state.problem = kind
     state.retryAfter = retryAfter
   }
@@ -220,7 +280,22 @@ export function createLogin({ client, release, reload, navigation }: LoginDepend
     state.login = login
   }
 
-  return { state, client, navigation, begin, beginInvitation, acceptInvitation, submit, enroll, fetchFor, answerChallenge, codesSaved, remember }
+  return {
+    state,
+    client,
+    navigation,
+    begin,
+    beginInvitation,
+    acceptInvitation,
+    submit,
+    submitPasskey,
+    enroll,
+    fetchFor,
+    codesSaved,
+    acceptPasskey,
+    declinePasskey,
+    remember,
+  }
 }
 
 export type Login = ReturnType<typeof createLogin>

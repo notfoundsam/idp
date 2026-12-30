@@ -78,7 +78,7 @@ private class Recovery {
     val audit = RecoveryAudit()
     val clock = MovableClock()
     val service = IdentityService(transaction, keys, audit, OutboxPublisher(), clock, TTL, RECOVERY_TTL)
-    val totp = TotpService(transaction, keys, audit, clock)
+    val totp = TotpService(transaction, keys, audit, OutboxPublisher(), clock)
 
     fun tenant(): TenantContext {
         val id = database.tenantSchema()

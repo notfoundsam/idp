@@ -1,31 +1,42 @@
 import '@idp/ui/styles'
 import './layout.css'
-import { browserPage, createClient, createReloader, Release, reloadOnChunkError } from '@idp/api-client'
+import { browserPage, createAccountClient, createClient, createReloader, Release, reloadOnChunkError } from '@idp/api-client'
 import { createI18n, passkeysSupported } from '@idp/ui'
 import { createApp, reactive } from 'vue'
 import App from './App.vue'
 import { browserNavigation, createLogin } from './login'
 import { pageAt, takeToken } from './pages'
+import { createPasskeyOffer, platformVerifiesUser } from './passkeyOffer'
 
 const token = takeToken(window)
 const release = reactive(new Release(__APP_VERSION__))
 const reload = createReloader(browserPage(window))
 reloadOnChunkError(window, reload)
 
-const client = createClient({
+const options = {
   version: release.version,
-  onAppVersion: (version) => release.observe(version),
+  onAppVersion: (version: string) => release.observe(version),
   onUpgradeRequired: () => release.upgradeRequired(),
+}
+
+const credentials = passkeysSupported(window) ? window.navigator.credentials : null
+const storage = () => window.localStorage
+
+const offer = createPasskeyOffer({
+  account: createAccountClient(options),
+  credentials,
+  verifiesUser: () => platformVerifiesUser(window),
+  storage,
 })
 
 createApp(App, {
-  login: createLogin({ client, release, reload, navigation: browserNavigation(window) }),
+  login: createLogin({ client: createClient(options), release, reload, navigation: browserNavigation(window), offer }),
   release,
-  credentials: passkeysSupported(window) ? window.navigator.credentials : null,
+  credentials,
   host: window.location.hostname,
   reloadPage: () => window.location.reload(),
   page: pageAt(window.location.pathname),
   token,
 })
-  .use(createI18n({ languages: window.navigator.languages, storage: () => window.localStorage }))
+  .use(createI18n({ languages: window.navigator.languages, storage }))
   .mount('#app')

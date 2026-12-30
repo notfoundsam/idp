@@ -77,8 +77,8 @@ private class TrustFixture {
             keys,
             audit,
             identity,
-            TotpService(transaction, keys, audit, clock),
-            PasskeyService(transaction, audit, clock),
+            TotpService(transaction, keys, audit, OutboxPublisher(), clock),
+            PasskeyService(transaction, audit, OutboxPublisher(), clock),
             trustedDevices,
             clock,
         )

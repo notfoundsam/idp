@@ -55,6 +55,23 @@ test.describe('login through an SP', () => {
     expect(Object.values(said.attributes ?? {}).flat()).toContain(ALICE.login)
   })
 
+  test('a device that can keep a passkey is offered one after the code, and declining it leads on to the SP', async ({ page }) => {
+    await page.setViewportSize(NARROW)
+    await virtualAuthenticator(page)
+    await page.goto(SP_WHOAMI)
+    await enterLogin(page, ALICE.login)
+    await enterPassword(page, ALICE.password)
+    await enterTotp(page, ALICE)
+    await expect(page.getByRole('heading', { name: 'Add a passkey to this device' })).toBeVisible()
+    await expect(page.getByTestId('flow-login')).toHaveText(ALICE.login)
+    await fitsWidth(page)
+    await expectAccessible(page)
+
+    await page.getByRole('button', { name: 'Not now' }).click()
+    await page.waitForURL(SP_WHOAMI)
+    expect((JSON.parse((await page.locator('body').innerText()).trim()) as Whoami).nameId).toBeTruthy()
+  })
+
   test('a user who is not assigned to the SP proves every factor and is still refused there', async ({ page }) => {
     await page.goto(SP_WHOAMI)
     await enterLogin(page, BOB.login)
@@ -170,6 +187,7 @@ test.describe('the language of the login', () => {
 
 test.describe.serial('an invited user', () => {
   const firstPassword = newPassword()
+  const changed = newPassword()
   let secret = ''
 
   test('the link of the invitation sets the first password and works once', async ({ page, request }) => {
@@ -229,7 +247,6 @@ test.describe.serial('an invited user', () => {
     await page.goto(link)
     expect(page.url()).toBe(`${ACME}/reset-password`)
     await expect(page.locator('#new-password-hint')).toContainText('15 or more is recommended')
-    const changed = newPassword()
     await page.getByLabel('New password').fill(changed)
     await page.getByRole('button', { name: 'Set password' }).click()
     await expect(page.getByTestId('password-changed')).toBeVisible()
@@ -242,6 +259,29 @@ test.describe.serial('an invited user', () => {
     await enterTotp(page, secret)
     await page.waitForURL(`${ACME}/console/`)
     expect(await sessionCookie(context)).toBeDefined()
+  })
+
+  test('adds a passkey to a new device at the end of a login, hears of it by mail and signs in with it', async ({ page, request, context }) => {
+    const authenticator = await virtualAuthenticator(page)
+    const earlier = await mailIds(request, INVITEE, 'A passkey was added')
+    await page.goto(`${ACME}/login/`)
+    await enterLogin(page, INVITEE)
+    await enterPassword(page, changed)
+    await enterTotp(page, secret)
+    await page.getByRole('button', { name: 'Add a passkey' }).click()
+    await atConsole(page, INVITEE)
+    await expect(page.getByTestId('passkey')).toHaveCount(1)
+    expect(await authenticator.passkeys()).toEqual([{ rpId: host('acme'), discoverable: true }])
+    await expect.poll(async () => (await mailIds(request, INVITEE, 'A passkey was added')).length, { timeout: 30_000 }).toBe(earlier.length + 1)
+
+    await context.clearCookies()
+    await page.goto(`${ACME}/login/`)
+    await enterLogin(page, INVITEE)
+    await enterPassword(page, changed)
+    await expect(page.getByText('scan the QR code with that phone')).toBeVisible()
+    await expectAccessible(page)
+    await page.getByRole('button', { name: 'Use passkey' }).click()
+    await atConsole(page, INVITEE)
   })
 })
 

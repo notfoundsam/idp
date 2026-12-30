@@ -34,8 +34,9 @@ export const PROVISIONING_ADMIN = 'provisioning@acme.test'
 export const EXPENSES_ADMIN = 'expenses@acme.test'
 
 /**
- * The one key the pages keep in local storage is the language a user picked, `en`, `ru` or `ja`, see V14.3.3. Detecting the language
- * writes nothing, so without a pick local storage stays empty.
+ * The pages keep the language a user picked in local storage, `en`, `ru` or `ja`, see V14.3.3. Detecting the language writes nothing, so
+ * without a pick local storage stays empty. The time of the last offer of a passkey is the only other key, and only a device that can
+ * keep one gets the offer, which a browser of a test cannot without `virtualAuthenticator`.
  */
 export function expectLocalStorage(entries: [string, string][], picked: 'en' | 'ru' | 'ja' | null) {
   expect(entries).toEqual(picked === null ? [] : [['idp:locale', picked]])

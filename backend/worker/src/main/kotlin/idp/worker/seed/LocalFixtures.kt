@@ -11,6 +11,7 @@ import idp.identity.application.TotpService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.crypto.KeyHierarchy
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.tenant.PlatformTransaction
 import idp.sharedkernel.tenant.TenantContext
@@ -76,7 +77,7 @@ class LocalFixtures(
 ) : ApplicationRunner {
     private val tenants = TenantResolver(platform, Duration.ZERO)
     private val passwords = PasswordService(transaction, identity, audit)
-    private val totps = TotpService(transaction, keys, audit)
+    private val totps = TotpService(transaction, keys, audit, OutboxPublisher())
 
     override fun run(args: ApplicationArguments) {
         val acme = checkNotNull(tenants.resolve("acme.$baseDomain")) { "The local seed made no acme tenant" }.context()

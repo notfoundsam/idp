@@ -1,12 +1,16 @@
 package idp.worker.handlers
 
+import idp.identity.application.IdentityEvents
 import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.migration.TenantSchema
+import idp.sharedkernel.outbox.NewEvent
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.scheduling.TenantCleanup
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.tenant.TenantContext
+import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.testing.ReceivedMail
 import idp.sharedkernel.testing.TestMailpit
 import idp.worker.WorkerApplication
@@ -179,6 +183,35 @@ class RecoveryMailTest :
                     "SELECT count(*) FROM ${tenant.table("email_change_notices")}",
                     Int::class.java,
                 ) shouldBe 0
+            }
+        }
+
+        context("a new factor") {
+            /** What `app` publishes once it stored the factor, whose tests cover that it does. */
+            suspend fun noticeOf(eventType: String): Pair<TenantContext, ReceivedMail> {
+                val tenant = environment.tenant(context)
+                val user = tenant.active()
+                TenantContext.with(tenant) {
+                    context.getBean(TenantTransaction::class.java).execute { dsl ->
+                        OutboxPublisher().publish(dsl, NewEvent(IdentityEvents.AGGREGATE, user, 1, eventType))
+                    }
+                }
+                return tenant to mails(1).single()
+            }
+
+            test("tells the user of a passkey and where to remove it") {
+                val (tenant, mail) = noticeOf(IdentityEvents.PASSKEY_REGISTERED)
+
+                mail.to.shouldContainExactly(EMAIL)
+                mail.subject shouldBe "A passkey was added to your Acme account"
+                mail.text shouldContain "https://${tenant.host()}/console/"
+            }
+
+            test("tells the user of an authenticator app") {
+                val (_, mail) = noticeOf(IdentityEvents.TOTP_ENROLLED)
+
+                mail.to.shouldContainExactly(EMAIL)
+                mail.subject shouldBe "An authenticator app was added to your Acme account"
             }
         }
 

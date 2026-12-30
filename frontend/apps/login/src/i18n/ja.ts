@@ -3,6 +3,7 @@ import type { en } from './en'
 
 export const ja: Messages<typeof en> = {
   'title.signIn': 'サインイン',
+  'title.passkeyOffer': 'このデバイスにパスキーを追加',
   'title.invitation': '招待を承諾',
   'title.forgotPassword': 'パスワードの再設定',
   'title.resetPassword': '新しいパスワードの設定',
@@ -23,6 +24,8 @@ export const ja: Messages<typeof en> = {
   'totp.label': '認証アプリのコード',
   'secondFactor.passkeyPrompt': 'パスキーで確認してください。',
   'secondFactor.usePasskey': 'パスキーを使う',
+  'secondFactor.passkeyOnPhone': 'パスキーがスマートフォンにある場合は、ボタンを押し、ブラウザーの画面でスマートフォンまたは別のデバイスを選んで、そのスマートフォンで QR コードを読み取ってください。',
+  'secondFactor.passkeyOutOfReach': 'パスキーが手元にないパソコンにある場合は、下のいずれかの方法を使ってください。',
   'secondFactor.recoveryCode': 'リカバリーコード',
   'secondFactor.verify': '確認',
   'secondFactor.noMethod': 'このブラウザーでは、お使いのアカウントのどの方法も利用できません。',
@@ -34,6 +37,10 @@ export const ja: Messages<typeof en> = {
   'enroll.totp': '認証アプリを設定',
   'enroll.confirm': '確認',
   'recoveryCodes.saved': '保存しました',
+  'offer.intro': 'サインインしました。このデバイスにパスキーを追加すると、次回からコードなしで、指紋、顔、画面ロックでサインインできます。',
+  'offer.accept': 'パスキーを追加',
+  'offer.decline': '後で',
+  'offer.notCreated': 'ブラウザーがパスキーを作成しませんでした。もう一度試すか、追加せずに続けてください。',
   'invitation.intro': '招待を承諾するには、パスワードを設定してください。',
   'newPassword.submit': 'パスワードを設定',
   'forgot.intro': 'サインインに使うメールアドレスを入力してください。新しいパスワードを設定するためのリンクをお送りします。',

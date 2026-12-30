@@ -13,6 +13,8 @@ import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
+import idp.sharedkernel.outbox.NewEvent
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.webauthn.AssertionCheck
 import idp.sharedkernel.webauthn.PasskeyVerifier
@@ -22,7 +24,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
-private const val PASSKEY_REGISTERED = "user.passkey_registered"
 private const val PASSKEY_COUNTER_REGRESSED = "user.passkey_counter_regressed"
 private const val PASSKEY_REMOVED = "user.passkey_removed"
 private const val PASSKEY = "passkey"
@@ -81,6 +82,7 @@ object PasskeyCeremony {
 class PasskeyService(
     private val transaction: TenantTransaction,
     private val audit: AuditLog,
+    private val outbox: OutboxPublisher,
     private val clock: Clock = Clock.systemUTC(),
     private val challengeTtl: Duration = Duration.ofMinutes(5),
 ) {
@@ -131,7 +133,9 @@ class PasskeyService(
             )
         transaction.execute { dsl ->
             if (!passkeys.add(dsl, credential)) throw PasskeyNotValid()
-            audit.recordChange(AuditRecord(actor, PASSKEY_REGISTERED, AuditTarget.user(userId), ip))
+            val version = users.find(dsl, userId)?.version ?: throw UserNotFound(userId)
+            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, version, IdentityEvents.PASSKEY_REGISTERED))
+            audit.recordChange(AuditRecord(actor, IdentityEvents.PASSKEY_REGISTERED, AuditTarget.user(userId), ip))
         }
         return credential.id
     }

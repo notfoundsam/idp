@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Factor } from '@idp/api-client'
-import { Banner, Button, Field, signInWithPasskey, useI18n } from '@idp/ui'
+import { Banner, Button, Field, useI18n } from '@idp/ui'
 import { computed, ref } from 'vue'
 import { LOGIN_TEXTS } from '../i18n'
 import type { Login } from '../login'
@@ -46,13 +46,6 @@ function submitCode() {
     chosen.value === 'TOTP' ? client.submitTotp(id, entered) : client.submitRecoveryCode(id, entered),
   )
 }
-
-function passkey(credentials: CredentialsContainer) {
-  return props.login.answerChallenge(
-    (id) => props.login.client.beginPasskeyLogin(id),
-    async (id, options) => props.login.client.submitPasskey(id, await signInWithPasskey(credentials, options)),
-  )
-}
 </script>
 
 <template>
@@ -60,9 +53,13 @@ function passkey(credentials: CredentialsContainer) {
     <div v-if="chosen === 'PASSKEY' && credentials" class="auth-stack">
       <p>{{ t('secondFactor.passkeyPrompt') }}</p>
       <ProblemMessage :state="login.state" />
-      <Button variant="primary" block :loading="login.state.busy" @click="passkey(credentials)">
+      <Button variant="primary" block :loading="login.state.busy" @click="login.submitPasskey(credentials)">
         {{ t('secondFactor.usePasskey') }}
       </Button>
+      <div class="second-factor__elsewhere">
+        <p>{{ t('secondFactor.passkeyOnPhone') }}</p>
+        <p v-if="offered.length > 1">{{ t('secondFactor.passkeyOutOfReach') }}</p>
+      </div>
     </div>
     <form v-else-if="chosen === 'TOTP'" class="auth-stack" @submit.prevent="submitCode">
       <Field
@@ -104,6 +101,14 @@ function passkey(credentials: CredentialsContainer) {
 </template>
 
 <style scoped>
+.second-factor__elsewhere {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
 .second-factor__others {
   display: flex;
   flex-direction: column;

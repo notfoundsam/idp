@@ -31,6 +31,7 @@ private val VARIABLES =
         "tenants" to "12",
         "since" to "2026-12-24 10:00",
         "reason" to "it does not answer",
+        "factor" to "A passkey",
     )
 
 class MailTemplatesTest :
@@ -52,6 +53,7 @@ class MailTemplatesTest :
             MailTemplate.INVITATION,
             MailTemplate.PASSWORD_RESET,
             MailTemplate.EMAIL_CHANGE_CONFIRMATION,
+            MailTemplate.FACTOR_ADDED,
             MailTemplate.OPERATOR_ENROLMENT,
             MailTemplate.OPERATOR_ALERT,
             MailTemplate.LOGIN_PRESSURE,

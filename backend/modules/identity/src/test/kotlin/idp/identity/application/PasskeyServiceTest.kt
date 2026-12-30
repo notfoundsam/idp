@@ -318,8 +318,8 @@ private class PasskeyFixture {
     val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), KEY_CACHE_TTL)
     val audit = PasskeyAudit()
     val identity = IdentityService(transaction, keys, audit, OutboxPublisher(), clock)
-    val service = PasskeyService(transaction, audit, clock)
-    val totp = TotpService(transaction, keys, audit, clock)
+    val service = PasskeyService(transaction, audit, OutboxPublisher(), clock)
+    val totp = TotpService(transaction, keys, audit, OutboxPublisher(), clock)
 
     fun TenantContext.recoveryCodes(user: UUID): Int =
         TenantContext.with(this) { totp.issueRecoveryCodes(user, ADMIN) }.size.also { audit.changes.clear() }
@@ -333,6 +333,15 @@ private class PasskeyFixture {
         TenantContext.with(context) { keys.createTenantKey() }
         return context
     }
+
+    /** The events of the user after the invitation, which has one of its own. */
+    fun TenantContext.events(user: UUID): List<String?> =
+        sql.queryForList(
+            "SELECT event_type FROM platform.outbox WHERE tenant_id = ? AND aggregate_id = ? AND event_type <> 'user.invited'",
+            String::class.java,
+            tenantId,
+            user,
+        )
 
     fun <T> TenantContext.acting(block: PasskeyService.() -> T): T = TenantContext.with(this) { service.block() }
 
@@ -458,6 +467,7 @@ class PasskeyServiceTest :
                     record.actor shouldBe ADMIN
                     record.target shouldBe AuditTarget.user(user)
                     record.ip shouldBe IP
+                    tenant.events(user) shouldBe listOf("user.passkey_registered")
                 }
             }
 
@@ -473,6 +483,7 @@ class PasskeyServiceTest :
                     }
 
                     tenant.credentials(user).shouldBeEmpty()
+                    tenant.events(user).shouldBeEmpty()
                 }
             }
 

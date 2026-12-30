@@ -87,7 +87,7 @@ private class Commands {
     val audit = AuditOnPurpose()
     val identity = IdentityService(transaction, keys, audit, OutboxPublisher())
     val passwords = PasswordService(transaction, identity, audit)
-    val totp = TotpService(transaction, keys, audit)
+    val totp = TotpService(transaction, keys, audit, OutboxPublisher())
     val authentication =
         AuthenticationService(
             transaction,
@@ -95,7 +95,7 @@ private class Commands {
             audit,
             identity,
             totp,
-            PasskeyService(transaction, audit),
+            PasskeyService(transaction, audit, OutboxPublisher()),
             TrustedDeviceService(transaction, audit),
         )
     val tenants = TenantResolver(PlatformTransaction(dataSource), Duration.ofMinutes(1))

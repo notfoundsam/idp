@@ -1,6 +1,7 @@
 /** The texts of the login in English, the dictionary the others follow. */
 export const en = {
   'title.signIn': 'Sign in',
+  'title.passkeyOffer': 'Add a passkey to this device',
   'title.invitation': 'Accept your invitation',
   'title.forgotPassword': 'Reset your password',
   'title.resetPassword': 'Set a new password',
@@ -21,6 +22,8 @@ export const en = {
   'totp.label': 'Code from your authenticator app',
   'secondFactor.passkeyPrompt': 'Confirm with your passkey.',
   'secondFactor.usePasskey': 'Use passkey',
+  'secondFactor.passkeyOnPhone': 'Is your passkey on your phone? Press the button, choose a phone or another device in the window of the browser, and scan the QR code with that phone.',
+  'secondFactor.passkeyOutOfReach': 'If your passkey is on a computer that is not here, use one of the ways below.',
   'secondFactor.recoveryCode': 'Recovery code',
   'secondFactor.verify': 'Verify',
   'secondFactor.noMethod': 'This browser cannot use any of the methods your account has.',
@@ -32,6 +35,10 @@ export const en = {
   'enroll.totp': 'Set up an authenticator app',
   'enroll.confirm': 'Confirm',
   'recoveryCodes.saved': 'I have saved them',
+  'offer.intro': 'You are signed in. With a passkey on this device you sign in here by fingerprint, face or screen lock next time, without a code.',
+  'offer.accept': 'Add a passkey',
+  'offer.decline': 'Not now',
+  'offer.notCreated': 'The browser did not create a passkey. Try again, or continue without it.',
   'invitation.intro': 'Choose a password to accept the invitation.',
   'newPassword.submit': 'Set password',
   'forgot.intro': 'Enter the email address you sign in with, and we send a link to set a new password.',

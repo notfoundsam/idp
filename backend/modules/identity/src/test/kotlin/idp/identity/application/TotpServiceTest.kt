@@ -69,7 +69,7 @@ private class TotpFixture {
     val keys = KeyHierarchy(kms, transaction, PlatformTransaction(runtime), KEY_CACHE_TTL)
     val audit = TotpAudit()
     val identity = IdentityService(transaction, keys, audit, OutboxPublisher(), clock)
-    val service = TotpService(transaction, keys, audit, clock)
+    val service = TotpService(transaction, keys, audit, OutboxPublisher(), clock)
 
     fun tenant(): TenantContext {
         val id = database.tenantSchema()
@@ -78,6 +78,15 @@ private class TotpFixture {
         TenantContext.with(context) { keys.createTenantKey() }
         return context
     }
+
+    /** The events of the user after the invitation, which has one of its own. */
+    fun TenantContext.events(user: UUID): List<String?> =
+        sql.queryForList(
+            "SELECT event_type FROM platform.outbox WHERE tenant_id = ? AND aggregate_id = ? AND event_type <> 'user.invited'",
+            String::class.java,
+            tenantId,
+            user,
+        )
 
     fun <T> TenantContext.acting(block: TotpService.() -> T): T = TenantContext.with(this) { service.block() }
 
@@ -247,6 +256,7 @@ class TotpServiceTest :
                     record.actor shouldBe ADMIN
                     record.target shouldBe AuditTarget.user(user)
                     record.ip shouldBe IP
+                    tenant.events(user) shouldBe listOf("user.totp_enrolled")
                 }
             }
 
@@ -273,6 +283,7 @@ class TotpServiceTest :
 
                     tenant.credential(user).shouldNotBeNull()["confirmed_at"].shouldBeNull()
                     audit.changes.shouldBeEmpty()
+                    tenant.events(user).shouldBeEmpty()
                 }
             }
 

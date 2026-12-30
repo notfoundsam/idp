@@ -7,6 +7,10 @@ object IdentityEvents {
     const val EMAIL_CHANGE_REQUESTED = "user.email_change_requested"
     const val EMAIL_CHANGED = "user.email_changed"
 
+    /** A new way to log in, which its owner hears of by mail, because it may not have been them. */
+    const val PASSKEY_REGISTERED = "user.passkey_registered"
+    const val TOTP_ENROLLED = "user.totp_enrolled"
+
     /** What a service knows of the user changed: the name, the address of one who was only invited, or whether they are blocked. */
     const val CHANGED = "user.changed"
 
