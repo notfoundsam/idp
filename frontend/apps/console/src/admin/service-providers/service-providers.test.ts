@@ -150,6 +150,12 @@ describe('the list of services', () => {
     expect(item.get('a').attributes('href')).toBe(`/console/admin/service-providers/${SP}`)
   })
 
+  test('leads to the signing keys, which are not in the menu', async () => {
+    const wrapper = await start(await list())
+    expect(wrapper.get('[data-testid="signing-keys-link"]').attributes('href')).toBe('/console/admin/signing-keys')
+    expect(wrapper.get('[data-testid="admin-nav"]').text()).not.toContain('Signing keys')
+  })
+
   test('is a card for each service on a phone, with its link and its menu', async () => {
     const page = await adminOnPhone('/admin/service-providers')
     page.answer('listServiceProviders', [WIKI])
@@ -160,7 +166,7 @@ describe('the list of services', () => {
     expect(card.get('a').attributes('href')).toBe(`/console/admin/service-providers/${SP}`)
     expect(card.text()).toContain('https://wiki.example/saml')
     expect(card.get('button[aria-haspopup="menu"]').attributes('aria-label')).toBe('Actions for Wiki')
-    await chooseFrom('Actions for Wiki', 'Journal of this service')
+    await chooseFrom('Actions for Wiki', 'Audit log of this service')
     expect(page.router.currentRoute.value.fullPath).toBe(`/admin/audit?targetType=SERVICE_PROVIDER&targetId=${SP}`)
   })
 
@@ -175,7 +181,7 @@ describe('the list of services', () => {
   test('leads from the menu of a service to its journal', async () => {
     const page = await list()
     await start(page)
-    await chooseFrom('Actions for Wiki', 'Journal of this service')
+    await chooseFrom('Actions for Wiki', 'Audit log of this service')
     expect(page.router.currentRoute.value.fullPath).toBe(`/admin/audit?targetType=SERVICE_PROVIDER&targetId=${SP}`)
   })
 

@@ -95,7 +95,7 @@ const ended = (token: DirectoryToken) => new Date(token.expiresAt).getTime() <= 
 
 const columns = computed<DataColumn<DirectoryToken>[]>(() => [
   { key: 'name', label: t('directory.tokenName') },
-  { key: 'lastUsed', label: t('directory.lastUsed'), value: (it) => (it.lastUsedAt === null ? t('directory.neverUsed') : d(it.lastUsedAt)) },
+  { key: 'lastUsed', label: t('directory.lastUsed'), nowrap: true, value: (it) => (it.lastUsedAt === null ? t('directory.neverUsed') : d(it.lastUsedAt)) },
   { key: 'expires', label: t('directory.expires') },
 ])
 

@@ -52,6 +52,11 @@ describe('the list of groups', () => {
     expect(item.get('a').attributes('href')).toBe(`/console/admin/groups/${SALES}`)
   })
 
+  test('shows a dash for a group without a description', async () => {
+    const wrapper = await start(await list([summary()]))
+    expect(wrapper.get('[data-testid="group-item"]').findAll('td')[1]?.text()).toBe('—')
+  })
+
   test('says when there is none', async () => {
     const wrapper = await start(await list([]))
     expect(wrapper.get('[data-testid="no-groups"]').text()).toBe(en('groups.none'))

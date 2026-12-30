@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from '@idp/ui'
-import { AppWindow, FileKey, FolderSync, KeyRound, Layers, MonitorSmartphone, ScrollText, ShieldCheck, Users, UsersRound } from '@lucide/vue'
+import { AppWindow, FolderSync, KeyRound, Layers, MonitorSmartphone, ScrollText, ShieldCheck, Users, UsersRound } from '@lucide/vue'
 import { useId, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { CONSOLE_TEXTS, type ConsoleTexts } from './i18n'
@@ -22,15 +22,8 @@ interface Group {
   readonly items: readonly Item[]
 }
 
+/** What an admin comes for stands first. */
 const GROUPS: readonly Group[] = [
-  {
-    label: 'shell.myAccount',
-    admin: false,
-    items: [
-      { name: 'security', label: 'nav.security', icon: KeyRound },
-      { name: 'sessions', label: 'nav.sessions', icon: MonitorSmartphone },
-    ],
-  },
   {
     label: 'shell.administration',
     admin: true,
@@ -38,11 +31,18 @@ const GROUPS: readonly Group[] = [
       { name: 'users', label: 'nav.users', icon: Users, within: ['user', 'import'] },
       { name: 'groups', label: 'nav.groups', icon: UsersRound, within: ['group'] },
       { name: 'directory', label: 'nav.directory', icon: FolderSync },
-      { name: 'service-providers', label: 'nav.serviceProviders', icon: AppWindow, within: ['service-provider'] },
-      { name: 'signing-keys', label: 'nav.signingKeys', icon: FileKey },
+      { name: 'service-providers', label: 'nav.serviceProviders', icon: AppWindow, within: ['service-provider', 'provisioning', 'signing-keys'] },
       { name: 'policy', label: 'nav.policy', icon: ShieldCheck },
       { name: 'audit', label: 'nav.audit', icon: ScrollText },
       { name: 'plan', label: 'nav.plan', icon: Layers },
+    ],
+  },
+  {
+    label: 'shell.myAccount',
+    admin: false,
+    items: [
+      { name: 'security', label: 'nav.security', icon: KeyRound },
+      { name: 'sessions', label: 'nav.sessions', icon: MonitorSmartphone },
     ],
   },
 ]
@@ -69,7 +69,7 @@ const current = (item: Item) => route.name === item.name || item.within?.some((i
           <li v-for="item in group.items" :key="item.name">
             <RouterLink v-slot="{ href, navigate }" :to="{ name: item.name }" custom>
               <a :href="href" class="app-nav__link" :aria-current="current(item) ? 'page' : undefined" @click="follow($event, navigate)">
-                <component :is="item.icon" :size="18" aria-hidden="true" />
+                <component :is="item.icon" :size="18" class="app-nav__icon" aria-hidden="true" />
                 {{ t(item.label) }}
               </a>
             </RouterLink>
@@ -120,6 +120,10 @@ const current = (item: Item) => route.name === item.name || item.within?.some((i
   color: var(--color-text-muted);
   font-weight: var(--weight-medium);
   text-decoration: none;
+}
+
+.app-nav__icon {
+  flex: none;
 }
 
 .app-nav__link:hover {

@@ -34,7 +34,7 @@ async function filter() {
 const detailsOf = (entry: AuditEntry) => Object.entries(entry.details ?? {}).map(([key, value]) => `${key}: ${value}`)
 
 const columns = computed<DataColumn<AuditEntry>[]>(() => [
-  { key: 'time', label: t('journal.time'), value: (it) => d(it.occurredAt) },
+  { key: 'time', label: t('journal.time'), nowrap: true, value: (it) => d(it.occurredAt) },
   { key: 'action', label: t('journal.action') },
   { key: 'actor', label: t('journal.by') },
   { key: 'target', label: t('journal.target') },

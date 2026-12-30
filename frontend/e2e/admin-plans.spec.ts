@@ -61,11 +61,11 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
   await expect(page.getByTestId('plan-name')).toHaveText('Free')
   await expect(page.getByTestId('plan-feature')).toHaveText([
     /Managing users.*In Hub/,
-    /Your own policy.*In Hub/,
+    /Your own sign-in policy.*In Hub/,
     /Your own services.*In Hub/,
     /Groups.*In Hub/,
     /Accounts in services.*In Hub/,
-    /Your directory.*In Hub/,
+    /Directory sync.*In Hub/,
     /Own address.*Included/,
   ])
   await expect(page.getByTestId('plan-users')).toContainText(`${read.usage.MAX_USERS} of 1`)
@@ -74,7 +74,7 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
   await page.reload()
   await expect(page.getByTestId('plan-name')).toHaveText('Free')
 
-  await page.getByRole('link', { name: 'Policy' }).click()
+  await page.getByRole('link', { name: 'Sign-in policy' }).click()
   await expect(page.getByTestId('hub-banner')).toContainText('Choosing the sign-in and session policy')
   await expect(page.getByTestId('read-only-settings')).toContainText('Idle timeout, minutes')
   await expect(page.getByTestId('read-only-settings')).toContainText('Users sign in with a second factor')
@@ -96,7 +96,7 @@ test('a FREE tenant sees its plan and read-only sections, and still re-sends an 
   await services.getByRole('button', { name: 'Close' }).click()
   await expect(page.getByTestId('import-form')).toHaveCount(0)
 
-  await page.getByRole('link', { name: 'Signing keys' }).click()
+  await page.getByTestId('signing-keys-link').click()
   await expect(page.getByTestId('signing-key')).not.toHaveCount(0)
   await expect(page.getByRole('button', { name: /^(Start|Complete) rotation$/ })).toBeVisible()
   await expect(page.getByTestId('hub-action')).toHaveCount(0)

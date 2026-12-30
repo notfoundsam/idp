@@ -91,19 +91,20 @@ test.describe('axe', () => {
     await expect(page.getByTestId(/^(group-item|no-groups)$/).first()).toBeVisible()
     await expectAccessible(page)
 
-    await page.getByRole('link', { name: 'Directory' }).click()
+    await page.getByRole('link', { name: 'Directory sync' }).click()
     await expect(page.getByTestId(/^(directory-token|no-directory-tokens)$/).first()).toBeVisible()
     await expectAccessible(page)
 
-    await page.getByRole('link', { name: 'Signing keys' }).click()
+    await page.getByRole('link', { name: 'Services' }).click()
+    await page.getByTestId('signing-keys-link').click()
     await expect(page.getByTestId('signing-key').first()).toBeVisible()
     await expectAccessible(page)
 
-    await page.getByRole('link', { name: 'Journal' }).click()
+    await page.getByRole('link', { name: 'Audit log' }).click()
     await expect(page.getByTestId(/^(audit-entry|no-audit-entries)$/).first()).toBeVisible()
     await expectAccessible(page)
 
-    await page.getByRole('link', { name: 'Policy' }).click()
+    await page.getByRole('link', { name: 'Sign-in policy' }).click()
     await expect(page.getByLabel('Idle timeout, minutes')).toBeVisible()
     await expectAccessible(page)
 

@@ -17,10 +17,12 @@ import { injectI18n, isLocale, LANGUAGE_NAMES, LOCALES, setLocale, translator, U
 import type { MenuItem } from './Menu.vue'
 import { useSelectAfterClose } from './selectAfterClose'
 
-/** The menu of the signed-in user: the language of the pages, then [items] such as signing out. */
+/** The menu of the signed-in user: who that is, the language of the pages, then [items] such as signing out. */
 defineProps<{
   /** The accessible name of the trigger, which shows only an icon. */
   label: string
+  /** Who is signed in, above the language. */
+  account?: string | null
   items: readonly MenuItem[]
 }>()
 const trigger = useTemplateRef<InstanceType<typeof DropdownMenuTrigger>>('trigger')
@@ -41,6 +43,10 @@ function picked(value: unknown) {
     </DropdownMenuTrigger>
     <DropdownMenuPortal>
       <DropdownMenuContent class="menu user-menu" align="end" :side-offset="4" loop @close-auto-focus="closed">
+        <template v-if="account">
+          <DropdownMenuLabel class="user-menu__account">{{ account }}</DropdownMenuLabel>
+          <DropdownMenuSeparator class="user-menu__separator" />
+        </template>
         <DropdownMenuLabel :id="languageId" class="user-menu__label">{{ t('language.label') }}</DropdownMenuLabel>
         <DropdownMenuRadioGroup :model-value="locale" :aria-labelledby="languageId" @update:model-value="picked">
           <DropdownMenuRadioItem v-for="it in LOCALES" :key="it" :value="it" :lang="it" class="menu__item">
@@ -76,6 +82,13 @@ function picked(value: unknown) {
 
 :deep(.user-menu) {
   min-width: 13rem;
+}
+
+.user-menu__account {
+  max-width: 18rem;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 .user-menu__label {

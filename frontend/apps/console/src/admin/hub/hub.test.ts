@@ -125,7 +125,7 @@ describe('the explanation', () => {
     mounted = page.wrapper
     page.i18n.locale.value = 'ja'
     await settle()
-    expect(dialog()?.querySelector('h2')?.textContent).toBe('独自のポリシー')
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('独自のサインインポリシー')
   })
 
   test.each([

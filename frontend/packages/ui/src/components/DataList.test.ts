@@ -92,6 +92,20 @@ describe('the data list', () => {
     wrapper.unmount()
   })
 
+  test('keeps on one line only the column that asks for it', () => {
+    const wrapper = mount(DataList<Service>, {
+      props: {
+        label: 'Services',
+        columns: [{ key: 'name', label: 'Name', value: (it: Service) => it.name }, { key: 'id', label: 'ID', nowrap: true, value: (it: Service) => it.id }],
+        rows: services,
+        rowKey: (it: Service) => it.id,
+        emptyTitle: 'No services yet',
+      },
+      global: { plugins: [i18n()] },
+    })
+    expect(wrapper.findAll('tbody tr:first-child td').map((it) => it.classes())).toEqual([[], ['data-list__cell--nowrap']])
+  })
+
   test('asks for the breakpoint of 640px and is a table when it matches', () => {
     const screen = viewport(true)
     const wrapper = mountList({ media: screen.media })

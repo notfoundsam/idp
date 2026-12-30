@@ -195,11 +195,11 @@ test('on a phone the admin of a FREE tenant opens the Plan page from the drawer 
   await expect(page.getByTestId('plan-name')).toHaveText('Free')
   await expect(page.getByTestId('plan-feature')).toHaveText([
     /Managing users.*In Hub/,
-    /Your own policy.*In Hub/,
+    /Your own sign-in policy.*In Hub/,
     /Your own services.*In Hub/,
     /Groups.*In Hub/,
     /Accounts in services.*In Hub/,
-    /Your directory.*In Hub/,
+    /Directory sync.*In Hub/,
     /Own address.*Included/,
   ])
   await expect(page.getByTestId('plan-users')).toHaveAttribute('data-state', 'danger')

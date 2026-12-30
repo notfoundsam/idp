@@ -542,7 +542,7 @@ describe('the account pages in another language', () => {
     const page = await signedIn('/sessions', factorsWith(), { languages: ['ja'] })
     const wrapper = await start(page)
     expect(wrapper.get('h1').text()).toBe('セッション')
-    expect(wrapper.findAll('th').map((it) => it.text())).toEqual(['ブラウザー', 'アドレス', 'サインイン', '最終アクセス', '操作'])
+    expect(wrapper.findAll('th').map((it) => it.text())).toEqual(['ブラウザー', 'IP アドレス', 'サインイン', '最終アクセス', '操作'])
     const date = new Intl.DateTimeFormat('ja', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2026-11-03T08:00:00Z'))
     expect(wrapper.get('[data-testid="session"][data-current="true"]').text()).toContain(date)
     expect(wrapper.get('[data-testid="session"][data-current="true"]').text()).toContain('このブラウザー')
