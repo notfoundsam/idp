@@ -17,6 +17,7 @@ import {
   sentToLogin,
   sessionCookie,
   signIn,
+  signOut,
 } from './support/login'
 import { virtualAuthenticator } from './support/passkey'
 import { expect, test } from './support/test'
@@ -39,11 +40,6 @@ async function shownCodes(page: Page): Promise<string[]> {
 async function chooseSignOut(page: Page) {
   await page.getByRole('button', { name: 'Account menu' }).click()
   await page.getByRole('menuitem', { name: 'Sign out' }).click()
-}
-
-async function signOut(page: Page) {
-  await chooseSignOut(page)
-  await expect(page.getByTestId('signed-out')).toBeVisible()
 }
 
 /** One user, invited anew before every run, whose factors the tests change one after another. */

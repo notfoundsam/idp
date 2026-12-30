@@ -25,7 +25,7 @@ describe('starting', () => {
     answer('startFlow', flowAt('IDENTIFY'))
     answer('submitLogin', flowAt('PASSWORD'))
     answer('submitPassword', flowAt('COMPLETE'))
-    answer('completeFlow', { returnUrl: null })
+    answer('completeFlow', { returnUrl: null, offerPasskey: false })
     await login.begin()
     expect(calls).toEqual([{ operation: 'startFlow', args: [{ reauthenticate: true }] }])
     expect(navigation.replaced).toBe(`/login/?flow=${FLOW_ID}`)
@@ -44,7 +44,7 @@ describe('starting', () => {
   test('a flow that a live session already completes goes on to the SP without a form', async () => {
     const { login, answer, navigation } = loginWith({ search: `?flow=${FLOW_ID}` })
     answer('getFlow', flowAt('COMPLETE'))
-    answer('completeFlow', { returnUrl: `/saml/resume/${FLOW_ID}` })
+    answer('completeFlow', { returnUrl: `/saml/resume/${FLOW_ID}`, offerPasskey: false })
     await login.begin()
     expect(navigation.assigned).toEqual([`/saml/resume/${FLOW_ID}`])
   })
@@ -81,7 +81,7 @@ describe('steps', () => {
     const { login, answer, navigation } = loginWith()
     answer('startFlow', flowAt('SECOND_FACTOR', ['TOTP']))
     answer('submitTotp', flowAt('COMPLETE'))
-    answer('completeFlow', { returnUrl: `/saml/resume/${FLOW_ID}` })
+    answer('completeFlow', { returnUrl: `/saml/resume/${FLOW_ID}`, offerPasskey: false })
     await login.begin()
     await login.submit((id) => login.client.submitTotp(id, '123456'))
     expect(navigation.assigned).toEqual([`/saml/resume/${FLOW_ID}`])
@@ -91,7 +91,7 @@ describe('steps', () => {
     const { login, answer, navigation } = loginWith()
     answer('startFlow', flowAt('PASSWORD'))
     answer('submitPassword', flowAt('COMPLETE'))
-    answer('completeFlow', { returnUrl: null })
+    answer('completeFlow', { returnUrl: null, offerPasskey: false })
     await login.begin()
     await login.submit((id) => login.client.submitPassword(id, 'secret'))
     expect(navigation.assigned).toEqual([DIRECT_LOGIN_TARGET])
@@ -165,7 +165,7 @@ describe('steps', () => {
     answer('startFlow', flowAt('IDENTIFY'))
     answer('beginPasskeyLogin', { challenge: 'AAAA', rpId: 'acme.idp.test', userVerification: 'required' })
     answer('submitPasskey', flowAt('COMPLETE'))
-    answer('completeFlow', { returnUrl: null })
+    answer('completeFlow', { returnUrl: null, offerPasskey: false })
     await login.begin()
     const device = passkeyCredentials()
     await login.submitPasskey({
@@ -182,7 +182,7 @@ describe('steps', () => {
     const { login, answer, navigation } = loginWith()
     answer('startFlow', flowAt('ENROLL_MFA', ['PASSKEY', 'TOTP']))
     answer('confirmTotpEnrollment', { ...flowAt('COMPLETE'), recoveryCodes: ['aaaa-bbbb', 'cccc-dddd'] })
-    answer('completeFlow', { returnUrl: null })
+    answer('completeFlow', { returnUrl: null, offerPasskey: false })
     await login.begin()
     await login.enroll((id) => login.client.confirmTotpEnrollment(id, '123456'))
     expect(login.state.phase).toBe('recovery-codes')
@@ -224,7 +224,7 @@ describe('invitations', () => {
     const { login, answer, calls } = loginWith()
     answer('startFlow', flowAt('IDENTIFY'))
     answer('acceptInvitation', refused(422), flowAt('COMPLETE'))
-    answer('completeFlow', { returnUrl: null })
+    answer('completeFlow', { returnUrl: null, offerPasskey: false })
     login.beginInvitation('mail-token')
     await login.acceptInvitation('weak')
     expect(login.state.phase).toBe('invitation')
@@ -298,7 +298,7 @@ describe('releases', () => {
     const { login, answer, release, reloads, navigation } = loginWith()
     answer('startFlow', flowAt('PASSWORD'))
     answer('submitPassword', flowAt('COMPLETE'))
-    answer('completeFlow', { returnUrl: `/saml/resume/${FLOW_ID}` })
+    answer('completeFlow', { returnUrl: `/saml/resume/${FLOW_ID}`, offerPasskey: false })
     await login.begin()
     release.observe('1.1.0')
     await login.submit((id) => login.client.submitPassword(id, 'secret'))
@@ -322,11 +322,11 @@ describe('a passkey for this device', () => {
   const RESUME = `/saml/resume/${FLOW_ID}`
 
   /** Up to the second factor, past a password typed on this page. */
-  async function atSecondFactor(offered = true) {
-    const setup = loginWith({ offered })
+  async function atSecondFactor({ canKeepPasskey = true, offerPasskey = true } = {}) {
+    const setup = loginWith({ canKeepPasskey })
     setup.answer('startFlow', flowAt('PASSWORD'))
     setup.answer('submitPassword', flowAt('SECOND_FACTOR', ['PASSKEY', 'TOTP', 'RECOVERY_CODE']))
-    setup.answer('completeFlow', { returnUrl: RESUME })
+    setup.answer('completeFlow', { returnUrl: RESUME, offerPasskey })
     setup.answer('beginPasskeyLogin', OPTIONS)
     await setup.login.begin()
     await setup.login.submit((id) => setup.login.client.submitPassword(id, 'secret'))
@@ -342,18 +342,18 @@ describe('a passkey for this device', () => {
 
   test('is offered after a password and a code, once the session is open, and a reload would go on to the SP', async () => {
     const { login, navigation, calls } = await offeredAfterCode()
-    expect(calls.at(-1)?.operation).toBe('completeFlow')
+    expect(calls.at(-1)).toEqual({ operation: 'completeFlow', args: [FLOW_ID, { mayOfferPasskey: true }] })
     expect(login.state.phase).toBe('passkey-offer')
     expect(navigation.replaced).toBe(RESUME)
     expect(navigation.assigned).toEqual([])
   })
 
   test('is offered after a passkey of a phone, on the first step and after the password', async () => {
-    const first = loginWith({ offered: true })
+    const first = loginWith({ canKeepPasskey: true })
     first.answer('startFlow', flowAt('IDENTIFY'))
     first.answer('beginPasskeyLogin', OPTIONS)
     first.answer('submitPasskey', flowAt('COMPLETE'))
-    first.answer('completeFlow', { returnUrl: null })
+    first.answer('completeFlow', { returnUrl: null, offerPasskey: true })
     await first.login.begin()
     await first.login.submitPasskey(passkeyCredentials('cross-platform'))
     expect(first.login.state.phase).toBe('passkey-offer')
@@ -365,11 +365,12 @@ describe('a passkey for this device', () => {
   })
 
   test('is not offered after a passkey of this device', async () => {
-    const { login, answer, navigation, offer } = await atSecondFactor()
+    const { login, answer, navigation, offer, calls } = await atSecondFactor({ offerPasskey: false })
     answer('submitPasskey', flowAt('COMPLETE'))
     await login.submitPasskey(passkeyCredentials('platform'))
     expect(navigation.assigned).toEqual([RESUME])
     expect(offer.calls).toEqual([])
+    expect(calls.at(-1)?.args).toEqual([FLOW_ID, { mayOfferPasskey: false }])
   })
 
   test('a passkey that was refused does not count, the code after it does', async () => {
@@ -383,10 +384,10 @@ describe('a passkey for this device', () => {
   })
 
   test('is not offered when only the second factor was proved here: the session may be too old to add one', async () => {
-    const { login, answer, navigation, offer } = loginWith({ offered: true })
+    const { login, answer, navigation, offer } = loginWith({ canKeepPasskey: true })
     answer('startFlow', flowAt('SECOND_FACTOR', ['TOTP']))
     answer('submitTotp', flowAt('COMPLETE'))
-    answer('completeFlow', { returnUrl: RESUME })
+    answer('completeFlow', { returnUrl: RESUME, offerPasskey: false })
     await login.begin()
     await login.submit((id) => login.client.submitTotp(id, '123456'))
     expect(navigation.assigned).toEqual([RESUME])
@@ -394,19 +395,19 @@ describe('a passkey for this device', () => {
   })
 
   test('is not offered after a password alone, nor right after a factor was set up', async () => {
-    const alone = loginWith({ offered: true })
+    const alone = loginWith({ canKeepPasskey: true })
     alone.answer('startFlow', flowAt('PASSWORD'))
     alone.answer('submitPassword', flowAt('COMPLETE'))
-    alone.answer('completeFlow', { returnUrl: null })
+    alone.answer('completeFlow', { returnUrl: null, offerPasskey: false })
     await alone.login.begin()
     await alone.login.submit((id) => alone.login.client.submitPassword(id, 'secret'))
     expect(alone.navigation.assigned).toEqual([DIRECT_LOGIN_TARGET])
 
-    const enrolled = loginWith({ offered: true })
+    const enrolled = loginWith({ canKeepPasskey: true })
     enrolled.answer('startFlow', flowAt('PASSWORD'))
     enrolled.answer('submitPassword', flowAt('ENROLL_MFA', ['TOTP']))
     enrolled.answer('confirmTotpEnrollment', { ...flowAt('COMPLETE'), recoveryCodes: ['aaaa-bbbb'] })
-    enrolled.answer('completeFlow', { returnUrl: null })
+    enrolled.answer('completeFlow', { returnUrl: null, offerPasskey: false })
     await enrolled.login.begin()
     await enrolled.login.submit((id) => enrolled.login.client.submitPassword(id, 'secret'))
     await enrolled.login.enroll((id) => enrolled.login.client.confirmTotpEnrollment(id, '123456'))
@@ -415,10 +416,14 @@ describe('a passkey for this device', () => {
     expect([...alone.offer.calls, ...enrolled.offer.calls]).toEqual([])
   })
 
-  test('a device that cannot keep one, or was asked lately, goes straight on', async () => {
-    const { login, answer, navigation } = await atSecondFactor(false)
+  test.each([
+    ['a device that cannot keep one', { canKeepPasskey: false, offerPasskey: false }],
+    ['a browser that the server says was asked enough', { canKeepPasskey: true, offerPasskey: false }],
+  ])('%s goes straight on', async (_, given) => {
+    const { login, answer, navigation, calls } = await atSecondFactor(given)
     answer('submitTotp', flowAt('COMPLETE'))
     await login.submit((id) => login.client.submitTotp(id, '123456'))
+    expect(calls.at(-1)?.args).toEqual([FLOW_ID, { mayOfferPasskey: given.canKeepPasskey }])
     expect(navigation.assigned).toEqual([RESUME])
     expect(navigation.replaced).toBe(`/login/?flow=${FLOW_ID}`)
   })
@@ -440,10 +445,9 @@ describe('a passkey for this device', () => {
     expect(navigation.assigned).toEqual([RESUME])
   })
 
-  test('declining goes on and is remembered', async () => {
-    const { login, navigation, offer } = await offeredAfterCode()
+  test('declining goes on', async () => {
+    const { login, navigation } = await offeredAfterCode()
     login.declinePasskey()
-    expect(offer.calls).toEqual(['due', 'postpone'])
     expect(navigation.assigned).toEqual([RESUME])
   })
 

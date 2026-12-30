@@ -186,7 +186,7 @@ class FlowContractTest :
                 .post(path(CONFIRM_TOTP, flow), codeBody(totpCode(secret)))
                 .conforms(POST, CONFIRM_TOTP)
                 .status shouldBe 200
-            browser.complete(flow).conforms(POST, COMPLETE).status shouldBe 200
+            browser.complete(flow, """{"mayOfferPasskey":true}""").conforms(POST, COMPLETE).status shouldBe 200
 
             val next = Browser(application, GLOBEX)
             val second = next.identified("totp@acme.test")

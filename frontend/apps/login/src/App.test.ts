@@ -107,17 +107,18 @@ describe('steps on screen', () => {
   })
 
   test('a login with a code ends with the offer of a passkey, which can be declined', async () => {
-    const setup = loginWith({ offered: true })
+    const setup = loginWith({ canKeepPasskey: true })
     setup.answer('startFlow', flowAt('PASSWORD'))
     setup.answer('submitPassword', flowAt('SECOND_FACTOR', ['TOTP']))
     setup.answer('submitTotp', flowAt('COMPLETE'))
-    setup.answer('completeFlow', { returnUrl: null })
+    setup.answer('completeFlow', { returnUrl: null, offerPasskey: true })
     const { wrapper } = await mounted(setup)
     await wrapper.get('#password').setValue('secret')
     await submitted(wrapper)
     await wrapper.get('#totp').setValue('123456')
     await submitted(wrapper)
     expect(wrapper.get('h1').text()).toBe(loginEn['title.passkeyOffer'])
+    expect(wrapper.text()).toContain(loginEn['offer.later'])
     expect(wrapper.findAll('.button--primary')).toHaveLength(1)
     setup.offer.accepted = new DOMException('Cancelled', 'NotAllowedError')
     await wrapper.get('.button--primary').trigger('click')
@@ -125,6 +126,15 @@ describe('steps on screen', () => {
     expect(wrapper.get('[role="alert"]').text()).toBe(loginEn['offer.notCreated'])
     await wrapper.findAll('button').find((it) => it.text() === loginEn['offer.decline'])?.trigger('click')
     expect(setup.navigation.assigned).toEqual(['/console/'])
+  })
+
+  test('a browser without passkeys, where only a passkey will do, is told what to do instead of being shown nothing', async () => {
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('ENROLL_MFA', ['PASSKEY']))
+    const { wrapper } = await mounted(setup)
+    expect(wrapper.get('[role="alert"]').text()).toBe(loginEn['enroll.passkeyImpossible'])
+    expect(wrapper.text()).not.toContain(loginEn['enroll.intro'])
+    expect(wrapper.find('[data-step="ENROLL_MFA"] button').exists()).toBe(false)
   })
 
   test('setting up an app shows its key as a QR code, as text and as a link to open it with', async () => {
@@ -145,7 +155,7 @@ describe('steps on screen', () => {
     setup.answer('startFlow', flowAt('ENROLL_MFA', ['TOTP']))
     setup.answer('beginTotpEnrollment', { secret: 'JBSWY3DPEHPK3PXP' })
     setup.answer('confirmTotpEnrollment', { ...flowAt('COMPLETE'), recoveryCodes: ['aaaa-bbbb'] })
-    setup.answer('completeFlow', { returnUrl: null })
+    setup.answer('completeFlow', { returnUrl: null, offerPasskey: false })
     const { wrapper } = await mounted(setup)
     await wrapper.get('button').trigger('click')
     await settled()

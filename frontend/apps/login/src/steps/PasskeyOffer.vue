@@ -11,6 +11,7 @@ const { t } = useI18n(LOGIN_TEXTS)
 <template>
   <section data-step="PASSKEY_OFFER" class="auth-stack">
     <p>{{ t('offer.intro') }}</p>
+    <p>{{ t('offer.later') }}</p>
     <ProblemMessage :state="login.state" :rejected="t('offer.notCreated')" />
     <Button variant="primary" block :loading="login.state.busy" @click="login.acceptPasskey()">{{ t('offer.accept') }}</Button>
     <Button variant="ghost" block :disabled="login.state.busy" @click="login.declinePasskey()">{{ t('offer.decline') }}</Button>

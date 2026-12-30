@@ -347,7 +347,10 @@ class Browser(
         password: String = PASSWORD,
     ) = post("/api/flows/$flow/password", passwordBody(password))
 
-    fun complete(flow: String) = post("/api/flows/$flow/complete")
+    fun complete(
+        flow: String,
+        body: String? = null,
+    ) = post("/api/flows/$flow/complete", body)
 
     /** A full login under a relaxed policy. */
     fun loggedIn(

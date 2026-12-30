@@ -26,7 +26,6 @@ const offer = createPasskeyOffer({
   account: createAccountClient(options),
   credentials,
   verifiesUser: () => platformVerifiesUser(window),
-  storage,
 })
 
 createApp(App, {

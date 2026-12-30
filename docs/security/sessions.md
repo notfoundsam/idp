@@ -39,6 +39,10 @@ Every such login renews the trust for another 90 days and sends the same token a
 
 Trust ends with the sessions: a password reset, a block, an MFA reset, an admin ending the sessions of a user or of the tenant, an admin re-invite, a user ending all their other sessions in the account, and a suspension also delete the devices, and `session.revoked_for_user` and `session.revoked_for_tenant` count them in `devices`. A user who ends one other session ends the trust they gave the browser of that session, and `session.revoked` counts it in `devices`, so a session they do not recognise leaves no known browser behind. Removing a TOTP or a passkey, or changing the password, deletes the devices of the user without ending sessions, recorded as `device.revoked`. The browser of a session that is kept, the current one when a user ends their other sessions or changes a factor, keeps its trust. Logging out keeps it too, and an hourly cleanup deletes expired rows.
 
+## The offer of a passkey
+
+After a login with a code, or with a passkey of another device, the page offers a passkey for this device, where the device can keep one. A browser is offered one twice, 30 days apart, and then no more. `__Host-passkey-offers` holds the count and the time of the last offer and names nobody. It is `Secure`, `HttpOnly` and `SameSite=Strict`, with a `Max-Age` of 400 days that each such login renews. The storage of the page would not do, because a logout clears it. Where the tenant requires a passkey there is no offer: the login itself has the user register one.
+
 ## Forged requests
 
 A request that changes something in a live session must carry the CSRF token in `X-CSRF-Token`. The token is an HMAC of a fixed word, keyed by the session token. It therefore needs no storage and no key of its own, survives a restart of `app`, and ends with the session. It reveals nothing about the session, and nobody can compute it without the cookie.
@@ -61,7 +65,7 @@ A user holds at most 10 live sessions, roughly one per browser and device. A log
 
 ## Logout
 
-Logging out revokes the session on the server, so its token opens nothing even if a copy survives in the browser. The answer clears `__Host-session` and `__Host-csrf` with `Set-Cookie` and sends `Clear-Site-Data: "cache", "storage"`. `__Host-device` stays: logging out does not end the trust of the browser ([ADR-015](../adr/015-trusted-devices-and-login-budgets.md)). The header leaves out `"cookies"`, because browsers clear those for the whole registrable domain, and tenants share one, so a logout would empty the cookies of every other tenant in that browser. Logging out is public and answers the same without a live session, so a browser whose session is already gone still clears itself. A live session needs the CSRF token for it like for any other change.
+Logging out revokes the session on the server, so its token opens nothing even if a copy survives in the browser. The answer clears `__Host-session` and `__Host-csrf` with `Set-Cookie` and sends `Clear-Site-Data: "cache", "storage"`. `__Host-device` stays: logging out does not end the trust of the browser ([ADR-015](../adr/015-trusted-devices-and-login-budgets.md)). `__Host-passkey-offers` stays as well, see above. The header leaves out `"cookies"`, because browsers clear those for the whole registrable domain, and tenants share one, so a logout would empty the cookies of every other tenant in that browser. Logging out is public and answers the same without a live session, so a browser whose session is already gone still clears itself. A live session needs the CSRF token for it like for any other change.
 
 ## Sessions in the account
 

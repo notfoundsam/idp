@@ -7,6 +7,7 @@ export type EnrolledFlow = Schemas['EnrolledFlow']
 export type Step = Schemas['Step']
 export type Factor = Schemas['Factor']
 export type Completed = Schemas['Completed']
+export type CompleteFlowRequest = Schemas['CompleteFlowRequest']
 export type TotpEnrollment = Schemas['TotpEnrollment']
 export type PasskeyLoginOptions = Schemas['PasskeyLoginOptions']
 export type PasskeyLoginRequest = Schemas['PasskeyLoginRequest']
@@ -143,7 +144,7 @@ export function createClient(options: ClientOptions) {
     beginPasskeyEnrollment: (id: string) => call<PasskeyEnrollmentOptions>('POST', flow(id, '/enrollment/passkey/options')),
     finishPasskeyEnrollment: (id: string, answer: PasskeyEnrollmentRequest) =>
       call<EnrolledFlow>('POST', flow(id, '/enrollment/passkey'), answer),
-    completeFlow: (id: string) => call<Completed>('POST', flow(id, '/complete')),
+    completeFlow: (id: string, request: CompleteFlowRequest = {}) => call<Completed>('POST', flow(id, '/complete'), request),
     beginDevicePasskey: (proof: DeviceProof) => call<DevicePasskeyOptions>('POST', '/api/device/passkey/options', proof),
     finishDevicePasskey: (request: DevicePasskeyRequest) => call<DeviceAdded>('POST', '/api/device/passkey', request),
     requestPasswordReset: (login: string) => call<undefined>('POST', '/api/password-reset', { login }),

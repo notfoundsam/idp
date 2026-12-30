@@ -1,5 +1,6 @@
 package idp.app.login
 
+import idp.audience.login.web.PasskeyOfferCookie
 import idp.authentication.application.CsrfCookie
 import idp.authentication.application.DeviceCookie
 import idp.authentication.application.FlowCookie
@@ -608,6 +609,45 @@ class FlowApiTest :
 
                 completed.status shouldBe 200
                 completed.cookies().shouldBeEmpty()
+            }
+        }
+
+        context("the offer of a passkey") {
+            val allowed = """{"mayOfferPasskey":true}"""
+
+            fun Reply.offersCookie(): String? = cookies().firstOrNull { it.startsWith("${PasskeyOfferCookie.NAME}=") }
+
+            fun Browser.passwordProved(name: String): String {
+                cookies.remove(SessionCookie.NAME)
+                return identified(email(name)).also { password(it) }
+            }
+
+            test("is made once and counted in this browser, so the next login makes none, also after a logout") {
+                user("offered")
+                val browser = browser()
+
+                val first = browser.complete(browser.passwordProved("offered"), allowed)
+
+                first.json().get("offerPasskey").asBoolean() shouldBe true
+                val counted = first.offersCookie().shouldNotBeNull().substringBefore(';')
+                browser.post("/api/account/logout").status shouldBe 204
+                val second = browser.complete(browser.passwordProved("offered"), allowed)
+                second.json().get("offerPasskey").asBoolean() shouldBe false
+                second.offersCookie().shouldNotBeNull().substringBefore(';') shouldBe counted
+            }
+
+            test("is not made and not counted when the page does not ask, nor when the flow continues a session") {
+                user("not-offered")
+                val browser = browser()
+
+                val silent = browser.complete(browser.passwordProved("not-offered"))
+                val continued = browser.complete(browser.startFlow(), allowed)
+
+                listOf(silent, continued).forEach {
+                    it.status shouldBe 200
+                    it.json().get("offerPasskey").asBoolean() shouldBe false
+                    it.offersCookie().shouldBeNull()
+                }
             }
         }
 

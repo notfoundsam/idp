@@ -194,3 +194,9 @@ export async function enterTotp(page: Page, user: string | { login: string; totp
   }
   throw new Error('The TOTP code was refused three times')
 }
+
+export async function signOut(page: Page) {
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Sign out' }).click()
+  await expect(page.getByTestId('signed-out')).toBeVisible()
+}

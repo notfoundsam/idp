@@ -388,7 +388,14 @@ paths:
       summary: Finish the flow, which consumes it
       description: >-
         Sets `__Host-session` and `__Host-csrf` when the flow proved something new. Otherwise the browser keeps the cookies it has.
-        Also sets `__Host-device`, or renews it, when the login proved MFA or a passkey.
+        Also sets `__Host-device`, or renews it, when the login proved MFA or a passkey. Sets `__Host-passkey-offers`, which counts the
+        offers of a passkey in this browser, when the request allows one and the flow proved something new.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteFlowRequest"
       responses:
         "200":
           description: Where the browser goes next
@@ -404,6 +411,8 @@ paths:
           $ref: "#/components/responses/StepConflict"
         "410":
           $ref: "#/components/responses/Expired"
+        "413":
+          $ref: "#/components/responses/TooLarge"
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
@@ -827,14 +836,24 @@ components:
     Factor:
       type: string
       enum: [PASSWORD, TOTP, PASSKEY, RECOVERY_CODE]
+    CompleteFlowRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        mayOfferPasskey:
+          type: boolean
+          description: Whether this device can keep a passkey and the login used none of it
     Completed:
       type: object
       additionalProperties: false
-      required: [returnUrl]
+      required: [returnUrl, offerPasskey]
       properties:
         returnUrl:
           type: [string, "null"]
           description: Where to send the browser. Empty for a login that came from no Service Provider
+        offerPasskey:
+          type: boolean
+          description: Whether the page offers a passkey for this device before it goes on. A browser is offered one twice, 30 days apart
     TotpEnrollment:
       type: object
       additionalProperties: false

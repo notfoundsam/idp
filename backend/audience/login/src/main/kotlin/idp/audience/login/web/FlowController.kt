@@ -42,6 +42,7 @@ import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
+import java.time.Clock
 import java.util.Base64
 import java.util.UUID
 
@@ -130,8 +131,14 @@ private fun Set<LoginFactor>.response() =
         }
     }.sorted()
 
+/** [mayOfferPasskey] is what only the page knows: this device can keep a passkey, and the login used none of it. */
+class CompleteFlowRequest(
+    val mayOfferPasskey: Boolean = false,
+)
+
 class CompletedResponse(
     val returnUrl: String?,
+    val offerPasskey: Boolean,
 )
 
 class TotpEnrollmentResponse(
@@ -186,6 +193,7 @@ private fun EnrolledFactor.response() = EnrolledResponse(view.id, view.step.resp
 class FlowController(
     private val commands: CommandBus,
     private val queries: QueryBus,
+    private val clock: Clock = Clock.systemUTC(),
 ) {
     @PostMapping
     fun start(
@@ -302,18 +310,26 @@ class FlowController(
         return commands.dispatch(FinishPasskeyEnrollment(access(id, browser), attestation, http.serverName)).response()
     }
 
-    /** Without a new session the browser keeps the cookies it has: nothing new was proved. A renewed trust sends its cookie again. */
+    /**
+     * Without a new session the browser keeps the cookies it has: nothing new was proved. A renewed trust sends its cookie again. An
+     * offer of a passkey counts here, before the page shows it, so closing the page is an answer too.
+     */
     @PostMapping("/{id}/complete")
     fun complete(
         @PathVariable id: UUID,
         @CookieValue(FlowCookie.NAME, required = false) browser: String?,
+        @CookieValue(PasskeyOfferCookie.NAME, required = false) offers: String?,
         @RequestHeader(HttpHeaders.USER_AGENT, required = false) userAgent: String?,
+        @RequestBody(required = false) request: CompleteFlowRequest?,
     ): ResponseEntity<CompletedResponse> {
         val completed = commands.dispatch(CompleteFlow(access(id, browser), userAgent))
         val response = ResponseEntity.ok()
         completed.session?.let { response.header(HttpHeaders.SET_COOKIE, SessionCookie.issue(it.token), CsrfCookie.issue(it.token)) }
         completed.device?.let { response.header(HttpHeaders.SET_COOKIE, DeviceCookie.issue(it.token)) }
-        return response.body(CompletedResponse(completed.returnUrl))
+        val mayOffer = completed.session != null && request?.mayOfferPasskey == true
+        val offer = if (mayOffer) PasskeyOfferCookie.next(offers, clock.instant()) else null
+        offer?.let { response.header(HttpHeaders.SET_COOKIE, it.cookie) }
+        return response.body(CompletedResponse(completed.returnUrl, offer?.due == true))
     }
 
     private fun access(
