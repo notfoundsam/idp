@@ -101,8 +101,8 @@ data class GroupOfUserResponse(
     val name: String,
 )
 
-/** The IP and the details of a record stay out of the card, see `docs/security/authorization.md`. */
-data class UserEventResponse(
+/** The IP and the details of a record stay out of the card, see `docs/security/authorization.md`. Not a data class: [actorName] can be an email. */
+class UserEventResponse(
     val id: UUID,
     val occurredAt: Instant,
     val action: String,

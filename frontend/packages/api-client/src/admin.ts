@@ -37,7 +37,9 @@ export type ProvisioningConnection = Schemas['ProvisioningConnection']
 export type AccountProblem = Schemas['AccountProblem']
 export type SigningKey = Schemas['SigningKey']
 export type AuditTargetType = Schemas['AuditTargetType']
+export type AuditAction = Schemas['AuditAction']
 export type AuditEntry = Schemas['AuditEntry']
+export type JournalKind = Schemas['JournalKind']
 export type AuditCursor = Schemas['AuditCursor']
 export type AuditJournal = Schemas['AuditJournal']
 export type Entitlements = Schemas['Entitlements']
@@ -83,9 +85,15 @@ export interface AuditTarget {
 export interface JournalQuery {
   after?: AuditCursor
   target?: AuditTarget
+  /** What this user did and what was done to them. */
+  person?: string
+  kind?: JournalKind
+  /** ISO times, the first included and the last not. */
+  from?: string
+  until?: string
 }
 
-function journalPath({ after, target }: JournalQuery): string {
+function journalPath({ after, target, person, kind, from, until }: JournalQuery): string {
   const query = new URLSearchParams()
   if (after !== undefined) {
     query.set('before', after.before)
@@ -95,6 +103,10 @@ function journalPath({ after, target }: JournalQuery): string {
     query.set('targetType', target.type)
     query.set('targetId', target.id)
   }
+  if (person !== undefined) query.set('personId', person)
+  if (kind !== undefined) query.set('kind', kind)
+  if (from !== undefined) query.set('from', from)
+  if (until !== undefined) query.set('until', until)
   const search = query.toString()
   return search === '' ? '/api/admin/audit' : `/api/admin/audit?${search}`
 }

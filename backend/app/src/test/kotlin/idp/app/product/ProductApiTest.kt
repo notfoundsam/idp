@@ -326,6 +326,6 @@ class ProductApiTest :
                 it.text("actorName") shouldBe "Handbook"
             }
             entries.size shouldBe 2
-            admin.get("/api/admin/audit").body shouldContain "\"actorId\":\"$id\",\"actorName\":null"
+            admin.get("/api/admin/audit").body shouldContain "\"actorId\":\"$id\",\"actorName\":\"${email("journal-admin")}\""
         }
     })

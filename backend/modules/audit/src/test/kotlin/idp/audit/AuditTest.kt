@@ -2,6 +2,7 @@ package idp.audit
 
 import idp.audit.application.AuditCursor
 import idp.audit.application.AuditEntryView
+import idp.audit.application.AuditFilter
 import idp.audit.application.AuditService
 import idp.audit.application.FailedLogins
 import idp.audit.application.OperatorAuditService
@@ -492,15 +493,58 @@ class AuditTest :
 
                     val (page, next) =
                         TenantContext.with(context) {
-                            val page = audit.read(limit = 2, target = AuditTarget.user(user))
+                            val page = audit.read(limit = 2, filter = AuditFilter(AuditTarget.user(user)))
                             val cursor = page.last().let { AuditCursor(it.occurredAt, it.id) }
-                            page to audit.read(limit = 2, before = cursor, target = AuditTarget.user(user))
+                            page to audit.read(limit = 2, before = cursor, filter = AuditFilter(AuditTarget.user(user)))
                         }
 
                     page.map { it.action } shouldContainExactly listOf("third", "second")
                     next.map { it.action } shouldContainExactly listOf("first")
                     val nobody = AuditTarget.user(UUID.randomUUID())
-                    TenantContext.with(context) { audit.read(limit = 10, target = nobody) }.shouldBeEmpty()
+                    TenantContext.with(context) { audit.read(limit = 10, filter = AuditFilter(nobody)) }.shouldBeEmpty()
+                }
+            }
+
+            test("a person keeps what they did and what was done to them, and not what a product with their ID did") {
+                Audit().run {
+                    val context = tenant()
+                    val (ada, bob) = context.user() to context.user()
+                    val records =
+                        listOf(
+                            record(Actor.User(ada), bob, "by ada"),
+                            record(Actor.User(bob), ada, "to ada"),
+                            record(Actor.User(bob), bob, "bob alone"),
+                            record(Actor.Product(ada), bob, "a product"),
+                            AuditRecord(Actor.System, "a group", AuditTarget.group(ada)),
+                        )
+                    records.forEachIndexed { minutes, record ->
+                        clock.offset = Duration.ofMinutes(minutes.toLong())
+                        context.change(record)
+                    }
+
+                    val read = TenantContext.with(context) { audit.read(limit = 10, filter = AuditFilter(person = ada)) }
+
+                    read.map { it.action } shouldContainExactly listOf("to ada", "by ada")
+                }
+            }
+
+            test("actions and times narrow the journal together, the first moment is in and the last is out") {
+                Audit().run {
+                    val context = tenant()
+                    val times = mutableListOf<Instant>()
+                    listOf("in", "out", "in", "in").forEachIndexed { minutes, action ->
+                        clock.offset = Duration.ofMinutes(minutes.toLong())
+                        context.change(record(Actor.System, action = action))
+                        times += context.entries().first().occurredAt
+                    }
+
+                    fun read(filter: AuditFilter) =
+                        TenantContext.with(context) { audit.read(limit = 10, filter = filter) }.map { it.occurredAt }
+
+                    read(AuditFilter(actions = setOf("in"))) shouldContainExactly listOf(times[3], times[2], times[0])
+                    read(AuditFilter(from = times[1], until = times[3])) shouldContainExactly listOf(times[2], times[1])
+                    read(AuditFilter(actions = setOf("in"), from = times[1], until = times[3])) shouldContainExactly listOf(times[2])
+                    read(AuditFilter(actions = emptySet())).shouldBeEmpty()
                 }
             }
 

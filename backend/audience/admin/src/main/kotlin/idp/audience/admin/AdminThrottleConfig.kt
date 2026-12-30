@@ -10,6 +10,7 @@ import idp.audience.admin.application.command.UploadUserImport
 import idp.audience.admin.application.query.GetAssignedUsers
 import idp.audience.admin.application.query.ListGroupMembers
 import idp.audience.admin.application.query.ListUsers
+import idp.audience.admin.application.query.ReadJournal
 import idp.sharedkernel.bus.Message
 import idp.sharedkernel.throttle.ThrottleConfig
 import idp.sharedkernel.throttle.ThrottleDimension
@@ -23,7 +24,7 @@ private val HOUR: Duration = Duration.ofHours(1)
 /**
  * An invitation, one sent again and an import send mails from the address every tenant shares, so one stolen admin session must not
  * spend its reputation. An upload costs `worker` a check of 2 MiB. A connection, a check and a full sync make `worker` call an address
- * the admin chose. A list shows the addresses of people, so a stolen session must not copy a large organisation in a few minutes.
+ * the admin chose. A list shows the addresses of people, and so does the audit log, so a stolen session must not copy a large organisation in a few minutes.
  */
 object AdminThrottleConfig : ThrottleConfig {
     override val rules: Map<KClass<out Message<*>>, List<ThrottleRule>> =
@@ -38,5 +39,6 @@ object AdminThrottleConfig : ThrottleConfig {
             ListUsers::class to listOf(ThrottleRule(ThrottleLimit(600, HOUR), ThrottleDimension.USER)),
             GetAssignedUsers::class to listOf(ThrottleRule(ThrottleLimit(600, HOUR), ThrottleDimension.USER)),
             ListGroupMembers::class to listOf(ThrottleRule(ThrottleLimit(600, HOUR), ThrottleDimension.USER)),
+            ReadJournal::class to listOf(ThrottleRule(ThrottleLimit(600, HOUR), ThrottleDimension.USER)),
         )
 }

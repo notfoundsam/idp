@@ -1,8 +1,10 @@
 package idp.audience.admin.web
 
+import idp.audience.admin.application.query.JournalKind
 import idp.audience.admin.application.query.ReadJournal
 import idp.audit.application.AuditCursor
 import idp.audit.application.AuditEntryView
+import idp.audit.application.AuditFilter
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.bus.QueryBus
 import org.springframework.http.HttpStatus
@@ -29,8 +31,8 @@ enum class AuditTargetType(
     USER_IMPORT(AuditTarget.USER_IMPORT),
 }
 
-/** `ip` and `details` are null once the key of the actor is destroyed, and the fact stays. */
-data class AuditEntryResponse(
+/** Not a data class, for the same reason as [AuditJournalResponse]. `ip` and `details` are null once the key of the actor is destroyed, and the fact stays. */
+class AuditEntryResponse(
     val id: UUID,
     val occurredAt: Instant,
     val action: String,
@@ -48,8 +50,10 @@ data class AuditCursorResponse(
     val beforeId: UUID,
 )
 
-data class AuditJournalResponse(
+/** Not a data class: `toString` must not print the emails. [names] is keyed by the ID of what a target or the details point at. */
+class AuditJournalResponse(
     val entries: List<AuditEntryResponse>,
+    val names: Map<UUID, String>,
     val next: AuditCursorResponse?,
 )
 
@@ -91,14 +95,19 @@ class AdminAuditController(
         @RequestParam("beforeId", required = false) beforeId: UUID?,
         @RequestParam("targetType", required = false) targetType: AuditTargetType?,
         @RequestParam("targetId", required = false) targetId: UUID?,
+        @RequestParam("personId", required = false) personId: UUID?,
+        @RequestParam("kind", required = false) kind: JournalKind?,
+        @RequestParam("from", required = false) from: Instant?,
+        @RequestParam("until", required = false) until: Instant?,
     ): AuditJournalResponse {
         val size = limit ?: DEFAULT_PAGE
         if (size !in 1..MAX_PAGE) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
         val cursor = both(before, beforeId)?.let { (time, id) -> AuditCursor(time, id) }
         val target = both(targetType, targetId)?.let { (type, id) -> AuditTarget(type.stored, id) }
-        val journal = queries.ask(ReadJournal(size + 1, cursor, target))
+        if (from != null && until != null && from >= until) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        val journal = queries.ask(ReadJournal(size + 1, cursor, AuditFilter(target, personId, kind?.actions, from, until)))
         val entries = journal.entries.take(size)
         val next = if (journal.entries.size > size) entries.last().let { AuditCursorResponse(it.occurredAt, it.id) } else null
-        return AuditJournalResponse(entries.map { it.response(journal.names) }, next)
+        return AuditJournalResponse(entries.map { it.response(journal.names) }, journal.names, next)
     }
 }

@@ -511,9 +511,9 @@ describe('the card of a user', () => {
           { id: 'g2', name: 'Sales' },
         ],
         events: [
-          { id: 'e2', occurredAt: '2026-11-03T09:00:00Z', action: 'user.blocked', actorType: 'USER', actorId: 'someone', actorName: null },
+          { id: 'e2', occurredAt: '2026-11-03T09:00:00Z', action: 'user.blocked', actorType: 'USER', actorId: 'someone', actorName: 'admin@acme.test' },
           { id: 'e1', occurredAt: '2026-11-03T08:00:00Z', action: 'login.succeeded', actorType: 'USER', actorId: ID, actorName: null },
-          { id: 'e0', occurredAt: '2026-11-02T08:00:00Z', action: 'user.invited', actorType: 'SYSTEM', actorId: null, actorName: null },
+          { id: 'e0', occurredAt: '2026-11-02T08:00:00Z', action: 'user.created', actorType: 'SYSTEM', actorId: null, actorName: null },
         ],
       }),
     )
@@ -536,13 +536,13 @@ describe('the card of a user', () => {
     expect(wrapper.get('[data-testid="service-provider"]').text()).toContain('Wiki')
     expect(wrapper.get('[data-testid="service-provider"] a').attributes('href')).toBe('/console/admin/service-providers/sp')
     expect(wrapper.get('[data-testid="user-journal"]').attributes('href')).toBe(
-      `/console/admin/audit?targetType=USER&targetId=${ID}`,
+      `/console/admin/audit?person=${ID}`,
     )
     const events = wrapper.findAll('[data-testid="user-event"]').map((it) => it.text())
-    expect(events[0]).toContain('user.blocked by the user someone')
-    expect(events[1]).toContain('login.succeeded by the user')
+    expect(events[0]).toContain('User blocked, by admin@acme.test')
+    expect(events[1]).toContain('Signed in, by the user')
     expect(events[1]).not.toContain(ID)
-    expect(events[2]).toContain('user.invited by the system')
+    expect(events[2]).toContain('User created, by the system')
     expect(hasButton(wrapper, 'Send the invitation again')).toBe(false)
     expect(wrapper.findAll('section h2').map((it) => it.text())).toEqual([
       'Profile',

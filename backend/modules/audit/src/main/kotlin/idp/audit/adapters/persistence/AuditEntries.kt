@@ -1,11 +1,13 @@
 package idp.audit.adapters.persistence
 
 import idp.audit.application.AuditCursor
+import idp.audit.application.AuditFilter
 import idp.audit.domain.AuditEntry
 import idp.db.jooq.tenant.tables.AuditEntries.AUDIT_ENTRIES
 import idp.db.jooq.tenant.tables.records.AuditEntriesRecord
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import java.time.Instant
@@ -41,21 +43,36 @@ internal class AuditEntries {
         dsl: DSLContext,
         limit: Int,
         before: AuditCursor?,
-        target: AuditTarget?,
+        filter: AuditFilter,
     ): List<AuditEntry> {
         val position =
             before?.let {
                 DSL.row(AUDIT_ENTRIES.OCCURRED_AT, AUDIT_ENTRIES.ID).lessThan(it.occurredAt.atOffset(ZoneOffset.UTC), it.id)
             }
-        val about = target?.let { AUDIT_ENTRIES.TARGET_TYPE.eq(it.type).and(AUDIT_ENTRIES.TARGET_ID.eq(it.id)) }
         return dsl
             .selectFrom(AUDIT_ENTRIES)
             .where(position ?: DSL.noCondition())
-            .and(about ?: DSL.noCondition())
+            .and(DSL.and(conditionsOf(filter)))
             .orderBy(AUDIT_ENTRIES.OCCURRED_AT.desc(), AUDIT_ENTRIES.ID.desc())
             .limit(limit)
             .fetch(::toEntry)
     }
+
+    private fun conditionsOf(filter: AuditFilter): List<Condition> =
+        listOfNotNull(
+            filter.target?.let(::about),
+            filter.person?.let {
+                AUDIT_ENTRIES.ACTOR_ID
+                    .eq(it)
+                    .and(AUDIT_ENTRIES.ACTOR_TYPE.eq(USER))
+                    .or(about(AuditTarget.user(it)))
+            },
+            filter.actions?.let(AUDIT_ENTRIES.ACTION::`in`),
+            filter.from?.let { AUDIT_ENTRIES.OCCURRED_AT.ge(it.atOffset(ZoneOffset.UTC)) },
+            filter.until?.let { AUDIT_ENTRIES.OCCURRED_AT.lt(it.atOffset(ZoneOffset.UTC)) },
+        )
+
+    private fun about(target: AuditTarget): Condition = AUDIT_ENTRIES.TARGET_TYPE.eq(target.type).and(AUDIT_ENTRIES.TARGET_ID.eq(target.id))
 
     /** Whether the user did [action] after [since]. */
     fun didSince(

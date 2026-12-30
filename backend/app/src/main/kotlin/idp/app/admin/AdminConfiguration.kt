@@ -51,6 +51,7 @@ import idp.audience.admin.application.query.GetPolicyHandler
 import idp.audience.admin.application.query.GetProvisioningHandler
 import idp.audience.admin.application.query.GetServiceProviderHandler
 import idp.audience.admin.application.query.GetUserCardHandler
+import idp.audience.admin.application.query.JournalNames
 import idp.audience.admin.application.query.ListGroupMembersHandler
 import idp.audience.admin.application.query.ListGroupsHandler
 import idp.audience.admin.application.query.ListServiceProvidersHandler
@@ -173,8 +174,8 @@ class AdminConfiguration {
         groups: GroupService,
         federation: FederationService,
         audit: AuditService,
-        tokens: DirectoryTokenService,
-    ) = GetUserCardHandler(identity, groups, federation, audit, tokens)
+        names: JournalNames,
+    ) = GetUserCardHandler(identity, groups, federation, audit, names)
 
     @Bean
     fun listServiceProvidersHandler(federation: FederationService) = ListServiceProvidersHandler(federation)
@@ -364,11 +365,19 @@ class AdminConfiguration {
     ) = AdminProvisioningController(commands, queries)
 
     @Bean
-    fun readJournalHandler(
-        audit: AuditService,
+    fun journalNames(
+        identity: IdentityService,
+        groups: GroupService,
         federation: FederationService,
         tokens: DirectoryTokenService,
-    ) = ReadJournalHandler(audit, federation, tokens)
+    ) = JournalNames(identity, groups, federation, tokens)
+
+    @Bean
+    fun readJournalHandler(
+        audit: AuditService,
+        listed: ListedUsers,
+        names: JournalNames,
+    ) = ReadJournalHandler(audit, listed, names)
 
     @Bean
     fun getEntitlementsHandler(

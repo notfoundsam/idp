@@ -1,10 +1,10 @@
 package idp.audience.admin.application.query
 
 import idp.audit.application.AuditEntryView
+import idp.audit.application.AuditFilter
 import idp.audit.application.AuditService
 import idp.federation.application.FederationService
 import idp.federation.application.SpAccess
-import idp.identity.application.DirectoryTokenService
 import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
 import idp.identity.application.UserNotFound
@@ -37,16 +37,14 @@ class GetUserCardHandler(
     private val groups: GroupService,
     private val federation: FederationService,
     private val audit: AuditService,
-    tokens: DirectoryTokenService,
+    private val names: JournalNames,
 ) : MessageHandler<GetUserCard, UserCard> {
-    private val names = ActorNames(federation, tokens)
-
     override val messageType = GetUserCard::class
 
     override fun handle(message: GetUserCard): UserCard {
         val id = message.userId
         val user = identity.user(id) ?: throw UserNotFound(id)
-        val events = audit.read(CARD_EVENTS, target = AuditTarget.user(id))
+        val events = audit.read(CARD_EVENTS, filter = AuditFilter(AuditTarget.user(id)))
         return UserCard(
             user,
             checkNotNull(identity.emailOf(id)),
@@ -54,7 +52,7 @@ class GetUserCardHandler(
             federation.accessOf(id),
             groups.groupsOf(id),
             events,
-            names.of(events),
+            names.ofActors(events),
         )
     }
 }

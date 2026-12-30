@@ -736,7 +736,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The journal of the tenant, the newest record first, with the IP and the details. A record whose actor was erased keeps the fact and loses the IP and the details. The next page starts from `next` */
+        /** The journal of the tenant, the newest record first, with the IP and the details. A record whose actor was erased keeps the fact and loses the IP and the details. The next page starts from `next`. Reading it shows the emails of users, so the journal keeps that an admin did, once an hour */
         get: operations["readAuditJournal"];
         put?: never;
         post?: never;
@@ -801,7 +801,7 @@ export interface components {
             id: string;
             /** Format: date-time */
             occurredAt: string;
-            action: string;
+            action: components["schemas"]["AuditAction"];
             /** @enum {string} */
             actorType: "USER" | "PRODUCT" | "DIRECTORY" | "SYSTEM" | "ANONYMOUS";
             /**
@@ -809,7 +809,7 @@ export interface components {
              * @description The user, product or directory token that acted, null for `SYSTEM` and `ANONYMOUS`
              */
             actorId: string | null;
-            /** @description The name of the product or directory token that acted, null for any other actor */
+            /** @description The email of the user or the name of the product or directory token that acted. Null for `SYSTEM`, `ANONYMOUS` and whoever is gone */
             actorName: string | null;
         };
         Policy: {
@@ -1153,6 +1153,10 @@ export interface components {
         AuditTargetType: "USER" | "TENANT" | "SERVICE_PROVIDER" | "SIGNING_KEY" | "GROUP" | "DIRECTORY_TOKEN" | "USER_IMPORT";
         AuditJournal: {
             entries: components["schemas"]["AuditEntry"][];
+            /** @description By ID, the email of each user and the name of each group, service, product and directory token that the records point at, in the target and in the `sp_id` and `group_id` of the details. What is gone has none */
+            names: {
+                [key: string]: string;
+            };
             /** @description The query parameters of the next page, null on the last one */
             next: components["schemas"]["AuditCursor"] | null;
         };
@@ -1162,12 +1166,16 @@ export interface components {
             /** Format: uuid */
             beforeId: string;
         };
+        /** @enum {string} */
+        JournalKind: "SIGN_INS" | "SIGN_IN_METHODS" | "USERS" | "GROUPS" | "SERVICES" | "DIRECTORY" | "ORGANISATION" | "REFUSALS";
+        /** @enum {string} */
+        AuditAction: "login.succeeded" | "login.failed" | "login.pressure" | "session.opened" | "session.logged_out" | "session.revoked" | "session.revoked_for_user" | "session.revoked_for_tenant" | "device.revoked" | "sp.login" | "sp.login_denied" | "user.password_set" | "user.password_reset_requested" | "user.password_reset_issued" | "user.password_reset" | "user.totp_enrolled" | "user.totp_removed" | "user.recovery_codes_issued" | "user.recovery_code_used" | "user.passkey_registered" | "user.passkey_removed" | "user.passkey_counter_regressed" | "user.device_code_issued" | "user.mfa_reset" | "account.credential_refused" | "recovery.token_refused" | "user.created" | "user.reinvited" | "user.invitation_issued" | "user.invitation_resent" | "user.invitation_accepted" | "user.email_change_requested" | "user.email_change_issued" | "user.email_changed" | "user.profile_updated" | "user.role_changed" | "user.blocked" | "user.unblocked" | "user.erased" | "users.listed" | "user_import.uploaded" | "user_import.started" | "user_import.finished" | "user_import.stopped" | "user_import.cancelled" | "group.created" | "group.changed" | "group.deleted" | "group.member_added" | "group.member_removed" | "sp.registered" | "sp.settings_changed" | "sp.removed" | "sp.product_changed" | "sp.product_disabled" | "sp.user_assigned" | "sp.user_unassigned" | "sp.group_assigned" | "sp.group_unassigned" | "provisioning.connected" | "provisioning.enabled" | "provisioning.paused" | "provisioning.removed" | "provisioning.sync_requested" | "provisioning.account_created" | "provisioning.account_linked" | "provisioning.account_activated" | "provisioning.account_deactivated" | "provisioning.account_deleted" | "saml.signing_key_created" | "saml.key_rotation_started" | "saml.key_rotation_completed" | "directory.token_created" | "directory.token_revoked" | "directory.disconnected" | "user.directory_managed" | "user.directory_changed" | "user.directory_released" | "policy.changed" | "tenant.kek_replaced" | "tenant.previous_kek_destroyed" | "access.denied" | "access.feature_required" | "access.reauthentication_required" | "access.csrf_rejected";
         AuditEntry: {
             /** Format: uuid */
             id: string;
             /** Format: date-time */
             occurredAt: string;
-            action: string;
+            action: components["schemas"]["AuditAction"];
             /** @enum {string} */
             actorType: "USER" | "PRODUCT" | "DIRECTORY" | "SYSTEM" | "ANONYMOUS";
             /**
@@ -1175,7 +1183,7 @@ export interface components {
              * @description The user, product or directory token that acted, null for `SYSTEM` and `ANONYMOUS`
              */
             actorId: string | null;
-            /** @description The name of the product or directory token that acted, null for any other actor */
+            /** @description The email of the user or the name of the product or directory token that acted. Null for `SYSTEM`, `ANONYMOUS` and whoever is gone */
             actorName: string | null;
             targetType: components["schemas"]["AuditTargetType"] | null;
             /** Format: uuid */
@@ -3222,6 +3230,13 @@ export interface operations {
                 targetType?: components["schemas"]["AuditTargetType"];
                 /** @description Comes only with `targetType` */
                 targetId?: string;
+                /** @description Only what this user did and what was done to them */
+                personId?: string;
+                kind?: components["schemas"]["JournalKind"];
+                /** @description Only the records from this time on */
+                from?: string;
+                /** @description Only the records before this time, which is later than `from` */
+                until?: string;
             };
             header?: never;
             path?: never;
@@ -3238,7 +3253,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuditJournal"];
                 };
             };
-            /** @description A limit out of range, a malformed value, or one of `before` and `beforeId` or of `targetType` and `targetId` without the other */
+            /** @description A limit out of range, a malformed value, one of `before` and `beforeId` or of `targetType` and `targetId` without the other, or a `from` that is not before `until` */
             400: {
                 headers: {
                     [name: string]: unknown;

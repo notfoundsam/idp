@@ -128,6 +128,11 @@ const currentOf = (row: T) => (props.currentRow ? String(isCurrent(row)) : undef
   overflow-wrap: anywhere;
 }
 
+/* What a cell unfolds stays under its line, beside the other cells of the row. */
+.data-list tr:has(details[open]) td {
+  vertical-align: top;
+}
+
 .data-list .data-list__cell--nowrap {
   white-space: nowrap;
 }
@@ -175,6 +180,13 @@ const currentOf = (row: T) => (props.currentRow ? String(isCurrent(row)) : undef
   margin: 0;
 }
 
+.data-list-cards__field {
+  display: grid;
+  grid-template-columns: minmax(5rem, 3fr) 7fr;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
 .data-list-cards__field dt {
   color: var(--color-text-muted);
   font-size: var(--text-xs);
@@ -182,6 +194,7 @@ const currentOf = (row: T) => (props.currentRow ? String(isCurrent(row)) : undef
 
 .data-list-cards__field dd {
   margin: 0;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 

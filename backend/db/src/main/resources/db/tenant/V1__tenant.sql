@@ -41,6 +41,10 @@ CREATE INDEX audit_entries_journal ON audit_entries (occurred_at DESC, id DESC);
 -- The card of a user reads the newest records about them.
 CREATE INDEX audit_entries_target ON audit_entries (target_type, target_id, occurred_at DESC, id DESC);
 
+-- The audit log narrowed to one person reads what they did next to what was done to them.
+CREATE INDEX audit_entries_actor ON audit_entries (actor_id, occurred_at DESC, id DESC) WHERE actor_id IS NOT NULL;
+CREATE INDEX audit_entries_action ON audit_entries (action, occurred_at DESC, id DESC);
+
 -- The default privileges of the baseline give every new table full DML, and this one is append-only.
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_entries FROM ${flyway:defaultSchema};
 
