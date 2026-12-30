@@ -36,6 +36,17 @@ internal class Groups {
         id: UUID,
     ): Group? = dsl.selectFrom(GROUPS).where(GROUPS.ID.eq(id)).fetchOne(::toGroup)
 
+    fun names(
+        dsl: DSLContext,
+        ids: Collection<UUID>,
+    ): Map<UUID, String> =
+        dsl
+            .select(GROUPS.ID, GROUPS.NAME)
+            .from(GROUPS)
+            .where(GROUPS.ID.`in`(ids))
+            .fetch()
+            .associate { it.value1()!! to it.value2()!! }
+
     fun findByName(
         dsl: DSLContext,
         name: String,

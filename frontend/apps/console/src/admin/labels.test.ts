@@ -47,11 +47,11 @@ describe('the labels of the admin pages', () => {
     expect(actorOf(ru, by('DIRECTORY', 't1'))).toBe('каталог')
     expect(actorOf(en, by('PRODUCT', 'p1'))).toBe('a product of the platform')
     expect(actorOf(en, by('USER', USER), USER)).toBe('the user')
-    expect(actorOf(en, by('USER', 'other'), USER)).toBe('the user other')
+    expect(actorOf(en, by('USER', 'other', 'bob@acme.test'), USER)).toBe('bob@acme.test')
     expect(actorOf(en, by('USER'))).toBe('a user no longer known')
     expect(actorOf(ru, by('SYSTEM'))).toBe('система')
     expect(actorOf(ru, by('USER', USER), USER)).toBe('сам пользователь')
-    expect(actorOf(ru, by('USER', 'other'))).toBe('пользователь other')
+    expect(actorOf(ru, by('USER', 'other'))).toBe('пользователь, которого больше нет')
   })
 
   test('name the settings of a service and the targets of the journal in both languages', () => {

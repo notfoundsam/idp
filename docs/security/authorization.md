@@ -40,7 +40,7 @@ Who may call which function, reach which data and read which field. A new messag
 | `admin` | `admin.groups` | `TENANT_ADMIN` | List, read, create, rename and delete groups of users, add and remove members, let groups into an SP and out | Adding members and letting a group in give access, so they need `GROUPS` and a login at most 10 minutes old. Creating and renaming need `GROUPS`. Reading, removing members, unassigning and deleting are free, and deleting needs a login at most 10 minutes old. A group the directory manages refuses all but letting it in and out with `409` |
 | `admin` | `admin.directory` | `TENANT_ADMIN` | Read the tokens of the directory and how many users and groups it manages, create and revoke tokens, disconnect the directory. Upload a file of users, read what it would do or did, start and stop the import | Creating needs `DIRECTORY_IMPORT` and a login at most 10 minutes old. Reading, revoking and disconnecting are free, and disconnecting needs such a login too. Uploading a file and starting an import need `DIRECTORY_IMPORT` and such a login, reading and stopping one are free. An import creates only the role `USER`, blocks nobody and leaves managed users and groups alone |
 | `admin` | `admin.signing_keys` | `TENANT_ADMIN` | List the SAML signing keys, start and complete a rotation | Completing needs a login at most 10 minutes old |
-| `admin` | `admin.audit` | `TENANT_ADMIN` | Read the journal of the tenant, whole or about one target | |
+| `admin` | `admin.audit` | `TENANT_ADMIN` | Read the journal of the tenant, whole or narrowed to a target, a person, a kind of event and a time | |
 | `admin` | `admin.entitlements` | `TENANT_ADMIN` | Read the plan, features and limits of the tenant with the count of its invited and active users, and the sales contact of the platform | Free, so the console hides what the plan lacks. It hides only: every paid message is checked on the bus |
 | `product` | public | anyone | The public keys the IdP signs its calls to products with | Public by nature, the same for every tenant |
 | `product` | `product.users` | `PRODUCT` | Give a person access to the calling product, creating the user when there is none, and take it away | The tenant holds the product and it runs, otherwise `403 product_not_enabled`. No feature of the plan is needed, the user limit holds. A user who is there keeps name, role and status |
@@ -85,24 +85,24 @@ A tenant comes into being, changes its entitlements and gets a new first admin o
 
 | Field | The user themselves | `TENANT_ADMIN` | Operator |
 |---|---|---|---|
-| Email | Yes, on the sessions page | On the card, and as a search term that must match whole. Never in a list | Never. The contact of a request only as its domain, `***@<domain>`, until it is erased |
-| Name | No API yet | On the card | Never |
+| Email | Yes, on the sessions page | In the list of users, of a group and of a service, on the card, in the audit log, and as a search term that must match whole | Never. The contact of a request only as its domain, `***@<domain>`, until it is erased |
+| Name | No API yet | In the same lists and on the card | Never |
 | Phone | No API yet | Never | Never |
 | Role, status | Their own role, on the sessions page, so the console shows the admin pages only to an admin | On the card and in a search hit | Never |
 | Password hash, TOTP secret, recovery codes, passkey keys | The TOTP secret and recovery codes once, when issued. Passkeys as ID, dates and backup state | Never. MFA can only be reset | Never |
 | Sessions: IP, User-Agent, times | Their own | Never listed, only ended | Never |
-| SP assignments | No | On the card, with the SP name and EntityID and the way in, directly or through which groups. The users of an SP by ID, role and status, never by email | Never |
-| Groups of users | No | Name, description, SPs and the members by ID, role and status, never by email. On the card of a user the names | Never |
+| SP assignments | No | On the card, with the SP name and EntityID and the way in, directly or through which groups. The users of an SP by email, name, role and status | Never |
+| Groups of users | No | Name, description, SPs and the members by email, name, role and status. On the card of a user the names | Never |
 | Token of a service that keeps accounts | No | Never. Its address, when it was tried and the reason of its last failure | Never |
 | Token of a directory | No | Its name, dates and last use. The value once, when created | Never |
 | SP: EntityID, name, endpoints, certificate fingerprints, settings | No | Yes, with whether it is a product and whether it is stopped. The file name of the uploaded metadata is never read | Never |
 | SAML signing keys | No | Status, certificate fingerprint and dates. The private key never | Never |
-| Audit records about a user | No | On the card the newest 20: time, action, actor type and ID, and the name of a product or directory token. The IP and the details stay out | The operator journal only |
-| Audit journal of the tenant | No | Every record: time, action, actor type and ID, the name of a product or directory token, target, IP and details. A record whose actor was erased keeps the fact without the IP and the details | Never. The operator journal only |
+| Audit records about a user | No | On the card the newest 20: time, action, actor type and ID, and the email of the user or the name of the product or directory token that acted. The IP and the details stay out | The operator journal only |
+| Audit journal of the tenant | No | Every record: time, action, actor type and ID, target, IP and details, with the emails of the users and the names of the groups, services, products and directory tokens they point at. A record whose actor was erased keeps the fact without the IP and the details | Never. The operator journal only |
 | Policy | No | Yes | Never |
 | Tenant | No | No | Name, status, provisioning step, offboarding date |
 | Tenant request | No | No | Kind, status, author, tenant, company name, customer reference, subdomain, the entitlements at the submit and the target, the domain of the contact, the approvals with N, the decision and the reason of a rejection, the time a scheduled re-invite takes effect, its veto with the reason and the reason it failed |
 | Plan, features, limits | No | Through `GET /api/admin/entitlements`: the plan, the features it gives with the grants, every limit, the count of invited and active users and the sales contact of the platform | Through `GET /api/tenants/{id}` and `cli tenant`: the plan, the grants, the overrides and the effective features and limits |
 | Products of a tenant | No | As the SPs marked as products | Id, name and state, `PENDING`, `READY` or `CONFLICT`, through `GET /api/tenants/{id}` |
 
-The journal shows the IP and the details, because finding out who did what from where is what an admin reads it for, and the tenant is the controller of that data. Neither names anyone but the actor, see `AuditRecord`. The card leaves them out, since it is a summary that every look at a user opens.
+The journal shows the IP and the details, because finding out who did what from where is what an admin reads it for, and the tenant is the controller of that data. Neither names anyone but the actor, see `AuditRecord`. The emails and names are no part of a record: the query looks them up by ID when it reads, so an erased user has none, and a renamed group shows its name of today. The card leaves them out, since it is a summary that every look at a user opens.

@@ -161,12 +161,12 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByLabel('Phone number')).toBeChecked()
 
     await page.getByTestId('sp-journal').click()
-    await expect(page.getByTestId('audit-filter')).toContainText(id ?? '')
+    await expect(page.getByTestId('audit-filter')).toContainText(sp.name)
     const changes = page.getByTestId('audit-entry').filter({ hasText: 'sp.settings_changed' })
     await expect(changes).toHaveCount(2)
-    await expect(changes.first().getByTestId('audit-details')).toContainText('EMAIL')
+    await expect(changes.first().getByTestId('audit-detail').filter({ hasText: 'NameID' })).toContainText('Email address')
     await expect(page.getByTestId('audit-entry').filter({ hasText: 'sp.registered' })).toHaveCount(1)
-    await expect(page.getByTestId('audit-entry').getByTestId('audit-ip').first()).not.toHaveText('None')
+    await expect(page.getByTestId('audit-entry').getByTestId('audit-ip').first()).not.toHaveText('—')
     await expect(page.getByTestId('audit-entry').filter({ hasText: 'passwd' })).toHaveCount(0)
     await page.goBack()
 
@@ -436,29 +436,42 @@ test.describe.serial('an admin of the tenant', () => {
 
     await page.getByTestId('admin-nav').getByRole('link', { name: 'Audit log' }).click()
     await expect(page.getByTestId('audit-entry')).toHaveCount(5)
-    const first = await page.getByTestId('audit-entry').allInnerTexts()
+    const first = await page.getByTestId('audit-entry').allTextContents()
     await page.getByRole('button', { name: 'Show older records' }).click()
     await expect(page.getByTestId('audit-entry')).toHaveCount(10)
-    const both = await page.getByTestId('audit-entry').allInnerTexts()
+    const both = await page.getByTestId('audit-entry').allTextContents()
     expect(both.slice(0, 5)).toEqual(first)
     expect(new Set(both).size).toBeGreaterThan(5)
 
-    await page.getByTestId('audit-entry').getByTestId('audit-target').first().click()
+    await page.getByTestId('audit-action').first().click()
+    await page.getByTestId('audit-only-target').first().click()
     await expect(page.getByTestId('audit-filter')).toBeVisible()
     await page.getByRole('link', { name: 'Show every record' }).click()
     await expect(page.getByTestId('audit-filter')).toHaveCount(0)
 
     expect(erasedUser).not.toBe('')
-    await page.getByLabel('Target', { exact: true }).selectOption('USER')
-    await page.getByLabel('ID of the target').fill(erasedUser)
-    await page.getByRole('button', { name: 'Show only this target' }).click()
-    await expect(page).toHaveURL(`${CONSOLE}admin/audit?targetType=USER&targetId=${erasedUser}`)
+    await page.goto(`${CONSOLE}admin/audit?person=${erasedUser}`)
     await expect(page.getByTestId('audit-entry').filter({ hasText: 'user.erased' })).toHaveCount(1)
     await expect(page.getByTestId('audit-erased').first()).toHaveText('Removed with the data of the user who acted')
 
-    await page.getByLabel('ID of the target').fill('not-an-id')
-    await page.getByRole('button', { name: 'Show only this target' }).click()
+    await page.goto(`${CONSOLE}admin/audit?person=not-an-id`)
     await expect(page.getByTestId('audit-refused')).toBeVisible()
+  })
+
+  test('narrows the audit log to a person by the email, and to a kind of event', async ({ page }) => {
+    await signInWithCode(page, password, codes[7] ?? '')
+    await page.getByTestId('admin-nav').getByRole('link', { name: 'Audit log' }).click()
+    await page.getByLabel('Email of a user').fill(SP_ADMIN)
+    await page.getByLabel('What happened').selectOption('SIGN_INS')
+    await page.getByRole('button', { name: 'Show', exact: true }).click()
+    await expect(page).toHaveURL(/\/admin\/audit\?person=[0-9a-f-]{36}&kind=SIGN_INS$/)
+    await expect(page.getByTestId('audit-filter')).toContainText(SP_ADMIN)
+    await expect(page.getByTestId('audit-action').filter({ hasText: 'Signed in' }).first()).toBeVisible()
+    await expect(page.getByTestId('audit-action').filter({ hasText: 'Recovery code used' })).toHaveCount(0)
+
+    await page.getByLabel('Email of a user').fill('nobody-here@acme.test')
+    await page.getByRole('button', { name: 'Show', exact: true }).click()
+    await expect(page.getByTestId('no-person')).toContainText('nobody-here@acme.test')
   })
 
   test('is no admin at another tenant, even with the session of this one', async ({ page, context }) => {

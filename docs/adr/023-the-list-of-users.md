@@ -10,7 +10,7 @@ Accepted
 - **What narrows it:** role, status, a group, and a service, which means everybody who gets in, also through a group. The filters travel in the URL as IDs and states, never as an address or a name.
 - **No search by a part and no order by name:** only the whole address finds a user, through the blind index ([data-protection.md](../security/data-protection.md)).
 - **Access from the side of the user:** an admin selects users in the list and gives all of them a service or a group, or does so on the card of one. The page of the service and of the group do the same from their side. What comes through a group is taken away in that group, and the members of a group that the directory manages change only there ([ADR-018](018-groups-and-directories.md)).
-- **What guards it:** each list takes 600 requests an hour for each admin, and `users.listed` in the journal of the tenant says that an admin read one, at most once an hour for each.
+- **What guards it:** each list takes 600 requests an hour for each admin, and `users.listed` in the journal of the tenant says that an admin read one, at most once an hour for each. The audit log names users by address, so both hold for it too.
 - **Free on every plan:** it reads only, as the card of a user does, and needs no fresh login.
 
 ## Rationale

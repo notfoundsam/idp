@@ -72,6 +72,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Idle and absolute timeout of the policy | The absolute timeout is at least the idle one | `422` |
 | `before` and `beforeId` of the journal and of the users | Both or neither, a cursor is a time and an ID together | `400` |
 | `targetType` and `targetId` of the journal | Both or neither | `400` |
+| `from` and `until` of the journal | Each on its own, or `from` before `until` | `400` |
 | Metadata that asks for signed AuthnRequests | Must carry a signing certificate | `422` |
 | ACS endpoints of metadata | At least one for HTTP-POST, each index once | `422` |
 | SP settings | NameID format, signed part, algorithm and attributes are independent, every combination of listed values is valid | |

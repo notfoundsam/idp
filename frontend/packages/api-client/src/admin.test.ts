@@ -380,7 +380,7 @@ describe('the signing keys', () => {
 })
 
 describe('the journal', () => {
-  const page = { entries: [], next: null }
+  const page = { entries: [], names: {}, next: null }
 
   test('starts at the newest records with the limit of the server', async () => {
     const { client, sent } = recording(() => json(page))
@@ -401,6 +401,17 @@ describe('the journal', () => {
       beforeId: 'e1',
       targetType: 'SERVICE_PROVIDER',
       targetId: SP_ID,
+    })
+  })
+
+  test('asks for a person, a kind and a time when they narrow it', async () => {
+    const { client, sent } = recording(() => json(page))
+    await client.readAuditJournal({ person: 'u1', kind: 'SIGN_INS', from: '2026-11-01T00:00:00.000Z', until: '2026-12-01T00:00:00.000Z' })
+    expect(Object.fromEntries(new URL(sent[0]?.path ?? '', 'https://acme.idp.test').searchParams)).toEqual({
+      personId: 'u1',
+      kind: 'SIGN_INS',
+      from: '2026-11-01T00:00:00.000Z',
+      until: '2026-12-01T00:00:00.000Z',
     })
   })
 

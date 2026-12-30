@@ -11,9 +11,10 @@ enum class ActorType {
     ANONYMOUS,
 }
 
-/** A user is named by ID alone, and the card tells who that is. */
+/** A user is named by email. Null for whoever is gone. */
 internal fun Actor.nameIn(names: Map<UUID, String>): String? =
     when (this) {
+        is Actor.User -> names[id]
         is Actor.Product -> names[id]
         is Actor.Directory -> names[tokenId]
         else -> null

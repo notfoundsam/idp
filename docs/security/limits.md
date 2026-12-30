@@ -31,7 +31,7 @@ Valkey counts these in `app`, one bucket per message, and every key holds the te
 | In the admin area: starting an import of users | 5 an hour, per admin | None, only an admin session gets here |
 | In the admin area: setting the address of a service, or trying it again | 30 an hour each, per admin | None, only an admin session gets here |
 | In the admin area: sending every account of a service again | 10 an hour, per admin | None, only an admin session gets here |
-| In the admin area: a list of users, of the members of a group or of the users of a service | 600 an hour each, per admin | None, only an admin session gets here |
+| In the admin area: a list of users, of the members of a group or of the users of a service, or a page of the audit log | 600 an hour each, per admin | None, only an admin session gets here |
 | Any other message | 300 a minute, per user with a session, per address without | None |
 | SAML SSO, `/saml/sso` | 30 a minute | 6,000 a minute | The same bucket |
 | SAML SSO, `/saml/sso/{id}` and `/saml/resume/{id}` | 30 a minute, per device for a known one, in the bucket of `/saml/sso` | 6,000 a minute | The same bucket |

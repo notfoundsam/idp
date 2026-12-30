@@ -41,6 +41,17 @@ data class AuditCursor(
     val id: UUID,
 )
 
+/**
+ * Null leaves a field open. [person] keeps what the user did and what was done to them. [from] is included and [until] is not.
+ */
+data class AuditFilter(
+    val target: AuditTarget? = null,
+    val person: UUID? = null,
+    val actions: Set<String>? = null,
+    val from: Instant? = null,
+    val until: Instant? = null,
+)
+
 class AuditService(
     private val transaction: TenantTransaction,
     private val keys: KeyHierarchy,
@@ -68,14 +79,14 @@ class AuditService(
         transaction.join { dsl -> if (!entries.didSince(dsl, user, record.action, clock.instant() - window)) add(dsl, record) }
     }
 
-    /** One erased actor must not fail the journal, so a row without its key reads as a bare fact. [target] keeps the records about it. */
+    /** One erased actor must not fail the journal, so a row without its key reads as a bare fact. */
     fun read(
         limit: Int,
         before: AuditCursor? = null,
-        target: AuditTarget? = null,
+        filter: AuditFilter = AuditFilter(),
     ): List<AuditEntryView> =
         transaction.execute { dsl ->
-            val page = entries.page(dsl, limit, before, target)
+            val page = entries.page(dsl, limit, before, filter)
             val derived = keys.derivedCipher(DerivedKey.AUDIT)
             val ciphers = keys.userCiphers(page.mapNotNull { it.keyOwner })
             page.map { entry ->

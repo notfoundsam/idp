@@ -1,9 +1,11 @@
 import {
   ApiError,
+  type AuditAction,
   type AuditCursor,
   type AuditTarget,
   type AuditTargetType,
   type Entitlements,
+  type JournalKind,
   type Role,
   type SamlAttribute,
   type SpSettings,
@@ -16,7 +18,7 @@ import type { BadgeVariant } from '@idp/ui'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch, type Ref } from 'vue'
 import { useConsole } from '../context'
-import type { ConsoleTranslate } from '../i18n'
+import { CONSOLE_TEXTS, type ConsoleTexts, type ConsoleTranslate } from '../i18n'
 
 export const ROLES: readonly Role[] = ['USER', 'TENANT_ADMIN']
 
@@ -58,7 +60,7 @@ export function statusBadgeOf(status: UserStatus): BadgeVariant {
   }
 }
 
-/** The card names the user who acted only by ID, so the user themselves is told apart from someone else. */
+/** The card is about [user], who is told apart from someone else who acted. */
 export function actorOf(t: ConsoleTranslate, event: Pick<UserEvent, 'actorType' | 'actorId' | 'actorName'>, user: string | null = null): string {
   switch (event.actorType) {
     case 'SYSTEM':
@@ -69,8 +71,8 @@ export function actorOf(t: ConsoleTranslate, event: Pick<UserEvent, 'actorType' 
     case 'DIRECTORY':
       return event.actorName === null ? t('actor.unknownDirectory') : t('actor.directory', { name: event.actorName })
     case 'USER':
-      if (event.actorId === null) return t('actor.unknownUser')
-      return event.actorId === user ? t('actor.self') : t('actor.user', { id: event.actorId })
+      if (event.actorId !== null && event.actorId === user) return t('actor.self')
+      return event.actorName ?? t('actor.unknownUser')
   }
 }
 
@@ -96,7 +98,49 @@ export function targetOf(type: unknown, id: unknown): AuditTarget | undefined {
   return { type: type as AuditTargetType, id }
 }
 
-export const journalOf = (target: AuditTarget) => ({ name: 'audit', query: { targetType: target.type, targetId: target.id } })
+/** What a user did belongs to them as much as what was done to them. */
+export const journalOf = (target: AuditTarget) => ({
+  name: 'audit',
+  query: target.type === 'USER' ? { person: target.id } : { targetType: target.type, targetId: target.id },
+})
+
+export const JOURNAL_KINDS: readonly JournalKind[] = [
+  'SIGN_INS',
+  'SIGN_IN_METHODS',
+  'USERS',
+  'GROUPS',
+  'SERVICES',
+  'DIRECTORY',
+  'ORGANISATION',
+  'REFUSALS',
+]
+
+/** The text of a code of the server, or [fallback] for one this release has no text for, such as an event of a newer release. */
+export function codeOf(t: ConsoleTranslate, key: string, fallback: string): string {
+  return Object.hasOwn(CONSOLE_TEXTS.en, key) ? t(key as 'page.loading') : fallback
+}
+
+export function actionOf(t: ConsoleTranslate, action: AuditAction, about?: string): string {
+  const text = codeOf(t, `action.${action}` satisfies keyof ConsoleTexts, action)
+  return about === undefined ? text : `${text}: ${about}`
+}
+
+/** What narrows the audit log, as the address of its page holds it. The days are those of the browser, both included. */
+export interface JournalFilter {
+  target?: AuditTarget
+  person?: string
+  kind?: JournalKind
+  from?: string
+  until?: string
+}
+
+/** The moment a day of the browser starts, [after] days later. Undefined for what is no day. */
+function startOf(day: string | undefined, after = 0): string | undefined {
+  const [, year, month, date] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? '') ?? []
+  if (year === undefined || month === undefined || date === undefined) return undefined
+  const start = new Date(Number(year), Number(month) - 1, Number(date) + after)
+  return Number.isNaN(start.getTime()) ? undefined : start.toISOString()
+}
 
 export const hasStatus = (error: unknown, status: number) => error instanceof ApiError && error.status === status
 
@@ -302,11 +346,14 @@ export function useSigningKeys() {
 }
 
 /** Pages follow the cursor of the page before, so a record written meanwhile neither repeats nor slips between two pages. */
-export function useJournal(target: Ref<AuditTarget | undefined>) {
+export function useJournal(filter: Ref<JournalFilter>) {
   const { admin } = useConsole()
   return useInfiniteQuery({
-    queryKey: [...AUDIT, target] as const,
-    queryFn: ({ pageParam }) => admin.readAuditJournal({ after: pageParam, target: target.value }),
+    queryKey: computed(() => [...AUDIT, filter.value] as const),
+    queryFn: ({ pageParam }) => {
+      const { from, until, ...rest } = filter.value
+      return admin.readAuditJournal({ ...rest, after: pageParam, from: startOf(from), until: startOf(until, 1) })
+    },
     initialPageParam: undefined as AuditCursor | undefined,
     getNextPageParam: (page) => page.next ?? undefined,
     refetchOnWindowFocus: false,

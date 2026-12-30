@@ -11,6 +11,7 @@ import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { type QueryKeys, useChange } from '../../queries'
 import {
+  actionOf,
   actorOf,
   GROUPS,
   hasStatus,
@@ -226,7 +227,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         <ol v-if="card.data.value.events.length > 0" class="user-list">
           <li v-for="event in card.data.value.events" :key="event.id" class="user-list__item" data-testid="user-event">
             <span class="console-muted user-list__detail">{{ d(event.occurredAt) }}</span>
-            <span><code>{{ event.action }}</code> {{ t('user.eventBy', { actor: actorOf(t, event, card.data.value.id) }) }}</span>
+            <span>{{ actionOf(t, event.action) }}, {{ t('user.eventBy', { actor: actorOf(t, event, card.data.value.id) }) }}</span>
           </li>
         </ol>
         <p v-else class="console-muted">{{ t('user.noEvents') }}</p>

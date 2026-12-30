@@ -168,6 +168,10 @@ class GroupService(
 
     fun groups(): List<GroupView> = transaction.execute { dsl -> groups.all(dsl).map { (group, count) -> group.view(count) } }
 
+    /** Those of [ids] the tenant still has. */
+    fun names(ids: Collection<UUID>): Map<UUID, String> =
+        if (ids.isEmpty()) emptyMap() else transaction.execute { dsl -> groups.names(dsl, ids) }
+
     fun group(id: UUID): GroupView? = transaction.execute { dsl -> groups.find(dsl, id)?.view(members.count(dsl, id)) }
 
     /** Up to [limit] members by ID, from after [after]. */
