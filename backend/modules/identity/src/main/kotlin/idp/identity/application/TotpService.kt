@@ -15,6 +15,8 @@ import idp.sharedkernel.crypto.FieldContext
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
+import idp.sharedkernel.outbox.NewEvent
+import idp.sharedkernel.outbox.OutboxPublisher
 import idp.sharedkernel.tenant.TenantTransaction
 import org.jooq.DSLContext
 import java.security.SecureRandom
@@ -22,7 +24,6 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
-private const val TOTP_ENROLLED = "user.totp_enrolled"
 private const val RECOVERY_CODES_ISSUED = "user.recovery_codes_issued"
 private const val RECOVERY_CODE_USED = "user.recovery_code_used"
 private const val TOTP_REMOVED = "user.totp_removed"
@@ -44,6 +45,7 @@ class TotpService(
     private val transaction: TenantTransaction,
     private val keys: KeyHierarchy,
     private val audit: AuditLog,
+    private val outbox: OutboxPublisher,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val users = Users()
@@ -79,9 +81,11 @@ class TotpService(
             val now = clock.instant()
             val credential = totps.find(dsl, userId)?.takeUnless { it.isConfirmed } ?: return@execute false
             val step = checkedStep(dsl, credential, code, now) ?: return@execute false
-            totps.confirm(dsl, credential, step, now).also { confirmed ->
-                if (confirmed) audit.recordChange(AuditRecord(actor, TOTP_ENROLLED, AuditTarget.user(userId), ip))
-            }
+            if (!totps.confirm(dsl, credential, step, now)) return@execute false
+            val version = users.find(dsl, userId)?.version ?: throw UserNotFound(userId)
+            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, version, IdentityEvents.TOTP_ENROLLED))
+            audit.recordChange(AuditRecord(actor, IdentityEvents.TOTP_ENROLLED, AuditTarget.user(userId), ip))
+            true
         }
 
     fun hasConfirmedTotp(userId: UUID): Boolean = transaction.execute { dsl -> totps.find(dsl, userId)?.isConfirmed == true }

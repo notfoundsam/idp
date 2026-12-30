@@ -29,11 +29,14 @@ function credentialOf(value: Credential | null): PublicKeyCredential {
   return value as PublicKeyCredential
 }
 
+/** [elsewhere] when the passkey is not in this device: it answered from a phone over a QR code, or it is a security key. */
+export interface PasskeyAnswer {
+  request: PasskeyLoginRequest
+  elsewhere: boolean
+}
+
 /** Lists no credentials: passkeys are discoverable, so the browser offers those it has for this host. */
-export async function signInWithPasskey(
-  credentials: CredentialsContainer,
-  options: PasskeyLoginOptions,
-): Promise<PasskeyLoginRequest> {
+export async function answerWithPasskey(credentials: CredentialsContainer, options: PasskeyLoginOptions): Promise<PasskeyAnswer> {
   const credential = credentialOf(
     await credentials.get({
       publicKey: {
@@ -44,20 +47,32 @@ export async function signInWithPasskey(
     }),
   )
   const response = credential.response as AuthenticatorAssertionResponse
-  return {
+  const request = {
     credentialId: toBase64Url(credential.rawId),
     userHandle: response.userHandle === null ? null : toBase64Url(response.userHandle),
     authenticatorData: toBase64Url(response.authenticatorData),
     clientDataJson: toBase64Url(response.clientDataJSON),
     signature: toBase64Url(response.signature),
   }
+  return { request, elsewhere: credential.authenticatorAttachment === 'cross-platform' }
 }
 
-/** The options name no user, so the passkey is labelled with the login typed on this page, or with the host. */
+export async function signInWithPasskey(
+  credentials: CredentialsContainer,
+  options: PasskeyLoginOptions,
+): Promise<PasskeyLoginRequest> {
+  return (await answerWithPasskey(credentials, options)).request
+}
+
+/**
+ * The options name no user, so the passkey is labelled with the login typed on this page, or with the host. Without [attachment] the
+ * browser also offers a phone or a security key.
+ */
 export async function registerPasskey(
   credentials: CredentialsContainer,
   options: PasskeyEnrollmentOptions,
   label: string,
+  attachment?: AuthenticatorAttachment,
 ): Promise<PasskeyEnrollmentRequest> {
   const credential = credentialOf(
     await credentials.create({
@@ -68,6 +83,7 @@ export async function registerPasskey(
         pubKeyCredParams: options.algorithms.map((alg) => ({ type: 'public-key', alg })),
         excludeCredentials: options.excludeCredentials.map((id) => ({ type: 'public-key', id: fromBase64Url(id) })),
         authenticatorSelection: {
+          ...(attachment && { authenticatorAttachment: attachment }),
           residentKey: options.residentKey as ResidentKeyRequirement,
           requireResidentKey: options.residentKey === 'required',
           userVerification: options.userVerification as UserVerificationRequirement,

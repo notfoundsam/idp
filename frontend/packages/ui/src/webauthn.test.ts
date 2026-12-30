@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { grouped, otpauthUri } from './otpauth'
-import { fromBase64Url, registerPasskey, signInWithPasskey, toBase64Url } from './webauthn'
+import { answerWithPasskey, fromBase64Url, registerPasskey, signInWithPasskey, toBase64Url } from './webauthn'
 
 const bytes = (...values: number[]) => new Uint8Array(values)
 
@@ -49,6 +49,21 @@ describe('passkeys', () => {
     expect([...new Uint8Array(asked?.publicKey?.challenge as ArrayBuffer)]).toEqual([1, 2, 3])
     expect(asked?.publicKey?.allowCredentials).toBeUndefined()
     expect(answer).toEqual({ credentialId: 'AQI', userHandle: 'Aw', authenticatorData: 'BA', clientDataJson: 'BQ', signature: 'Bg' })
+  })
+
+  test.each([
+    ['cross-platform', true],
+    ['platform', false],
+    [undefined, false],
+  ])('an answer of a %s authenticator tells whether the passkey is elsewhere', async (attachment, elsewhere) => {
+    const value = bytes(1).buffer
+    const response = { userHandle: null, authenticatorData: value, clientDataJSON: value, signature: value }
+    const credentials = {
+      get: async () => ({ type: 'public-key', rawId: value, authenticatorAttachment: attachment, response }),
+    } as unknown as CredentialsContainer
+    const answer = await answerWithPasskey(credentials, { challenge: 'AQID', rpId: 'acme.idp.test', userVerification: 'required' })
+    expect(answer.elsewhere).toBe(elsewhere)
+    expect(answer.request.userHandle).toBeNull()
   })
 
   test('a sign-in the user does not finish is refused', async () => {

@@ -37,13 +37,13 @@ class AuthenticationConfiguration {
         transaction: TenantTransaction,
         keys: KeyHierarchy,
         audit: AuditLog,
-    ) = TotpService(transaction, keys, audit)
+    ) = TotpService(transaction, keys, audit, OutboxPublisher())
 
     @Bean
     fun passkeyService(
         transaction: TenantTransaction,
         audit: AuditLog,
-    ) = PasskeyService(transaction, audit)
+    ) = PasskeyService(transaction, audit, OutboxPublisher())
 
     @Bean
     fun passwordService(

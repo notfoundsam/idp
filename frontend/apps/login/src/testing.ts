@@ -2,6 +2,7 @@ import { ApiError, Release, type Client, type Flow } from '@idp/api-client'
 import { createI18n } from '@idp/ui'
 import { reactive } from 'vue'
 import { createLogin } from './login'
+import type { PasskeyOffer } from './passkeyOffer'
 
 export const FLOW_ID = '3f0c2b4e-8a51-4c8e-b8a4-5d0f9e7b1a20'
 
@@ -57,20 +58,54 @@ export function fakeNavigation(search = '') {
   return navigation
 }
 
-export function loginWith(options: { search?: string; version?: string; reloads?: boolean } = {}) {
+/** What the browser answers when a passkey signs somebody in: one of this device, or one of a phone. */
+export function passkeyCredentials(attachment: AuthenticatorAttachment = 'platform'): CredentialsContainer {
+  const buffer = (...values: number[]) => new Uint8Array(values).buffer
+  return {
+    get: async () => ({
+      type: 'public-key',
+      rawId: buffer(1),
+      authenticatorAttachment: attachment,
+      response: { userHandle: buffer(2), authenticatorData: buffer(3), clientDataJSON: buffer(4), signature: buffer(5) },
+    }),
+  } as unknown as CredentialsContainer
+}
+
+/** An offer that is due or not as the test says, and answers with [accepted]. */
+export function fakeOffer(due = false) {
+  const offer = {
+    accepted: [] as string[] | Error,
+    calls: [] as string[],
+    due: async () => {
+      offer.calls.push('due')
+      return due
+    },
+    accept: async () => {
+      offer.calls.push('accept')
+      if (offer.accepted instanceof Error) throw offer.accepted
+      return offer.accepted
+    },
+    postpone: () => void offer.calls.push('postpone'),
+  }
+  return offer satisfies PasskeyOffer
+}
+
+export function loginWith(options: { search?: string; version?: string; reloads?: boolean; offered?: boolean } = {}) {
   const scripted = scriptedClient()
   const release = reactive(new Release(options.version ?? '1.0.0'))
   const navigation = fakeNavigation(options.search)
   const reloads = { count: 0 }
+  const offer = fakeOffer(options.offered)
   const login = createLogin({
     client: scripted.client,
     release,
     navigation,
+    offer,
     reload: () => {
       if (options.reloads === false) return false
       reloads.count++
       return true
     },
   })
-  return { ...scripted, release, navigation, reloads, login }
+  return { ...scripted, release, navigation, reloads, offer, login }
 }

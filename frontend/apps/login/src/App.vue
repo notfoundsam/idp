@@ -23,6 +23,7 @@ const PasswordStep = defineAsyncComponent(() => import('./steps/PasswordStep.vue
 const SecondFactorStep = defineAsyncComponent(() => import('./steps/SecondFactorStep.vue'))
 const EnrollMfaStep = defineAsyncComponent(() => import('./steps/EnrollMfaStep.vue'))
 const RecoveryCodes = defineAsyncComponent(() => import('./steps/RecoveryCodes.vue'))
+const PasskeyOffer = defineAsyncComponent(() => import('./steps/PasskeyOffer.vue'))
 const InvitationStep = defineAsyncComponent(() => import('./steps/InvitationStep.vue'))
 const ForgotPassword = defineAsyncComponent(() => import('./views/ForgotPassword.vue'))
 const ResetPassword = defineAsyncComponent(() => import('./views/ResetPassword.vue'))
@@ -52,7 +53,7 @@ function titleOf(): string {
     case 'invite':
       return state.phase === 'invitation' ? t('title.invitation') : t('title.signIn')
     case 'login':
-      return t('title.signIn')
+      return state.phase === 'passkey-offer' ? t('title.passkeyOffer') : t('title.signIn')
   }
 }
 
@@ -63,7 +64,7 @@ const title = computed(() => titleOf())
  * passkey or an invitation no step names it.
  */
 const identity = computed(() => {
-  if (state.phase === 'recovery-codes') return state.login
+  if (state.phase === 'recovery-codes' || state.phase === 'passkey-offer') return state.login
   return state.phase === 'step' && state.flow?.step !== 'IDENTIFY' ? state.login : null
 })
 
@@ -95,6 +96,7 @@ onMounted(async () => {
         <EnrollMfaStep v-else-if="state.flow.step === 'ENROLL_MFA'" :login="login" :credentials="credentials" :host="host" />
       </template>
       <RecoveryCodes v-else-if="state.phase === 'recovery-codes'" :login="login" />
+      <PasskeyOffer v-else-if="state.phase === 'passkey-offer'" :login="login" />
       <Banner v-else-if="state.phase === 'expired'" variant="danger" data-testid="flow-expired">
         {{ t('flow.expired') }}
         <template #actions>

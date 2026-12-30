@@ -3,6 +3,7 @@ import type { en } from './en'
 
 export const ru: Messages<typeof en> = {
   'title.signIn': 'Вход',
+  'title.passkeyOffer': 'Ключ доступа для этого устройства',
   'title.invitation': 'Принять приглашение',
   'title.forgotPassword': 'Сброс пароля',
   'title.resetPassword': 'Новый пароль',
@@ -23,6 +24,8 @@ export const ru: Messages<typeof en> = {
   'totp.label': 'Код из приложения-аутентификатора',
   'secondFactor.passkeyPrompt': 'Подтвердите вход ключом доступа.',
   'secondFactor.usePasskey': 'Использовать ключ доступа',
+  'secondFactor.passkeyOnPhone': 'Ключ доступа на телефоне? Нажмите кнопку, в окне браузера выберите телефон или другое устройство и отсканируйте этим телефоном QR-код.',
+  'secondFactor.passkeyOutOfReach': 'Если ключ доступа на компьютере, которого нет рядом, воспользуйтесь одним из способов ниже.',
   'secondFactor.recoveryCode': 'Код восстановления',
   'secondFactor.verify': 'Проверить',
   'secondFactor.noMethod': 'Этот браузер не поддерживает ни один из способов входа вашей учётной записи.',
@@ -34,6 +37,10 @@ export const ru: Messages<typeof en> = {
   'enroll.totp': 'Настроить приложение-аутентификатор',
   'enroll.confirm': 'Подтвердить',
   'recoveryCodes.saved': 'Коды сохранены',
+  'offer.intro': 'Вы вошли. С ключом доступа на этом устройстве в следующий раз вы войдёте здесь по отпечатку пальца, лицу или блокировке экрана, без кода.',
+  'offer.accept': 'Добавить ключ доступа',
+  'offer.decline': 'Не сейчас',
+  'offer.notCreated': 'Браузер не создал ключ доступа. Попробуйте ещё раз или продолжите без него.',
   'invitation.intro': 'Придумайте пароль, чтобы принять приглашение.',
   'newPassword.submit': 'Задать пароль',
   'forgot.intro': 'Введите адрес почты, с которым вы входите, и мы пришлём ссылку для нового пароля.',

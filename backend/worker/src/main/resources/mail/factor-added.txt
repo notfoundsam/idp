@@ -1,0 +1,7 @@
+{{factor}} was added to your {{tenant}} account as a way to sign in.
+
+If you did this, there is nothing to do.
+
+If you did not, somebody else may be able to sign in as you. Remove it and end the other sessions here: {{link}}
+
+Then change your password, and tell your administrator.

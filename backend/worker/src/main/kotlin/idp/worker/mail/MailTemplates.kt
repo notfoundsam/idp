@@ -14,6 +14,7 @@ enum class MailTemplate(
     PASSWORD_RESET("password-reset", "Reset your {{tenant}} password"),
     EMAIL_CHANGE_CONFIRMATION("email-change-confirmation", "Confirm your new {{tenant}} email"),
     EMAIL_CHANGED("email-changed", "Your {{tenant}} email was changed"),
+    FACTOR_ADDED("factor-added", "{{factor}} was added to your {{tenant}} account"),
     OPERATOR_ENROLMENT("operator-enrolment", "Enrol your passkey for {{host}}"),
     OPERATOR_ALERT("operator-alert", "{{headline}} on {{host}}"),
     DIRECTORY_TOKEN_EXPIRING("directory-token-expiring", "The directory token of {{tenant}} ends on {{day}}"),

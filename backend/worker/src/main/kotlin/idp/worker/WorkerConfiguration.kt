@@ -48,6 +48,7 @@ import idp.worker.handlers.DirectoryTokenMailHandler
 import idp.worker.handlers.EmailChangeMailHandler
 import idp.worker.handlers.EmailChangedMailHandler
 import idp.worker.handlers.ErasureJournalHandler
+import idp.worker.handlers.FactorAddedMailHandler
 import idp.worker.handlers.InvitationMailHandler
 import idp.worker.handlers.LoginPressureMailHandler
 import idp.worker.handlers.OperatorAlertMailHandler
@@ -196,8 +197,8 @@ class WorkerConfiguration(
         keys,
         audit,
         identity,
-        TotpService(transaction, keys, audit),
-        PasskeyService(transaction, audit),
+        TotpService(transaction, keys, audit, OutboxPublisher()),
+        PasskeyService(transaction, audit, OutboxPublisher()),
         devices,
     )
 
@@ -261,6 +262,18 @@ class WorkerConfiguration(
         tenancy: TenancyService,
         mail: MailDispatcher,
     ) = EmailChangedMailHandler(identity, tenancy, mail)
+
+    @Bean
+    fun passkeyAddedMailHandler(
+        tenancy: TenancyService,
+        mail: MailDispatcher,
+    ) = FactorAddedMailHandler.passkey(tenancy, mail)
+
+    @Bean
+    fun totpAddedMailHandler(
+        tenancy: TenancyService,
+        mail: MailDispatcher,
+    ) = FactorAddedMailHandler.totp(tenancy, mail)
 
     @Bean
     fun directoryTokenService(
