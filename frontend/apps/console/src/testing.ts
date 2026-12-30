@@ -190,7 +190,7 @@ export async function adminAt(path: string, ...entitlements: Entitlements[]) {
   page.answer('getSessions', adminSessions())
   page.answer('getFactors', factorsWith())
   page.answer('getEntitlements', ...(entitlements.length > 0 ? entitlements : [HUB]))
-  page.fallback('listUsers', { users: [], next: null })
+  page.fallback('listUsers', { users: [], total: 0 })
   page.fallback('getOverview', overviewWith())
   if (path.split('?')[0] === '/admin/users') {
     page.fallback('listGroups', [])

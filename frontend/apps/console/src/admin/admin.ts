@@ -10,13 +10,12 @@ import {
   type Role,
   type SamlAttribute,
   type SpSettings,
-  type UserCursor,
   type UserEvent,
   type UserFilter,
   type UserStatus,
 } from '@idp/api-client'
 import type { BadgeVariant } from '@idp/ui'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch, type Ref } from 'vue'
 import { useConsole } from '../context'
 import { CONSOLE_TEXTS, type ConsoleTexts, type ConsoleTranslate } from '../i18n'
@@ -167,13 +166,16 @@ export function useOverview() {
   return useQuery({ queryKey: OVERVIEW, queryFn: () => admin.getOverview() })
 }
 
-export function useUsers(filter: Ref<UserFilter>) {
+/** As many as the API gives when not asked for a number. */
+export const USERS_ON_PAGE = 50
+
+/** The page before stays while the next one is read, so the list does not jump. */
+export function useUsers(filter: Ref<UserFilter>, page: Ref<number>) {
   const { admin } = useConsole()
-  return useInfiniteQuery({
-    queryKey: computed(() => [...USERS, 'list', filter.value] as const),
-    queryFn: ({ pageParam }) => admin.listUsers(filter.value, pageParam),
-    initialPageParam: undefined as UserCursor | undefined,
-    getNextPageParam: (page) => page.next ?? undefined,
+  return useQuery({
+    queryKey: computed(() => [...USERS, 'list', filter.value, page.value] as const),
+    queryFn: () => admin.listUsers(filter.value, (page.value - 1) * USERS_ON_PAGE),
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
   })
 }

@@ -14,6 +14,7 @@ export { default as Logo } from './components/Logo.vue'
 export { default as Menu, type MenuItem } from './components/Menu.vue'
 export { default as Meter } from './components/Meter.vue'
 export { default as PageHeader } from './components/PageHeader.vue'
+export { default as ListPager } from './components/ListPager.vue'
 export { default as Section } from './components/Section.vue'
 export { default as UserMenu } from './components/UserMenu.vue'
 export {

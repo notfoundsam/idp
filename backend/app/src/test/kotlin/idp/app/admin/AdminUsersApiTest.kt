@@ -276,11 +276,14 @@ class AdminUsersApiTest :
                 val list = "$USERS?groupId=${browser.group(admin, first, second)}"
 
                 val page = browser.get("$list&limit=2")
-                val next = page.json().get("next")
-                val rest = browser.get("$list&limit=2&before=${next.text("before")}&beforeId=${next.text("beforeId")}")
+                val rest = browser.get("$list&limit=2&offset=2")
 
                 page.found() + rest.found() shouldBe listOf(second, first, admin)
-                rest.json().get("next").isNull shouldBe true
+                listOf(page, rest).forEach { it.json().get("total").asInt() shouldBe 3 }
+                browser.get("$list&offset=3").run {
+                    found().shouldBeEmpty()
+                    json().get("total").asInt() shouldBe 3
+                }
                 page.users().first().run {
                     text("email") shouldBe email("listed-second")
                     text("name") shouldBe "Sven"
@@ -344,8 +347,8 @@ class AdminUsersApiTest :
                     "role=OWNER",
                     "status=active",
                     "groupId=x",
-                    "before=2026-01-01T00:00:00Z",
-                    "beforeId=${UUID.randomUUID()}",
+                    "offset=-1",
+                    "offset=many",
                 ).forEach { browser.get("$USERS?$it").status shouldBe 400 }
             }
 

@@ -19,7 +19,6 @@ export type SamlAttribute = SpSettings['attributes'][number]
 export type ListedUser = Schemas['ListedUser']
 export type AssignedUsers = Schemas['AssignedUsers']
 export type Users = Schemas['Users']
-export type UserCursor = Schemas['UserCursor']
 export type GroupSummary = Schemas['GroupSummary']
 export type Group = Schemas['Group']
 export type GroupMembers = Schemas['GroupMembers']
@@ -120,9 +119,10 @@ export interface UserFilter {
   serviceProviderId?: string
 }
 
-function usersUrl(filter: UserFilter, cursor?: UserCursor): string {
+function usersUrl(filter: UserFilter, offset: number): string {
   const query = new URLSearchParams()
-  for (const [name, value] of Object.entries({ ...filter, ...cursor })) if (value !== undefined) query.set(name, value)
+  for (const [name, value] of Object.entries(filter)) if (value !== undefined) query.set(name, value)
+  if (offset > 0) query.set('offset', String(offset))
   const search = query.toString()
   return search === '' ? '/api/admin/users' : `/api/admin/users?${search}`
 }
@@ -135,8 +135,8 @@ export function createAdminClient(options: ClientOptions) {
   const group = (id: string, action = '') => `/api/admin/groups/${encodeURIComponent(id)}${action}`
 
   return {
-    /** The first page without [cursor], the next one from the `next` of the page before. */
-    listUsers: (filter: UserFilter = {}, cursor?: UserCursor) => call<Schemas['Users']>('GET', usersUrl(filter, cursor)),
+    /** [offset] skips the users of the pages before. */
+    listUsers: (filter: UserFilter = {}, offset = 0) => call<Schemas['Users']>('GET', usersUrl(filter, offset)),
     searchUsers: async (email: string) => (await call<Schemas['UserSearch']>('POST', '/api/admin/users/search', { email })).users,
     inviteUser: (request: InvitationRequest) => call<InvitedUser>('POST', '/api/admin/users', request),
     getUser: (id: string) => call<UserCard>('GET', user(id)),

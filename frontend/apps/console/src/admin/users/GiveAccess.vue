@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Banner, Button, Field, useI18n } from '@idp/ui'
+import { Banner, Button, useI18n } from '@idp/ui'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
@@ -64,25 +64,21 @@ function give() {
   </Banner>
   <Banner v-if="hasStatus(giving.error.value, 404)" variant="danger">{{ t('refused.userGone') }}</Banner>
   <ProblemMessage v-else :error="giving.error.value" />
-  <form v-if="toServices.length + toGroups.length > 0" class="give-access" data-testid="give-form" @submit.prevent="give">
-    <Field id="give-target" :label="t('users.give')">
-      <template #default="{ control }">
-        <select v-bind="control" v-model="picked" required>
-          <option value="" disabled>{{ t('users.givePick') }}</option>
+  <form v-if="selected.length > 0 && toServices.length + toGroups.length > 0" class="give-access" data-testid="give-form" @submit.prevent="give">
+    <select v-model="picked" class="give-access__target" name="give-target" :aria-label="t('users.givePick')" required>
+      <option value="" disabled>{{ t('users.givePick') }}</option>
           <optgroup v-if="toServices.length > 0" :label="t('nav.serviceProviders')">
             <option v-for="option in toServices" :key="option.id" :value="`service:${option.id}`">{{ option.name }}</option>
           </optgroup>
           <optgroup v-if="toGroups.length > 0" :label="t('nav.groups')">
             <option v-for="option in toGroups" :key="option.id" :value="`group:${option.id}`">{{ option.name }}</option>
           </optgroup>
-        </select>
-      </template>
-    </Field>
-    <Button type="submit" variant="primary" :loading="giving.isPending.value" :disabled="selected.length === 0">
+    </select>
+    <Button type="submit" variant="primary" :loading="giving.isPending.value">
       {{ t('users.giveSelected', { count: selected.length }) }}
     </Button>
   </form>
-  <div v-else-if="entitlements.data.value && !assigns && !joins" class="console-actions give-access">
+  <div v-else-if="selected.length > 0 && entitlements.data.value && !assigns && !joins" class="console-actions">
     <HubAction :label="t('users.give')" reason="CONSOLE_USERS" />
   </div>
 </template>
@@ -90,9 +86,13 @@ function give() {
 <style scoped>
 .give-access {
   display: flex;
+  flex: 1 1 20rem;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3) var(--space-4);
-  margin-bottom: var(--space-4);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.give-access__target {
+  flex: 0 1 16rem;
 }
 </style>

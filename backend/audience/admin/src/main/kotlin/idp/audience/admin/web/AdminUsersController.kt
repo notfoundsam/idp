@@ -16,7 +16,6 @@ import idp.audience.admin.application.query.ListUsers
 import idp.audience.admin.application.query.UserCard
 import idp.audit.application.AuditEntryView
 import idp.identity.application.DirectoryState
-import idp.identity.application.PeopleCursor
 import idp.identity.application.UserView
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -70,15 +69,10 @@ data class UserSearchResponse(
     val users: List<FoundUserResponse>,
 )
 
-data class UserCursorResponse(
-    val before: Instant,
-    val beforeId: UUID,
-)
-
-/** [next] holds the query parameters of the page after this one, null on the last. */
+/** [total] counts everybody the filters keep, on whatever page. */
 class UsersResponse(
     val users: List<ListedUserResponse>,
-    val next: UserCursorResponse?,
+    val total: Int,
 )
 
 data class AssignedServiceProviderResponse(
@@ -170,24 +164,21 @@ class AdminUsersController(
     private val commands: CommandBus,
     private val queries: QueryBus,
 ) {
-    /** Only IDs and names of states travel in the URL. One more user than asked tells whether there is a next page. */
+    /** Only IDs and names of states travel in the URL. */
     @GetMapping("/users")
     fun users(
         @RequestParam("limit", required = false) limit: Int?,
-        @RequestParam("before", required = false) before: Instant?,
-        @RequestParam("beforeId", required = false) beforeId: UUID?,
+        @RequestParam("offset", required = false) offset: Int?,
         @RequestParam("role", required = false) role: UserRole?,
         @RequestParam("status", required = false) status: UserStatus?,
         @RequestParam("groupId", required = false) groupId: UUID?,
         @RequestParam("serviceProviderId", required = false) serviceProviderId: UUID?,
     ): UsersResponse {
         val size = limit ?: DEFAULT_PAGE
-        if (size !in 1..MAX_PAGE) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
-        val cursor = both(before, beforeId)?.let { (time, id) -> PeopleCursor(time, id) }
-        val read = queries.ask(ListUsers(size + 1, cursor, role, status, groupId, serviceProviderId))
-        val page = read.take(size)
-        val next = if (read.size > size) page.last().let { UserCursorResponse(it.createdAt, it.user.id) } else null
-        return UsersResponse(page.map { it.response() }, next)
+        val from = offset ?: 0
+        if (size !in 1..MAX_PAGE || from < 0) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        val page = queries.ask(ListUsers(size, from, role, status, groupId, serviceProviderId))
+        return UsersResponse(page.users.map { it.response() }, page.total)
     }
 
     /** A body rather than a query string, so the address stays out of URLs and access logs. */

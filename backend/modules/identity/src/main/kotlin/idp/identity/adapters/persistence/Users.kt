@@ -4,13 +4,13 @@ import idp.db.jooq.tenant.tables.UserProfiles.USER_PROFILES
 import idp.db.jooq.tenant.tables.Users.USERS
 import idp.db.jooq.tenant.tables.records.UsersRecord
 import idp.identity.application.DirectoryState
-import idp.identity.application.PeopleCursor
 import idp.identity.application.PeopleFilter
 import idp.identity.application.UserStanding
 import idp.identity.domain.User
 import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserStatus
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import java.nio.ByteBuffer
@@ -169,22 +169,27 @@ internal class Users {
         dsl: DSLContext,
         filter: PeopleFilter,
         limit: Int,
-        before: PeopleCursor? = null,
-    ): List<Pair<User, Instant>> {
-        val conditions =
-            listOfNotNull(
-                filter.role?.let { USERS.ROLE.eq(it.name) },
-                filter.status?.let { USERS.STATUS.eq(it.name) },
-                filter.among?.let { USERS.ID.eq(DSL.any(*it.toTypedArray())) },
-                before?.let { DSL.row(USERS.CREATED_AT, USERS.ID).lessThan(it.createdAt.atOffset(ZoneOffset.UTC), it.id) },
-            )
-        return dsl
+        offset: Int = 0,
+    ): List<Pair<User, Instant>> =
+        dsl
             .selectFrom(USERS)
-            .where(conditions)
+            .where(conditionsOf(filter))
             .orderBy(USERS.CREATED_AT.desc(), USERS.ID.desc())
             .limit(limit)
+            .offset(offset)
             .fetch { toUser(it) to it.createdAt!!.toInstant() }
-    }
+
+    fun count(
+        dsl: DSLContext,
+        filter: PeopleFilter,
+    ): Int = dsl.fetchCount(USERS, conditionsOf(filter))
+
+    private fun conditionsOf(filter: PeopleFilter): List<Condition> =
+        listOfNotNull(
+            filter.role?.let { USERS.ROLE.eq(it.name) },
+            filter.status?.let { USERS.STATUS.eq(it.name) },
+            filter.among?.let { USERS.ID.eq(DSL.any(*it.toTypedArray())) },
+        )
 
     /** The users a directory manages, the oldest first, so a page stays the same while others are added. */
     fun managed(
