@@ -34,6 +34,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Users who get a link | `POST /api/admin/users/activation-links` | 1 to 100 different UUIDs, none null, each an invited user without an email | `400`, `404` for an unknown user, `422` for one who may not have a link. One bad user refuses all |
 | Name of an SP | Upload | 1 to 200 characters after trimming | `422` |
 | Name and description of a group | `POST`, `PUT /api/admin/groups` | A name of 1 to 200 characters after trimming, unique in the tenant whatever its case. A description of at most 500. No control characters (`Group`) | `422`, `409` for a taken name |
+| Notices a user confirms | `POST /api/account/notices/confirmation` | 1 to 25 different UUIDs, none null. Those of nobody or of another user do nothing | `400` |
 | Groups of an assignment | `POST .../groups`, `.../groups/removal` | 1 to 500 UUIDs, none null | `400` |
 | Name of a user | Invitation, `PUT /api/product/users`, SCIM | 1 to 200 characters after trimming, no control characters (`IdentityService.checkedName`) | `422` |
 | Token of a product | `Authorization` on `/api/product/*` | At most 4,096 characters, a JWT with `ES256`, a `kid` of its issuer, the origin of the tenant as the only audience, `iat` and `exp` at most 5 minutes apart (`ProductTokens`) | `401` without a reason |
