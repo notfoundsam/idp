@@ -281,6 +281,7 @@ export const ja: Messages<typeof en> = {
   'link.againTitle': '{login} の新しい QR コードを作成しますか？',
   'link.againConsequence': '前に作成した QR コードとリンクは使えなくなります。',
   'link.againConfirm': '新しく作成',
+  'link.wait': 'QR コードを作成しています。このページにしか表示されないため、少しお待ちください。',
   'link.title': '{user} の QR コード',
   'link.scanActivation': 'スマートフォンでこの QR コードを読み取り、パスワードを設定するよう、ユーザーにお伝えください。',
   'link.scanReset': 'スマートフォンでこの QR コードを読み取り、新しいパスワードを設定するよう、ユーザーにお伝えください。',

@@ -312,6 +312,7 @@ export const ru: Messages<typeof en> = {
   'link.againTitle': 'Создать новый QR-код для {login}?',
   'link.againConsequence': 'Прежний QR-код и ссылка из него перестанут работать.',
   'link.againConfirm': 'Создать новый',
+  'link.wait': 'QR-код создаётся и появится только на этой странице. Подождите немного.',
   'link.title': 'QR-код для {user}',
   'link.scanActivation': 'Пусть пользователь отсканирует этот QR-код телефоном и задаст пароль.',
   'link.scanReset': 'Пусть пользователь отсканирует этот QR-код телефоном и задаст новый пароль.',

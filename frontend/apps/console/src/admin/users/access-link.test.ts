@@ -16,6 +16,7 @@ import {
   inBody,
   refused,
   settle,
+  signOut,
   textsIn,
 } from '../../testing'
 
@@ -314,6 +315,106 @@ describe('the QR code on the card', () => {
     await settle()
     expect(drawn()).toBe(qrModules(INVITE_LINK).path)
     expect(inBody('[data-testid="link-held"]')).toHaveLength(1)
+  })
+
+  test('tells why the page stays while it is made', async () => {
+    const { answer, give } = later<AccessLink[]>()
+    const page = await cardPage()
+    page.answer('getUser', cardWith())
+    page.answer('issueActivationLinks', answer)
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a QR code')
+    expect(wrapper.find('[data-testid="link-wait"]').exists()).toBe(false)
+
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+    await page.router.push('/admin/users')
+    const wait = wrapper.get('[data-testid="link-wait"]')
+    expect(wait.text()).toBe(en('link.wait'))
+    expect(scrolled.mock.contexts).toEqual([wait.element])
+    give([linkWith()])
+    await settle()
+    expect(wrapper.find('[data-testid="link-wait"]').exists()).toBe(false)
+  })
+
+  test('does not hold the page for good when no answer comes', async () => {
+    const page = await cardPage()
+    page.answer('getUser', cardWith())
+    page.answer('issueActivationLinks', new Promise(() => undefined))
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a QR code')
+    expect(leaves()).toBe(false)
+
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => now + 10_000)
+    expect(leaves()).toBe(true)
+    await page.router.push('/admin/users')
+    await settle()
+    expect(page.router.currentRoute.value.name).toBe('users')
+  })
+
+  test.each([
+    ['confirmed', undefined, 'signed-out'],
+    ['failed', new TypeError('Failed to fetch'), 'signed-out-unconfirmed'],
+  ])('lets the admin sign out while it is made, also when the logout %s, and never opens after it', async (_, logout, shown) => {
+    const { answer, give } = later<AccessLink[]>()
+    const page = await cardPage()
+    page.answer('getUser', cardWith())
+    page.answer('issueActivationLinks', answer)
+    page.answer('logout', logout)
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a QR code')
+    await signOut()
+    expect(page.router.currentRoute.value.name).toBe('signed-out')
+    expect(wrapper.find(`[data-testid="${shown}"]`).exists()).toBe(true)
+    expect(leaves()).toBe(true)
+
+    give([linkWith()])
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(document.body.innerHTML).not.toContain('00123')
+  })
+
+  test('goes with the page when it opened before the server confirmed the logout', async () => {
+    const { answer, give } = later<undefined>()
+    const page = await cardPage()
+    page.answer('getUser', cardWith())
+    page.answer('issueActivationLinks', new Promise((resolve) => setTimeout(() => resolve([linkWith()]), 200)))
+    page.answer('logout', answer)
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a QR code')
+    await signOut()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    give(undefined)
+    await settle()
+    expect(wrapper.find('[data-testid="signed-out"]').exists()).toBe(true)
+    expect(dialog()).toBeNull()
+  })
+
+  test('asks nothing when the logout loads a new release', async () => {
+    const page = await cardPage()
+    page.answer('getUser', cardWith())
+    page.answer('issueActivationLinks', new Promise(() => undefined))
+    page.answer('logout', undefined)
+    const left: [string, boolean][] = []
+    page.browser.assign = (url) => void left.push([url, leaves()])
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a QR code')
+    page.release.observe('2.0.0')
+    await signOut()
+    expect(left).toEqual([['/console/signed-out', true]])
+  })
+
+  test('does not hold the card of a user whom the admin erased meanwhile', async () => {
+    const page = await cardPage()
+    page.answer('getUser', cardWith())
+    page.answer('issueActivationLinks', new Promise(() => undefined))
+    page.answer('eraseUser', undefined)
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a QR code')
+    await click(wrapper, 'Erase user')
+    await clickInBody('Erase for good')
+    expect(page.router.currentRoute.value.name).toBe('users')
+    expect(wrapper.get('[data-testid="admin-notice"]').text()).toContain('00123')
   })
 
   test('lets the page go when it was refused', async () => {

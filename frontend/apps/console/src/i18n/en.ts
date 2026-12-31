@@ -282,6 +282,7 @@ export const en = {
   'link.againTitle': 'Make a new QR code for {login}?',
   'link.againConsequence': 'The QR code and the link made before stop working.',
   'link.againConfirm': 'Make a new one',
+  'link.wait': 'The QR code is being made and is shown only here. Please wait a moment.',
   'link.title': 'QR code for {user}',
   'link.scanActivation': 'Have the user scan this QR code with a phone and set a password.',
   'link.scanReset': 'Have the user scan this QR code with a phone and set a new password.',

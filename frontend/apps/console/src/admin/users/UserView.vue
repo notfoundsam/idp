@@ -2,7 +2,7 @@
 import { loginOf, type Role, type UserCard } from '@idp/api-client'
 import { Badge, Banner, Button, ConfirmDialog, DescriptionList, PageHeader, Section, useI18n } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
-import { computed, ref, toRef, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, toRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import DangerRow from '../../components/DangerRow.vue'
@@ -65,9 +65,12 @@ const block = change((id) => admin.blockUser(id), { key: 'notice.blocked' }, [US
 const unblock = change((id) => admin.unblockUser(id), { key: 'notice.unblocked' }, [USERS, ENTITLEMENTS])
 const endSessions = change((id) => admin.endUserSessions(id), { key: 'notice.userSessionsEnded' })
 const resetMfa = change((id) => admin.resetMfa(id), { key: 'notice.mfaReset' })
-/** The card leaves the cache, so going back to it shows that the user is gone rather than what they were. */
+const erased = ref(false)
+/** Nothing holds the card of a user who is gone. It leaves the cache, so going back to it shows that the user is gone rather than what they were. */
 const erase = useChange(() => admin.eraseUser(props.id), [ENTITLEMENTS], async () => {
   store.notice = { key: 'notice.erased', name: login.value }
+  erased.value = true
+  await nextTick()
   await router.push({ name: 'users' })
   queries.removeQueries({ queryKey: [...USERS, props.id] })
 })
@@ -179,7 +182,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         </div>
       </Section>
 
-      <AccessLink :user="card.data.value" :fresh="handOver === card.data.value.id" @started="notice = null" @gone="header?.focus()" />
+      <AccessLink v-if="!erased" :user="card.data.value" :fresh="handOver === card.data.value.id" @started="notice = null" @gone="header?.focus()" />
 
       <Section anchor="sessions" :title="t('nav.sessions')" :description="t('user.sessionsDescription')">
         <ProblemMessage :error="endSessions.error.value" />
