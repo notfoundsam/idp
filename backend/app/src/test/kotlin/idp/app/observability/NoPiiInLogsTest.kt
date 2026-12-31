@@ -1,5 +1,11 @@
 package idp.app.observability
 
+import idp.app.admin.put
+import idp.app.admin.searchBody
+import idp.app.admin.signedIn
+import idp.app.admin.usernameBody
+import idp.app.admin.usernameInviteBody
+import idp.app.admin.usersBody
 import idp.app.login.ACME
 import idp.app.login.Browser
 import idp.app.login.EMAIL
@@ -8,6 +14,7 @@ import idp.app.login.LoginEnvironment
 import idp.app.login.PASSWORD
 import idp.app.login.WRONG_PASSWORD
 import idp.app.login.codeBody
+import idp.app.login.invitationBody
 import idp.app.login.loginBody
 import idp.app.login.passwordBody
 import idp.app.login.text
@@ -110,6 +117,30 @@ class NoPiiInLogsTest :
 
             browser.cookies[DeviceCookie.NAME] shouldBe token
             shouldHoldNothingPersonal(token, login)
+        }
+
+        test("an admin who names a user and hands over links leaves no username and no token in the lines") {
+            val (browser, _) = environment.signedIn(application, "link.issuer@$ACME")
+            val username = "factory-0815"
+            val renamed = "factory-4711"
+            val name = "Wilhelmina"
+            val invited = browser.post("/api/admin/users", usernameInviteBody(username, name = name))
+            invited.status shouldBe 201
+            val user = invited.json().text("id")
+            browser.post("/api/admin/users", usernameInviteBody(username, name = name)).status shouldBe 422
+            browser.post("/api/admin/users/search", searchBody(username)).status shouldBe 200
+            val links = browser.post("/api/admin/users/activation-links", usersBody(user)).json()
+            val activation = links.get("links").single().text("token")
+            Browser(application).run { post("/api/flows/${startFlow()}/invitation", invitationBody(activation, PASSWORD)) }.status shouldBe
+                200
+            val reset = browser.post("/api/admin/users/$user/reset-link").json().text("token")
+            browser.put("/api/admin/users/$user/username", usernameBody(renamed)).status shouldBe 204
+            browser.put("/api/admin/users/$user/username", """{"username":"$renamed","$UNKNOWN_FIELD":1}""").status shouldBe 400
+
+            console.text() shouldContain "IssueActivationLinks"
+            console.text() shouldContain "IssueResetLink"
+            console.text() shouldContain "ChangeUsername"
+            shouldHoldNothingPersonal(username, renamed, name, activation, reset)
         }
 
         test("a SAML login and a forged message leave no SAML message in the lines") {

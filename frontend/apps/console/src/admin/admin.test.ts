@@ -87,6 +87,8 @@ const ID = '5d2c8a90-7b1e-4f43-9c55-0e6a3b1f2d47'
 const cardWith = (overrides: Partial<UserCard> = {}): UserCard => ({
   id: ID,
   email: 'carol@acme.test',
+  username: null,
+  linkUntil: null,
   name: null,
   role: 'USER',
   status: 'ACTIVE',
@@ -197,11 +199,11 @@ describe('users', () => {
     expect(wrapper.get('[data-testid="no-user"]').text()).toBe('No user has the address carol@acme.')
   })
 
-  const listedUser = (id: string, email = `${id}@acme.test`) => ({ id, email, name: null, role: 'USER', status: 'INVITED' })
+  const listedUser = (id: string, email = `${id}@acme.test`) => ({ id, email, username: null, name: null, role: 'USER', status: 'INVITED' })
 
   test('are listed with address, name, role and status', async () => {
     const page = await adminAt('/admin/users')
-    page.answer('listUsers', { users: [{ id: ID, email: 'carol@acme.test', name: 'Carol Chan', role: 'TENANT_ADMIN', status: 'ACTIVE' }, listedUser('u2')], total: 2 })
+    page.answer('listUsers', { users: [{ id: ID, email: 'carol@acme.test', username: 'carol-7', name: 'Carol Chan', role: 'TENANT_ADMIN', status: 'ACTIVE' }, listedUser('u2')], total: 2 })
     const wrapper = await start(page)
     expect(page.called('searchUsers')).toHaveLength(0)
     expect(page.called('listUsers').map((it) => it.args)).toEqual([[{}, 0]])
@@ -210,6 +212,26 @@ describe('users', () => {
     expect(carol?.get('a').attributes('href')).toBe(`/console/admin/users/${ID}`)
     expect(other?.text()).toContain('Not given')
     expect(wrapper.find('[data-testid="pager-range"]').exists()).toBe(false)
+  })
+
+  test('without an email go by their username, in the list, on the card and once erased', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('listUsers', { users: [{ ...listedUser(ID), email: null, username: '00123' }], total: 1 })
+    page.answer('getUser', cardWith({ email: null, username: '00123' }))
+    page.answer('eraseUser', undefined)
+    const wrapper = await start(page)
+    const row = wrapper.get('[data-testid="listed-user"]')
+    expect(row.get('a').text()).toBe('00123')
+    expect(row.get('input[name="select"]').attributes('aria-label')).toBe(en('users.selectNamed', { email: '00123' }))
+
+    await row.get('a').trigger('click')
+    await settle()
+    expect(wrapper.get('[data-testid="user-email"]').text()).toBe('00123')
+
+    await click(wrapper, 'Erase user')
+    expect(dialog()?.textContent).toContain('Erase 00123 for good?')
+    await clickInBody('Erase for good')
+    expect(notice(wrapper)).toBe('00123 is erased.')
   })
 
   test('come in pages, which the address names and a filter takes back to the first', async () => {
@@ -284,7 +306,7 @@ describe('users', () => {
 
   describe('chosen in the list', () => {
     const DAVE = '9a1e6c42-3f0b-4d8e-b7a5-1c2d3e4f5a60'
-    const person = (id: string, email: string) => ({ id, email, name: null, role: 'USER', status: 'ACTIVE' })
+    const person = (id: string, email: string) => ({ id, email, username: null, name: null, role: 'USER', status: 'ACTIVE' })
     const group = (id: string, name: string, managed = false) => ({ id, name, description: null, members: 0, managed })
 
     async function listed(...entitlements: Entitlements[]) {
@@ -488,8 +510,8 @@ describe('users', () => {
 
 describe('the card of a user', () => {
   test('gives and takes a service and a group, but leaves alone what comes through a group or from the directory', async () => {
-    const wiki = { id: 's1', entityId: 'https://wiki.example', name: 'Wiki', direct: true, groups: [] }
-    const mail = { id: 's2', entityId: 'https://mail.example', name: 'Mail', direct: false, groups: ['Entra'] }
+    const wiki = { id: 's1', entityId: 'https://wiki.example', name: 'Wiki', direct: true, groups: [], needsEmail: false }
+    const mail = { id: 's2', entityId: 'https://mail.example', name: 'Mail', direct: false, groups: ['Entra'], needsEmail: false }
     const managed = { id: 'g2', name: 'Entra' }
     const page = await adminAt(`/admin/users/${ID}`)
     page.answer(
@@ -535,9 +557,9 @@ describe('the card of a user', () => {
       cardWith({
         name: 'Carol',
         serviceProviders: [
-          { id: 'sp', entityId: 'https://sp.example/saml', name: 'Wiki', direct: true, groups: [] },
-          { id: 'sp2', entityId: 'https://mail.example/saml', name: 'Mail', direct: false, groups: ['Board', 'Sales'] },
-          { id: 'sp3', entityId: 'https://hr.example/saml', name: 'HR', direct: true, groups: ['Sales'] },
+          { id: 'sp', entityId: 'https://sp.example/saml', name: 'Wiki', direct: true, groups: [], needsEmail: false },
+          { id: 'sp2', entityId: 'https://mail.example/saml', name: 'Mail', direct: false, groups: ['Board', 'Sales'], needsEmail: true },
+          { id: 'sp3', entityId: 'https://hr.example/saml', name: 'HR', direct: true, groups: ['Sales'], needsEmail: false },
         ],
         groups: [
           { id: 'g1', name: 'Board' },
@@ -620,7 +642,7 @@ describe('the card of a user', () => {
     const page = await adminAt(`/admin/users/${ID}`)
     page.answer(
       'getUser',
-      cardWith({ name: markup, serviceProviders: [{ id: 'sp', entityId: 'https://sp.example/saml', name: `<b>Wiki</b>${markup}`, direct: true, groups: [] }] }),
+      cardWith({ name: markup, serviceProviders: [{ id: 'sp', entityId: 'https://sp.example/saml', name: `<b>Wiki</b>${markup}`, direct: true, groups: [], needsEmail: false }] }),
     )
     const wrapper = await start(page)
     expect(wrapper.text()).toContain(markup)

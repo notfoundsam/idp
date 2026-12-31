@@ -635,7 +635,7 @@ class AdminServiceProvidersApiTest :
                     text("role") shouldBe "TENANT_ADMIN"
                     text("status") shouldBe "ACTIVE"
                     text("email") shouldBe email("sp-lister")
-                    propertyNames().toSet() shouldBe setOf("id", "email", "name", "role", "status")
+                    propertyNames().toSet() shouldBe setOf("id", "email", "username", "name", "role", "status")
                 }
                 reply.json().get("next").isNull shouldBe true
                 browser.get(users(UUID.randomUUID())).status shouldBe 404

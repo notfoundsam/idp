@@ -66,6 +66,9 @@ class AdminEntitlementsApiTest :
         fun member(status: String = "ACTIVE"): UUID =
             with(environment) { application.user(unique("member"), password = null, status = status, role = UserRole.USER) }
 
+        fun memberWithoutEmail(status: String): UUID =
+            with(environment) { application.user(email = null, password = null, status = status, username = "n-${UUID.randomUUID()}") }
+
         fun coAdmin(): UUID = with(environment) { application.user(unique("co-admin"), password = null, role = UserRole.TENANT_ADMIN) }
 
         fun roleOf(user: UUID) = acme.acting { application.getBean(IdentityService::class.java).user(user) }.shouldNotBeNull().role
@@ -90,6 +93,7 @@ class AdminEntitlementsApiTest :
                 Feature.CONSOLE_USERS to
                     listOf(
                         Action("invite", 201) { it.post(USERS, inviteBody(unique("invitee"), UserRole.USER)) },
+                        Action("change a username", 204) { it.put("$USERS/${member()}/username", usernameBody("n-${UUID.randomUUID()}")) },
                         Action("make a user an admin", 204) { it.put("$USERS/${member()}/role", roleBody(UserRole.TENANT_ADMIN)) },
                         Action("assign to an SP", 204) { it.post("$SPS/${serviceProvider()}/users", usersBody(member())) },
                     ),
@@ -147,6 +151,10 @@ class AdminEntitlementsApiTest :
                     Action("search", 200) { it.post("$USERS/search", searchBody("nobody@${acme.host}")) },
                     Action("read a user", 200) { it.get("$USERS/$target") },
                     Action("resend an invitation", 204) { it.post("$USERS/$invited/invitation") },
+                    Action("issue activation links", 200) {
+                        it.post("$USERS/activation-links", usersBody(memberWithoutEmail("INVITED"), memberWithoutEmail("INVITED")))
+                    },
+                    Action("issue a reset link", 200) { it.post("$USERS/${memberWithoutEmail("ACTIVE")}/reset-link") },
                     Action("block", 204) { it.post("$USERS/$target/block") },
                     Action("unblock", 204) { it.post("$USERS/$target/unblock") },
                     Action("reset MFA", 204) { it.post("$USERS/$target/mfa-reset") },

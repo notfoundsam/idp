@@ -137,7 +137,8 @@ export function createAdminClient(options: ClientOptions) {
   return {
     /** [offset] skips the users of the pages before. */
     listUsers: (filter: UserFilter = {}, offset = 0) => call<Schemas['Users']>('GET', usersUrl(filter, offset)),
-    searchUsers: async (email: string) => (await call<Schemas['UserSearch']>('POST', '/api/admin/users/search', { email })).users,
+    /** By the whole email or username. */
+    searchUsers: async (login: string) => (await call<Schemas['UserSearch']>('POST', '/api/admin/users/search', { login })).users,
     inviteUser: (request: InvitationRequest) => call<InvitedUser>('POST', '/api/admin/users', request),
     getUser: (id: string) => call<UserCard>('GET', user(id)),
     resendInvitation: (id: string) => call<undefined>('POST', user(id, '/invitation')),

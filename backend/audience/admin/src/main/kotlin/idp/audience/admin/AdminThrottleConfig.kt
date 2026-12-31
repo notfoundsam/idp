@@ -27,7 +27,8 @@ private val HOUR: Duration = Duration.ofHours(1)
 /**
  * An invitation, one sent again and an import send mails from the address every tenant shares, so one stolen admin session must not
  * spend its reputation. An upload costs `worker` a check of 2 MiB. A connection, a check and a full sync make `worker` call an address
- * the admin chose. A link opens an account to whoever holds it. A list shows the addresses of people, and so does the audit log, so a stolen session must not copy a large organisation in a few minutes.
+ * the admin chose. A link opens an account to whoever holds it. A list shows the logins of people, and so does the audit log, so a
+ * stolen session must not copy a large organisation in a few minutes.
  */
 object AdminThrottleConfig : ThrottleConfig {
     override val rules: Map<KClass<out Message<*>>, List<ThrottleRule>> =

@@ -54,6 +54,8 @@ const SP = '0b9f7e3c-5a1d-4c2e-8f6b-2d4a9c1e7b30'
 const cardWith = (overrides: Partial<UserCard> = {}): UserCard => ({
   id: ID,
   email: 'carol@acme.test',
+  username: null,
+  linkUntil: null,
   name: null,
   role: 'USER',
   status: 'ACTIVE',

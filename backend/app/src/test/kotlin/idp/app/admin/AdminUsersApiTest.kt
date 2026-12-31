@@ -36,6 +36,7 @@ import java.util.UUID
 
 private const val USERS = "/api/admin/users"
 private const val SEARCH = "/api/admin/users/search"
+private const val ACTIVATION_LINKS = "/api/admin/users/activation-links"
 private const val POLICY = "/api/admin/policy"
 private const val ALL_SESSIONS = "/api/admin/sessions"
 private const val FACTORS = "/api/account/factors"
@@ -44,6 +45,10 @@ private const val REAUTHENTICATION = "access.reauthentication_required"
 private const val SESSIONS_REVOKED = "session.revoked_for_user"
 
 private fun invitation(id: UUID) = "$USERS/$id/invitation"
+
+private fun resetLink(id: UUID) = "$USERS/$id/reset-link"
+
+private fun username(id: UUID) = "$USERS/$id/username"
 
 private fun role(id: UUID) = "$USERS/$id/role"
 
@@ -123,7 +128,7 @@ class AdminUsersApiTest :
             post("/api/account/totp/confirmation", codeBody(totpCode(secret))).status shouldBe 200
         }
 
-        fun Browser.search(address: String) = post(SEARCH, searchBody(address))
+        fun Browser.search(login: String) = post(SEARCH, searchBody(login))
 
         fun Reply.users() = json().get("users").values()
 
@@ -140,6 +145,9 @@ class AdminUsersApiTest :
                 put(POLICY, policyBody(mfaForUsers = true), "If-Match", "\"0\""),
                 post(USERS, inviteBody(email("never-${UUID.randomUUID()}"), UserRole.USER)),
                 post(invitation(target)),
+                post(ACTIVATION_LINKS, usersBody(target)),
+                post(resetLink(target)),
+                put(username(target), usernameBody("taken-over")),
                 put(role(target), roleBody(UserRole.TENANT_ADMIN)),
                 post(block(target)),
                 post(unblock(target)),
@@ -182,7 +190,7 @@ class AdminUsersApiTest :
                 stored(target).shouldNotBeNull().role shouldBe UserRole.USER
                 liveSessions(target) shouldBe 1
                 mfaForUsers() shouldBe false
-                audit(user).filter { it.action == ACCESS_DENIED } shouldHaveSize 14
+                audit(user).filter { it.action == ACCESS_DENIED } shouldHaveSize 17
             }
 
             test("an admin of another tenant has no session here") {
@@ -206,6 +214,7 @@ class AdminUsersApiTest :
                 browser.delete(userPath(target)).status shouldBe 404
                 browser.put(role(target), roleBody(UserRole.TENANT_ADMIN)).status shouldBe 404
                 browser.delete(sessions(target)).status shouldBe 404
+                browser.put(username(target), usernameBody("reached")).status shouldBe 404
 
                 stored(target, globex).shouldNotBeNull().status shouldBe UserStatus.ACTIVE
                 stored(target, globex).shouldNotBeNull().role shouldBe UserRole.USER
@@ -251,10 +260,10 @@ class AdminUsersApiTest :
                 browser.search(email("elsewhere", globex)).found().shouldBeEmpty()
             }
 
-            test("a body without an address or with another field answers 400") {
+            test("a body without a login or with another field answers 400") {
                 val (browser, _) = admin("sloppy-searcher")
 
-                listOf("{}", """{"prefix":"sought"}""", """{"email":"${email("searcher")}","exact":false}""")
+                listOf("{}", """{"prefix":"sought"}""", """{"login":"${email("searcher")}","exact":false}""")
                     .forEach { browser.post(SEARCH, it).status shouldBe 400 }
             }
         }
@@ -289,7 +298,7 @@ class AdminUsersApiTest :
                     text("name") shouldBe "Sven"
                     text("role") shouldBe "USER"
                     text("status") shouldBe "ACTIVE"
-                    propertyNames().toSet() shouldBe setOf("id", "email", "name", "role", "status")
+                    propertyNames().toSet() shouldBe setOf("id", "email", "username", "name", "role", "status")
                 }
                 page
                     .users()

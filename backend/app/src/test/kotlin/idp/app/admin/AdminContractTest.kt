@@ -40,6 +40,9 @@ import java.util.UUID
 
 private const val USERS = "/api/admin/users"
 private const val INVITATION = "/api/admin/users/{id}/invitation"
+private const val ACTIVATION_LINKS = "/api/admin/users/activation-links"
+private const val RESET_LINK = "/api/admin/users/{id}/reset-link"
+private const val USERNAME = "/api/admin/users/{id}/username"
 private const val ROLE = "/api/admin/users/{id}/role"
 private const val BLOCK = "/api/admin/users/{id}/block"
 private const val UNBLOCK = "/api/admin/users/{id}/unblock"
@@ -122,9 +125,11 @@ class AdminContractTest :
         }
 
         test("the request bodies name what the controller reads") {
-            requestFields(POST, USERS) shouldBe setOf("email", "role", "groupIds")
+            requestFields(POST, USERS) shouldBe setOf("email", "username", "name", "role", "groupIds")
+            requestFields(POST, ACTIVATION_LINKS) shouldBe setOf("userIds")
+            requestFields(PUT, USERNAME) shouldBe setOf("username")
             requestFields(PUT, ROLE) shouldBe setOf("role")
-            requestFields(POST, SEARCH) shouldBe setOf("email")
+            requestFields(POST, SEARCH) shouldBe setOf("login")
             requestFields(PUT, POLICY) shouldBe setOf("mfaForUsers", "passkeyRequired", "sessionIdleSeconds", "sessionAbsoluteSeconds")
             requestFields(PUT, SP_SETTINGS) shouldBe setOf("nameIdFormat", "signedPart", "signatureAlgorithm", "attributes")
             requestFields(POST, SP_USERS) shouldBe setOf("userIds")
@@ -142,7 +147,7 @@ class AdminContractTest :
                 setOf("limit", "before", "beforeId", "targetType", "targetId", "personId", "kind", "from", "until")
             listOf(MEMBERS, SP_USERS).forEach { contract.queryParameters(GET, it) shouldBe setOf("after") }
             contract.queryParameters(GET, USERS) shouldBe
-                setOf("limit", "offset", "role", "status", "groupId", "serviceProviderId")
+                setOf("limit", "offset", "role", "status", "groupId", "serviceProviderId", "awaitingLink")
         }
 
         test("the list of users conforms with everybody inside, also when refused") {
@@ -377,13 +382,22 @@ class AdminContractTest :
             environment.sql.update(
                 "UPDATE ${environment.acme.table("scim_connections")} SET checked_at = now(), problem = 'TLS', problem_since = now()",
             )
-            environment.sql.update(
-                "INSERT INTO ${environment.acme.table("scim_accounts")} (sp_id, user_id, active, revision, problem, problem_step) " +
-                    "VALUES (?, ?, false, 0, 'REFUSED', 'CREATE')",
-                UUID.fromString(sp),
-                user,
-            )
-            read().get("connection").get("problems").size() shouldBe 1
+            val nameless = with(environment) { application.user(email = null, username = "contract-unprovisioned") }
+            mapOf(user to "REFUSED", nameless to "NO_EMAIL").forEach { (person, problem) ->
+                environment.sql.update(
+                    "INSERT INTO ${environment.acme.table("scim_accounts")} (sp_id, user_id, active, revision, problem, problem_step) " +
+                        "VALUES (?, ?, false, 0, ?, 'CREATE')",
+                    UUID.fromString(sp),
+                    person,
+                    problem,
+                )
+            }
+            read()
+                .get("connection")
+                .get("problems")
+                .values()
+                .map { it.text("problem") }
+                .toSet() shouldBe setOf("REFUSED", "NO_EMAIL")
             listOf(ACTIVATION, FULL_SYNC, PAUSE, PROVISIONING_CHECK).forEach {
                 browser.post(it.of(sp)).conforms(POST, it).status shouldBe
                     204
@@ -573,6 +587,7 @@ class AdminContractTest :
                 listOf(
                     Triple(POST, USERS, Feature.CONSOLE_USERS) to
                         { browser.post(USERS, inviteBody("contract-free@acme.test", UserRole.USER)) },
+                    Triple(PUT, USERNAME, Feature.CONSOLE_USERS) to { browser.put(USERNAME.of(id), usernameBody("contract-free")) },
                     Triple(PUT, ROLE, Feature.CONSOLE_USERS) to { browser.put(ROLE.of(id), roleBody(UserRole.TENANT_ADMIN)) },
                     Triple(POST, SP_USERS, Feature.CONSOLE_USERS) to { browser.post(SP_USERS.of(id), usersBody(id)) },
                     Triple(POST, SPS, Feature.CUSTOM_APPS) to { browser.multipart(SPS, metadataForm("Free", content)) },
@@ -656,6 +671,51 @@ class AdminContractTest :
             browser.post(INVITATION.of(UUID.randomUUID())).conforms(POST, INVITATION).status shouldBe 404
             val (_, active) = member("contract-active")
             browser.post(INVITATION.of(active)).conforms(POST, INVITATION).status shouldBe 422
+        }
+
+        test("a user without an email conforms with their links and the username, also when refused") {
+            val (browser, admin) = admin("contract-link-issuer")
+            val (ordinary, mailed) = member("contract-mailed")
+            val id =
+                browser
+                    .post(USERS, usernameInviteBody("contract-7", name = "Ada"))
+                    .conforms(POST, USERS)
+                    .json()
+                    .text("id")
+            val body = usersBody(id)
+
+            browser.post(ACTIVATION_LINKS, body).conforms(POST, ACTIVATION_LINKS).status shouldBe 200
+            browser.post(ACTIVATION_LINKS, usersBody()).conforms(POST, ACTIVATION_LINKS).status shouldBe 400
+            browser.post(ACTIVATION_LINKS, usersBody(UUID.randomUUID())).conforms(POST, ACTIVATION_LINKS).status shouldBe 404
+            browser.post(ACTIVATION_LINKS, usersBody(id, mailed)).conforms(POST, ACTIVATION_LINKS).status shouldBe 422
+            ordinary.post(ACTIVATION_LINKS, body).conforms(POST, ACTIVATION_LINKS).status shouldBe 403
+            Browser(application).post(ACTIVATION_LINKS, body).conforms(POST, ACTIVATION_LINKS).status shouldBe 401
+            browser.get(USER.of(id)).conforms(GET, USER).status shouldBe 200
+            browser.get("$USERS?awaitingLink=true").conforms(GET, USERS).status shouldBe 200
+            browser.post(INVITATION.of(id)).conforms(POST, INVITATION).status shouldBe 422
+
+            val active = with(environment) { application.user(email = null, username = "contract-8") }
+            browser.post(RESET_LINK.of(active)).conforms(POST, RESET_LINK).status shouldBe 200
+            browser.post(RESET_LINK.of("nonsense")).conforms(POST, RESET_LINK).status shouldBe 400
+            browser.post(RESET_LINK.of(UUID.randomUUID())).conforms(POST, RESET_LINK).status shouldBe 404
+            browser.post(RESET_LINK.of(mailed)).conforms(POST, RESET_LINK).status shouldBe 422
+            ordinary.post(RESET_LINK.of(active)).conforms(POST, RESET_LINK).status shouldBe 403
+            Browser(application).post(RESET_LINK.of(active)).conforms(POST, RESET_LINK).status shouldBe 401
+
+            val username = usernameBody("contract-9")
+            browser.put(USERNAME.of(active), username).conforms(PUT, USERNAME).status shouldBe 204
+            browser.put(USERNAME.of(active), "{}").conforms(PUT, USERNAME).status shouldBe 400
+            browser.put(USERNAME.of(UUID.randomUUID()), usernameBody("contract-10")).conforms(PUT, USERNAME).status shouldBe 404
+            browser.put(USERNAME.of(id), username).conforms(PUT, USERNAME).status shouldBe 422
+            ordinary.put(USERNAME.of(id), username).conforms(PUT, USERNAME).status shouldBe 403
+            Browser(application).put(USERNAME.of(id), username).conforms(PUT, USERNAME).status shouldBe 401
+            environment.manage(mailed)
+            browser.put(USERNAME.of(mailed), usernameBody("contract-10")).conforms(PUT, USERNAME).status shouldBe 409
+
+            environment.age(admin)
+            browser.post(ACTIVATION_LINKS, body).conforms(POST, ACTIVATION_LINKS).status shouldBe 403
+            browser.post(RESET_LINK.of(active)).conforms(POST, RESET_LINK).status shouldBe 403
+            browser.put(USERNAME.of(active), username).conforms(PUT, USERNAME).status shouldBe 403
         }
 
         test("the role, the block and the sessions conform, also when refused") {

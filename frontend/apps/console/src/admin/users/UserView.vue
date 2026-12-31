@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Role, UserCard } from '@idp/api-client'
+import { loginOf, type Role, type UserCard } from '@idp/api-client'
 import { Badge, Banner, Button, ConfirmDialog, DescriptionList, PageHeader, Section, useI18n } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, toRef } from 'vue'
@@ -62,7 +62,7 @@ const endSessions = change((id) => admin.endUserSessions(id), { key: 'notice.use
 const resetMfa = change((id) => admin.resetMfa(id), { key: 'notice.mfaReset' })
 /** The card leaves the cache, so going back to it shows that the user is gone rather than what they were. */
 const erase = useChange(() => admin.eraseUser(props.id), [ENTITLEMENTS], async () => {
-  store.notice = { key: 'notice.erased', name: card.data.value?.email ?? props.id }
+  store.notice = { key: 'notice.erased', name: card.data.value ? loginOf(card.data.value) : props.id }
   await router.push({ name: 'users' })
   queries.removeQueries({ queryKey: [...USERS, props.id] })
 })
@@ -102,7 +102,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
   <Banner v-if="hasStatus(card.error.value, 404)" variant="danger" data-testid="no-such-user">{{ t('user.missing') }}</Banner>
   <ProblemMessage v-else :error="card.error.value" />
   <template v-if="card.data.value">
-    <PageHeader :title="card.data.value.email" data-testid="user-email">
+    <PageHeader :title="loginOf(card.data.value)" data-testid="user-email">
       <template v-if="card.data.value.directory" #meta>
         <Badge data-testid="managed-badge">{{ t('directory.badge') }}</Badge>
       </template>
@@ -166,7 +166,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
       <Section anchor="factors" :title="t('user.factors')" :description="t('user.factorsDescription')">
         <div class="console-actions">
           <ConfirmDialog
-            :title="t('user.resetMfaTitle', { email: card.data.value.email })"
+            :title="t('user.resetMfaTitle', { email: loginOf(card.data.value) })"
             :confirm-label="t('user.resetMfaConfirm')"
             :action="() => confirmed(resetMfa)"
             danger
@@ -174,7 +174,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
             <template #trigger>
               <Button>{{ t('user.resetMfa') }}</Button>
             </template>
-            <p>{{ t('user.resetMfaConsequence', { email: card.data.value.email }) }}</p>
+            <p>{{ t('user.resetMfaConsequence', { email: loginOf(card.data.value) }) }}</p>
             <template #error="{ error }">
               <ProblemMessage :error="error" />
             </template>
@@ -237,7 +237,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
       <Section anchor="danger" :title="t('page.dangerZone')" danger>
         <DangerRow v-if="card.data.value.status === 'ACTIVE'" :description="t('user.blockDescription')">
           <ConfirmDialog
-            :title="t('user.blockTitle', { email: card.data.value.email })"
+            :title="t('user.blockTitle', { email: loginOf(card.data.value) })"
             :confirm-label="t('user.blockConfirm')"
             :action="() => confirmed(block)"
             danger
@@ -259,7 +259,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         <ProblemMessage :error="unblock.error.value" :rejected="t('refused.unblock')" />
         <DangerRow :description="t('user.eraseDescription')">
           <ConfirmDialog
-            :title="t('user.eraseTitle', { email: card.data.value.email })"
+            :title="t('user.eraseTitle', { email: loginOf(card.data.value) })"
             :confirm-label="t('user.eraseConfirm')"
             :action="() => confirmed(erase)"
             danger

@@ -271,7 +271,7 @@ test.describe('a new tenant', () => {
     const probe = await operator.context().newPage()
     await probe.goto(`${first.origin}/login/`)
     await expect(probe.getByLabel('Email')).toBeVisible()
-    expect((await api(probe, 'POST', '/api/admin/users/search', { email: first.admin })).status).toBe(401)
+    expect((await api(probe, 'POST', '/api/admin/users/search', { login: first.admin })).status).toBe(401)
     await probe.close()
   })
 

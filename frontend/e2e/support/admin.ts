@@ -84,7 +84,7 @@ export async function invite(page: Page, email: string, role: 'USER' | 'TENANT_A
 
 /** The ID of the user with [email], which only the whole address finds. */
 export async function userIdOf(page: Page, email: string): Promise<string | undefined> {
-  const answer = await api(page, 'POST', '/api/admin/users/search', { email })
+  const answer = await api(page, 'POST', '/api/admin/users/search', { login: email })
   expect(answer.status).toBe(200)
   return (JSON.parse(answer.body) as { users: { id: string }[] }).users[0]?.id
 }

@@ -63,6 +63,7 @@ const DAVE = '9a1e6c42-3f0b-4d8e-b7a5-1c2d3e4f5a60'
 const listed = (id: string, overrides: Partial<ListedUser> = {}): ListedUser => ({
   id,
   email: `${id}@acme.test`,
+  username: null,
   name: null,
   role: 'USER',
   status: 'ACTIVE',

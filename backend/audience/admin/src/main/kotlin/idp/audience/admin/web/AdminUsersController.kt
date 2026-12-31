@@ -1,5 +1,6 @@
 package idp.audience.admin.web
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import idp.audience.admin.application.command.BlockUser
 import idp.audience.admin.application.command.ChangeUsername
 import idp.audience.admin.application.command.DemoteToUser
@@ -25,9 +26,7 @@ import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserStatus
-import org.springframework.http.CacheControl
 import org.springframework.http.HttpStatus
-import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -54,8 +53,9 @@ class InvitationRequest(
     val name: String? = null,
 )
 
-/** Not a data class: `toString` must not print the username. */
+/** A body without the field is no wish to take the username away. Not a data class: `toString` must not print it. */
 class UsernameRequest(
+    @param:JsonProperty(required = true)
     val username: String?,
 )
 
@@ -131,7 +131,7 @@ data class GroupOfUserResponse(
     val name: String,
 )
 
-/** The IP and the details of a record stay out of the card, see `docs/security/authorization.md`. Not a data class: [actorName] can be an email. */
+/** The IP and the details of a record stay out of the card, see `docs/security/authorization.md`. Not a data class: [actorName] can be a login. */
 class UserEventResponse(
     val id: UUID,
     val occurredAt: Instant,
@@ -202,8 +202,6 @@ private fun UserCard.response() =
         events.map { it.response(names) },
     )
 
-private fun <T : Any> unstored(body: T): ResponseEntity<T> = ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body)
-
 @RestController
 @RequestMapping("/api/admin")
 class AdminUsersController(
@@ -228,7 +226,7 @@ class AdminUsersController(
         return UsersResponse(page.users.map { it.response() }, page.total)
     }
 
-    /** A body rather than a query string, so the address stays out of URLs and access logs. */
+    /** A body rather than a query string, so the login stays out of URLs and access logs. */
     @PostMapping("/users/search")
     fun search(
         @RequestBody request: UserSearchRequest,
@@ -256,17 +254,16 @@ class AdminUsersController(
     @PostMapping("/users/activation-links")
     fun issueActivationLinks(
         @RequestBody request: ActivationLinksRequest,
-    ): ResponseEntity<AccessLinksResponse> {
+    ): AccessLinksResponse {
         val ids = request.userIds.filterNotNull().toSet()
         if (ids.size != request.userIds.size || ids.size !in 1..MAX_PAGE) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
-        val links = commands.dispatch(IssueActivationLinks(ids))
-        return unstored(AccessLinksResponse(links.map { it.response() }))
+        return AccessLinksResponse(commands.dispatch(IssueActivationLinks(ids)).map { it.response() })
     }
 
     @PostMapping("/users/{id}/reset-link")
     fun issueResetLink(
         @PathVariable id: UUID,
-    ): ResponseEntity<AccessLinkResponse> = unstored(commands.dispatch(IssueResetLink(id)).response())
+    ): AccessLinkResponse = commands.dispatch(IssueResetLink(id)).response()
 
     @PutMapping("/users/{id}/username")
     @ResponseStatus(HttpStatus.NO_CONTENT)

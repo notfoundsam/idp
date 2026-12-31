@@ -7,5 +7,6 @@ dependencies {
     implementation(project(":modules:audit"))
     implementation(project(":modules:catalog"))
     implementation(project(":modules:outbound"))
+    compileOnly(libs.jackson.databind)
     compileOnly(libs.spring.web)
 }
