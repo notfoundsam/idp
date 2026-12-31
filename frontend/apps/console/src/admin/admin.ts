@@ -46,6 +46,9 @@ export const MAX_IMPORT_BYTES = 2 * 1024 * 1024
 export const IDLE_MINUTES = { min: 5, max: 60 } as const
 export const ABSOLUTE_MAX_MINUTES = 24 * 60
 
+/** For a field that takes an email or a username: `type="email"` would refuse the latter, and a phone must not correct it. */
+export const TYPED_LOGIN = { type: 'text', inputmode: 'email', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' } as const
+
 export const roleOf = (t: ConsoleTranslate, role: Role) => t(`role.${role}` as const)
 
 export const statusOf = (t: ConsoleTranslate, status: UserStatus) => t(`status.${status}` as const)

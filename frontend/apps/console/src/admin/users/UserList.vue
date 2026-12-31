@@ -73,7 +73,7 @@ const everybody = computed({
 
 const columns = computed<DataColumn<ListedUser>[]>(() => [
   { key: 'selected', label: t('users.select') },
-  { key: 'email', label: t('users.email') },
+  { key: 'login', label: t('users.login') },
   { key: 'name', label: t('user.name'), value: (it) => it.name ?? t('user.noName') },
   { key: 'role', label: t('user.role'), value: (it) => roleOf(t, it.role) },
   { key: 'status', label: t('user.status') },
@@ -147,7 +147,7 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
         <template #cell-selected="{ row }">
           <input v-model="selected" class="user-select" type="checkbox" name="select" :value="row.id" :aria-label="t('users.selectNamed', { login: loginOf(row) })" />
         </template>
-        <template #cell-email="{ row }">
+        <template #cell-login="{ row }">
           <RouterLink class="user-link" :to="{ name: 'user', params: { id: row.id } }">{{ loginOf(row) }}</RouterLink>
         </template>
         <template #cell-status="{ row }">

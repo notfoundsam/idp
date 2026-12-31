@@ -160,6 +160,16 @@ describe('users', () => {
     expect(sent[0]?.init.body).toBe('{"email":"new@acme.test","role":"USER"}')
   })
 
+  test('a username is set and taken away with the same call, which names the field either way', async () => {
+    const { client, sent } = recording(() => empty())
+    await client.changeUsername('u/1', '00123')
+    await client.changeUsername('u/1', null)
+    expect(sent.map((it) => `${it.init.method} ${it.path} ${String(it.init.body)}`)).toEqual([
+      'PUT /api/admin/users/u%2F1/username {"username":"00123"}',
+      'PUT /api/admin/users/u%2F1/username {"username":null}',
+    ])
+  })
+
   test('each change goes to its path with its method and echoes the CSRF cookie', async () => {
     const { client, sent } = recording(() => empty())
     await client.resendInvitation('u1')

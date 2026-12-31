@@ -59,6 +59,8 @@ const entitlements = useEntitlements()
 const configurable = useFeature('CUSTOM_APPS')
 /** The platform changes and removes a product, on every plan. */
 const product = computed(() => current.value?.product === true)
+/** The settings as saved: a choice not saved yet refuses nobody. */
+const needsEmail = computed(() => current.value?.settings.nameIdFormat === 'EMAIL')
 const assignable = useFeature('CONSOLE_USERS')
 
 const form = reactive<SpSettings>({ nameIdFormat: 'PERSISTENT', signedPart: 'ASSERTION', signatureAlgorithm: 'RSA_PSS_SHA256', attributes: [] })
@@ -233,11 +235,16 @@ function confirmRemoval() {
       </Section>
 
       <Section anchor="users" :title="t('service.users')" :description="t('service.usersDescription')">
+        <p v-if="needsEmail" class="console-muted" data-testid="needs-email">
+          {{ t('service.needsEmail') }}
+          <RouterLink :to="{ name: 'users', query: { service: id } }">{{ t('service.everyoneIn') }}</RouterLink>
+        </p>
         <ProblemMessage :error="assigned.error.value" />
         <template v-if="assigned.data.value">
           <UserChecklist
             v-if="assignedUsers.length > 0"
             :users="assignedUsers"
+            :needs-email="needsEmail"
             :submit-label="t('service.revoke')"
             :save="(ids) => changing(admin.unassignUsers(id, ids), usersOfProvider(), { key: 'notice.revoked', count: ids.length })"
             @started="notice = null"

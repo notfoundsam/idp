@@ -39,6 +39,7 @@ const ADMIN_OPERATIONS: Operation[] = [
   'getUser',
   'resendInvitation',
   'changeRole',
+  'changeUsername',
   'blockUser',
   'unblockUser',
   'resetMfa',
@@ -118,12 +119,16 @@ const notice = (wrapper: VueWrapper) => wrapper.get('[data-testid="admin-notice"
 
 const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]')
 
+async function submitInvitation() {
+  await bodyGet('[data-testid="invite-form"]').trigger('submit')
+  await settle()
+}
+
 async function openInvitation(wrapper: VueWrapper, email: string, role: string | null = null) {
   await click(wrapper, 'Invite a user')
   await bodyGet('#invite-email').setValue(email)
   if (role !== null) await bodyGet('#invite-role').setValue(role)
-  await bodyGet('[data-testid="invite-form"]').trigger('submit')
-  await settle()
+  await submitInvitation()
 }
 
 describe('the admin pages', () => {
@@ -178,12 +183,12 @@ describe('the admin pages', () => {
 })
 
 describe('users', () => {
-  test('are found only by the whole address, which goes to the API as typed without spaces', async () => {
+  test('are found only by the whole email or username, which goes to the API as typed without spaces', async () => {
     const page = await adminAt('/admin/users')
     page.answer('searchUsers', [{ id: ID, role: 'TENANT_ADMIN', status: 'BLOCKED' }], [])
     const wrapper = await start(page)
 
-    await wrapper.get('#search-email').setValue(' carol@acme.test ')
+    await wrapper.get('#search-login').setValue(' carol@acme.test ')
     await submit(wrapper, 'search-form')
     expect(page.called('searchUsers')[0]?.args).toEqual(['carol@acme.test'])
     const hit = wrapper.get('[data-testid="found-user"]')
@@ -193,10 +198,27 @@ describe('users', () => {
     expect(hit.findAll('a')).toHaveLength(1)
     expect(hit.get('a').attributes('href')).toBe(`/console/admin/users/${ID}`)
 
-    await wrapper.get('#search-email').setValue('carol@acme')
+    await wrapper.get('#search-login').setValue('carol@acme')
     await submit(wrapper, 'search-form')
     expect(wrapper.find('[data-testid="found-user"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="no-user"]').text()).toBe('No user has the address carol@acme.')
+    expect(wrapper.get('[data-testid="no-user"]').text()).toBe('No user has the email or username carol@acme.')
+  })
+
+  test('are found by a username too, in a field that takes one', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('searchUsers', [{ id: ID, role: 'USER', status: 'INVITED' }], [])
+    const wrapper = await start(page)
+    const field = wrapper.get('#search-login')
+    expect([field.attributes('type'), field.attributes('autocapitalize')]).toEqual(['text', 'none'])
+
+    await field.setValue(' 00123 ')
+    await submit(wrapper, 'search-form')
+    expect(page.called('searchUsers')[0]?.args).toEqual(['00123'])
+    expect(wrapper.get('[data-testid="found-user"]').text()).toContain('00123')
+
+    await field.setValue('0012')
+    await submit(wrapper, 'search-form')
+    expect(wrapper.get('[data-testid="no-user"]').text()).toBe('No user has the email or username 0012.')
   })
 
   const listedUser = (id: string, email = `${id}@acme.test`) => ({ id, email, username: null, name: null, role: 'USER', status: 'INVITED' })
@@ -300,7 +322,7 @@ describe('users', () => {
     const wrapper = await start(page)
     expect(wrapper.get('[role="alert"]').text()).toContain('Something went wrong')
     expect(wrapper.find('[data-testid="filter-gone"]').exists()).toBe(false)
-    expect(wrapper.find('#search-email').exists()).toBe(true)
+    expect(wrapper.find('#search-login').exists()).toBe(true)
     expect(hasButton(wrapper, 'Invite a user')).toBe(true)
   })
 
@@ -383,7 +405,7 @@ describe('users', () => {
     const page = await adminAt('/admin/users')
     page.answer('searchUsers', refused(500))
     const wrapper = await start(page)
-    await wrapper.get('#search-email').setValue('carol@acme.test')
+    await wrapper.get('#search-login').setValue('carol@acme.test')
     await submit(wrapper, 'search-form')
     expect(wrapper.get('[role="alert"]').text()).toContain('Something went wrong')
     expect(wrapper.find('[data-testid="found-user"]').exists()).toBe(false)
@@ -411,6 +433,90 @@ describe('users', () => {
     expect(notice(wrapper)).toBe('An invitation is on its way to carol@acme.test.')
     expect(wrapper.get('[data-testid="user-status"]').text()).toContain('Invited')
     expect(dialog()).toBeNull()
+  })
+
+  test('a new user without an email needs a username, and nobody is told that a mail left', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('inviteUser', { id: ID })
+    page.answer('getUser', cardWith({ status: 'INVITED', email: null, username: '00123', name: 'Dan Doe' }))
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Invite a user')
+    await bodyGet('#invite-name').setValue(' Dan Doe ')
+    await bodyGet('#invite-username').setValue(' 00123 ')
+    await submitInvitation()
+    expect(page.called('inviteUser')[0]?.args).toEqual([{ name: 'Dan Doe', username: '00123', role: 'USER' }])
+    expect(notice(wrapper)).toBe(en('notice.added', { name: '00123' }))
+    expect(wrapper.get('[data-testid="user-email"]').text()).toBe('00123')
+  })
+
+  test('a new user may have both logins, and gets the mail', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('inviteUser', { id: ID })
+    page.answer('getUser', cardWith({ status: 'INVITED', username: 'carol.7' }))
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Invite a user')
+    await bodyGet('#invite-email').setValue('carol@acme.test')
+    await bodyGet('#invite-username').setValue('carol.7')
+    await submitInvitation()
+    expect(page.called('inviteUser')[0]?.args).toEqual([{ email: 'carol@acme.test', username: 'carol.7', role: 'USER' }])
+    expect(notice(wrapper)).toBe(en('notice.invited', { name: 'carol@acme.test' }))
+  })
+
+  test('nobody is created without a login, and the page says so at the field', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('inviteUser', { id: ID })
+    page.answer('getUser', cardWith({ status: 'INVITED' }))
+    const wrapper = await start(page)
+    const problem = () => inBody('#invite-email-error').map((it) => it.textContent)
+
+    await click(wrapper, 'Invite a user')
+    expect(problem()).toEqual([])
+    await bodyGet('#invite-name').setValue('Dan Doe')
+    await bodyGet('#invite-username').setValue('  ')
+    await submitInvitation()
+    expect(page.called('inviteUser')).toHaveLength(0)
+    expect(problem()).toEqual([en('users.loginMissing')])
+    expect(document.activeElement?.id).toBe('invite-email')
+
+    await bodyGet('#invite-username').setValue('00123')
+    expect(problem()).toEqual([])
+  })
+
+  test('a new admin needs an email, whatever the username', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('inviteUser', { id: ID })
+    page.answer('getUser', cardWith({ status: 'INVITED', role: 'TENANT_ADMIN', username: '00123' }))
+    const wrapper = await start(page)
+
+    await click(wrapper, 'Invite a user')
+    await bodyGet('#invite-username').setValue('00123')
+    await bodyGet('#invite-role').setValue('TENANT_ADMIN')
+    expect(bodyGet('#invite-email-hint').text()).toBe(en('users.adminNeedsEmail'))
+    await submitInvitation()
+    expect(page.called('inviteUser')).toHaveLength(0)
+    expect(bodyGet('#invite-email-error').text()).toBe(en('users.adminNeedsEmail'))
+
+    await bodyGet('#invite-email').setValue('dan@acme.test')
+    await submitInvitation()
+    expect(page.called('inviteUser')[0]?.args).toEqual([{ email: 'dan@acme.test', username: '00123', role: 'TENANT_ADMIN' }])
+  })
+
+  test('a username that is taken is refused with its reason, and the dialog keeps what was typed', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('inviteUser', refused(422))
+    const wrapper = await start(page)
+    await click(wrapper, 'Invite a user')
+    await bodyGet('#invite-username').setValue('00123')
+    await submitInvitation()
+    expect(bodyGet('[data-testid="invite-form"] [role="alert"]').text()).toBe(en('refused.invitation'))
+    expect(bodyGet<HTMLInputElement>('#invite-username').element.value).toBe('00123')
+
+    inBody<HTMLButtonElement>('button[aria-label="Close"]')[0]?.click()
+    await settle()
+    await click(wrapper, 'Invite a user')
+    expect(bodyGet<HTMLInputElement>('#invite-username').element.value).toBe('')
   })
 
   test('an invitation puts the user into the chosen groups, but offers none that the directory manages', async () => {
@@ -501,7 +607,7 @@ describe('users', () => {
     page.answer('getEntitlements', HUB)
     const wrapper = await start(page)
     expect(wrapper.get('h1').text()).toBe('Пользователи')
-    expect(wrapper.text()).toContain('Адрес электронной почты')
+    expect(wrapper.text()).toContain('Почта или логин')
     expect(wrapper.text()).toContain('Опасная зона')
     expect(hasButton(wrapper, 'Пригласить пользователя')).toBe(true)
     expect(wrapper.get('[data-testid="user-count"]').text()).toContain('12, без ограничений')
@@ -601,6 +707,7 @@ describe('the card of a user', () => {
     expect(hasButton(wrapper, 'Send the invitation again')).toBe(false)
     expect(wrapper.findAll('section h2').map((it) => it.text())).toEqual([
       'Profile',
+      'Username',
       'Role',
       'Sessions',
       'Lost factors',
@@ -732,6 +839,142 @@ describe('the card of a user', () => {
     expect(hasButton(wrapper, 'Make admin')).toBe(false)
     expect(wrapper.get('[data-testid="admin-needs-email"]').text()).toBe(en('user.adminNeedsEmail'))
     expect(hasButton(wrapper, 'Send the invitation again')).toBe(false)
+  })
+
+  describe('and the username', () => {
+    const typed = (wrapper: VueWrapper) => (wrapper.get('#user-username').element as HTMLInputElement).value
+    const problem = (wrapper: VueWrapper) => wrapper.get('[data-testid="username-form"] [role="alert"]').text()
+
+    test('is shown beside the email, or as not given', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith({ username: 'carol.7' }))
+      const wrapper = await start(page)
+      expect(wrapper.get('[data-testid="profile-email"]').text()).toBe('carol@acme.test')
+      expect(wrapper.get('[data-testid="profile-username"]').text()).toBe('carol.7')
+      wrapper.unmount()
+
+      const other = await adminAt(`/admin/users/${ID}`)
+      other.answer('getUser', cardWith({ email: null, username: '00123' }))
+      expect((await start(other)).get('[data-testid="profile-email"]').text()).toBe(en('user.noName'))
+    })
+
+    test('is added, changed and removed, and the card is read anew after each', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith(), cardWith({ username: '00123' }), cardWith({ username: '00124' }), cardWith())
+      page.answer('changeUsername', undefined)
+      const wrapper = await start(page)
+      expect(hasButton(wrapper, 'Remove username')).toBe(false)
+
+      await wrapper.get('#user-username').setValue(' 00123 ')
+      expect(hasButton(wrapper, 'Add username')).toBe(true)
+      await submit(wrapper, 'username-form')
+      expect(notice(wrapper)).toBe(en('notice.usernameSaved'))
+      expect(typed(wrapper)).toBe('00123')
+
+      await wrapper.get('#user-username').setValue('00124')
+      expect(hasButton(wrapper, 'Change username')).toBe(true)
+      await submit(wrapper, 'username-form')
+      expect(wrapper.get('[data-testid="profile-username"]').text()).toBe('00124')
+
+      await click(wrapper, 'Remove username')
+      expect(dialog()?.textContent).toContain('Remove the username 00124?')
+      expect(dialog()?.textContent).toContain('carol@acme.test')
+      await clickInBody('Cancel')
+      expect(page.called('changeUsername')).toHaveLength(2)
+
+      await click(wrapper, 'Remove username')
+      inBody<HTMLButtonElement>('[role="alertdialog"] button').find((it) => it.textContent?.trim() === 'Remove username')?.click()
+      await settle()
+      expect(page.called('changeUsername').map((it) => it.args)).toEqual([[ID, '00123'], [ID, '00124'], [ID, null]])
+      expect(notice(wrapper)).toBe(en('notice.usernameRemoved'))
+      expect(typed(wrapper)).toBe('')
+      expect(dialog()).toBeNull()
+    })
+
+    test('that is the only login can be changed but not removed', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith({ email: null, username: '00123' }))
+      const wrapper = await start(page)
+      expect(wrapper.get('#username').text()).toContain(en('user.usernameOnly'))
+      expect(hasButton(wrapper, 'Change username')).toBe(true)
+      expect(hasButton(wrapper, 'Remove username')).toBe(false)
+    })
+
+    test('that is taken or not valid is refused with its reason, and stays typed', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith({ username: '00123' }))
+      page.answer('changeUsername', refused(422))
+      const wrapper = await start(page)
+      await wrapper.get('#user-username').setValue('00777')
+      await submit(wrapper, 'username-form')
+      expect(problem(wrapper)).toBe(en('refused.username'))
+      expect(typed(wrapper)).toBe('00777')
+      expect(wrapper.find('[data-testid="admin-notice"]').exists()).toBe(false)
+    })
+
+    test('is not removed when the email went meanwhile', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith({ username: '00123' }))
+      page.answer('changeUsername', refused(422))
+      const wrapper = await start(page)
+      await click(wrapper, 'Remove username')
+      inBody<HTMLButtonElement>('[role="alertdialog"] button').find((it) => it.textContent?.trim() === 'Remove username')?.click()
+      await settle()
+      expect(dialog()?.querySelector('[role="alert"]')?.textContent?.trim()).toBe(en('refused.onlyLogin'))
+    })
+
+    test('needs a fresh login, which leads back to the section', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith())
+      page.answer('changeUsername', refused(403, 'reauthentication_required'))
+      const wrapper = await start(page)
+      await wrapper.get('#user-username').setValue('00123')
+      await submit(wrapper, 'username-form')
+      expect(wrapper.get('[data-testid="username-form"] [role="alert"] a').attributes('href')).toBe(freshLoginTo(`/admin/users/${ID}#username`))
+    })
+
+    test('of a managed user is left alone, and a directory that took over meanwhile is named', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith({ directory: 'ACTIVE' }))
+      const managed = await start(page)
+      expect(managed.get('[data-testid="username-managed"]').text()).toBe(en('user.usernameManaged'))
+      expect(managed.find('[data-testid="username-form"]').exists()).toBe(false)
+      managed.unmount()
+
+      const later = await adminAt(`/admin/users/${ID}`)
+      later.answer('getUser', cardWith())
+      later.answer('changeUsername', refused(409))
+      const wrapper = await start(later)
+      await wrapper.get('#user-username').setValue('00123')
+      await submit(wrapper, 'username-form')
+      expect(problem(wrapper)).toBe(en('user.usernameManaged'))
+    })
+
+    test('is a Hub action on a plan without it', async () => {
+      const page = await adminAt(`/admin/users/${ID}`, FREE)
+      page.answer('getUser', cardWith())
+      const wrapper = await start(page)
+      expect(wrapper.find('[data-testid="username-form"]').exists()).toBe(false)
+      expect(wrapper.get('#username [data-testid="hub-action"]').text()).toContain('Add username')
+    })
+  })
+
+  test('marks the services that refuse a user without an email', async () => {
+    const service = (id: string, name: string, needsEmail: boolean) => ({ id, entityId: `https://${id}.example`, name, direct: true, groups: [], needsEmail })
+    const serviceProviders = [service('s1', 'Wiki', false), service('s2', 'Mail', true)]
+    const page = await adminAt(`/admin/users/${ID}`)
+    page.answer('getUser', cardWith({ email: null, username: '00123', serviceProviders }))
+    const wrapper = await start(page)
+    const marks = wrapper.findAll('[data-testid="service-provider"]').map((it) => it.find('[data-testid="lacks-email"]').exists())
+    expect(marks).toEqual([false, true])
+    expect(wrapper.get('[data-testid="services-need-email"]').text()).toBe(en('user.servicesNeedEmail'))
+    wrapper.unmount()
+
+    const other = await adminAt(`/admin/users/${ID}`)
+    other.answer('getUser', cardWith({ serviceProviders }))
+    const reachable = await start(other)
+    expect(reachable.find('[data-testid="lacks-email"]').exists()).toBe(false)
+    expect(reachable.find('[data-testid="services-need-email"]').exists()).toBe(false)
   })
 
   test('an invitation is sent again only to a user who has not accepted one', async () => {

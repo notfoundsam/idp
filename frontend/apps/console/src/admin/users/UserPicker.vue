@@ -6,10 +6,10 @@ import { ref } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
-import { hasStatus, MAX_USERS_PER_CALL } from '../admin'
+import { hasStatus, MAX_USERS_PER_CALL, TYPED_LOGIN } from '../admin'
 import UserMarks from './UserMarks.vue'
 
-/** Finds each user by the whole address into a selection, and hands the selection to [save] at once. */
+/** Finds each user by the whole email or username into a selection, and hands the selection to [save] at once. */
 const props = defineProps<{ submitLabel: string; save: (ids: string[]) => Promise<unknown> }>()
 const emit = defineEmits<{ started: [] }>()
 const { t } = useI18n(CONSOLE_TEXTS)
@@ -17,7 +17,7 @@ const { admin } = useConsole()
 
 interface Picked {
   id: string
-  email: string
+  login: string
   role: Role
   status: UserStatus
 }
@@ -26,14 +26,14 @@ const wanted = ref('')
 const picked = ref<Picked[]>([])
 const notFound = ref<string | null>(null)
 const search = useMutation({
-  mutationFn: (email: string) => admin.searchUsers(email),
-  onSuccess: (users, email) => {
+  mutationFn: (login: string) => admin.searchUsers(login),
+  onSuccess: (users, login) => {
     const user = users[0]
     if (user === undefined) {
-      notFound.value = email
+      notFound.value = login
       return
     }
-    if (!picked.value.some((it) => it.id === user.id)) picked.value.push({ ...user, email })
+    if (!picked.value.some((it) => it.id === user.id)) picked.value.push({ ...user, login })
     wanted.value = ''
   },
 })
@@ -62,18 +62,18 @@ function submit() {
 
 <template>
   <form class="console-form user-pick" data-testid="pick-form" @submit.prevent="find">
-    <Field id="pick-email" v-model="wanted" :label="t('service.pickEmail')" name="pick-email" type="email" autocomplete="off" required />
+    <Field id="pick-login" v-model="wanted" v-bind="TYPED_LOGIN" :label="t('users.login')" name="pick-login" :placeholder="t('users.findHint')" required />
     <div class="console-actions">
       <Button type="submit" :loading="search.isPending.value" :disabled="picked.length >= MAX_USERS_PER_CALL">{{ t('service.add') }}</Button>
     </div>
   </form>
   <ProblemMessage :error="search.error.value" />
-  <p v-if="notFound !== null" class="console-muted" data-testid="pick-no-user">{{ t('users.noUser', { email: notFound }) }}</p>
+  <p v-if="notFound !== null" class="console-muted" data-testid="pick-no-user">{{ t('users.noUser', { login: notFound }) }}</p>
   <template v-if="picked.length > 0">
     <ul class="picked-users">
       <li v-for="user in picked" :key="user.id" class="picked-user" data-testid="picked-user">
         <span class="picked-user__text">
-          <span class="picked-user__email">{{ user.email }}</span>
+          <span class="picked-user__login">{{ user.login }}</span>
           <UserMarks :role="user.role" :status="user.status" />
         </span>
         <Button @click="leaveOut(user.id)">{{ t('service.leaveOut') }}</Button>
@@ -117,7 +117,7 @@ function submit() {
   min-width: 0;
 }
 
-.picked-user__email {
+.picked-user__login {
   font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
 }

@@ -536,7 +536,7 @@ describe('the card of a service', () => {
     const wrapper = await start(page)
 
     for (const email of [' carol@acme.test ', 'nobody@acme.test', 'dave@acme.test', 'Carol@acme.test']) {
-      await wrapper.get('#pick-email').setValue(email)
+      await wrapper.get('#pick-login').setValue(email)
       await submit(wrapper, 'pick-form')
     }
     expect(page.called('searchUsers').map((it) => it.args[0])).toEqual([
@@ -545,7 +545,7 @@ describe('the card of a service', () => {
       'dave@acme.test',
       'Carol@acme.test',
     ])
-    expect(wrapper.findAll('[data-testid="picked-user"] .picked-user__email').map((it) => it.text())).toEqual([
+    expect(wrapper.findAll('[data-testid="picked-user"] .picked-user__login').map((it) => it.text())).toEqual([
       'carol@acme.test',
       'dave@acme.test',
     ])
@@ -561,19 +561,19 @@ describe('the card of a service', () => {
     ])
   })
 
-  test('says when no user has the address, and a user left out is not assigned', async () => {
+  test('says when no user has the login, and a user left out is not assigned', async () => {
     const page = await card()
     page.answer('searchUsers', [], [{ id: CAROL, role: 'USER', status: 'ACTIVE' }], [{ id: DAVE, role: 'USER', status: 'ACTIVE' }])
     page.answer('assignUsers', undefined)
     const wrapper = await start(page)
 
-    await wrapper.get('#pick-email').setValue('nobody@acme.test')
+    await wrapper.get('#pick-login').setValue('nobody@acme.test')
     await submit(wrapper, 'pick-form')
-    expect(wrapper.get('[data-testid="pick-no-user"]').text()).toBe('No user has the address nobody@acme.test.')
+    expect(wrapper.get('[data-testid="pick-no-user"]').text()).toBe('No user has the email or username nobody@acme.test.')
     expect(hasButton(wrapper, 'Assign selected')).toBe(false)
 
     for (const email of ['carol@acme.test', 'dave@acme.test']) {
-      await wrapper.get('#pick-email').setValue(email)
+      await wrapper.get('#pick-login').setValue(email)
       await submit(wrapper, 'pick-form')
     }
     await wrapper.findAll('[data-testid="picked-user"]')[0]?.get('button').trigger('click')
@@ -582,12 +582,48 @@ describe('the card of a service', () => {
     expect(notice(wrapper)).toBe('1 user can sign in to it now.')
   })
 
+  test('assigns by a username too, and marks who cannot sign in without an email', async () => {
+    const known: ServiceProvider['settings'] = { ...providerWith().settings, nameIdFormat: 'EMAIL' }
+    const page = await adminAt(`/admin/service-providers/${SP}`)
+    page.answer('getServiceProvider', versioned('"1"', { settings: known }))
+    page.answer('listAssignedUsers', pageOf(listed(CAROL)), pageOf(listed(CAROL), listed(DAVE, { email: null, username: '00123' })))
+    page.answer('listAssignedGroups', [])
+    page.answer('listGroups', [])
+    page.answer('searchUsers', [{ id: DAVE, role: 'USER', status: 'ACTIVE' }])
+    page.answer('assignUsers', undefined)
+    const wrapper = await start(page)
+    expect(wrapper.get('[data-testid="needs-email"]').text()).toContain(en('service.needsEmail'))
+    expect(wrapper.get('[data-testid="needs-email"] a').attributes('href')).toBe(`/console/admin/users?service=${SP}`)
+    expect(has(wrapper, '[data-testid="lacks-email"]')).toBe(false)
+
+    expect(wrapper.get('#pick-login').attributes('type')).toBe('text')
+    await wrapper.get('#pick-login').setValue('00123')
+    await submit(wrapper, 'pick-form')
+    expect(wrapper.get('[data-testid="picked-user"]').text()).toContain('00123')
+    await click(wrapper, 'Assign selected')
+    const marked = wrapper.findAll('[data-testid="assigned-user"]').map((it) => [it.get('label').text(), it.find('[data-testid="lacks-email"]').exists()])
+    expect(marked).toEqual([
+      [`${CAROL}@acme.test`, false],
+      ['00123', true],
+    ])
+
+    await wrapper.get('#sp-name-id').setValue('PERSISTENT')
+    expect(has(wrapper, '[data-testid="lacks-email"]')).toBe(true)
+  })
+
+  test('marks nobody when the service does not know its users by the email', async () => {
+    const wrapper = await start(await card({ assigned: [[listed(DAVE, { email: null, username: '00123' })]] }))
+    expect(wrapper.get('[data-testid="assigned-user"]').text()).toContain('00123')
+    expect(has(wrapper, '[data-testid="lacks-email"]')).toBe(false)
+    expect(has(wrapper, '[data-testid="needs-email"]')).toBe(false)
+  })
+
   test('a selection with a user who is gone assigns nobody and says so', async () => {
     const page = await card()
     page.answer('searchUsers', [{ id: CAROL, role: 'USER', status: 'ACTIVE' }])
     page.answer('assignUsers', refused(404))
     const wrapper = await start(page)
-    await wrapper.get('#pick-email').setValue('carol@acme.test')
+    await wrapper.get('#pick-login').setValue('carol@acme.test')
     await submit(wrapper, 'pick-form')
     await click(wrapper, 'Assign selected')
     expect(alert(wrapper)).toBe(en('refused.userGone'))
@@ -599,7 +635,7 @@ describe('the card of a service', () => {
     page.answer('searchUsers', [{ id: CAROL, role: 'USER', status: 'ACTIVE' }])
     page.answer('assignUsers', refused(403, 'reauthentication_required'))
     const wrapper = await start(page)
-    await wrapper.get('#pick-email').setValue('carol@acme.test')
+    await wrapper.get('#pick-login').setValue('carol@acme.test')
     await submit(wrapper, 'pick-form')
     await click(wrapper, 'Assign selected')
     expect(wrapper.get('[role="alert"] a').attributes('href')).toBe(freshLoginTo(`/admin/service-providers/${SP}#assign`))

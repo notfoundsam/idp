@@ -190,9 +190,9 @@ test.describe.serial('an admin of the tenant', () => {
     await page.goto(`${CONSOLE}admin/service-providers/${id}`)
     await expect(page.getByTestId('sp-name')).toHaveText(sp.name)
     for (const email of [ALICE.login, 'nobody@acme.test', BOB.login.toUpperCase(), ALICE.login]) {
-      await page.getByLabel('Email address of a user').fill(email)
+      await page.getByLabel('Email or username').fill(email)
       await page.getByRole('button', { name: 'Add', exact: true }).click()
-      await expect(page.getByLabel('Email address of a user')).toHaveValue(email === 'nobody@acme.test' ? email : '')
+      await expect(page.getByLabel('Email or username')).toHaveValue(email === 'nobody@acme.test' ? email : '')
     }
     await expect(page.getByTestId('pick-no-user')).toHaveCount(0)
     await expect(page.getByTestId('picked-user')).toHaveCount(2)
@@ -207,7 +207,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('assigned-user')).toHaveCount(2)
 
     await page.goto(`${CONSOLE}admin/users`)
-    await page.getByLabel('Email address').fill(BOB.login)
+    await page.getByLabel('Email or username').fill(BOB.login)
     await page.getByRole('button', { name: 'Find' }).click()
     await page.getByTestId('found-user').getByRole('link').click()
     await expect(page).toHaveURL(USER_CARD)
@@ -250,7 +250,7 @@ test.describe.serial('an admin of the tenant', () => {
     undo.push(async () => {
       expect((await contextApi(context, 'POST', `/api/admin/service-providers/${id}/users/removal`, { userIds: [me] })).status).toBe(204)
     })
-    await page.getByLabel('Email address of a user').fill(SP_ADMIN)
+    await page.getByLabel('Email or username').fill(SP_ADMIN)
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByRole('button', { name: 'Assign selected' }).click()
     await expect(page.getByTestId('admin-notice')).toHaveText('1 user can sign in to it now.')
@@ -283,7 +283,7 @@ test.describe.serial('an admin of the tenant', () => {
     await page.getByLabel('Service', { exact: true }).selectOption(sp.name)
     await page.getByRole('button', { name: 'Let the group in' }).click()
     await expect(page.getByTestId('linked')).toHaveText(new RegExp(sp.name))
-    await page.getByLabel('Email address of a user').fill(SP_ADMIN)
+    await page.getByLabel('Email or username').fill(SP_ADMIN)
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByRole('button', { name: 'Add selected to the group' }).click()
     await expect(page.getByTestId('admin-notice')).toHaveText('1 user is in the group now.')
@@ -297,7 +297,7 @@ test.describe.serial('an admin of the tenant', () => {
     await page.goto(`${CONSOLE}admin/users`)
     await page.getByRole('button', { name: 'Invite a user' }).click()
     const inviting = page.getByRole('dialog', { name: 'Invite a user' })
-    await inviting.getByLabel('Email of the new user').fill(`grouped-${randomBytes(4).toString('hex')}@acme.test`)
+    await inviting.getByLabel('Email', { exact: true }).fill(`grouped-${randomBytes(4).toString('hex')}@acme.test`)
     await inviting.getByLabel(`Sales ${sp.name}`).check()
     await inviting.getByRole('button', { name: 'Invite', exact: true }).click()
     await expect(page).toHaveURL(USER_CARD)
@@ -348,7 +348,7 @@ test.describe.serial('an admin of the tenant', () => {
     expect(guest.page.url()).not.toContain(host('sp'))
 
     await openTestSp(page)
-    await page.getByLabel('Email address of a user').fill(invitee)
+    await page.getByLabel('Email or username').fill(invitee)
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(page.getByTestId('picked-user')).toContainText(invitee)
     await page.getByRole('button', { name: 'Assign selected' }).click()
@@ -461,7 +461,7 @@ test.describe.serial('an admin of the tenant', () => {
   test('narrows the audit log to a person by the email, and to a kind of event', async ({ page }) => {
     await signInWithCode(page, password, codes[7] ?? '')
     await page.getByTestId('admin-nav').getByRole('link', { name: 'Audit log' }).click()
-    await page.getByLabel('Email of a user').fill(SP_ADMIN)
+    await page.getByLabel('Email or username').fill(SP_ADMIN)
     await page.getByLabel('What happened').selectOption('SIGN_INS')
     await page.getByRole('button', { name: 'Show', exact: true }).click()
     await expect(page).toHaveURL(/\/admin\/audit\?person=[0-9a-f-]{36}&kind=SIGN_INS$/)
@@ -469,7 +469,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('audit-action').filter({ hasText: 'Signed in' }).first()).toBeVisible()
     await expect(page.getByTestId('audit-action').filter({ hasText: 'Recovery code used' })).toHaveCount(0)
 
-    await page.getByLabel('Email of a user').fill('nobody-here@acme.test')
+    await page.getByLabel('Email or username').fill('nobody-here@acme.test')
     await page.getByRole('button', { name: 'Show', exact: true }).click()
     await expect(page.getByTestId('no-person')).toContainText('nobody-here@acme.test')
   })

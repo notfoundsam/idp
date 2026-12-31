@@ -290,6 +290,18 @@ describe('the filters of the audit log', () => {
     expect(wrapper.find('[data-testid="audit-filter"]').exists()).toBe(false)
   })
 
+  test('a person is found by the username too', async () => {
+    const journal = await adminAt('/admin/audit')
+    journal.answer('searchUsers', [{ id: CAROL, role: 'USER', status: 'ACTIVE' }])
+    journal.answer('readAuditJournal', page([entryWith()]))
+    const wrapper = await start(journal)
+    expect(wrapper.get('#journal-person').attributes('type')).toBe('text')
+    await set(wrapper, 'person', '00123')
+    await narrow(wrapper)
+    expect(journal.called('searchUsers')[0]?.args[0]).toBe('00123')
+    expect(journal.router.currentRoute.value.fullPath).toBe(`/admin/audit?person=${CAROL}`)
+  })
+
   test('nobody with the email, or a search that fails, keeps the log as it is and says why', async () => {
     const journal = await adminAt('/admin/audit')
     journal.answer('searchUsers', [], refused(503))

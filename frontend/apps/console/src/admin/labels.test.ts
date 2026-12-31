@@ -27,7 +27,7 @@ describe('the labels of the admin pages', () => {
       'Blocked',
     ])
     expect([statusOf(ru, 'INVITED'), statusOf(ru, 'ACTIVE'), statusOf(ru, 'BLOCKED')]).toEqual([
-      'Приглашён, ещё не принял приглашение',
+      'Приглашён, ещё не вошёл',
       'Активен',
       'Заблокирован',
     ])

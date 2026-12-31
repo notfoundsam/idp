@@ -9,11 +9,13 @@ type PlainNotice =
   | 'notice.unblocked'
   | 'notice.userSessionsEnded'
   | 'notice.mfaReset'
+  | 'notice.usernameSaved'
+  | 'notice.usernameRemoved'
   | 'notice.directoryDisconnected'
   | 'notice.rotationStarted'
   | 'notice.rotationCompleted'
 
-type NamedNotice = 'notice.tokenRevoked' | 'notice.groupCreated' | 'notice.groupDeleted' | 'notice.invited' | 'notice.erased' | 'notice.connected' | 'notice.removed'
+type NamedNotice = 'notice.tokenRevoked' | 'notice.groupCreated' | 'notice.groupDeleted' | 'notice.invited' | 'notice.added' | 'notice.erased' | 'notice.connected' | 'notice.removed'
 
 type CountedNotice = 'notice.joined' | 'notice.left' | 'notice.assigned' | 'notice.revoked'
 

@@ -78,7 +78,7 @@ test.describe('axe', () => {
     await expectAccessible(page)
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.getByLabel('Email address').fill(ALICE.login)
+    await page.getByLabel('Email or username').fill(ALICE.login)
     await page.getByRole('button', { name: 'Find' }).click()
     await expect(page.getByTestId('found-user')).toBeVisible()
     await expectAccessible(page)

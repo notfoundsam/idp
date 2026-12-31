@@ -30,6 +30,7 @@ import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
 import GroupLinks from '../groups/GroupLinks.vue'
 import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore, type AdminNotice } from '../store'
+import UsernameSection from './UsernameSection.vue'
 
 const props = defineProps<{ id: string }>()
 const { t, d } = useI18n(CONSOLE_TEXTS)
@@ -43,6 +44,7 @@ const managesUsers = useFeature('CONSOLE_USERS')
 const full = computed(() => entitlements.data.value !== undefined && isFull(entitlements.data.value))
 const card = useUserCard(toRef(props, 'id'))
 const login = computed(() => (card.data.value ? loginOf(card.data.value) : props.id))
+const lacksEmail = computed(() => card.data.value?.email === null)
 const notice = ref(store.take())
 
 /** Two roles: an admin can only be made a user, and a user an admin, which only a plan with `CONSOLE_USERS` does. */
@@ -118,6 +120,14 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
             <dd>{{ card.data.value.name ?? t('user.noName') }}</dd>
           </div>
           <div>
+            <dt>{{ t('user.email') }}</dt>
+            <dd data-testid="profile-email">{{ card.data.value.email ?? t('user.noName') }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('user.username') }}</dt>
+            <dd data-testid="profile-username">{{ card.data.value.username ?? t('user.noName') }}</dd>
+          </div>
+          <div>
             <dt>{{ t('user.role') }}</dt>
             <dd data-testid="user-role">{{ roleOf(t, card.data.value.role) }}</dd>
           </div>
@@ -130,8 +140,10 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         </DescriptionList>
       </Section>
 
+      <UsernameSection :user="card.data.value" @started="notice = null" @done="(told) => (notice = told)" />
+
       <Section anchor="role" :title="t('user.role')" :description="t('user.roleDescription')">
-        <p v-if="card.data.value.role === 'USER' && card.data.value.email === null" class="console-muted" data-testid="admin-needs-email">
+        <p v-if="card.data.value.role === 'USER' && lacksEmail" class="console-muted" data-testid="admin-needs-email">
           {{ t('user.adminNeedsEmail') }}
         </p>
         <form
@@ -154,7 +166,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
       </Section>
 
       <Section
-        v-if="card.data.value.status === 'INVITED' && card.data.value.email !== null"
+        v-if="card.data.value.status === 'INVITED' && !lacksEmail"
         anchor="invitation"
         :title="t('user.invitation')"
         :description="t('user.invitationDescription')"
@@ -192,6 +204,9 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
       </Section>
 
       <Section anchor="services" :title="t('nav.serviceProviders')" :description="t('user.servicesDescription')">
+        <p v-if="lacksEmail && card.data.value.serviceProviders.some((it) => it.needsEmail)" class="console-muted" data-testid="services-need-email">
+          {{ t('user.servicesNeedEmail') }}
+        </p>
         <GroupLinks
           :items="card.data.value.serviceProviders"
           :options="services.data.value ?? []"
@@ -210,6 +225,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         >
           <template #detail="{ item }">
             <small class="console-muted user-list__detail" data-testid="way-in">{{ wayIn(item) }}</small>
+            <Badge v-if="lacksEmail && item.needsEmail" variant="warning" class="user-service__mark" data-testid="lacks-email">{{ t('service.lacksEmail') }}</Badge>
           </template>
         </GroupLinks>
       </Section>
@@ -302,6 +318,10 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
   gap: var(--space-1);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.user-service__mark {
+  align-self: flex-start;
 }
 
 .user-list__detail {

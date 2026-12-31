@@ -57,7 +57,7 @@ test.describe.serial('an admin of the tenant', () => {
   let password = ''
   let codes: string[] = []
 
-  test('finds users by the whole address, invites, changes, blocks, resets and erases one', async ({ page, request, browser }) => {
+  test('finds users by the whole login, invites, changes, blocks, resets and erases one', async ({ page, request, browser }) => {
     password = await acceptInvitation(page, request, ADMIN_USER)
     codes = (await enrollTotp(page)).codes
     await atConsole(page, ADMIN_USER)
@@ -68,13 +68,13 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('user-count')).toContainText(/Invited and active users\s*\d+, unlimited/)
     await expect(page.getByTestId('user-limit')).toHaveCount(0)
     await expect(page.getByTestId('hub-action')).toHaveCount(0)
-    await page.getByLabel('Email address').fill(ALICE.login.toUpperCase())
+    await page.getByLabel('Email or username').fill(ALICE.login.toUpperCase())
     await page.getByRole('button', { name: 'Find' }).click()
     await expect(page.getByTestId('found-user')).toContainText('User')
     await expect(page.getByTestId('found-user')).toContainText('Active')
-    await page.getByLabel('Email address').fill('alice@acme')
+    await page.getByLabel('Email or username').fill('alice@acme')
     await page.getByRole('button', { name: 'Find' }).click()
-    await expect(page.getByTestId('no-user')).toHaveText('No user has the address alice@acme.')
+    await expect(page.getByTestId('no-user')).toHaveText('No user has the email or username alice@acme.')
     await expect(page.getByTestId('found-user')).toHaveCount(0)
 
     const listed = page.getByTestId('listed-user')
@@ -91,7 +91,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByLabel('Role', { exact: true })).toHaveValue('TENANT_ADMIN')
 
     await invite(page, ALICE.login)
-    await expect(page.getByRole('dialog', { name: 'Invite a user' }).getByRole('alert')).toContainText('already has it')
+    await expect(page.getByRole('dialog', { name: 'Invite a user' }).getByRole('alert')).toContainText('already has this email or username')
 
     const invitee = `e2e-${randomBytes(6).toString('hex')}@acme.test`
     await invite(page, invitee)
@@ -172,7 +172,7 @@ test.describe.serial('an admin of the tenant', () => {
     await erasing.getByRole('button', { name: 'Erase for good' }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/users`)
     await expect(page.getByTestId('admin-notice')).toHaveText(`${invitee} is erased.`)
-    await page.getByLabel('Email address').fill(invitee)
+    await page.getByLabel('Email or username').fill(invitee)
     await page.getByRole('button', { name: 'Find' }).click()
     await expect(page.getByTestId('no-user')).toBeVisible()
     await page.goBack()

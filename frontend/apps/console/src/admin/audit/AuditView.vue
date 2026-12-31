@@ -7,12 +7,12 @@ import { useRoute, useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
-import { aboutOf, actionOf, hasStatus, JOURNAL_KINDS, targetOf, targetTypeOf, useJournal, type JournalFilter } from '../admin'
+import { aboutOf, actionOf, hasStatus, JOURNAL_KINDS, targetOf, targetTypeOf, TYPED_LOGIN, useJournal, type JournalFilter } from '../admin'
 import EventDetails from './EventDetails.vue'
 import EventTarget from './EventTarget.vue'
 import EventActor from './EventActor.vue'
 
-/** What narrows the log is in the address of the page, so a link leads to it. An address of a user never is: its search gives the ID. */
+/** What narrows the log is in the address of the page, so a link leads to it. A login of a user never is: its search gives the ID. */
 const { admin } = useConsole()
 const { t, d } = useI18n(CONSOLE_TEXTS)
 const route = useRoute()
@@ -35,14 +35,14 @@ const names = computed(() => new Map(journal.data.value?.pages.flatMap((page) =>
 const kind = ref('')
 const from = ref('')
 const until = ref('')
-const email = ref('')
+const login = ref('')
 watch(
   filter,
   (current) => {
     kind.value = current.kind ?? ''
     from.value = current.from ?? ''
     until.value = current.until ?? ''
-    if (current.person === undefined) email.value = ''
+    if (current.person === undefined) login.value = ''
   },
   { immediate: true },
 )
@@ -52,7 +52,7 @@ const missing = ref<string | null>(null)
 
 async function narrow() {
   missing.value = null
-  const wanted = email.value.trim()
+  const wanted = login.value.trim()
   let person = filter.value.person
   if (wanted !== '') {
     const [found] = await search.mutateAsync(wanted).catch(() => [undefined])
@@ -73,7 +73,7 @@ async function narrow() {
 async function reset() {
   missing.value = null
   search.reset()
-  email.value = ''
+  login.value = ''
   await router.push({ name: 'audit' })
 }
 
@@ -99,14 +99,14 @@ const columns = computed<DataColumn<AuditEntry>[]>(() => [
       </Field>
       <Field id="journal-from" v-model="from" :label="t('journal.from')" name="from" type="date" :max="until || undefined" />
       <Field id="journal-until" v-model="until" :label="t('journal.until')" name="until" type="date" :min="from || undefined" />
-      <Field id="journal-person" v-model="email" :label="t('journal.person')" name="person" type="email" autocomplete="off" />
+      <Field id="journal-person" v-model="login" v-bind="TYPED_LOGIN" :label="t('users.login')" name="person" />
       <template #actions>
         <Button type="submit" :loading="search.isPending.value">{{ t('journal.show') }}</Button>
         <Button v-if="active > 0" @click="reset">{{ t('journal.reset') }}</Button>
       </template>
     </FilterBar>
     <ProblemMessage :error="search.error.value" />
-    <Banner v-if="missing" data-testid="no-person">{{ t('users.noUser', { email: missing }) }}</Banner>
+    <Banner v-if="missing" data-testid="no-person">{{ t('users.noUser', { login: missing }) }}</Banner>
 
     <Banner v-if="filter.person" data-testid="audit-filter">
       {{ t('journal.onlyPerson') }} <span class="journal-id">{{ names.get(filter.person) ?? filter.person }}</span>
