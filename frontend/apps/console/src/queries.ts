@@ -1,3 +1,4 @@
+import { loginOf } from '@idp/api-client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed } from 'vue'
 import { useConsole } from './context'
@@ -10,10 +11,16 @@ export function useFactors() {
   return useQuery({ queryKey: FACTORS, queryFn: () => client.getFactors() })
 }
 
-/** Also the source of the email, which the header and a new TOTP show, and of the role. */
+/** Also the source of the login, which the header and a new TOTP show, and of the role. */
 export function useSessions() {
   const { client } = useConsole()
   return useQuery({ queryKey: SESSIONS, queryFn: () => client.getSessions() })
+}
+
+/** Null until the sessions are read. */
+export function useLogin() {
+  const sessions = useSessions()
+  return computed(() => (sessions.data.value ? loginOf(sessions.data.value) : null))
 }
 
 /** Only hides the admin pages from everyone else: the admin API checks the role on every call. */

@@ -1,4 +1,4 @@
-import type { AccountClient } from '@idp/api-client'
+import { loginOf, type AccountClient } from '@idp/api-client'
 import { registerPasskey } from '@idp/ui'
 
 export interface PasskeyOffer {
@@ -32,10 +32,10 @@ export function createPasskeyOffer({ account, credentials, verifiesUser }: Passk
 
   async function accept(): Promise<string[]> {
     if (credentials === null) return []
-    const [options, { email }] = await Promise.all([account.beginPasskey(), account.getSessions()])
+    const [options, sessions] = await Promise.all([account.beginPasskey(), account.getSessions()])
     let answer
     try {
-      answer = await registerPasskey(credentials, options, email, 'platform')
+      answer = await registerPasskey(credentials, options, loginOf(sessions), 'platform')
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'InvalidStateError')) throw error
       // This device already keeps a passkey of the user, who signed in another way this time.

@@ -26,7 +26,7 @@ const onPage = (setup: ReturnType<typeof loginWith>, page: Page, token: string |
 
 const APPLICATION = '3f1c9a52-6b0d-4e8a-9c47-1d2e5f8a7b36'
 const REFUSED = `?application=${APPLICATION}&reference=K7QM-3XRD&at=1800000000`
-const EXPENSES = { application: 'Expenses', applicationUrl: 'https://expenses.idp.test/', email: 'grace@acme.test' }
+const EXPENSES = { application: 'Expenses', applicationUrl: 'https://expenses.idp.test/', login: 'grace@acme.test' }
 
 async function submitted(wrapper: Awaited<ReturnType<typeof mounted>>['wrapper']) {
   await wrapper.get('form').trigger('submit')
@@ -407,7 +407,7 @@ describe.each<[Locale, string]>([
 
 describe('a new device', () => {
   const OPTIONS = {
-    email: 'grace@acme.test',
+    login: 'grace@acme.test',
     options: {
       challenge: 'AQ',
       rpId: 'acme.idp.test',

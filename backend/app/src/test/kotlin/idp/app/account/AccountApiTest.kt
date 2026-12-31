@@ -192,6 +192,15 @@ class AccountApiTest :
                 Browser(application).loggedIn(email("weak"))
             }
 
+            test("is never the username") {
+                with(environment) { application.user(email = null, username = "plain-badger-7") }
+                val browser = Browser(application).loggedIn("plain-badger-7")
+
+                refused(browser.post(PASSWORD_CHANGE, passwordChangeBody(PASSWORD, "Plain-Badger-7")))
+
+                Browser(application).loggedIn("plain-badger-7")
+            }
+
             test("needs no fresh login, because the current password stands in for one") {
                 val (browser, user) = signedIn("aged-password")
                 age(user)
@@ -526,6 +535,7 @@ class AccountApiTest :
                 val listed = browser.get(SESSIONS).json()
 
                 listed.text("email") shouldBe email("lists")
+                listed.get("username").isNull shouldBe true
                 val sessions = listed.list("sessions")
                 sessions shouldHaveSize 2
                 sessions.count { it.get("current").asBoolean() } shouldBe 1

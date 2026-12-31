@@ -12,7 +12,13 @@ const OPTIONS = {
   attestation: 'none',
 }
 
-function setup(changes: Partial<PasskeyOfferDependencies> = {}, create?: () => Promise<unknown>) {
+const EMAIL = { email: 'alice@acme.test', username: null }
+
+function setup(
+  changes: Partial<PasskeyOfferDependencies> = {},
+  create?: () => Promise<unknown>,
+  logins: { email: string | null; username: string | null } = EMAIL,
+) {
   const added: unknown[] = []
   const asked: CredentialCreationOptions[] = []
   const buffer = (value: number) => new Uint8Array([value]).buffer
@@ -20,7 +26,7 @@ function setup(changes: Partial<PasskeyOfferDependencies> = {}, create?: () => P
   const offer = createPasskeyOffer({
     account: {
       beginPasskey: async () => OPTIONS,
-      getSessions: async () => ({ email: 'alice@acme.test', role: 'USER', sessions: [] }),
+      getSessions: async () => ({ ...logins, role: 'USER', sessions: [] }),
       addPasskey: async (answer) => {
         added.push(answer)
         return { recoveryCodes: ['aaaa-bbbb'] }
@@ -57,6 +63,12 @@ describe('adding the passkey', () => {
     expect(asked[0]?.publicKey?.authenticatorSelection?.authenticatorAttachment).toBe('platform')
     expect(asked[0]?.publicKey?.user.name).toBe('alice@acme.test')
     expect(added).toEqual([{ attestationObject: 'Bw', clientDataJson: 'CA' }])
+  })
+
+  test('names it by the username of a user without an email', async () => {
+    const { offer, asked } = setup({}, undefined, { email: null, username: '0042' })
+    await offer.accept()
+    expect(asked[0]?.publicKey?.user.name).toBe('0042')
   })
 
   test('a device that already has one adds nothing', async () => {

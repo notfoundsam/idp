@@ -31,9 +31,9 @@ function add(credentials: CredentialsContainer) {
   const proof: DeviceProof = props.token === null ? { login: login.value.trim(), code: code.value.trim() } : { token: props.token }
   return recovery.send(async () => {
     failure.value = 'code'
-    const { options, email } = await props.client.beginDevicePasskey(proof)
+    const { options, login: account } = await props.client.beginDevicePasskey(proof)
     try {
-      const passkey = await registerPasskey(credentials, options, email)
+      const passkey = await registerPasskey(credentials, options, account)
       recoveryCodes.value = (await props.client.finishDevicePasskey({ proof, passkey })).recoveryCodes
     } catch (error) {
       if (error instanceof DOMException) failure.value = error.name === 'InvalidStateError' ? 'already-here' : 'passkey'

@@ -104,6 +104,12 @@ class AccountContractTest :
                     .text("id")
 
             browser.get(SESSIONS).conforms(GET, SESSIONS).status shouldBe 200
+            with(environment) { application.user(email = null, username = "contract-7") }
+            Browser(application)
+                .loggedIn("contract-7")
+                .get(SESSIONS)
+                .conforms(GET, SESSIONS)
+                .status shouldBe 200
             browser.delete(SESSION.replace("{id}", "nonsense")).conforms(DELETE, SESSION).status shouldBe 400
             browser.delete(SESSION.replace("{id}", "${UUID.randomUUID()}")).conforms(DELETE, SESSION).status shouldBe 404
             browser.delete(SESSION.replace("{id}", ended)).conforms(DELETE, SESSION).status shouldBe 204

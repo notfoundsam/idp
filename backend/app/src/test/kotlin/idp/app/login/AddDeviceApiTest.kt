@@ -63,7 +63,7 @@ class AddDeviceApiTest :
             val phone = Browser(application)
 
             val begun = phone.post(OPTIONS, tokenBody(issued.text("token"))).json()
-            begun.text("email") shouldBe email("scans")
+            begun.text("login") shouldBe email("scans")
             begun.get("options").text("rpId") shouldBe ACME
             val added = phone.add(tokenBody(issued.text("token")), device)
 
@@ -87,6 +87,23 @@ class AddDeviceApiTest :
 
             Browser(application).add(typed).status shouldBe 200
             registered(user) shouldHaveSize 1
+        }
+
+        test("the username and the code do the same, and name the passkey of a user without an email") {
+            val alone = with(environment) { application.user(email = null, username = "Floor-0042") }
+            val both = with(environment) { application.user(email("has-both"), username = "floor-0043") }
+
+            listOf(
+                Triple(alone, "Floor-0042", "floor-0042"),
+                Triple(both, email("has-both"), "FLOOR-0043"),
+            ).forEach { (user, shown, typed) ->
+                val code = Browser(application).loggedIn(typed).issue().text("code")
+                val proof = typedCodeBody(typed, code)
+
+                Browser(application).post(OPTIONS, proof).json().text("login") shouldBe shown
+                Browser(application).add(proof).status shouldBe 200
+                registered(user) shouldHaveSize 1
+            }
         }
 
         test("a device added later keeps the recovery codes of the user") {
@@ -132,6 +149,7 @@ class AddDeviceApiTest :
                     typedCodeBody(email("guessed"), "AAAAA-AAAAA"),
                     typedCodeBody(email("guesses"), mine.text("code")),
                     typedCodeBody(email("nobody-here"), mine.text("code")),
+                    typedCodeBody("nobody-7", mine.text("code")),
                 ).map { Browser(application).post(OPTIONS, it) }
 
             replies.forEach(::refused)

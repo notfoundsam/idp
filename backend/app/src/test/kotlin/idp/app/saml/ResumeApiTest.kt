@@ -316,7 +316,7 @@ class ResumeApiTest :
                 said.status shouldBe 200
                 said.json().text("application") shouldBe "Wiki"
                 said.json().text("applicationUrl") shouldBe URI(SP_ACS).resolve("/").toString()
-                said.json().text("email") shouldBe OUTSIDER
+                said.json().text("login") shouldBe OUTSIDER
             }
 
             test("reads that only with a session, and not about a service the tenant does not have") {

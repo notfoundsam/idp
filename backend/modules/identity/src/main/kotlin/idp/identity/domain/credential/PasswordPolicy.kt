@@ -39,9 +39,12 @@ internal class PasswordPolicy(
 
     private fun length(password: String) = password.codePointCount(0, password.length)
 
-    /** A shorter word would turn up in random passwords. */
+    /** Whole and in parts, since a username such as `a1-b2-c3` has only short ones. A shorter word would turn up in random passwords. */
     private fun words(context: Set<String>): List<String> =
-        context.flatMap { it.lowercase().split(WORD_SEPARATORS) }.filter { it.length >= MIN_WORD_LENGTH }
+        context
+            .map { it.lowercase() }
+            .flatMap { it.split(WORD_SEPARATORS) + it }
+            .filter { it.length >= MIN_WORD_LENGTH }
 
     companion object {
         const val RECOMMENDED_LENGTH = 15

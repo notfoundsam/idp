@@ -7,11 +7,11 @@ import AppShell from './AppShell.vue'
 import { useConsole } from './context'
 import { CONSOLE_TEXTS } from './i18n'
 import { useLogout } from './logout'
-import { useIsAdmin, useSessions } from './queries'
+import { useIsAdmin, useLogin } from './queries'
 
 const { browser } = useConsole()
 const { t } = useI18n(CONSOLE_TEXTS)
-const sessions = useSessions()
+const login = useLogin()
 const isAdmin = useIsAdmin()
 const entitlements = useEntitlements(isAdmin)
 const plan = computed(() => (isAdmin.value ? entitlements.data.value?.plan : undefined))
@@ -19,7 +19,7 @@ const { logout, busy } = useLogout()
 </script>
 
 <template>
-  <AppShell :host="browser.host" :email="sessions.data.value?.email ?? null" :admin="isAdmin" :signing-out="busy" @sign-out="logout">
+  <AppShell :host="browser.host" :login="login" :admin="isAdmin" :signing-out="busy" @sign-out="logout">
     <template v-if="plan" #plan>
       <RouterLink :to="{ name: 'plan' }" class="plan-badge" data-testid="plan-badge" :aria-label="t('shell.plan', { plan: t(`plan.${plan}` as const) })">
         <PlanBadge :plan="plan" />

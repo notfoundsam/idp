@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { createAccountClient, needsReauthentication } from './account'
+import { createAccountClient, loginOf, needsReauthentication } from './account'
 import { ApiError } from './client'
 
 interface Sent {
@@ -26,6 +26,11 @@ const json = (body: unknown, status = 200) =>
 const empty = () => new Response(null, { status: 204 })
 
 const csrf = (sent: Sent) => new Headers(sent.init.headers).get('X-CSRF-Token')
+
+test('a user goes by the email, or by the username without one', () => {
+  expect(loginOf({ email: 'alice@acme.test', username: '0042' })).toBe('alice@acme.test')
+  expect(loginOf({ email: null, username: '0042' })).toBe('0042')
+})
 
 describe('requests', () => {
   test('each operation goes to its path with its method', async () => {

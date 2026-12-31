@@ -99,6 +99,11 @@ class PasswordPolicyTest :
                 accepted("hp-laptop-winter", setOf("hp"))
             }
 
+            test("a username of short parts is refused as a whole") {
+                refusal("a1-b2-c3", setOf("A1-B2-C3")) shouldBe CONTEXT_WORD
+                accepted("a1-winter-c3", setOf("A1-B2-C3"))
+            }
+
             test("an unrelated password passes") {
                 accepted("copper-lantern-river", setOf("acme", "ada.lovelace"))
             }

@@ -419,14 +419,15 @@ export interface components {
              * @description The host the service takes logins at, as the way back to it
              */
             applicationUrl: string;
-            /** @description Who is signed in */
-            email: string;
+            /** @description Who is signed in, by their email or else their username */
+            login: string;
         };
         StartFlowRequest: {
             /** @description Ignore the session and prove everything anew, which sensitive actions ask for */
             reauthenticate?: boolean;
         };
         LoginRequest: {
+            /** @description An email or a username */
             login: string;
         };
         PasswordRequest: {
@@ -506,7 +507,7 @@ export interface components {
             rpId: string;
             userVerification: string;
         };
-        /** @description Either the token of the link, or the login and the code */
+        /** @description Either the token of the link, or the login, an email or a username, and the code */
         DeviceProof: {
             token?: string;
             login?: string;
@@ -517,8 +518,8 @@ export interface components {
             passkey: components["schemas"]["PasskeyEnrollmentRequest"];
         };
         DevicePasskeyOptions: {
-            /** @description Names the passkey on the device */
-            email: string;
+            /** @description The email of the user, or else the username. Names the passkey on the device */
+            login: string;
             options: components["schemas"]["PasskeyEnrollmentOptions"];
         };
         DeviceAdded: {
@@ -1138,7 +1139,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Accepted, and a mail goes out if the login belongs to an active user */
+            /** @description Accepted, and a mail goes out if the login belongs to an active user who has an email */
             202: {
                 headers: {
                     [name: string]: unknown;

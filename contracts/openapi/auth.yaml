@@ -514,7 +514,7 @@ paths:
               $ref: "#/components/schemas/LoginRequest"
       responses:
         "202":
-          description: Accepted, and a mail goes out if the login belongs to an active user
+          description: Accepted, and a mail goes out if the login belongs to an active user who has an email
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
@@ -683,7 +683,7 @@ components:
     RefusedLogin:
       type: object
       additionalProperties: false
-      required: [application, applicationUrl, email]
+      required: [application, applicationUrl, login]
       properties:
         application:
           type: string
@@ -692,9 +692,9 @@ components:
           type: string
           format: uri
           description: The host the service takes logins at, as the way back to it
-        email:
+        login:
           type: string
-          description: Who is signed in
+          description: Who is signed in, by their email or else their username
     StartFlowRequest:
       type: object
       additionalProperties: false
@@ -709,6 +709,7 @@ components:
       properties:
         login:
           type: string
+          description: An email or a username
     PasswordRequest:
       type: object
       additionalProperties: false
@@ -876,7 +877,7 @@ components:
     DeviceProof:
       type: object
       additionalProperties: false
-      description: Either the token of the link, or the login and the code
+      description: Either the token of the link, or the login, an email or a username, and the code
       properties:
         token:
           type: string
@@ -896,11 +897,11 @@ components:
     DevicePasskeyOptions:
       type: object
       additionalProperties: false
-      required: [email, options]
+      required: [login, options]
       properties:
-        email:
+        login:
           type: string
-          description: Names the passkey on the device
+          description: The email of the user, or else the username. Names the passkey on the device
         options:
           $ref: "#/components/schemas/PasskeyEnrollmentOptions"
     DeviceAdded:
