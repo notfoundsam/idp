@@ -124,7 +124,7 @@ class FlowApiTest :
             test("takes the email or the username of one user, however it is typed") {
                 with(environment) { application.user(email("either"), username = "Staff-0042") }
 
-                listOf(email("either"), "Staff-0042", " staff-0042 ", "ＳＴＡＦＦ-００４２").forEach { login ->
+                listOf(email("either"), email("either").replace("@", "＠"), "Staff-0042", " staff-0042 ", "ＳＴＡＦＦ-００４２").forEach { login ->
                     val signedIn = browser().loggedIn(login).get("/api/account/sessions").json()
                     signedIn.text("email") shouldBe email("either")
                     signedIn.text("username") shouldBe "Staff-0042"

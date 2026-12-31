@@ -25,7 +25,7 @@ class UsernameTaken : DomainRuleViolation("The tenant already has a user with th
 
 class EmailRequired(
     id: UUID,
-) : DomainRuleViolation("User $id has no email, which an admin needs")
+) : DomainRuleViolation("User $id has no email")
 
 /** The directory of the customer says otherwise, and it is the one who decides. */
 class DirectoryDecides(
@@ -63,7 +63,6 @@ internal class User(
         private set
 
     init {
-        if (email == null && username == null) throw LoginRequired()
         ensureFit(role)
     }
 

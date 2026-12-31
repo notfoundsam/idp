@@ -48,13 +48,13 @@ class GetUserCardHandler(
 
     override fun handle(message: GetUserCard): UserCard {
         val id = message.userId
-        val user = identity.user(id) ?: throw UserNotFound(id)
+        val person = identity.people(setOf(id))[id] ?: throw UserNotFound(id)
         val events = audit.read(CARD_EVENTS, filter = AuditFilter(AuditTarget.user(id)))
         return UserCard(
-            user,
-            identity.loginsOf(id) ?: throw UserNotFound(id),
+            person.user,
+            person.logins,
             links.liveUntil(id),
-            identity.profile(id)?.name,
+            person.name,
             federation.accessOf(id),
             groups.groupsOf(id),
             events,

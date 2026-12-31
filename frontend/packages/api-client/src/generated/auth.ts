@@ -321,7 +321,7 @@ export interface paths {
         put?: never;
         /**
          * Register the passkey of a new device and spend the code
-         * @description It opens no session, the device signs in with the passkey afterwards. The user gets a mail about it.
+         * @description It opens no session, the device signs in with the passkey afterwards. A user with an email gets a mail about it.
          */
         post: operations["finishDevicePasskey"];
         delete?: never;
@@ -357,7 +357,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Set a new password with the token from the mail
+         * Set a new password with the token of the link
          * @description Revokes every session of the user and ends the logins in progress. It opens no session, and the next login still asks for every factor. A refused password keeps the token.
          */
         post: operations["confirmPasswordReset"];

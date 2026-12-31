@@ -213,6 +213,7 @@ class DirectoryService(
         ip: String?,
     ) {
         invitations.delete(dsl, user.id)
+        passwordResets.delete(dsl, user.id)
         audit.recordChange(AuditRecord(actor, BLOCKED, AuditTarget.user(user.id), ip))
     }
 

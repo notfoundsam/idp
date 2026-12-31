@@ -2113,7 +2113,7 @@ components:
           type: integer
         problems:
           type: array
-          description: The first 100 accounts that are not as wanted
+          description: The first 100 accounts that are not as wanted, those of users without an email last
           items:
             $ref: "#/components/schemas/AccountProblem"
     AccountProblem:

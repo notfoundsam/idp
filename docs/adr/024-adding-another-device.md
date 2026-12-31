@@ -10,7 +10,7 @@ Accepted
 - **Two forms of one code:** a QR code holds a link with a token of 256 random bits in the fragment, and 10 characters of Base32, 50 random bits, are typed next to the email or username. Only the SHA-256 of each is stored, in one row per user of `device_codes`.
 - **What it opens:** one passkey and no session. The new device signs in with that passkey afterwards. The policy of the tenant is met either way, also where it requires a passkey.
 - **What ends it:** 10 minutes, the passkey it registered, a newer code, a new password and an MFA reset. A passkey that was cancelled or refused spends nothing. A blocked user gets no further with one.
-- **What guards it:** both steps on the new device have the limits of a login credential, and every refusal answers alike and is recorded without the login. The journal says that a code was issued and that a passkey came with one, and a mail tells the user of the passkey.
+- **What guards it:** both steps on the new device have the limits of a login credential, and every refusal answers alike and is recorded without the login. The journal says that a code was issued and that a passkey came with one, and a mail tells a user who has an email of the passkey.
 - **No approval from the old device:** the new device never asks the old one to confirm a login.
 
 ## Rationale

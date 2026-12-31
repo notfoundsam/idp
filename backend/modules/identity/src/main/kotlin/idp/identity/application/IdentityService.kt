@@ -220,7 +220,7 @@ class IdentityService(
         val logins = Logins(email?.let(Email::of), username?.let(Username::of))
         val shown = name?.let(::checkedName)
         return transaction.execute { dsl ->
-            ensureFree(dsl, logins)
+            ensureFree(dsl, logins.email?.let { emailIndex(it.value) }, logins.username?.let { usernameIndex(it.value) })
             ensureRoomForUser(dsl)
             create(dsl, logins, role, shown, actor, ip)
         }
@@ -239,11 +239,7 @@ class IdentityService(
             val cipher = keys.userCipher(userId)
             if (cipher.read(user.username?.ciphertext, USERNAME_FIELD, userId) == wanted?.value) return@execute
             val sealed = wanted?.let { SealedLogin(usernameIndex(it.value), cipher.seal(it.value, USERNAME_FIELD, userId)) }
-            if (sealed != null) {
-                users.lockLogin(dsl, sealed.index)
-                val holder = users.findByUsernameIndex(dsl, sealed.index)
-                if (holder != null && holder.id != userId) throw UsernameTaken()
-            }
+            ensureFree(dsl, email = null, sealed?.index, holder = userId)
             user.changeUsername(sealed)
             users.save(dsl, user)
             audit.recordChange(AuditRecord(actor, USERNAME_CHANGED, AuditTarget.user(userId), ip))
@@ -496,7 +492,10 @@ class IdentityService(
             }
         }
 
-    /** Only a mailbox that received the token gets here, and a reset that was waiting for the old address goes. */
+    /**
+     * Only a mailbox that received the token gets here, and a reset that was waiting for the old address or in the hands of an admin
+     * goes. The lock on the user waits for an admin who is issuing one, so it is there to be deleted.
+     */
     fun confirmEmailChange(
         token: String,
         ip: String? = null,
@@ -504,10 +503,12 @@ class IdentityService(
         transaction.execute { dsl ->
             val now = clock.instant()
             val change = emailChanges.consume(dsl, OneTimeToken(token).hash(), now) ?: throw EmailChangeNotValid()
-            val user = load(dsl, change.userId).takeIf { it.status == UserStatus.ACTIVE } ?: throw EmailChangeNotValid()
-            val cipher = keys.userCipher(user.id)
-            val address = cipher.decrypt(change.newEmailCiphertext, FieldContext(NEW_EMAIL_FIELD, user.id))
+            val cipher = keys.userCipher(change.userId)
+            val address = cipher.decrypt(change.newEmailCiphertext, FieldContext(NEW_EMAIL_FIELD, change.userId))
             val index = emailIndex(address.decodeToString())
+            users.lockLogin(dsl, index)
+            users.lock(dsl, change.userId)
+            val user = load(dsl, change.userId).takeIf { it.status == UserStatus.ACTIVE } ?: throw EmailChangeNotValid()
             if (users.findByEmailIndex(dsl, index) != null) throw EmailChangeNotValid()
             user.email?.let { emailNotices.add(dsl, user.id, it.ciphertext, now.plus(EMAIL_NOTICE_TTL)) }
             user.changeEmail(SealedLogin(index, cipher.encrypt(address, FieldContext(EMAIL_FIELD, user.id))))
@@ -529,6 +530,7 @@ class IdentityService(
         transaction.execute { dsl -> emailNotices.delete(dsl, userId) }
     }
 
+    /** The reset goes after the user is saved, which waits for an admin who is issuing one: a return must not bring a link back. */
     fun block(
         userId: UUID,
         actor: Actor,
@@ -537,6 +539,7 @@ class IdentityService(
         transaction.execute { dsl ->
             val others = otherActiveAdmins(dsl, userId)
             announceChange(dsl, userId, users.save(dsl, load(dsl, userId).apply { block(others) }))
+            passwordResets.delete(dsl, userId)
             audit.recordChange(AuditRecord(actor, BLOCKED, AuditTarget.user(userId), ip))
         }
     }
@@ -551,7 +554,7 @@ class IdentityService(
             ensureRoomForUser(dsl)
             announceChange(dsl, userId, users.save(dsl, user))
             audit.recordChange(AuditRecord(actor, UNBLOCKED, AuditTarget.user(userId), ip))
-            if (user.status == UserStatus.INVITED && user.email != null) resendInvitation(userId, actor, ip)
+            if (user.status == UserStatus.INVITED) resendInvitation(userId, actor, ip)
         }
     }
 
@@ -741,13 +744,19 @@ class IdentityService(
     private fun FieldCipher.logins(user: User) =
         LoginsView(read(user.email?.ciphertext, EMAIL_FIELD, user.id), read(user.username?.ciphertext, USERNAME_FIELD, user.id))
 
+    /** Free but for [holder]. Locks the logins first, so one who claims the same at the same moment is found, not hit at the unique index. */
     private fun ensureFree(
         dsl: DSLContext,
-        logins: Logins,
+        email: ByteArray?,
+        username: ByteArray?,
+        holder: UUID? = null,
     ) {
-        if (logins.email?.let { users.findByEmailIndex(dsl, emailIndex(it.value)) } != null) throw EmailTaken()
-        if (logins.username?.let { users.findByUsernameIndex(dsl, usernameIndex(it.value)) } != null) throw UsernameTaken()
+        users.lockLogins(dsl, listOfNotNull(email, username))
+        if (email != null && users.findByEmailIndex(dsl, email).isOtherThan(holder)) throw EmailTaken()
+        if (username != null && users.findByUsernameIndex(dsl, username).isOtherThan(holder)) throw UsernameTaken()
     }
+
+    private fun User?.isOtherThan(holder: UUID?) = this != null && id != holder
 
     /** Without an email nobody is mailed an invitation: an admin hands the link over. */
     internal fun create(
@@ -765,7 +774,7 @@ class IdentityService(
         val username = logins.username?.let { SealedLogin(usernameIndex(it.value), cipher.seal(it.value, USERNAME_FIELD, id)) }
         val user = User.invited(id, email, username, role)
         if (!users.add(dsl, user, clock.instant())) {
-            ensureFree(dsl, logins)
+            ensureFree(dsl, email?.index, username?.index)
             error("User $id collides with nobody")
         }
         val nameCiphertext = name?.let { cipher.encrypt(it.toByteArray(), FieldContext(NAME_FIELD, id)) }

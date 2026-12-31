@@ -7,7 +7,7 @@ Accepted.
 ## Decision
 
 - **The IdP keeps the accounts:** for a Service Provider with a connection it creates, updates and deactivates accounts over SCIM 2.0. The feature is `OUTBOUND_SCIM`, and an admin turns it on for each service, after the service answered to its address and token.
-- **Everybody with access has an account:** directly or through a group, from the invitation on, so the account waits for the person. A service gets the address, the name, whether the account is active, and as `externalId` the persistent NameID of this Service Provider, never the ID of the user. No phone, groups or roles.
+- **Everybody with access has an account:** directly or through a group, from the invitation on, so the account waits for the person. A user without an email gets one once there is an address, because a service knows people by it. A service gets the address, the name, whether the account is active, and as `externalId` the persistent NameID of this Service Provider, never the ID of the user. No phone, groups or roles.
 - **Lost access deactivates:** so does a block. Access given again activates the same account. Only an erasure deletes, and where a service deletes nobody the account is deactivated and the admin sees it.
 - **An account that is there is taken over** by its `userName`, and follows the user from then on. Never one that belongs to another user of the tenant, whose address the new one has now.
 - **The wanted state, not the change:** an event says only that something changed. A turn compares everybody with access against the accounts the IdP knows and closes the difference. The first sync, a change, an upgrade, the night and an admin who asks run the same code.

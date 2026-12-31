@@ -88,7 +88,7 @@ The backend of a product calls the audience `product`, whose handlers find its S
 
 ## Logins of a user
 
-A user of `identity` has an email, a username or both. `IdentityService.findByLogin` finds them by either for the login, the password reset and a new device, and `LoginsView.shown` is what lists, the card and the journal call them by. For a user with an email the tokens of an invitation and a reset are issued by the mail handlers in `worker`. For one without, `AccessLinkService` issues them in `app`, and the admin hands the link over. [ADR-026](adr/026-users-without-an-email.md) gives the rules and the reasons.
+A user of `identity` has an email, a username or both. `IdentityService.findByLogin` finds them by either for the login, the password reset and a new device, and `LoginsView.shown` is what the journal, the refusal page and the passkey of a new device call them by. The lists, the card and the sessions carry both apart, and the pages pick with `loginOf` of `@idp/api-client`. For a user with an email the tokens of an invitation and a reset are issued by the mail handlers in `worker`. For one without, `AccessLinkService` issues them in `app`, and the admin hands the link over. [ADR-026](adr/026-users-without-an-email.md) gives the rules and the reasons.
 
 ## Groups of users
 

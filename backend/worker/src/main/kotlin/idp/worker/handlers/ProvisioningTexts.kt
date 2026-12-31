@@ -23,6 +23,6 @@ internal fun ProvisioningProblem.reason(): String =
         ProvisioningProblem.REFUSED,
         ProvisioningProblem.CONFLICT,
         ProvisioningProblem.NOT_DELETED,
-        ProvisioningProblem.NO_EMAIL,
         -> "it refuses the accounts"
+        ProvisioningProblem.NO_EMAIL -> "it knows its users by an email, which one of them lacks"
     }

@@ -11,7 +11,7 @@ export const ja: Messages<typeof en> = {
   'meter.usage': '{used} / {limit}',
   'meter.unlimited': '{used}（上限なし）',
   'newPassword.label': '新しいパスワード',
-  'newPassword.rules': '{min}〜{max}文字で入力してください。{recommended}文字以上を推奨します。ランダムな単語をいくつか並べると、長くて覚えやすいパスワードになります。よく使われるパスワードや、名前、メールアドレス、このサービスの名前を含むパスワードは使用できません。',
+  'newPassword.rules': '{min}〜{max}文字で入力してください。{recommended}文字以上を推奨します。ランダムな単語をいくつか並べると、長くて覚えやすいパスワードになります。よく使われるパスワードや、名前、メールアドレス、ユーザー名、このサービスの名前を含むパスワードは使用できません。',
   'pager.label': 'ページ',
   'pager.range': '{total} 件中 {from}〜{to}',
   'pager.back': '前へ',

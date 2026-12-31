@@ -724,6 +724,16 @@ describe('the card of a user', () => {
     expect(wrapper.get('[data-testid="user-role"]').text()).toBe('Admin')
   })
 
+  test('a user without an email is not offered the admin role or another mail, which need one', async () => {
+    const page = await adminAt(`/admin/users/${ID}`)
+    page.answer('getUser', cardWith({ status: 'INVITED', email: null, username: '00123' }))
+    const wrapper = await start(page)
+
+    expect(hasButton(wrapper, 'Make admin')).toBe(false)
+    expect(wrapper.get('[data-testid="admin-needs-email"]').text()).toBe(en('user.adminNeedsEmail'))
+    expect(hasButton(wrapper, 'Send the invitation again')).toBe(false)
+  })
+
   test('an invitation is sent again only to a user who has not accepted one', async () => {
     const page = await adminAt(`/admin/users/${ID}`)
     page.answer('getUser', cardWith({ status: 'INVITED' }))

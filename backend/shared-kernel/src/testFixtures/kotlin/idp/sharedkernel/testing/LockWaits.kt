@@ -1,6 +1,7 @@
 package idp.sharedkernel.testing
 
 import org.springframework.jdbc.core.JdbcTemplate
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 const val LOCK_WAIT_SECONDS = 30L
@@ -26,3 +27,11 @@ fun JdbcTemplate.awaitLockWaits(
     while (lockWaits() < count && !done() && System.nanoTime() < deadline) Thread.sleep(POLL_MILLIS)
     return lockWaits() >= count
 }
+
+/** Starts [call] beside the open transaction of the caller, and comes back once it waits for a lock that one holds. */
+fun <T> JdbcTemplate.startWaiting(call: () -> T): CompletableFuture<Result<T>> =
+    CompletableFuture.supplyAsync { runCatching(call) }.also { started ->
+        check(awaitLockWaits { started.isDone }) { "The call waited for no lock" }
+    }
+
+fun <T> CompletableFuture<Result<T>>.outcome(): Result<T> = get(LOCK_WAIT_SECONDS, TimeUnit.SECONDS)

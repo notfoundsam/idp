@@ -36,7 +36,10 @@ import idp.sharedkernel.tenant.UserLimitReached
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
+import idp.sharedkernel.testing.outcome
+import idp.sharedkernel.testing.startWaiting
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -758,6 +761,51 @@ class IdentityServiceTest :
                 }
             }
 
+            test("goes to the first who takes it, when an invitation and a change of a login meet") {
+                Identity().run {
+                    val tenant = tenant()
+                    val (ada, bob) = tenant.active("ada@acme.test") to tenant.active("bob@acme.test")
+                    val taken = "carol@acme.test"
+                    val change =
+                        tenant.acting {
+                            requestEmailChange(ada, taken, ADMIN)
+                            checkNotNull(issueEmailChange(ada, ADMIN))
+                        }
+
+                    fun rename(
+                        user: UUID,
+                        username: String,
+                    ): () -> Unit = { service.changeUsername(user, username, ADMIN) }
+
+                    fun invite(
+                        email: String?,
+                        username: String?,
+                    ): () -> Unit = { service.invite(email, USER, ADMIN, username = username) }
+
+                    listOf(
+                        Triple("two changes", rename(ada, "one") to rename(bob, "ONE"), UsernameTaken::class),
+                        Triple("an invitation first", invite(null, "two") to rename(bob, "two"), UsernameTaken::class),
+                        Triple("a change first", rename(bob, "three") to invite(null, "three"), UsernameTaken::class),
+                        Triple("an address", invite(taken, null) to { service.confirmEmailChange(change) }, EmailChangeNotValid::class),
+                    ).forEach { (kind, meeting, refusal) ->
+                        withClue(kind) {
+                            val (first, second) = meeting
+                            val waiting =
+                                tenant.acting {
+                                    transaction.execute {
+                                        first()
+                                        sql.startWaiting { tenant.acting { second() } }
+                                    }
+                                }
+                            waiting
+                                .outcome()
+                                .exceptionOrNull()
+                                .shouldNotBeNull()::class shouldBe refusal
+                        }
+                    }
+                }
+            }
+
             test("changes and goes with a record, and the same one again changes nothing") {
                 Identity().run {
                     val tenant = tenant()
@@ -1106,11 +1154,12 @@ class IdentityServiceTest :
             test("a broken status rule keeps the user as it was") {
                 Identity().run {
                     val tenant = tenant()
-                    val user = tenant.invite()
 
-                    shouldThrow<ForbiddenUserChange> { tenant.acting { block(user, ADMIN) } }
+                    listOf(tenant.invite(), tenant.named("ada")).forEach { user ->
+                        shouldThrow<ForbiddenUserChange> { tenant.acting { block(user, ADMIN) } }
 
-                    tenant.acting { user(user) }.shouldNotBeNull().status shouldBe UserStatus.INVITED
+                        tenant.acting { user(user) }.shouldNotBeNull().status shouldBe UserStatus.INVITED
+                    }
                 }
             }
         }

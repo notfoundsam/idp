@@ -32,7 +32,6 @@ import idp.sharedkernel.crypto.DerivedKey
 import idp.sharedkernel.crypto.FieldContext
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.domain.Conflict
-import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.outbox.NewEvent
 import idp.sharedkernel.outbox.OutboxPublisher
@@ -82,11 +81,6 @@ class ServiceProviderNotFound(
 
 class EntityIdTaken : Conflict("The tenant already has a Service Provider with this EntityID")
 
-/** An address is never made up for a user who has none: the SP would take it for a mailbox. */
-class EmailNeeded(
-    spId: UUID,
-) : DomainRuleViolation("Service Provider $spId knows its users by an email, and this one has none")
-
 class RequestReplayed : Conflict("The Service Provider sent a request with this ID before")
 
 /** How a user gets into a Service Provider: assigned themselves, through groups, or both. [groups] holds the names. */
@@ -125,6 +119,18 @@ class SamlSubject(
     val attributes: Map<SamlAttribute, String>,
 ) {
     override fun toString(): String = "SamlSubject($nameIdFormat, ${attributes.keys})"
+}
+
+/** How the login of a user into one SP ends. */
+sealed interface SignIn {
+    class Granted(
+        val subject: SamlSubject,
+    ) : SignIn
+
+    /** [needsEmail] when the SP knows its users by an email and this one has none. One is never made up: the SP would take it for a mailbox. */
+    data class Denied(
+        val needsEmail: Boolean,
+    ) : SignIn
 }
 
 class SamlIdentityMissing : IllegalStateException("The tenant has no SAML identity yet")
@@ -568,25 +574,19 @@ class FederationService(
 
     /**
      * Checked on every Response, after the login, so a live session gets no further than a fresh one and an anonymous caller learns
-     * nothing. Null when nothing lets [userId] into the SP or its product is stopped, which the journal records apart from the
-     * rollback, with the [reference] the user is shown. Reads only the fields the SP is given, and fixes the persistent NameID the
-     * first time this pair meets. Throws [EmailNeeded] when the SP knows its users by an email and this one has none.
+     * nothing. Denied when nothing lets [userId] into the SP, its product is stopped or the user lacks the email it needs, which the
+     * journal records apart from the rollback, with the [reference] the user is shown. Reads only the fields the SP is given, and fixes
+     * the persistent NameID the first time this pair meets.
      */
     fun signIn(
         spId: UUID,
         userId: UUID,
         ip: String? = null,
         reference: String? = null,
-    ): SamlSubject? {
-        val target = AuditTarget.user(userId)
-        val details = mapOf("sp_id" to spId.toString())
-        return transaction.execute { dsl ->
+    ): SignIn =
+        transaction.execute { dsl ->
             val sp = load(dsl, spId)
-            if (!sp.enabled || !hasAccess(dsl, spId, userId)) {
-                val denied = details + listOfNotNull(reference?.let { "reference" to it })
-                audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_DENIED, target, ip, denied))
-                return@execute null
-            }
+            if (!sp.enabled || !hasAccess(dsl, spId, userId)) return@execute denied(spId, userId, ip, reference, needsEmail = false)
             val format = sp.settings.nameIdFormat
             val wanted =
                 sp.settings.attributes
@@ -596,26 +596,33 @@ class FederationService(
             val nameId =
                 when (format) {
                     NameIdFormat.PERSISTENT -> subjects.valueOf(dsl, spId, userId, SubjectIdentifier.generate(random), clock.instant())
-                    NameIdFormat.EMAIL -> claims[UserClaim.EMAIL] ?: throw denied(userId, spId, ip, reference)
+                    NameIdFormat.EMAIL ->
+                        claims[UserClaim.EMAIL] ?: return@execute denied(spId, userId, ip, reference, needsEmail = true)
                 }
             val attributes =
                 sp.settings.attributes
                     .mapNotNull { attribute -> claims[attribute.claim]?.let { attribute to it } }
                     .toMap()
-            audit.recordChange(AuditRecord(Actor.User(userId), SP_LOGIN, target, ip, details))
-            SamlSubject(nameId, format, attributes)
+            val details = mapOf("sp_id" to spId.toString())
+            audit.recordChange(AuditRecord(Actor.User(userId), SP_LOGIN, AuditTarget.user(userId), ip, details))
+            SignIn.Granted(SamlSubject(nameId, format, attributes))
         }
-    }
 
     private fun denied(
-        userId: UUID,
         spId: UUID,
+        userId: UUID,
         ip: String?,
         reference: String?,
-    ): EmailNeeded {
-        val details = mapOf("sp_id" to spId.toString(), "reason" to "email_missing") + listOfNotNull(reference?.let { "reference" to it })
-        audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_DENIED, AuditTarget.user(userId), ip, details))
-        return EmailNeeded(spId)
+        needsEmail: Boolean,
+    ): SignIn.Denied {
+        val details =
+            listOfNotNull(
+                "sp_id" to spId.toString(),
+                if (needsEmail) "reason" to "email_missing" else null,
+                reference?.let { "reference" to it },
+            )
+        audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_DENIED, AuditTarget.user(userId), ip, details.toMap()))
+        return SignIn.Denied(needsEmail)
     }
 
     private fun pending(row: SamlRequestRow): PendingRequest {

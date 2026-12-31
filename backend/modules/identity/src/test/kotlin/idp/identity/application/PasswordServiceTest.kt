@@ -227,6 +227,22 @@ class PasswordServiceTest :
                 }
             }
 
+            test("ends a reset that waits, as someone else may hold its link") {
+                Fixture().run {
+                    val tenant = tenant()
+                    val user = tenant.userWithPassword()
+                    val reset =
+                        TenantContext.with(tenant) {
+                            identity.acceptInvitation(checkNotNull(identity.issueInvitation(user, ADMIN)), ADMIN)
+                            identity.issuePasswordReset(user, ADMIN).shouldNotBeNull()
+                        }
+
+                    tenant.acting { setPassword(user, "amber kettle meadow", emptySet(), Actor.User(user)) }
+
+                    TenantContext.with(tenant) { identity.passwordResetOwner(reset) }.shouldBeNull()
+                }
+            }
+
             test("a banned password is refused and nothing is stored or audited") {
                 Fixture().run {
                     val tenant = tenant()

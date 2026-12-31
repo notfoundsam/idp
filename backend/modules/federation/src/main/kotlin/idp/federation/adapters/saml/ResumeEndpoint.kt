@@ -3,9 +3,9 @@ package idp.federation.adapters.saml
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.FlowCookie
 import idp.authentication.application.SessionCookie
-import idp.federation.application.EmailNeeded
 import idp.federation.application.FederationService
 import idp.federation.application.ServiceProviderView
+import idp.federation.application.SignIn
 import idp.sharedkernel.web.ClientIp
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.web.bind.annotation.CookieValue
@@ -46,23 +46,19 @@ class ResumeEndpoint(
         if (!demands.metBy(session, pending.acceptedAt)) return replies.write(response, replies.failed(LoginFailure.DEMANDS_NOT_MET))
         val replyTo = ReplyTo(sp, pending.acsUrl, checkNotNull(request.id), pending.relayState)
         val reference = LoginReference.next()
-        var needsEmail = false
         val subject =
-            try {
-                federation.signIn(sp.id, session.userId, ClientIp.currentOrNull()?.address, reference)
-            } catch (_: EmailNeeded) {
-                needsEmail = true
-                null
-            }
-        if (subject == null) {
-            val page =
-                if (demands.passive) {
-                    replies.error(replyTo, SamlError.REQUEST_DENIED)
-                } else {
-                    SamlPages.denied(sp.id, reference, clock.instant(), needsEmail)
+            when (val signIn = federation.signIn(sp.id, session.userId, ClientIp.currentOrNull()?.address, reference)) {
+                is SignIn.Granted -> signIn.subject
+                is SignIn.Denied -> {
+                    val page =
+                        if (demands.passive) {
+                            replies.error(replyTo, SamlError.REQUEST_DENIED)
+                        } else {
+                            SamlPages.denied(sp.id, reference, clock.instant(), signIn.needsEmail)
+                        }
+                    return replies.write(response, page)
                 }
-            return replies.write(response, page)
-        }
+            }
         val issuer = federation.entityId() ?: return replies.write(response, replies.failed(LoginFailure.NO_IDENTITY))
         val contextClass = AuthnContextClasses.of(Assurance.of(session.factors), request.requestedAuthnContext)
         val login = Login(issuer, replyTo, subject, session.authenticatedAt, session.expiresAt, contextClass)

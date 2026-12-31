@@ -75,7 +75,6 @@ class UserTest :
 
             test("keeps a username, as nothing else is left to sign in with") {
                 shouldThrow<LoginRequired> { nameless().changeUsername(null) }
-                shouldThrow<LoginRequired> { User.invited(UUID.randomUUID(), null, null, USER) }
             }
         }
 

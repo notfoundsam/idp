@@ -246,11 +246,17 @@ class AdminUsersController(
         @RequestBody request: InvitationRequest,
     ) = InvitedUserResponse(
         commands.dispatch(
-            InviteUser(request.email, request.role, request.groupIds.orEmpty().groupIds(), request.username, request.name),
+            InviteUser(
+                request.email,
+                request.role,
+                request.groupIds.orEmpty().groupIds(),
+                username = request.username,
+                name = request.name,
+            ),
         ),
     )
 
-    /** One answer for all of them, so a page of codes to print is whole or not there. */
+    /** One answer for all of them, so nobody is left out unnoticed. */
     @PostMapping("/users/activation-links")
     fun issueActivationLinks(
         @RequestBody request: ActivationLinksRequest,

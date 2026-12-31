@@ -5,8 +5,10 @@ import idp.app.login.LoginEnvironment
 import idp.app.login.PASSWORD
 import idp.app.login.Reply
 import idp.app.login.TestTenant
+import idp.app.login.codeBody
 import idp.app.login.invitationBody
 import idp.app.login.text
+import idp.app.login.totpCode
 import idp.federation.TestSp
 import idp.federation.application.FederationService
 import idp.identity.application.IdentityService
@@ -275,6 +277,32 @@ class AdminAccessLinksApiTest :
                 phone.isSignedIn() shouldBe false
             }
 
+            test("opens no session, and the login after it still asks for the second factor") {
+                val browser = environment.signedIn(application, "guard@${globex.host}", globex).browser
+                val user = active("guarded-1", globex)
+
+                fun Browser.enrolled(): String {
+                    val flow = identified("guarded-1").also { password(it).json().text("step") shouldBe "ENROLL_MFA" }
+                    val secret = post("/api/flows/$flow/enrollment/totp").json().text("secret")
+                    post("/api/flows/$flow/enrollment/totp/confirmation", codeBody(totpCode(secret))).status shouldBe 200
+                    complete(flow).status shouldBe 200
+                    return secret
+                }
+                val secret = Browser(application, globex.host).enrolled()
+                val phone = Browser(application, globex.host)
+
+                phone.reset(browser.post(resetLink(user)).json().text("token")).run {
+                    status shouldBe 204
+                    cookies().shouldBeEmpty()
+                }
+
+                phone.isSignedIn() shouldBe false
+                val flow = phone.identified("guarded-1")
+                phone.password(flow, NEW_PASSWORD).json().text("step") shouldBe "SECOND_FACTOR"
+                phone.complete(flow).status shouldBe 409
+                phone.post("/api/flows/$flow/totp", codeBody(totpCode(secret, shift = 1))).json().text("step") shouldBe "COMPLETE"
+            }
+
             test("is refused for a user with an email, one who waits, a blocked one, one of another tenant and an unknown one") {
                 val (browser, admin) = admin("refused-resetter")
                 val blocked = active("reset-blocked").also { browser.post("$USERS/$it/block").status shouldBe 204 }
@@ -324,6 +352,8 @@ class AdminAccessLinksApiTest :
                     listOf("email", "username", "name").map { text(it) } shouldBe listOf(email("both"), "Both-1", "Bo")
                     get("linkUntil").isNull shouldBe true
                 }
+                acme.acting { application.getBean(IdentityService::class.java).issueInvitation(id, Actor.System) }.shouldNotBeNull()
+                browser.card(id).get("linkUntil").isNull shouldBe true
             }
 
             test("is refused for an admin, without any login, with a taken or a bad username and with a bad name, without a word why") {

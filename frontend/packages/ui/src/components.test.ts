@@ -125,7 +125,7 @@ describe('the new password', () => {
     expect(wrapper.get('input').attributes()).toMatchObject({ type: 'password', autocomplete: 'new-password', minlength: '8' })
     expect(wrapper.get(`#${wrapper.get('input').attributes('aria-describedby')}`).text()).toBe(
       'Use 8 to 128 characters, 15 or more is recommended: a few random words are long and easy to remember. ' +
-        'A common password, or one that contains your name, your email address or the name of this service, is refused.',
+        'A common password, or one that contains your name, your email address, your username or the name of this service, is refused.',
     )
     await wrapper.get('input').setValue('typed')
     expect(wrapper.emitted('update:modelValue')).toEqual([['typed']])

@@ -15,7 +15,10 @@ import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
+import idp.sharedkernel.testing.outcome
+import idp.sharedkernel.testing.startWaiting
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
@@ -24,6 +27,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Duration
 import java.util.UUID
@@ -75,6 +79,25 @@ private class Links {
         invited(username).also { user -> acting { identity.acceptInvitation(activation(user).token, Actor.Anonymous) } }
 
     fun activation(user: UUID): AccessLink = service.issueActivations(setOf(user), ADMIN, IP).single()
+
+    /** The token of a change to [EMAIL] that [user] asked for. */
+    fun emailChange(user: UUID): String =
+        acting {
+            identity.requestEmailChange(user, EMAIL, Actor.User(user))
+            checkNotNull(identity.issueEmailChange(user, Actor.System))
+        }
+
+    /** Runs [first], and [second] beside it before it commits, and comes back with how the second ended. */
+    fun <T> interleaved(
+        first: () -> Unit,
+        second: () -> T,
+    ): Result<T> =
+        acting {
+            transaction.execute {
+                first()
+                sql.startWaiting { acting { second() } }
+            }
+        }.outcome()
 
     fun awaiting(): Set<UUID> =
         acting { identity.people(PeopleFilter(awaitingLink = true), 10) }.map { it.user.id }.toSet().also {
@@ -148,6 +171,24 @@ class AccessLinkServiceTest :
                 }
             }
 
+            test("and an acceptance at the same moment leave no second link that works") {
+                Links().run {
+                    val (ada, bob) = invited("ada") to invited("bob")
+                    val (first, second) = listOf(ada, bob).map { acting { activation(it) }.token }
+
+                    interleaved({ identity.acceptInvitation(first, Actor.Anonymous) }) { activation(ada) }
+                        .exceptionOrNull()
+                        .shouldBeInstanceOf<NoLinkForUser>()
+                    lateinit var link: AccessLink
+                    interleaved({ link = activation(bob) }) { identity.acceptInvitation(second, Actor.Anonymous) }
+                        .exceptionOrNull()
+                        .shouldBeInstanceOf<InvitationNotValid>()
+
+                    acting { identity.user(ada) }.shouldNotBeNull().status shouldBe UserStatus.ACTIVE
+                    acting { identity.invitationOwner(link.token) } shouldBe bob
+                }
+            }
+
             test("is not for a user of another tenant") {
                 Links().run {
                     val user = invited()
@@ -181,11 +222,18 @@ class AccessLinkServiceTest :
             test("is not for one who waits, is blocked or has an email") {
                 Links().run {
                     val waiting = invited("ada")
-                    val blocked = active("bob").also { acting { identity.block(it, ADMIN) } }
+                    val blocked =
+                        active("bob").also {
+                            acting { service.issueReset(it, ADMIN) }
+                            acting { identity.block(it, ADMIN) }
+                        }
                     val mailed =
                         acting {
                             val id = identity.invite(EMAIL, UserRole.USER, ADMIN, username = "carol")
-                            identity.acceptInvitation(checkNotNull(identity.issueInvitation(id, ADMIN)), Actor.Anonymous)
+                            val invitation = identity.issueInvitation(id, ADMIN).shouldNotBeNull()
+                            service.liveUntil(id).shouldBeNull()
+                            identity.acceptInvitation(invitation, Actor.Anonymous)
+                            identity.issuePasswordReset(id, Actor.System).shouldNotBeNull()
                             id
                         }
 
@@ -200,15 +248,62 @@ class AccessLinkServiceTest :
                     val user = active()
                     val link = acting { service.issueReset(user, ADMIN) }
 
-                    acting {
-                        identity.requestEmailChange(user, EMAIL, Actor.User(user))
-                        identity.confirmEmailChange(checkNotNull(identity.issueEmailChange(user, Actor.System)))
-                    }
+                    val change = emailChange(user)
+                    acting { identity.confirmEmailChange(change) }
 
                     acting { identity.passwordResetOwner(link.token) }.shouldBeNull()
                     acting { identity.previousEmailOf(user) }.shouldBeNull()
                     acting { identity.issuePasswordReset(user, Actor.System) }.shouldNotBeNull()
                     shouldThrow<NoLinkForUser> { acting { service.issueReset(user, ADMIN) } }
+                }
+            }
+
+            test("ends with a block, and does not come back with the user") {
+                Links().run {
+                    val user = active()
+                    val link = acting { service.issueReset(user, ADMIN) }
+
+                    acting { identity.block(user, ADMIN) }
+                    acting { identity.unblock(user, ADMIN) }
+
+                    acting { identity.passwordResetOwner(link.token) }.shouldBeNull()
+                    acting { service.liveUntil(user) }.shouldBeNull()
+                }
+            }
+
+            test("does not outlive a confirmed email, a block or an erasure at the same moment, whichever comes first") {
+                fun Links.confirmed(user: UUID): () -> Unit = emailChange(user).let { token -> { identity.confirmEmailChange(token) } }
+
+                mapOf<String, Links.(UUID) -> () -> Unit>(
+                    "a confirmed email" to { confirmed(it) },
+                    "a block" to { user -> { identity.block(user, ADMIN) } },
+                    "an erasure" to { user -> { identity.eraseUser(user, ADMIN) } },
+                ).forEach { (kind, endingOf) ->
+                    withClue("$kind while the link is issued") {
+                        Links().run {
+                            val user = active()
+                            val ending = endingOf(user)
+                            lateinit var link: AccessLink
+
+                            interleaved({ link = service.issueReset(user, ADMIN) }, ending).getOrThrow()
+
+                            if (kind == "a block") acting { identity.unblock(user, ADMIN) }
+                            acting { identity.passwordResetOwner(link.token) }.shouldBeNull()
+                        }
+                    }
+                    withClue("a link while $kind") {
+                        Links().run {
+                            val user = active()
+
+                            val refused = interleaved(endingOf(user)) { service.issueReset(user, ADMIN) }.exceptionOrNull()
+
+                            if (kind == "an erasure") {
+                                refused.shouldBeInstanceOf<UserNotFound>()
+                            } else {
+                                refused.shouldBeInstanceOf<NoLinkForUser>()
+                            }
+                        }
+                    }
                 }
             }
         }

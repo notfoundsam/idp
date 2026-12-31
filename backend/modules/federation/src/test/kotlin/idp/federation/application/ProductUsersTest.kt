@@ -2,6 +2,7 @@ package idp.federation.application
 
 import idp.federation.Federation
 import idp.federation.IP
+import idp.federation.subject
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.tenant.TenantContext
@@ -57,7 +58,7 @@ class ProductUsersTest :
                 val subject = tenant.acting { admit(sp, user, actor, IP) }
 
                 tenant.acting { admit(sp, user, actor, IP) } shouldBe subject
-                tenant.acting { signIn(sp, user) }.shouldNotBeNull().nameId shouldBe subject
+                tenant.acting { signIn(sp, user) }.subject.nameId shouldBe subject
                 audit.of(ASSIGNED).single().run {
                     this.actor shouldBe actor
                     target shouldBe AuditTarget.user(user)

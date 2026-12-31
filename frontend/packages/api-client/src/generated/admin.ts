@@ -1005,7 +1005,7 @@ export interface components {
             /** @description The active accounts the IdP keeps in the service */
             accounts: number;
             problemCount: number;
-            /** @description The first 100 accounts that are not as wanted */
+            /** @description The first 100 accounts that are not as wanted, those of users without an email last */
             problems: components["schemas"]["AccountProblem"][];
         };
         AccountProblem: {

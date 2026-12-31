@@ -18,7 +18,9 @@ export const REAUTHENTICATION_REQUIRED: Schemas['ReauthenticationRequired']['err
 
 /** What a page calls a user by: the email, or else the username. The API gives every user at least one of them. */
 export function loginOf({ email, username }: { email: string | null; username: string | null }): string {
-  return email ?? username ?? ''
+  const login = email ?? username
+  if (login === null) throw new Error('The API named a user without a login')
+  return login
 }
 
 /** The login is older than a factor change allows, so the user has to sign in again before it. */

@@ -13,6 +13,7 @@ import idp.federation.application.ManagedByProduct
 import idp.federation.application.NameIdFormat
 import idp.federation.application.SamlAttribute
 import idp.federation.application.ServiceProviderView
+import idp.federation.application.SignIn
 import idp.federation.application.SpSettings
 import idp.federation.spMetadata
 import idp.identity.application.IdentityService
@@ -40,8 +41,8 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Duration
 import java.util.UUID
@@ -229,18 +230,21 @@ class TenantProductsHandlerTest :
                 val name =
                     tenant.acting {
                         assign(sp, listOf(user), ADMIN)
-                        signIn(sp, user).shouldNotBeNull().nameId
+                        signIn(sp, user).shouldBeInstanceOf<SignIn.Granted>().subject.nameId
                     }
 
                 give(tenant)
                 dispatch()
                 sps(tenant).single().enabled shouldBe false
-                tenant.acting { signIn(sp, user) }.shouldBeNull()
+                tenant.acting { signIn(sp, user) } shouldBe SignIn.Denied(needsEmail = false)
 
                 give(tenant, wiki)
                 dispatch()
                 sps(tenant).single().id shouldBe sp
-                tenant.acting { signIn(sp, user) }.shouldNotBeNull().nameId shouldBe name
+                tenant
+                    .acting { signIn(sp, user) }
+                    .shouldBeInstanceOf<SignIn.Granted>()
+                    .subject.nameId shouldBe name
                 actions().filter { "product" in it } shouldContainExactly listOf("sp.product_disabled", "sp.product_changed")
             }
         }

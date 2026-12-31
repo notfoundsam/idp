@@ -94,7 +94,7 @@ A tenant comes into being, changes its entitlements and gets a new first admin o
 | Role, status | Their own role, on the sessions page, so the console shows the admin pages only to an admin | On the card and in a search hit | Never |
 | Password hash, TOTP secret, recovery codes, passkey keys | The TOTP secret and recovery codes once, when issued. Passkeys as ID, dates and backup state | Never. MFA can only be reset | Never |
 | Sessions: IP, User-Agent, times | Their own | Never listed, only ended | Never |
-| SP assignments | No | On the card, with the SP name and EntityID and the way in, directly or through which groups. The users of an SP by email, username, name, role and status, and whether the SP needs an email | Never |
+| SP assignments | No | On the card, with the SP name and EntityID the way in, directly or through which groups, and whether the SP needs an email. The users of an SP by email, username, name, role and status | Never |
 | Groups of users | No | Name, description, SPs and the members by email, username, name, role and status. On the card of a user the names | Never |
 | Token of a service that keeps accounts | No | Never. Its address, when it was tried and the reason of its last failure | Never |
 | Token of a directory | No | Its name, dates and last use. The value once, when created | Never |

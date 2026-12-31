@@ -7,7 +7,7 @@ info:
     is unknown, expired or began in another browser reads the same. The server decides the next step: a client follows `step` and
     calls `complete` when it says `COMPLETE`. A browser with a live session echoes the `__Host-csrf` cookie in `X-CSRF-Token` on every
     call that changes something, and gets 403 without it. A client states its version in `X-Client-Version`, every response states
-    the backend's in `X-App-Version`, and a client older than the minimum gets 426. A link in a mail keeps its token in the URL
+    the backend's in `X-App-Version`, and a client older than the minimum gets 426. A one-time link keeps its token in the URL
     fragment, and the page sends it here in the body, so a token never appears in a URL that reaches a server.
 paths:
   /api/flows:
@@ -476,7 +476,7 @@ paths:
     post:
       operationId: finishDevicePasskey
       summary: Register the passkey of a new device and spend the code
-      description: It opens no session, the device signs in with the passkey afterwards. The user gets a mail about it.
+      description: It opens no session, the device signs in with the passkey afterwards. A user with an email gets a mail about it.
       requestBody:
         required: true
         content:
@@ -528,7 +528,7 @@ paths:
   /api/password-reset/confirmation:
     post:
       operationId: confirmPasswordReset
-      summary: Set a new password with the token from the mail
+      summary: Set a new password with the token of the link
       description: >-
         Revokes every session of the user and ends the logins in progress. It opens no session, and the next login still asks for every
         factor. A refused password keeps the token.

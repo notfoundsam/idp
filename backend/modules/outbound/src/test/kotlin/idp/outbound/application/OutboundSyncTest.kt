@@ -441,6 +441,20 @@ class OutboundSyncTest :
             }
         }
 
+        test("users without an email come after the accounts the service refused, so they do not crowd them out") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    server.answer = { if (it.method == "POST") ScimAnswer(400) else null }
+                    val nameless = List(9) { number -> acting { identity.invite(null, UserRole.USER, ADMIN, username = "user$number") } }
+
+                    val sp = connected(server, *nameless.toTypedArray(), user(ADA))
+
+                    view(sp).problems.map { it.problem } shouldBe
+                        listOf(ProvisioningProblem.REFUSED) + List(9) { ProvisioningProblem.NO_EMAIL }
+                }
+            }
+        }
+
         test("a user without an email does not hide the problem of a service, which is asked instead") {
             FakeScimServer().use { server ->
                 Outbound().run {

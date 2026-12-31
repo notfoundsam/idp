@@ -137,6 +137,18 @@ describe('the audit log', () => {
     expect(rows(wrapper)[2]?.find('[data-testid="audit-only-target"]').exists()).toBe(false)
   })
 
+  test('says why a service refused a user, and gives a reason it does not know as it is', async () => {
+    const journal = await adminAt('/admin/audit')
+    const denied = (id: string, reason: string) => entryWith({ id, action: 'sp.login_denied', details: { reason } })
+    journal.answer('readAuditJournal', page([denied('e1', 'email_missing'), denied('e2', 'newer_reason')]))
+    const wrapper = await start(journal)
+
+    expect([0, 1].map((row) => detailsOf(wrapper, row))).toEqual([
+      ['Reason: the service needs an email address, and the user has none'],
+      ['Reason: newer_reason'],
+    ])
+  })
+
   test('a record of somebody erased keeps the fact, names nobody and says that its address and details were removed', async () => {
     const journal = await adminAt('/admin/audit')
     journal.answer('readAuditJournal', page([entryWith({ actorName: null, ip: null, details: null })], null, {}))

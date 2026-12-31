@@ -30,6 +30,7 @@ const csrf = (sent: Sent) => new Headers(sent.init.headers).get('X-CSRF-Token')
 test('a user goes by the email, or by the username without one', () => {
   expect(loginOf({ email: 'alice@acme.test', username: '0042' })).toBe('alice@acme.test')
   expect(loginOf({ email: null, username: '0042' })).toBe('0042')
+  expect(() => loginOf({ email: null, username: null })).toThrow()
 })
 
 describe('requests', () => {

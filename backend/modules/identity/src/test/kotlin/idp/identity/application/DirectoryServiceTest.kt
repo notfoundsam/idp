@@ -288,6 +288,8 @@ class DirectoryServiceTest :
                 Directory().run {
                     val tenant = tenant()
                     val bob = tenant.active(BOB)
+                    val reset = tenant.asking { issuePasswordReset(bob, Actor.System) }.shouldNotBeNull()
+                    forget()
 
                     fun active(value: Boolean) = tenant.acting { change(bob, DirectoryChange(active = value), DIRECTORY) }
 
@@ -296,6 +298,7 @@ class DirectoryServiceTest :
                     shouldThrow<DirectoryDecides> { tenant.asking { unblock(bob, ADMIN) } }
                     active(true).user.active shouldBe true
                     tenant.status(bob) shouldBe UserStatus.ACTIVE
+                    tenant.asking { passwordResetOwner(reset) }.shouldBeNull()
                     actions() shouldBe listOf("user.directory_managed", "user.blocked", "user.unblocked")
                 }
             }

@@ -4,6 +4,7 @@ import idp.federation.ADMIN
 import idp.federation.Federation
 import idp.federation.IP
 import idp.federation.spMetadata
+import idp.federation.subject
 import idp.identity.application.GroupNotFound
 import idp.identity.application.GroupService
 import idp.sharedkernel.audit.AuditRecord
@@ -13,9 +14,9 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
-import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import java.util.UUID
 
 class GroupAccessTest :
@@ -38,16 +39,16 @@ class GroupAccessTest :
                 val ada = tenant.user("ada@acme.test")
                 val bob = tenant.user("bob@acme.test")
                 val sales = group(tenant, "Sales", ada)
-                tenant.acting { signIn(sp, ada) }.shouldBeNull()
+                tenant.acting { signIn(sp, ada) } shouldBe SignIn.Denied(needsEmail = false)
 
                 tenant.acting { assignGroups(sp, listOf(sales), ADMIN, IP) }
 
-                tenant.acting { signIn(sp, ada) }.shouldNotBeNull()
-                tenant.acting { signIn(sp, bob) }.shouldBeNull()
+                tenant.acting { signIn(sp, ada) }.shouldBeInstanceOf<SignIn.Granted>()
+                tenant.acting { signIn(sp, bob) } shouldBe SignIn.Denied(needsEmail = false)
                 grouping(tenant) { addMembers(sales, listOf(bob), ADMIN) }
-                tenant.acting { signIn(sp, bob) }.shouldNotBeNull()
+                tenant.acting { signIn(sp, bob) }.shouldBeInstanceOf<SignIn.Granted>()
                 grouping(tenant) { removeMembers(sales, listOf(ada), ADMIN) }
-                tenant.acting { signIn(sp, ada) }.shouldBeNull()
+                tenant.acting { signIn(sp, ada) } shouldBe SignIn.Denied(needsEmail = false)
                 tenant.acting { isAssigned(sp, ada) } shouldBe false
             }
         }
@@ -67,11 +68,11 @@ class GroupAccessTest :
                 tenant.acting { unassign(sp, listOf(ada), ADMIN) }
                 tenant.acting { unassignGroups(sp, listOf(sales), ADMIN) }
                 tenant.acting { accessOf(ada) }.single().run { listOf(direct, groups) } shouldBe listOf(false, listOf("Board"))
-                tenant.acting { signIn(sp, ada) }.shouldNotBeNull()
+                tenant.acting { signIn(sp, ada) }.shouldBeInstanceOf<SignIn.Granted>()
 
                 grouping(tenant) { delete(board, ADMIN) }
 
-                tenant.acting { signIn(sp, ada) }.shouldBeNull()
+                tenant.acting { signIn(sp, ada) } shouldBe SignIn.Denied(needsEmail = false)
                 tenant.acting { accessOf(ada) }.shouldBeEmpty()
                 tenant.acting { assignedGroups(sp) }.shouldBeEmpty()
             }
@@ -148,9 +149,9 @@ class GroupAccessTest :
 
                 tenant.acting { dismiss(sp, subject, ADMIN) }
 
-                tenant.acting { signIn(sp, ada) }.shouldNotBeNull().nameId shouldBe subject
+                tenant.acting { signIn(sp, ada) }.subject.nameId shouldBe subject
                 tenant.acting { syncProducts({ listOf(product(running = false)) }) { _, _ -> } }
-                tenant.acting { signIn(sp, ada) }.shouldBeNull()
+                tenant.acting { signIn(sp, ada) } shouldBe SignIn.Denied(needsEmail = false)
             }
         }
     })

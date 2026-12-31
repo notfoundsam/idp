@@ -10,6 +10,7 @@ import idp.app.login.TestTenant
 import idp.app.login.text
 import idp.catalog.TestProduct
 import idp.federation.application.FederationService
+import idp.federation.application.SignIn
 import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
@@ -26,6 +27,7 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldBeEmpty
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import org.slf4j.LoggerFactory
 import java.net.http.HttpRequest
 import java.util.UUID
@@ -196,7 +198,11 @@ class ProductApiTest :
                 acme.acting { identity.profile(user.id) }?.name shouldBe "Grace Hopper"
                 invitations(user.id) shouldBe 1
                 val sp = acme.acting { federation.runningProduct(calendar.id) }.shouldNotBeNull()
-                acme.acting { federation.signIn(sp, user.id) }?.nameId shouldBe reply.json().text("subject")
+                acme
+                    .acting { federation.signIn(sp, user.id) }
+                    .shouldBeInstanceOf<SignIn.Granted>()
+                    .subject.nameId shouldBe
+                    reply.json().text("subject")
                 reply.body shouldNotContain user.id.toString()
                 audit(calendar).run {
                     map { it.action }.toSet() shouldBe setOf("user.created", "sp.user_assigned")

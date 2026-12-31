@@ -38,7 +38,15 @@ class InviteUserHandler(
     override val messageType = InviteUser::class
 
     override fun handle(message: InviteUser): UUID {
-        val user = identity.invite(message.email, message.role, currentAdmin(), clientIp(), message.name, message.username)
+        val user =
+            identity.invite(
+                message.email,
+                message.role,
+                currentAdmin(),
+                clientIp(),
+                name = message.name,
+                username = message.username,
+            )
         message.groupIds.forEach { groups.addMembers(it, listOf(user), currentAdmin(), clientIp()) }
         return user
     }
