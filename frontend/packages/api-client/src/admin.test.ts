@@ -170,6 +170,18 @@ describe('users', () => {
     ])
   })
 
+  test('the links of users without an email are asked for by a POST, whose answer holds the tokens', async () => {
+    const link = { userId: 'u/1', username: '00123', name: null, token: 'secret', expiresAt: '2026-11-06T09:00:00Z' }
+    const activation = recording(() => json({ links: [link] }))
+    expect(await activation.client.issueActivationLinks(['u/1'])).toEqual([link])
+    const reset = recording(() => json(link))
+    expect(await reset.client.issueResetLink('u/1')).toEqual(link)
+    expect([...activation.sent, ...reset.sent].map((it) => `${it.init.method} ${it.path} ${String(it.init.body)}`)).toEqual([
+      'POST /api/admin/users/activation-links {"userIds":["u/1"]}',
+      'POST /api/admin/users/u%2F1/reset-link undefined',
+    ])
+  })
+
   test('each change goes to its path with its method and echoes the CSRF cookie', async () => {
     const { client, sent } = recording(() => empty())
     await client.resendInvitation('u1')

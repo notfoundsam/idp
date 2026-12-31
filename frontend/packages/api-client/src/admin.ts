@@ -11,6 +11,7 @@ export type UserEvent = Schemas['UserEvent']
 export type AssignedServiceProvider = Schemas['AssignedServiceProvider']
 export type InvitationRequest = Schemas['InvitationRequest']
 export type InvitedUser = Schemas['InvitedUser']
+export type AccessLink = Schemas['AccessLink']
 export type Policy = Schemas['Policy']
 export type ServiceProviderSummary = Schemas['ServiceProviderSummary']
 export type ServiceProvider = Schemas['ServiceProvider']
@@ -142,6 +143,11 @@ export function createAdminClient(options: ClientOptions) {
     inviteUser: (request: InvitationRequest) => call<InvitedUser>('POST', '/api/admin/users', request),
     getUser: (id: string) => call<UserCard>('GET', user(id)),
     resendInvitation: (id: string) => call<undefined>('POST', user(id, '/invitation')),
+    /** The answer alone holds the tokens. One user who may not have a link refuses all of them. */
+    issueActivationLinks: async (userIds: string[]) =>
+      (await call<Schemas['AccessLinks']>('POST', '/api/admin/users/activation-links', { userIds })).links,
+    /** The answer alone holds the token. */
+    issueResetLink: (id: string) => call<AccessLink>('POST', user(id, '/reset-link')),
     changeRole: (id: string, role: Role) => call<undefined>('PUT', user(id, '/role'), { role }),
     /** Null takes the username away, which only a user with an email can do without. */
     changeUsername: (id: string, username: string | null) => call<undefined>('PUT', user(id, '/username'), { username }),

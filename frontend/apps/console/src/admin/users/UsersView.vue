@@ -66,6 +66,7 @@ const invite = useMutation({
   mutationFn: (invitation: InvitationRequest) => admin.inviteUser(invitation),
   onSuccess: async (invited, { email, username }) => {
     store.notice = email ? { key: 'notice.invited', name: email } : { key: 'notice.added', name: username ?? '' }
+    store.handOver = email ? null : invited.id
     for (const queryKey of [ENTITLEMENTS, USERS, GROUPS]) void queries.invalidateQueries({ queryKey })
     await router.push({ name: 'user', params: { id: invited.id } })
   },

@@ -39,12 +39,19 @@ export const useAdminStore = defineStore('admin', {
   state: () => ({
     notice: null as AdminNotice | null,
     refusal: null as Explanation | null,
+    /** A new user without an email, whose card makes the QR code at once. */
+    handOver: null as string | null,
   }),
   actions: {
     take(): AdminNotice | null {
       const notice = this.notice
       this.notice = null
       return notice
+    },
+    takeHandOver(user: string): boolean {
+      const wanted = this.handOver === user
+      this.handOver = null
+      return wanted
     },
   },
 })

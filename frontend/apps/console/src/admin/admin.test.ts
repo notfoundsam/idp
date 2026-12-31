@@ -38,6 +38,8 @@ const ADMIN_OPERATIONS: Operation[] = [
   'inviteUser',
   'getUser',
   'resendInvitation',
+  'issueActivationLinks',
+  'issueResetLink',
   'changeRole',
   'changeUsername',
   'blockUser',
@@ -435,10 +437,11 @@ describe('users', () => {
     expect(dialog()).toBeNull()
   })
 
-  test('a new user without an email needs a username, and nobody is told that a mail left', async () => {
+  test('a new user without an email needs a username, and the page asks for the QR code in place of a mail', async () => {
     const page = await adminAt('/admin/users')
     page.answer('inviteUser', { id: ID })
     page.answer('getUser', cardWith({ status: 'INVITED', email: null, username: '00123', name: 'Dan Doe' }))
+    page.answer('issueActivationLinks', refused(503))
     const wrapper = await start(page)
 
     await click(wrapper, 'Invite a user')

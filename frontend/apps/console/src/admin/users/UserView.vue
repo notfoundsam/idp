@@ -30,6 +30,7 @@ import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
 import GroupLinks from '../groups/GroupLinks.vue'
 import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore, type AdminNotice } from '../store'
+import AccessLink from './AccessLink.vue'
 import UsernameSection from './UsernameSection.vue'
 
 const props = defineProps<{ id: string }>()
@@ -176,6 +177,8 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
           <Button :loading="resend.isPending.value" @click="act(resend)">{{ t('user.resend') }}</Button>
         </div>
       </Section>
+
+      <AccessLink :user="card.data.value" @started="notice = null" />
 
       <Section anchor="sessions" :title="t('nav.sessions')" :description="t('user.sessionsDescription')">
         <ProblemMessage :error="endSessions.error.value" />
