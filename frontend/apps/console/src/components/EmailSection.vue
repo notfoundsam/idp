@@ -58,5 +58,6 @@ function submit() {
 <style scoped>
 .email-form {
   max-width: 28rem;
+  overflow-wrap: anywhere;
 }
 </style>
