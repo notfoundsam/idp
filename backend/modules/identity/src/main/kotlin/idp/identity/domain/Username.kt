@@ -26,7 +26,6 @@ internal class Username private constructor(
     }
 }
 
-/** What a new user signs in with. */
 internal class Logins(
     val email: Email?,
     val username: Username? = null,

@@ -175,7 +175,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
       <Section anchor="factors" :title="t('user.factors')" :description="t('user.factorsDescription')">
         <div class="console-actions">
           <ConfirmDialog
-            :title="t('user.resetMfaTitle', { email: login })"
+            :title="t('user.resetMfaTitle', { login })"
             :confirm-label="t('user.resetMfaConfirm')"
             :action="() => confirmed(resetMfa)"
             danger
@@ -183,7 +183,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
             <template #trigger>
               <Button>{{ t('user.resetMfa') }}</Button>
             </template>
-            <p>{{ t('user.resetMfaConsequence', { email: login }) }}</p>
+            <p>{{ t('user.resetMfaConsequence', { login }) }}</p>
             <template #error="{ error }">
               <ProblemMessage :error="error" />
             </template>
@@ -246,7 +246,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
       <Section anchor="danger" :title="t('page.dangerZone')" danger>
         <DangerRow v-if="card.data.value.status === 'ACTIVE'" :description="t('user.blockDescription')">
           <ConfirmDialog
-            :title="t('user.blockTitle', { email: login })"
+            :title="t('user.blockTitle', { login })"
             :confirm-label="t('user.blockConfirm')"
             :action="() => confirmed(block)"
             danger
@@ -268,7 +268,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         <ProblemMessage :error="unblock.error.value" :rejected="t('refused.unblock')" />
         <DangerRow :description="t('user.eraseDescription')">
           <ConfirmDialog
-            :title="t('user.eraseTitle', { email: login })"
+            :title="t('user.eraseTitle', { login })"
             :confirm-label="t('user.eraseConfirm')"
             :action="() => confirmed(erase)"
             danger

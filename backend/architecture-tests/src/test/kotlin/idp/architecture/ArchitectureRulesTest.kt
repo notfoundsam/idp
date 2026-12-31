@@ -2,6 +2,7 @@ package idp.architecture
 
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import idp.sharedkernel.security.RequiresFeature
+import idp.sharedkernel.security.RequiresFreshAuthentication
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -25,10 +26,13 @@ class ArchitectureRulesTest :
             }
         }
 
-        test("every command that may take an old login still exists, so the list names no command of the past") {
-            val missing = ArchitectureRules.withoutFreshAuthentication.keys.filterNot { code.contain("idp.$it") }
+        test("every command that may take an old login still exists and asks for no fresh one, so the list names no command of the past") {
+            val stale =
+                ArchitectureRules.withoutFreshAuthentication.keys.filterNot {
+                    code.contain("idp.$it") && !code.get("idp.$it").isAssignableTo(RequiresFreshAuthentication::class.java)
+                }
 
-            missing.shouldBeEmpty()
+            stale.shouldBeEmpty()
         }
 
         test("every free admin message still exists and carries no feature, so the list names no message of the past") {

@@ -35,8 +35,8 @@ function submit() {
       <li v-for="user in users" :key="user.id" class="listed-user" data-testid="assigned-user">
         <input v-if="save" :id="`revoke-${user.id}`" v-model="checked" type="checkbox" name="revoke" :value="user.id" />
         <span class="listed-user__text">
-          <label v-if="save" :for="`revoke-${user.id}`" class="listed-user__email">{{ loginOf(user) }}</label>
-          <span v-else class="listed-user__email">{{ loginOf(user) }}</span>
+          <label v-if="save" :for="`revoke-${user.id}`" class="listed-user__login">{{ loginOf(user) }}</label>
+          <span v-else class="listed-user__login">{{ loginOf(user) }}</span>
           <span v-if="user.name !== null" class="console-muted">{{ user.name }}</span>
           <UserMarks :role="user.role" :status="user.status">
             <RouterLink :to="{ name: 'user', params: { id: user.id } }">{{ t('service.card') }}</RouterLink>
@@ -77,7 +77,7 @@ function submit() {
   min-width: 0;
 }
 
-.listed-user__email {
+.listed-user__login {
   font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
 }

@@ -68,7 +68,7 @@ class PasswordService internal constructor(
 
     /**
      * Joins the transaction of the caller when there is one. A waiting device code and a waiting reset go too: someone else may have
-     * asked for them or hold the link.
+     * asked for them or hold the link. The reset goes first, in the order in which the use of a link takes the rows.
      */
     fun store(
         prepared: PreparedPassword,
@@ -76,9 +76,9 @@ class PasswordService internal constructor(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
+            passwordResets.delete(dsl, prepared.userId)
             passwords.replace(dsl, PasswordCredential.new(prepared.userId, prepared.hash))
             deviceCodes.delete(dsl, prepared.userId)
-            passwordResets.delete(dsl, prepared.userId)
             audit.recordChange(AuditRecord(actor, PASSWORD_SET, AuditTarget.user(prepared.userId), ip))
         }
     }

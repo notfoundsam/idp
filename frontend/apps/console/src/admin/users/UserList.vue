@@ -145,7 +145,7 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
         empty-test-id="no-listed-users"
       >
         <template #cell-selected="{ row }">
-          <input v-model="selected" class="user-select" type="checkbox" name="select" :value="row.id" :aria-label="t('users.selectNamed', { email: loginOf(row) })" />
+          <input v-model="selected" class="user-select" type="checkbox" name="select" :value="row.id" :aria-label="t('users.selectNamed', { login: loginOf(row) })" />
         </template>
         <template #cell-email="{ row }">
           <RouterLink class="user-link" :to="{ name: 'user', params: { id: row.id } }">{{ loginOf(row) }}</RouterLink>

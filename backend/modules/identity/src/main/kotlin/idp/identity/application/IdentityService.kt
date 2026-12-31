@@ -464,7 +464,7 @@ class IdentityService(
         transaction.execute { dsl ->
             val user = load(dsl, userId)
             if (user.managed) throw DirectoryDecides("The directory gives user $userId their address")
-            val ciphertext = keys.userCipher(userId).encrypt(address.value.toByteArray(), FieldContext(NEW_EMAIL_FIELD, userId))
+            val ciphertext = keys.userCipher(userId).seal(address.value, NEW_EMAIL_FIELD, userId)
             emailChanges.replace(dsl, userId, ciphertext, clock.instant().plus(recoveryTtl))
             outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, user.version, IdentityEvents.EMAIL_CHANGE_REQUESTED))
             audit.recordChange(AuditRecord(actor, IdentityEvents.EMAIL_CHANGE_REQUESTED, AuditTarget.user(userId), ip))
@@ -619,8 +619,8 @@ class IdentityService(
             val profile = profiles.find(dsl, userId) ?: throw UserNotFound(userId)
             val cipher = keys.userCipher(userId)
             profile.update(
-                change.name?.let { cipher.encrypt(it.toByteArray(), FieldContext(NAME_FIELD, userId)) },
-                change.phone?.let { cipher.encrypt(it.toByteArray(), FieldContext(PHONE_FIELD, userId)) },
+                change.name?.let { cipher.seal(it, NAME_FIELD, userId) },
+                change.phone?.let { cipher.seal(it, PHONE_FIELD, userId) },
             )
             profiles.save(dsl, profile)
             announceChange(dsl, userId, load(dsl, userId).version)
@@ -675,7 +675,6 @@ class IdentityService(
     /** Sorted by id, so a retry of a mail to each of them goes in the same order. */
     fun activeAdmins(): List<UUID> = transaction.execute { dsl -> users.activeAdmins(dsl) }
 
-    /** By an email or a username, whichever [login] is. */
     fun findByLogin(login: String): UserView? = transaction.execute { dsl -> findByLogin(dsl, login)?.view() }
 
     /** One lookup whatever was typed, so the time does not tell a username from an email. */
@@ -777,7 +776,7 @@ class IdentityService(
             ensureFree(dsl, email?.index, username?.index)
             error("User $id collides with nobody")
         }
-        val nameCiphertext = name?.let { cipher.encrypt(it.toByteArray(), FieldContext(NAME_FIELD, id)) }
+        val nameCiphertext = name?.let { cipher.seal(it, NAME_FIELD, id) }
         profiles.add(dsl, UserProfile.created(id, nameCiphertext))
         if (email != null) outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, id, user.version, IdentityEvents.INVITED))
         audit.recordChange(AuditRecord(actor, CREATED, AuditTarget.user(id), ip, mapOf("role" to role.name)))
@@ -816,7 +815,7 @@ class IdentityService(
         val profile = profiles.find(dsl, id) ?: throw UserNotFound(id)
         val cipher = keys.userCipher(id)
         if (cipher.read(profile.nameCiphertext, NAME_FIELD, id) == name) return false
-        profile.update(cipher.encrypt(name.toByteArray(), FieldContext(NAME_FIELD, id)), profile.phoneCiphertext)
+        profile.update(cipher.seal(name, NAME_FIELD, id), profile.phoneCiphertext)
         profiles.save(dsl, profile)
         return true
     }

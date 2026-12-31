@@ -222,7 +222,7 @@ describe('users', () => {
     const wrapper = await start(page)
     const row = wrapper.get('[data-testid="listed-user"]')
     expect(row.get('a').text()).toBe('00123')
-    expect(row.get('input[name="select"]').attributes('aria-label')).toBe(en('users.selectNamed', { email: '00123' }))
+    expect(row.get('input[name="select"]').attributes('aria-label')).toBe(en('users.selectNamed', { login: '00123' }))
 
     await row.get('a').trigger('click')
     await settle()

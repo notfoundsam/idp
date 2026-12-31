@@ -43,6 +43,7 @@ import java.util.UUID
 
 private const val DEFAULT_PAGE = 50
 private const val MAX_PAGE = 100
+private const val MAX_LINKS = 100
 
 /** Has an email, a username or both. Not a data class: `toString` must not print them or the name. */
 class InvitationRequest(
@@ -256,13 +257,12 @@ class AdminUsersController(
         ),
     )
 
-    /** One answer for all of them, so nobody is left out unnoticed. */
     @PostMapping("/users/activation-links")
     fun issueActivationLinks(
         @RequestBody request: ActivationLinksRequest,
     ): AccessLinksResponse {
         val ids = request.userIds.filterNotNull().toSet()
-        if (ids.size != request.userIds.size || ids.size !in 1..MAX_PAGE) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        if (ids.size != request.userIds.size || ids.size !in 1..MAX_LINKS) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
         return AccessLinksResponse(commands.dispatch(IssueActivationLinks(ids)).map { it.response() })
     }
 

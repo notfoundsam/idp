@@ -136,8 +136,6 @@ object ArchitectureRules {
         mapOf(
             "audience.account.application.command.Logout" to "protective: ends the own session at once",
             "audience.admin.application.command.EndAllSessions" to "protective: ends every session of the tenant at once",
-            "audience.admin.application.command.IssueActivationLinks" to "recovers a user without an email, whom no mail reaches",
-            "audience.admin.application.command.IssueResetLink" to "recovers a user without an email, whom no mail reaches",
             "audience.admin.application.command.EndUserSessions" to "protective: ends the sessions of a user at once",
             "audience.admin.application.command.BlockUser" to "protective: stops a user at once",
             "audience.account.application.command.ChangePassword" to "asks for the current password instead",
