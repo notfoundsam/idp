@@ -17,7 +17,7 @@ import java.util.UUID
 private const val GROUP_DETAIL = "group_id"
 private const val SERVICE_DETAIL = "sp_id"
 
-/** [names] of what the records point at by ID, as it is called now. What is gone has none. Not a data class: users are named by email. */
+/** [names] of what the records point at by ID, as it is called now. What is gone has none. Not a data class: users are named by their login. */
 class Journal(
     val entries: List<AuditEntryView>,
     val names: Map<UUID, String>,
@@ -55,7 +55,7 @@ class JournalNames(
     fun ofActors(entries: List<AuditEntryView>): Map<UUID, String> {
         val products = if (entries.any { it.actor is Actor.Product }) federation.productNames() else emptyMap()
         val directories = if (entries.any { it.actor is Actor.Directory }) tokens.names() else emptyMap()
-        return products + directories + emails(entries.mapNotNull { (it.actor as? Actor.User)?.id })
+        return products + directories + logins(entries.mapNotNull { (it.actor as? Actor.User)?.id })
     }
 
     fun of(entries: List<AuditEntryView>): Map<UUID, String> {
@@ -64,15 +64,15 @@ class JournalNames(
         val services = if (serviceIds.isEmpty()) emptyMap() else federation.serviceProviders().associate { it.id to it.name }
         val directories = if (entries.targets(AuditTarget.DIRECTORY_TOKEN).isEmpty()) emptyMap() else tokens.names()
         return ofActors(entries) +
-            emails(entries.targets(AuditTarget.USER)) +
+            logins(entries.targets(AuditTarget.USER)) +
             groups.names(groupIds) +
             services.filterKeys(serviceIds.toSet()::contains) +
             directories
     }
 
-    private fun emails(ids: List<UUID>): Map<UUID, String> {
+    private fun logins(ids: List<UUID>): Map<UUID, String> {
         val distinct = ids.toSet()
-        return if (distinct.isEmpty()) emptyMap() else identity.people(distinct).mapValues { it.value.email }
+        return if (distinct.isEmpty()) emptyMap() else identity.people(distinct).mapValues { it.value.logins.shown }
     }
 
     private fun List<AuditEntryView>.targets(type: String): List<UUID> =

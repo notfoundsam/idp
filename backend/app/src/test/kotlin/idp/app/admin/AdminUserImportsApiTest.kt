@@ -62,12 +62,12 @@ class AdminUserImportsApiTest :
                     get("issues").values().single().run { get("row").asInt() to text("problem") } shouldBe (3 to "EMAIL")
                 }
             }
-            acme.acting { identity.findByEmail("imported@acme.test") }.shouldBeNull()
+            acme.acting { identity.findByLogin("imported@acme.test") }.shouldBeNull()
             browser.post(confirmation(id)).status shouldBe 204
             apply(id)
 
             browser.latest().text("status") shouldBe "DONE"
-            acme.acting { identity.findByEmail("imported@acme.test") }.shouldNotBeNull().role shouldBe UserRole.USER
+            acme.acting { identity.findByLogin("imported@acme.test") }.shouldNotBeNull().role shouldBe UserRole.USER
             with(environment) { application.audit() }
                 .filter { it.actor == Actor.User(admin) && it.target == AuditTarget.userImport(UUID.fromString(id)) }
                 .map { it.action } shouldBe listOf("user_import.finished", "user_import.started", "user_import.uploaded")

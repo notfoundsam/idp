@@ -108,7 +108,7 @@ class ProvisioningMailTest :
                     )
                 }
             acting {
-                federation.assign(sp, listOf(checkNotNull(identity.findByEmail("ada@acme.test")).id), Actor.System)
+                federation.assign(sp, listOf(checkNotNull(identity.findByLogin("ada@acme.test")).id), Actor.System)
                 outbound.connect(sp, server.url, "service-token", Actor.System)
                 sync.check(sp, 1)
                 outbound.enable(sp, Actor.System)
@@ -150,7 +150,7 @@ class ProvisioningMailTest :
 
                 server.answer = { ScimAnswer(401) }
                 acting {
-                    identity.updateProfile(checkNotNull(identity.findByEmail("ada@acme.test")).id, ProfileChange("Ada", null), Actor.System)
+                    identity.updateProfile(checkNotNull(identity.findByLogin("ada@acme.test")).id, ProfileChange("Ada", null), Actor.System)
                     outbound.requestAll()
                 }
                 repeat(26) { turn(sp) }

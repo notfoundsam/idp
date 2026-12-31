@@ -23,7 +23,10 @@ import java.util.UUID
 private const val USERS_LISTED = "users.listed"
 private val ONCE_IN: Duration = Duration.ofHours(1)
 
-/** [groupId] keeps its members, [spId] everybody who gets into the Service Provider, also through a group. */
+/**
+ * [groupId] keeps its members, [spId] everybody who gets into the Service Provider, also through a group, and [awaitingLink] the invited
+ * without an email who hold no link that works.
+ */
 class ListUsers(
     val limit: Int,
     val offset: Int = 0,
@@ -31,6 +34,7 @@ class ListUsers(
     val status: UserStatus? = null,
     val groupId: UUID? = null,
     val spId: UUID? = null,
+    val awaitingLink: Boolean = false,
 ) : Query<UsersPage>
 
 /** [total] counts everybody the filters keep, on whatever page. */
@@ -61,7 +65,7 @@ class ListUsersHandler(
             }
         val among = if (members != null && admitted != null) members intersect admitted else members ?: admitted
         listed.record()
-        val filter = PeopleFilter(message.role, message.status, among)
+        val filter = PeopleFilter(message.role, message.status, among, message.awaitingLink)
         return UsersPage(identity.people(filter, message.limit, message.offset), identity.countPeople(filter))
     }
 }

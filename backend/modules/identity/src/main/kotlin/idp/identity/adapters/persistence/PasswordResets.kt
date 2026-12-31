@@ -43,6 +43,18 @@ internal class PasswordResets {
             .where(PASSWORD_RESETS.TOKEN_HASH.eq(tokenHash), PASSWORD_RESETS.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC)))
             .fetchOne(PASSWORD_RESETS.USER_ID)
 
+    fun liveUntil(
+        dsl: DSLContext,
+        userId: UUID,
+        now: Instant,
+    ): Instant? =
+        dsl
+            .select(PASSWORD_RESETS.EXPIRES_AT)
+            .from(PASSWORD_RESETS)
+            .where(PASSWORD_RESETS.USER_ID.eq(userId), PASSWORD_RESETS.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC)))
+            .fetchOne(PASSWORD_RESETS.EXPIRES_AT)
+            ?.toInstant()
+
     /** One statement, so of two concurrent attempts only one gets the row. */
     fun consume(
         dsl: DSLContext,

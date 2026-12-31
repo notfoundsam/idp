@@ -7,11 +7,11 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
-/** Not a data class: `toString` must not print the email. */
+/** Not a data class: `toString` must not print the login. */
 class RefusedLoginResponse(
     val application: String,
     val applicationUrl: String,
-    val email: String,
+    val login: String,
 )
 
 @RestController
@@ -23,6 +23,6 @@ class RefusedLoginController(
         @PathVariable id: UUID,
     ): RefusedLoginResponse {
         val refused = queries.ask(GetRefusedLogin(id))
-        return RefusedLoginResponse(refused.application, refused.applicationUrl, refused.email)
+        return RefusedLoginResponse(refused.application, refused.applicationUrl, refused.login)
     }
 }

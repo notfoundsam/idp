@@ -32,6 +32,7 @@ import idp.sharedkernel.crypto.DerivedKey
 import idp.sharedkernel.crypto.FieldContext
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.domain.Conflict
+import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
 import idp.sharedkernel.outbox.NewEvent
 import idp.sharedkernel.outbox.OutboxPublisher
@@ -80,6 +81,11 @@ class ServiceProviderNotFound(
 ) : NotFound("No Service Provider $id")
 
 class EntityIdTaken : Conflict("The tenant already has a Service Provider with this EntityID")
+
+/** An address is never made up for a user who has none: the SP would take it for a mailbox. */
+class EmailNeeded(
+    spId: UUID,
+) : DomainRuleViolation("Service Provider $spId knows its users by an email, and this one has none")
 
 class RequestReplayed : Conflict("The Service Provider sent a request with this ID before")
 
@@ -140,7 +146,10 @@ class ServiceProviderView(
     val version: Long,
     val productId: UUID? = null,
     val enabled: Boolean = true,
-)
+) {
+    /** Knows its users by the email, so nobody without one gets in. */
+    val needsEmail: Boolean get() = settings.nameIdFormat == NameIdFormat.EMAIL
+}
 
 /** A published key. A [next] one is in metadata beside the active one, and signs only once the rotation completes. */
 class SigningKeyView(
@@ -561,7 +570,7 @@ class FederationService(
      * Checked on every Response, after the login, so a live session gets no further than a fresh one and an anonymous caller learns
      * nothing. Null when nothing lets [userId] into the SP or its product is stopped, which the journal records apart from the
      * rollback, with the [reference] the user is shown. Reads only the fields the SP is given, and fixes the persistent NameID the
-     * first time this pair meets.
+     * first time this pair meets. Throws [EmailNeeded] when the SP knows its users by an email and this one has none.
      */
     fun signIn(
         spId: UUID,
@@ -587,7 +596,7 @@ class FederationService(
             val nameId =
                 when (format) {
                     NameIdFormat.PERSISTENT -> subjects.valueOf(dsl, spId, userId, SubjectIdentifier.generate(random), clock.instant())
-                    NameIdFormat.EMAIL -> checkNotNull(claims[UserClaim.EMAIL])
+                    NameIdFormat.EMAIL -> claims[UserClaim.EMAIL] ?: throw denied(userId, spId, ip, reference)
                 }
             val attributes =
                 sp.settings.attributes
@@ -596,6 +605,17 @@ class FederationService(
             audit.recordChange(AuditRecord(Actor.User(userId), SP_LOGIN, target, ip, details))
             SamlSubject(nameId, format, attributes)
         }
+    }
+
+    private fun denied(
+        userId: UUID,
+        spId: UUID,
+        ip: String?,
+        reference: String?,
+    ): EmailNeeded {
+        val details = mapOf("sp_id" to spId.toString(), "reason" to "email_missing") + listOfNotNull(reference?.let { "reference" to it })
+        audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_DENIED, AuditTarget.user(userId), ip, details))
+        return EmailNeeded(spId)
     }
 
     private fun pending(row: SamlRequestRow): PendingRequest {

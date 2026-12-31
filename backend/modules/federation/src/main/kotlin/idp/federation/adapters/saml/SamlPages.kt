@@ -33,7 +33,11 @@ internal object SamlPages {
         spId: UUID,
         reference: String,
         at: Instant,
-    ): SamlPage = leadingTo("$NO_ACCESS_PAGE?application=$spId&reference=$reference&at=${at.epochSecond}")
+        needsEmail: Boolean = false,
+    ): SamlPage {
+        val reason = if (needsEmail) "&reason=email" else ""
+        return leadingTo("$NO_ACCESS_PAGE?application=$spId&reference=$reference&at=${at.epochSecond}$reason")
+    }
 
     private fun leadingTo(location: String) = SamlPage(303, "", location = location)
 

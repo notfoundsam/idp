@@ -16,11 +16,16 @@ import idp.identity.adapters.persistence.UserProfiles
 import idp.identity.adapters.persistence.Users
 import idp.identity.domain.DirectoryDecides
 import idp.identity.domain.Email
+import idp.identity.domain.EmailRequired
 import idp.identity.domain.EmailTaken
 import idp.identity.domain.Invitation
+import idp.identity.domain.Logins
 import idp.identity.domain.OneTimeToken
+import idp.identity.domain.SealedLogin
 import idp.identity.domain.User
 import idp.identity.domain.UserProfile
+import idp.identity.domain.Username
+import idp.identity.domain.UsernameTaken
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
@@ -52,18 +57,20 @@ private const val CREATED = "user.created"
 internal const val BLOCKED = "user.blocked"
 internal const val UNBLOCKED = "user.unblocked"
 private const val ROLE_CHANGED = "user.role_changed"
+private const val USERNAME_CHANGED = "user.username_changed"
 internal const val PROFILE_UPDATED = "user.profile_updated"
-private const val INVITATION_ISSUED = "user.invitation_issued"
+internal const val INVITATION_ISSUED = "user.invitation_issued"
 private const val INVITATION_ACCEPTED = "user.invitation_accepted"
 private const val INVITATION_RESENT = "user.invitation_resent"
 private const val REINVITED = "user.reinvited"
 private const val PASSWORD_RESET_ACTION = "user.password_reset"
-private const val PASSWORD_RESET_ISSUED = "user.password_reset_issued"
+internal const val PASSWORD_RESET_ISSUED = "user.password_reset_issued"
 private const val MFA_RESET = "user.mfa_reset"
 internal const val EXTERNAL_ID_FIELD = "users.external_id_ciphertext"
 private const val EMAIL_CHANGE_ISSUED = "user.email_change_issued"
 
 internal const val EMAIL_FIELD = "users.email_ciphertext"
+internal const val USERNAME_FIELD = "users.username_ciphertext"
 internal const val NEW_EMAIL_FIELD = "email_changes.new_email_ciphertext"
 internal const val NAME_FIELD = "user_profiles.name_ciphertext"
 internal const val PHONE_FIELD = "user_profiles.phone_ciphertext"
@@ -128,19 +135,32 @@ class UserProfileView(
     val version: Long,
 )
 
-/** As lists show a user. Not a data class: `toString` must not print the email or the name. */
+/** What a user signs in with, the one or the other or both. Not a data class: `toString` must not print them. */
+class LoginsView(
+    val email: String?,
+    val username: String?,
+) {
+    /** What pages call the user by. */
+    val shown: String = checkNotNull(email ?: username)
+}
+
+/** As lists show a user. Not a data class: `toString` must not print the logins or the name. */
 class PersonView(
     val user: UserView,
-    val email: String,
+    val logins: LoginsView,
     val name: String?,
     val createdAt: Instant,
 )
 
-/** Null leaves a field open. [among] keeps those alone, so a caller narrows by what another context knows. */
+/**
+ * Null leaves a field open. [among] keeps those alone, so a caller narrows by what another context knows. [awaitingLink] keeps invited
+ * users without an email who hold no link that works.
+ */
 class PeopleFilter(
     val role: UserRole? = null,
     val status: UserStatus? = null,
     val among: Set<UUID>? = null,
+    val awaitingLink: Boolean = false,
 )
 
 /** What a user lets other systems know of them. Each one is a field of its own, decrypted only when asked for. */
@@ -190,17 +210,43 @@ class IdentityService(
      * same transaction.
      */
     fun invite(
-        email: String,
+        email: String?,
         role: UserRole,
         actor: Actor,
         ip: String? = null,
         name: String? = null,
+        username: String? = null,
     ): UUID {
-        val address = Email.of(email)
+        val logins = Logins(email?.let(Email::of), username?.let(Username::of))
+        val shown = name?.let(::checkedName)
         return transaction.execute { dsl ->
-            if (users.findByEmailIndex(dsl, emailIndex(address.value)) != null) throw EmailTaken()
+            ensureFree(dsl, logins)
             ensureRoomForUser(dsl)
-            create(dsl, address, role, name, actor, ip)
+            create(dsl, logins, role, shown, actor, ip)
+        }
+    }
+
+    /** Null takes the username away from a user who has an email. Refused for one a directory manages. */
+    fun changeUsername(
+        userId: UUID,
+        username: String?,
+        actor: Actor,
+        ip: String? = null,
+    ) {
+        val wanted = username?.let(Username::of)
+        transaction.execute { dsl ->
+            val user = load(dsl, userId)
+            val cipher = keys.userCipher(userId)
+            if (cipher.read(user.username?.ciphertext, USERNAME_FIELD, userId) == wanted?.value) return@execute
+            val sealed = wanted?.let { SealedLogin(usernameIndex(it.value), cipher.seal(it.value, USERNAME_FIELD, userId)) }
+            if (sealed != null) {
+                users.lockLogin(dsl, sealed.index)
+                val holder = users.findByUsernameIndex(dsl, sealed.index)
+                if (holder != null && holder.id != userId) throw UsernameTaken()
+            }
+            user.changeUsername(sealed)
+            users.save(dsl, user)
+            audit.recordChange(AuditRecord(actor, USERNAME_CHANGED, AuditTarget.user(userId), ip))
         }
     }
 
@@ -220,12 +266,16 @@ class IdentityService(
             val index = emailIndex(address.value)
             val user =
                 users.findByEmailIndex(dsl, index) ?: run {
-                    users.lockEmail(dsl, index)
+                    users.lockLogin(dsl, index)
                     users.findByEmailIndex(dsl, index)
                 }
             if (user == null) {
                 ensureRoomForUser(dsl)
-                return@execute EnsuredUser(create(dsl, address, UserRole.USER, shown, actor, ip), UserStatus.INVITED, created = true)
+                return@execute EnsuredUser(
+                    create(dsl, Logins(address), UserRole.USER, shown, actor, ip),
+                    UserStatus.INVITED,
+                    created = true,
+                )
             }
             inviteAgainIfExpired(dsl, user, actor, ip)
             EnsuredUser(user.id, user.status, created = false)
@@ -237,7 +287,7 @@ class IdentityService(
         val address = Email.of(email)
         return transaction.execute { dsl ->
             users.findByEmailIndex(dsl, emailIndex(address.value))?.id
-                ?: create(dsl, address, UserRole.TENANT_ADMIN, name = null, Actor.System, ip = null)
+                ?: create(dsl, Logins(address), UserRole.TENANT_ADMIN, name = null, Actor.System, ip = null)
         }
     }
 
@@ -251,7 +301,7 @@ class IdentityService(
         return transaction.execute { dsl ->
             val user =
                 users.findByEmailIndex(dsl, emailIndex(address.value))
-                    ?: return@execute create(dsl, address, UserRole.TENANT_ADMIN, name = null, Actor.System, ip = null)
+                    ?: return@execute create(dsl, Logins(address), UserRole.TENANT_ADMIN, name = null, Actor.System, ip = null)
             user.reinvite()
             removeFactors(dsl, user.id)
             passwordResets.delete(dsl, user.id)
@@ -263,14 +313,18 @@ class IdentityService(
         }
     }
 
-    /** Null when nobody waits for a link: the user is gone or has already accepted. */
+    /**
+     * Null when nobody waits for a link: the user is gone or has already accepted. Null too without an email: no mail would carry the
+     * token, and it would void the link an admin handed over.
+     */
     fun issueInvitation(
         userId: UUID,
         actor: Actor,
         ip: String? = null,
     ): String? =
         transaction.execute { dsl ->
-            if (users.find(dsl, userId)?.status != UserStatus.INVITED) return@execute null
+            val user = users.find(dsl, userId)
+            if (user?.status != UserStatus.INVITED || user.email == null) return@execute null
             val issued = Invitation.issue(userId, clock.instant(), invitationTtl, random)
             invitations.replace(dsl, issued.invitation)
             audit.recordChange(AuditRecord(actor, INVITATION_ISSUED, AuditTarget.user(userId), ip))
@@ -286,18 +340,20 @@ class IdentityService(
         transaction.execute { dsl ->
             val user = load(dsl, userId)
             if (user.status != UserStatus.INVITED) throw NotInvited(userId)
+            if (user.email == null) throw EmailRequired(userId)
             users.markInvited(dsl, userId, clock.instant())
             inviteAgain(dsl, user, actor, ip)
         }
     }
 
-    /** Does nothing for a user who waits for no invitation, or whose last one still lives. */
+    /** Does nothing for a user who waits for no invitation, whose last one still lives, or who has no email. */
     internal fun inviteAgainIfExpired(
         dsl: DSLContext,
         user: User,
         actor: Actor,
         ip: String?,
     ) {
+        if (user.email == null) return
         val now = clock.instant()
         if (users.markInvited(dsl, user.id, now, unlessSince = now.minus(invitationTtl))) inviteAgain(dsl, user, actor, ip)
     }
@@ -337,7 +393,7 @@ class IdentityService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            val user = users.findByEmailIndex(dsl, emailIndex(login))
+            val user = findByLogin(dsl, login)
             val id = user?.id ?: UUID.randomUUID()
             outbox.publish(
                 dsl,
@@ -348,14 +404,18 @@ class IdentityService(
         }
     }
 
-    /** Null for anyone but an active user: an invited user holds an invitation, and a blocked one may not come back this way. */
+    /**
+     * Null for anyone but an active user: an invited user holds an invitation, and a blocked one may not come back this way. Null
+     * without an email, for the reason of [issueInvitation].
+     */
     fun issuePasswordReset(
         userId: UUID,
         actor: Actor,
         ip: String? = null,
     ): String? =
         transaction.execute { dsl ->
-            if (users.find(dsl, userId)?.status != UserStatus.ACTIVE) return@execute null
+            val user = users.find(dsl, userId)
+            if (user?.status != UserStatus.ACTIVE || user.email == null) return@execute null
             val token = OneTimeToken.generate(random)
             passwordResets.replace(dsl, userId, token.hash(), clock.instant().plus(recoveryTtl))
             audit.recordChange(AuditRecord(actor, PASSWORD_RESET_ISSUED, AuditTarget.user(userId), ip))
@@ -449,8 +509,8 @@ class IdentityService(
             val address = cipher.decrypt(change.newEmailCiphertext, FieldContext(NEW_EMAIL_FIELD, user.id))
             val index = emailIndex(address.decodeToString())
             if (users.findByEmailIndex(dsl, index) != null) throw EmailChangeNotValid()
-            emailNotices.add(dsl, user.id, user.emailCiphertext, now.plus(EMAIL_NOTICE_TTL))
-            user.changeEmail(index, cipher.encrypt(address, FieldContext(EMAIL_FIELD, user.id)))
+            user.email?.let { emailNotices.add(dsl, user.id, it.ciphertext, now.plus(EMAIL_NOTICE_TTL)) }
+            user.changeEmail(SealedLogin(index, cipher.encrypt(address, FieldContext(EMAIL_FIELD, user.id))))
             passwordResets.delete(dsl, user.id)
             outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, user.id, users.save(dsl, user), IdentityEvents.EMAIL_CHANGED))
             audit.recordChange(AuditRecord(Actor.User(user.id), IdentityEvents.EMAIL_CHANGED, AuditTarget.user(user.id), ip))
@@ -491,7 +551,7 @@ class IdentityService(
             ensureRoomForUser(dsl)
             announceChange(dsl, userId, users.save(dsl, user))
             audit.recordChange(AuditRecord(actor, UNBLOCKED, AuditTarget.user(userId), ip))
-            if (user.status == UserStatus.INVITED) resendInvitation(userId, actor, ip)
+            if (user.status == UserStatus.INVITED && user.email != null) resendInvitation(userId, actor, ip)
         }
     }
 
@@ -575,14 +635,14 @@ class IdentityService(
         filter: PeopleFilter,
         limit: Int,
         offset: Int = 0,
-    ): List<PersonView> = transaction.execute { dsl -> opened(dsl, users.page(dsl, filter, limit, offset)) }
+    ): List<PersonView> = transaction.execute { dsl -> opened(dsl, users.page(dsl, filter, clock.instant(), limit, offset)) }
 
-    fun countPeople(filter: PeopleFilter): Int = transaction.execute { dsl -> users.count(dsl, filter) }
+    fun countPeople(filter: PeopleFilter): Int = transaction.execute { dsl -> users.count(dsl, filter, clock.instant()) }
 
     /** Those of [userIds] the tenant has. */
     fun people(userIds: Collection<UUID>): Map<UUID, PersonView> =
         transaction.execute { dsl ->
-            opened(dsl, users.page(dsl, PeopleFilter(among = userIds.toSet()), userIds.size)).associateBy { it.user.id }
+            opened(dsl, users.page(dsl, PeopleFilter(among = userIds.toSet()), clock.instant(), userIds.size)).associateBy { it.user.id }
         }
 
     /** One query for the keys and one for the names of the whole page. A user erased meanwhile has no key and is left out. */
@@ -595,8 +655,7 @@ class IdentityService(
         val names = profiles.namesOf(dsl, ids)
         return page.mapNotNull { (user, createdAt) ->
             ciphers[user.id]?.let { cipher ->
-                val email = checkNotNull(cipher.read(user.emailCiphertext, EMAIL_FIELD, user.id))
-                PersonView(user.view(), email, cipher.read(names[user.id], NAME_FIELD, user.id), createdAt)
+                PersonView(user.view(), cipher.logins(user), cipher.read(names[user.id], NAME_FIELD, user.id), createdAt)
             }
         }
     }
@@ -613,14 +672,24 @@ class IdentityService(
     /** Sorted by id, so a retry of a mail to each of them goes in the same order. */
     fun activeAdmins(): List<UUID> = transaction.execute { dsl -> users.activeAdmins(dsl) }
 
-    fun findByEmail(email: String): UserView? = transaction.execute { dsl -> users.findByEmailIndex(dsl, emailIndex(email))?.view() }
+    /** By an email or a username, whichever [login] is. */
+    fun findByLogin(login: String): UserView? = transaction.execute { dsl -> findByLogin(dsl, login)?.view() }
 
-    /** Null for a deleted user, so a mail for one is dropped. */
+    /** One lookup whatever was typed, so the time does not tell a username from an email. */
+    internal fun findByLogin(
+        dsl: DSLContext,
+        login: String,
+    ): User? =
+        if (Email.isMeant(login)) users.findByEmailIndex(dsl, emailIndex(login)) else users.findByUsernameIndex(dsl, usernameIndex(login))
+
+    /** Null for a deleted user. */
+    fun loginsOf(userId: UUID): LoginsView? =
+        transaction.execute { dsl -> users.find(dsl, userId)?.let { keys.userCipher(userId).logins(it) } }
+
+    /** Null for a deleted user and for one without an email, so a mail for either is dropped. */
     fun emailOf(userId: UUID): String? =
         transaction.execute { dsl ->
-            users.find(dsl, userId)?.let { user ->
-                keys.userCipher(userId).decrypt(user.emailCiphertext, FieldContext(EMAIL_FIELD, userId)).decodeToString()
-            }
+            users.find(dsl, userId)?.let { user -> keys.userCipher(userId).read(user.email?.ciphertext, EMAIL_FIELD, userId) }
         }
 
     fun profile(userId: UUID): UserProfileView? =
@@ -649,7 +718,7 @@ class IdentityService(
                 .mapNotNull { claim ->
                     val value =
                         when (claim) {
-                            UserClaim.EMAIL -> cipher.read(user.emailCiphertext, EMAIL_FIELD, userId)
+                            UserClaim.EMAIL -> cipher.read(user.email?.ciphertext, EMAIL_FIELD, userId)
                             UserClaim.NAME -> cipher.read(profile?.nameCiphertext, NAME_FIELD, userId)
                             UserClaim.PHONE -> cipher.read(profile?.phoneCiphertext, PHONE_FIELD, userId)
                         }
@@ -663,9 +732,27 @@ class IdentityService(
         userId: UUID,
     ): String? = ciphertext?.let { decrypt(it, FieldContext(field, userId)).decodeToString() }
 
+    private fun FieldCipher.seal(
+        value: String,
+        field: String,
+        userId: UUID,
+    ): ByteArray = encrypt(value.toByteArray(), FieldContext(field, userId))
+
+    private fun FieldCipher.logins(user: User) =
+        LoginsView(read(user.email?.ciphertext, EMAIL_FIELD, user.id), read(user.username?.ciphertext, USERNAME_FIELD, user.id))
+
+    private fun ensureFree(
+        dsl: DSLContext,
+        logins: Logins,
+    ) {
+        if (logins.email?.let { users.findByEmailIndex(dsl, emailIndex(it.value)) } != null) throw EmailTaken()
+        if (logins.username?.let { users.findByUsernameIndex(dsl, usernameIndex(it.value)) } != null) throw UsernameTaken()
+    }
+
+    /** Without an email nobody is mailed an invitation: an admin hands the link over. */
     internal fun create(
         dsl: DSLContext,
-        address: Email,
+        logins: Logins,
         role: UserRole,
         name: String?,
         actor: Actor,
@@ -674,12 +761,16 @@ class IdentityService(
         val id = UUID.randomUUID()
         keys.createUserKey(id)
         val cipher = keys.userCipher(id)
-        val ciphertext = cipher.encrypt(address.value.toByteArray(), FieldContext(EMAIL_FIELD, id))
-        val user = User.invited(id, emailIndex(address.value), ciphertext, role)
-        if (!users.add(dsl, user, clock.instant())) throw EmailTaken()
+        val email = logins.email?.let { SealedLogin(emailIndex(it.value), cipher.seal(it.value, EMAIL_FIELD, id)) }
+        val username = logins.username?.let { SealedLogin(usernameIndex(it.value), cipher.seal(it.value, USERNAME_FIELD, id)) }
+        val user = User.invited(id, email, username, role)
+        if (!users.add(dsl, user, clock.instant())) {
+            ensureFree(dsl, logins)
+            error("User $id collides with nobody")
+        }
         val nameCiphertext = name?.let { cipher.encrypt(it.toByteArray(), FieldContext(NAME_FIELD, id)) }
         profiles.add(dsl, UserProfile.created(id, nameCiphertext))
-        outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, id, user.version, IdentityEvents.INVITED))
+        if (email != null) outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, id, user.version, IdentityEvents.INVITED))
         audit.recordChange(AuditRecord(actor, CREATED, AuditTarget.user(id), ip, mapOf("role" to role.name)))
         return id
     }
@@ -728,6 +819,8 @@ class IdentityService(
     }
 
     internal fun emailIndex(email: String): ByteArray = keys.blindIndex().email(email)
+
+    internal fun usernameIndex(username: String): ByteArray = keys.blindIndex().username(username)
 
     private fun isActive(
         dsl: DSLContext,

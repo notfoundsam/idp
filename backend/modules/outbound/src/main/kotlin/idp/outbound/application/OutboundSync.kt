@@ -225,6 +225,10 @@ class OutboundSync(
         when (task) {
             Superseded -> return false
             NothingToDo -> return true
+            is Withheld -> {
+                record(service, spId, task.task, Outcome.Failed(ProvisioningProblem.NO_EMAIL))
+                return true
+            }
             is Task -> Unit
         }
         try {
@@ -244,6 +248,11 @@ class OutboundSync(
     private data object Superseded : Prepared
 
     private data object NothingToDo : Prepared
+
+    /** Not sent, and no failure of the service, so it does not count against it. */
+    private class Withheld(
+        val task: Task,
+    ) : Prepared
 
     private class Task(
         val userId: UUID,
@@ -281,16 +290,19 @@ class OutboundSync(
     ): Prepared {
         val standing: UserStanding? = identity.standings(listOf(userId))[userId]
         val step = stepFor(account, standing, federation.isAssigned(spId, userId)) ?: return NothingToDo
-        val user = if (step == Step.CREATE || step == Step.UPDATE) userOf(spId, userId) else null
-        return Task(userId, step, account, account?.let(::remoteIdOf), standing?.revision ?: account?.revision ?: 0, user)
+        val sends = step == Step.CREATE || step == Step.UPDATE
+        val user = if (sends) userOf(spId, userId) else null
+        val task = Task(userId, step, account, account?.let(::remoteIdOf), standing?.revision ?: account?.revision ?: 0, user)
+        return if (sends && user == null) Withheld(task) else task
     }
 
     private fun userOf(
         spId: UUID,
         userId: UUID,
-    ): ScimUser {
+    ): ScimUser? {
         val claims = identity.claims(userId, setOf(UserClaim.EMAIL, UserClaim.NAME))
-        return ScimUser(federation.subjectOf(spId, userId), checkNotNull(claims[UserClaim.EMAIL]), claims[UserClaim.NAME])
+        val email = claims[UserClaim.EMAIL] ?: return null
+        return ScimUser(federation.subjectOf(spId, userId), email, claims[UserClaim.NAME])
     }
 
     private fun perform(

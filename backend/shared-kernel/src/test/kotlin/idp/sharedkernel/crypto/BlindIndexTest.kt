@@ -21,6 +21,15 @@ class BlindIndexTest :
             ).forEach { index.email(it) shouldBe expected }
         }
 
+        test("spelling variants of one username share an index, and an email never has the same") {
+            val expected = index.username("ab12")
+
+            listOf(" AB12 ", "\uFF21\uFF22\uFF11\uFF12").forEach { index.username(it) shouldBe expected }
+            index.username("ab13") shouldNotBe expected
+            index.email("ab12") shouldNotBe expected
+            index.externalId("ab12") shouldNotBe expected
+        }
+
         test("the JVM locale does not change an index") {
             val expected = index.email("TITLE@EXAMPLE.COM")
             val default = Locale.getDefault()

@@ -3,6 +3,7 @@ package idp.federation.adapters.saml
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.FlowCookie
 import idp.authentication.application.SessionCookie
+import idp.federation.application.EmailNeeded
 import idp.federation.application.FederationService
 import idp.federation.application.ServiceProviderView
 import idp.sharedkernel.web.ClientIp
@@ -45,7 +46,14 @@ class ResumeEndpoint(
         if (!demands.metBy(session, pending.acceptedAt)) return replies.write(response, replies.failed(LoginFailure.DEMANDS_NOT_MET))
         val replyTo = ReplyTo(sp, pending.acsUrl, checkNotNull(request.id), pending.relayState)
         val reference = LoginReference.next()
-        val subject = federation.signIn(sp.id, session.userId, ClientIp.currentOrNull()?.address, reference)
+        var needsEmail = false
+        val subject =
+            try {
+                federation.signIn(sp.id, session.userId, ClientIp.currentOrNull()?.address, reference)
+            } catch (_: EmailNeeded) {
+                needsEmail = true
+                null
+            }
         if (subject == null) {
             val page =
                 if (demands.passive) {
@@ -54,7 +62,7 @@ class ResumeEndpoint(
                         SamlError.REQUEST_DENIED,
                     )
                 } else {
-                    SamlPages.denied(sp.id, reference, clock.instant())
+                    SamlPages.denied(sp.id, reference, clock.instant(), needsEmail)
                 }
             return replies.write(response, page)
         }

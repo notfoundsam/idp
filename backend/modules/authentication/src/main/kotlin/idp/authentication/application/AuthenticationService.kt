@@ -179,7 +179,7 @@ class AuthenticationService(
         login: String,
     ): FlowView =
         onFlow(access) { flow, now ->
-            val known = identity.findByEmail(login)
+            val known = identity.findByLogin(login)
             val enrolled = enrolled(known?.id ?: UUID.randomUUID())
             val user = known?.let { FlowUser(it.id, it.role, enrolled) }
             val sealed = keys.derivedCipher(DerivedKey.FLOW).encrypt(login.toByteArray(), FieldContext(LOGIN_FIELD, access.id))

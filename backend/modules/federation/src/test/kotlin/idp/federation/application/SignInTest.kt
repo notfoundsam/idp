@@ -7,7 +7,9 @@ import idp.federation.spMetadata
 import idp.identity.application.ProfileChange
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
+import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.tenant.TenantContext
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
@@ -175,6 +177,32 @@ class SignInTest :
                     subject.nameId shouldBe EMAIL
                     subject.attributes shouldBe emptyMap()
                     tenant.count("subject_identifiers") shouldBe 0
+                }
+            }
+        }
+
+        context("a user without an email") {
+            test("gets no further where the SP knows its users by it, with the reason in the journal") {
+                Federation().run {
+                    val tenant = tenant()
+                    val user = TenantContext.with(tenant) { identity.invite(null, UserRole.USER, ADMIN, username = "ada") }
+                    val sp = assigned(tenant, user, settings = SpSettings(nameIdFormat = NameIdFormat.EMAIL))
+
+                    shouldThrow<EmailNeeded> { tenant.acting { signIn(sp, user, IP, "ABCD-2345") } }
+
+                    audit.denials.single().run { action to details } shouldBe
+                        ("sp.login_denied" to mapOf("sp_id" to "$sp", "reason" to "email_missing", "reference" to "ABCD-2345"))
+                    audit.of("sp.login").shouldBeEmpty()
+                }
+            }
+
+            test("gets in elsewhere, and the attribute is left out") {
+                Federation().run {
+                    val tenant = tenant()
+                    val user = TenantContext.with(tenant) { identity.invite(null, UserRole.USER, ADMIN, username = "ada") }
+                    val sp = assigned(tenant, user, settings = SpSettings(attributes = setOf(SamlAttribute.EMAIL)))
+
+                    tenant.acting { signIn(sp, user) }.shouldNotBeNull().attributes shouldBe emptyMap()
                 }
             }
         }

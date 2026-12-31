@@ -9,6 +9,8 @@ import idp.outbound.Outbound
 import idp.outbound.testing.FakeScimServer
 import idp.outbound.testing.ScimAnswer
 import idp.outbound.testing.ScimCall
+import idp.sharedkernel.audit.Actor
+import idp.sharedkernel.security.UserRole
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
@@ -413,6 +415,31 @@ class OutboundSyncTest :
             }
         }
 
+        test("users without an email are named and not sent, do not count against the service, and follow once they have one") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val nameless = List(12) { number -> acting { identity.invite(null, UserRole.USER, ADMIN, username = "user$number") } }
+                    val sp = connected(server, *nameless.toTypedArray(), user(BOB))
+
+                    server.activeOnes() shouldBe setOf(BOB)
+                    server.count("POST") shouldBe 1
+                    view(sp).run { problemCount to problem } shouldBe (12 to null)
+                    view(sp).problems.map { it.problem }.toSet() shouldBe setOf(ProvisioningProblem.NO_EMAIL)
+
+                    val first = nameless.first()
+                    acting {
+                        identity.acceptInvitation(links.issueActivations(setOf(first), ADMIN).single().token, ADMIN)
+                        identity.requestEmailChange(first, ADA, Actor.User(first))
+                        identity.confirmEmailChange(checkNotNull(identity.issueEmailChange(first, Actor.System)))
+                    }
+                    changed()
+
+                    server.activeOnes() shouldBe setOf(ADA, BOB)
+                    view(sp).problemCount shouldBe 11
+                }
+            }
+        }
+
         test("a service that refuses everybody is not asked about everybody") {
             FakeScimServer().use { server ->
                 Outbound().run {
@@ -641,7 +668,7 @@ class OutboundSyncTest :
                             { if (it.method == "POST") ScimAnswer(400, """{"detail":"remote-detail of ada@acme.test"}""") else null }
                         connected(server, user(ADA))
                         server.answer = { ScimAnswer(401, "remote-detail") }
-                        rename(acting { identity.findByEmail(ADA) }!!.id, "Ada")
+                        rename(acting { identity.findByLogin(ADA) }!!.id, "Ada")
                         changed()
                     }
                 }
@@ -660,7 +687,7 @@ class OutboundSyncTest :
                 Outbound().run {
                     val sp = connected(server, user(ADA))
                     val bob = user(BOB)
-                    unassign(sp, acting { identity.findByEmail(ADA) }!!.id)
+                    unassign(sp, acting { identity.findByLogin(ADA) }!!.id)
                     assign(sp, bob)
                     changed()
                     server.accounts().keys shouldContainExactlyInAnyOrder setOf(ADA, BOB)

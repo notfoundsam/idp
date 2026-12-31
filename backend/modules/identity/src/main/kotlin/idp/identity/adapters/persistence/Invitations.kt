@@ -46,6 +46,18 @@ internal class Invitations {
             .where(INVITATIONS.TOKEN_HASH.eq(tokenHash), INVITATIONS.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC)))
             .fetchOne(INVITATIONS.USER_ID)
 
+    fun liveUntil(
+        dsl: DSLContext,
+        userId: UUID,
+        now: Instant,
+    ): Instant? =
+        dsl
+            .select(INVITATIONS.EXPIRES_AT)
+            .from(INVITATIONS)
+            .where(INVITATIONS.USER_ID.eq(userId), INVITATIONS.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC)))
+            .fetchOne(INVITATIONS.EXPIRES_AT)
+            ?.toInstant()
+
     /** One statement, so of two concurrent attempts only one gets the row. Null when there is nothing live to accept. */
     fun consume(
         dsl: DSLContext,

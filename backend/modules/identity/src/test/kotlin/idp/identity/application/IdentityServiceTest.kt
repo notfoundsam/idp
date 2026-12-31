@@ -2,12 +2,15 @@ package idp.identity.application
 
 import idp.identity.adapters.persistence.UserProfiles
 import idp.identity.adapters.persistence.Users
+import idp.identity.domain.EmailRequired
 import idp.identity.domain.EmailTaken
 import idp.identity.domain.ForbiddenUserChange
 import idp.identity.domain.InvalidEmail
 import idp.identity.domain.LastAdminRequired
+import idp.identity.domain.LoginRequired
 import idp.identity.domain.User
 import idp.identity.domain.UserProfile
+import idp.identity.domain.UsernameTaken
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
@@ -44,6 +47,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.jooq.DSLContext
@@ -123,6 +127,8 @@ private class Identity {
         email: String = EMAIL,
         role: UserRole = USER,
     ): UUID = acting { invite(email, role, ADMIN, IP) }
+
+    fun TenantContext.named(username: String): UUID = acting { invite(null, USER, ADMIN, IP, username = username) }
 
     fun TenantContext.active(
         email: String = EMAIL,
@@ -675,8 +681,140 @@ class IdentityServiceTest :
                     val tenant = tenant()
                     val user = tenant.invite()
 
-                    tenant.acting { findByEmail("Ada.Lovelace@acme.test") }.shouldNotBeNull().id shouldBe user
-                    tenant.acting { findByEmail("ada@acme.test") }.shouldBeNull()
+                    tenant.acting { findByLogin("Ada.Lovelace@acme.test") }.shouldNotBeNull().id shouldBe user
+                    tenant.acting { findByLogin("ada@acme.test") }.shouldBeNull()
+                }
+            }
+        }
+
+        context("a username") {
+            test("signs a user in without an email, whom no mail invites") {
+                Identity().run {
+                    val tenant = tenant()
+
+                    val user = tenant.named("00123")
+
+                    tenant.acting { loginsOf(user) }.shouldNotBeNull().run { listOf(email, username, shown) } shouldBe
+                        listOf(null, "00123", "00123")
+                    tenant.acting { emailOf(user) }.shouldBeNull()
+                    tenant.acting { findByLogin("\uFF10\uFF10123") }.shouldNotBeNull().id shouldBe user
+                    tenant.acting { findByLogin("123") }.shouldBeNull()
+                    tenant.events().shouldBeEmpty()
+                }
+            }
+
+            test("stands beside an email, and either finds the user") {
+                Identity().run {
+                    val tenant = tenant()
+
+                    val user = tenant.acting { invite(EMAIL, USER, ADMIN, name = NAME, username = "Ada") }
+
+                    listOf("ada", EMAIL).forEach { tenant.acting { findByLogin(it) }.shouldNotBeNull().id shouldBe user }
+                    tenant.acting { people(listOf(user)) }.getValue(user).run { listOf(logins.shown, name) } shouldBe listOf(EMAIL, NAME)
+                    tenant.events().single()["event_type"] shouldBe IdentityEvents.INVITED
+                    tenant
+                        .rows("users")
+                        .single()
+                        .values
+                        .map(::printed)
+                        .forEach { it shouldNotContain "Ada" }
+                }
+            }
+
+            test("belongs to one user, whatever its case, and the refusal does not repeat it") {
+                Identity().run {
+                    val tenant = tenant()
+                    val ada = tenant.named("ada")
+                    val bob = tenant.named("bob")
+
+                    shouldThrow<UsernameTaken> { tenant.named("ADA") }.message.shouldNotBeNull() shouldNotContain "ADA"
+                    shouldThrow<UsernameTaken> { tenant.acting { changeUsername(bob, "Ada", ADMIN) } }
+                    shouldThrow<UsernameTaken> { tenant.acting { invite(EMAIL, USER, ADMIN, username = "ada") } }
+                    tenant.rows("users") shouldHaveSize 2
+                    tenant.invite()
+                    shouldThrow<EmailTaken> { tenant.acting { invite(EMAIL, USER, ADMIN, username = "carol") } }
+                    shouldThrow<EmailTaken> { tenant.acting { invite(EMAIL, USER, ADMIN, username = "ada") } }
+                    tenant.acting { findByLogin("carol") }.shouldBeNull()
+                    tenant.acting { changeUsername(ada, "ADA", ADMIN) }
+                    tenant.acting { loginsOf(ada) }.shouldNotBeNull().username shouldBe "ADA"
+                }
+            }
+
+            test("goes to one of two users created at once") {
+                Identity().run {
+                    val tenant = tenant()
+                    val barrier = CyclicBarrier(2)
+
+                    val outcomes =
+                        List(2) {
+                            CompletableFuture.supplyAsync {
+                                barrier.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                                runCatching { tenant.named("ada") }
+                            }
+                        }.map { it.get(WAIT_SECONDS, TimeUnit.SECONDS) }
+
+                    outcomes.single { it.isFailure }.exceptionOrNull().shouldBeInstanceOf<UsernameTaken>()
+                    tenant.rows("users") shouldHaveSize 1
+                }
+            }
+
+            test("changes and goes with a record, and the same one again changes nothing") {
+                Identity().run {
+                    val tenant = tenant()
+                    val user = tenant.invite()
+                    audit.changes.clear()
+
+                    tenant.acting { changeUsername(user, "ada", ADMIN, IP) }
+                    tenant.acting { changeUsername(user, " ada ", ADMIN, IP) }
+                    tenant.acting { findByLogin("ada") }.shouldNotBeNull().id shouldBe user
+                    tenant.acting { changeUsername(user, null, ADMIN, IP) }
+
+                    tenant.acting { findByLogin("ada") }.shouldBeNull()
+                    actions() shouldBe List(2) { "user.username_changed" }
+                    audit.changes.forEach { it.details.toString() shouldNotContain "ada" }
+                }
+            }
+
+            test("is all a user without an email has, who is no admin and gets no mail") {
+                Identity().run {
+                    val tenant = tenant()
+                    val user = tenant.named("ada")
+
+                    shouldThrow<LoginRequired> { tenant.acting { changeUsername(user, null, ADMIN) } }
+                    shouldThrow<EmailRequired> { tenant.acting { changeRole(user, TENANT_ADMIN, ADMIN) } }
+                    shouldThrow<EmailRequired> { tenant.acting { invite(null, TENANT_ADMIN, ADMIN, username = "bob") } }
+                    shouldThrow<EmailRequired> { tenant.acting { resendInvitation(user, ADMIN) } }
+                    shouldThrow<LoginRequired> { tenant.acting { invite(null, USER, ADMIN) } }
+                    tenant.acting { issueInvitation(user, Actor.System) }.shouldBeNull()
+                    tenant.events().shouldBeEmpty()
+                }
+            }
+
+            test("goes with the user, and is free again") {
+                Identity().run {
+                    val tenant = tenant()
+                    tenant.named("ada")
+                    tenant.acting { eraseUser(checkNotNull(findByLogin("ada")).id, ADMIN) }
+
+                    tenant.acting { findByLogin("ada") }.shouldBeNull()
+                    tenant.named("ada")
+                }
+            }
+
+            test("the database holds the rules too") {
+                Identity().run {
+                    val tenant = tenant()
+                    val user = tenant.named("ada")
+                    listOf(
+                        "username_ciphertext = NULL" to "users_username_whole",
+                        "email_index = decode('01', 'hex')" to "users_email_whole",
+                        "username_index = NULL, username_ciphertext = NULL" to "users_has_login",
+                        "role = 'TENANT_ADMIN'" to "users_admin_has_email",
+                    ).forEach { (change, check) ->
+                        shouldThrow<DataAccessException> {
+                            sql.update("UPDATE ${tenant.table("users")} SET $change WHERE id = ?", user)
+                        }.message shouldContain check
+                    }
                 }
             }
         }
@@ -1158,7 +1296,7 @@ class IdentityServiceTest :
                     pages.map { it.single().user.id } shouldContainExactly
                         twins.sortedWith { a, b -> b.toString().compareTo(a.toString()) } + old
                     val shown = pages.last().single()
-                    shown.email shouldBe "old@acme.test"
+                    shown.logins.shown shouldBe "old@acme.test"
                     shown.name shouldBe NAME
                     pages.first().single().name shouldBe null
                 }
@@ -1192,7 +1330,7 @@ class IdentityServiceTest :
                     val people = tenant.acting { people(listOf(user, erased)) }
 
                     people.keys shouldBe setOf(user)
-                    people.getValue(user).email shouldBe EMAIL
+                    people.getValue(user).logins.email shouldBe EMAIL
                     tenant().acting { people(listOf(user)) } shouldBe emptyMap()
                     tenant.acting { people(emptyList()) } shouldBe emptyMap()
                     people.toString() shouldNotContain EMAIL

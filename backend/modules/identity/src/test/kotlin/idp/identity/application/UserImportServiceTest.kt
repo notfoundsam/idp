@@ -115,7 +115,7 @@ private class Imports(
     fun TenantContext.events(type: String): Int =
         sql.queryForObject("SELECT count(*) FROM platform.outbox WHERE tenant_id = ? AND event_type = ?", Int::class.java, tenantId, type)!!
 
-    fun TenantContext.user(email: String): UserView = acting { identity.findByEmail(email) }.shouldNotBeNull()
+    fun TenantContext.user(email: String): UserView = acting { identity.findByLogin(email) }.shouldNotBeNull()
 
     fun TenantContext.nameOf(email: String): String? = acting { identity.profile(user(email).id)?.name }
 

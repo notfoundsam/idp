@@ -251,6 +251,20 @@ class PasswordServiceTest :
                 }
             }
 
+            test("the username is refused, beside an email and without one") {
+                Fixture().run {
+                    val tenant = tenant()
+                    val both = TenantContext.with(tenant) { identity.invite("ada@acme.test", UserRole.USER, ADMIN, username = "lovelace") }
+                    val alone = TenantContext.with(tenant) { identity.invite(null, UserRole.USER, ADMIN, username = "hopper") }
+
+                    listOf(both to "lovelace-winter", alone to "winter-hopper-7").forEach { (user, password) ->
+                        shouldThrow<WeakPassword> { tenant.acting { setPassword(user, password, emptySet(), ADMIN) } }.reason shouldBe
+                            PasswordRejection.CONTEXT_WORD
+                    }
+                    tenant.acting { setPassword(alone, "lovelace-winter", emptySet(), ADMIN) }
+                }
+            }
+
             test("the subdomain and the name of the tenant are refused") {
                 Fixture().run {
                     val tenant = tenant()

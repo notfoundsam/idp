@@ -1,27 +1,33 @@
 package idp.audience.admin.web
 
 import idp.audience.admin.application.command.BlockUser
+import idp.audience.admin.application.command.ChangeUsername
 import idp.audience.admin.application.command.DemoteToUser
 import idp.audience.admin.application.command.EndAllSessions
 import idp.audience.admin.application.command.EndUserSessions
 import idp.audience.admin.application.command.EraseUser
 import idp.audience.admin.application.command.InviteUser
+import idp.audience.admin.application.command.IssueActivationLinks
+import idp.audience.admin.application.command.IssueResetLink
 import idp.audience.admin.application.command.PromoteToAdmin
 import idp.audience.admin.application.command.ResendInvitation
 import idp.audience.admin.application.command.ResetMfa
 import idp.audience.admin.application.command.UnblockUser
-import idp.audience.admin.application.query.FindUserByEmail
+import idp.audience.admin.application.query.FindUserByLogin
 import idp.audience.admin.application.query.GetUserCard
 import idp.audience.admin.application.query.ListUsers
 import idp.audience.admin.application.query.UserCard
 import idp.audit.application.AuditEntryView
+import idp.identity.application.AccessLink
 import idp.identity.application.DirectoryState
 import idp.identity.application.UserView
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserStatus
+import org.springframework.http.CacheControl
 import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -39,12 +45,38 @@ import java.util.UUID
 private const val DEFAULT_PAGE = 50
 private const val MAX_PAGE = 100
 
-/** Not a data class: `toString` must not print the email. */
+/** Has an email, a username or both. Not a data class: `toString` must not print them or the name. */
 class InvitationRequest(
-    val email: String,
+    val email: String? = null,
     val role: UserRole,
     val groupIds: List<UUID?>? = null,
+    val username: String? = null,
+    val name: String? = null,
 )
+
+/** Not a data class: `toString` must not print the username. */
+class UsernameRequest(
+    val username: String?,
+)
+
+class ActivationLinksRequest(
+    val userIds: List<UUID?>,
+)
+
+/** The page builds the link from [token], which goes into its fragment. Not a data class: `toString` must not print the token. */
+class AccessLinkResponse(
+    val userId: UUID,
+    val username: String,
+    val name: String?,
+    val token: String,
+    val expiresAt: Instant,
+)
+
+class AccessLinksResponse(
+    val links: List<AccessLinkResponse>,
+)
+
+private fun AccessLink.response() = AccessLinkResponse(userId, username, name, token, expiresAt)
 
 data class RoleChangeRequest(
     val role: UserRole,
@@ -54,9 +86,9 @@ data class InvitedUserResponse(
     val id: UUID,
 )
 
-/** Not a data class: `toString` must not print the email. */
+/** Not a data class: `toString` must not print the login. */
 class UserSearchRequest(
-    val email: String,
+    val login: String,
 )
 
 data class FoundUserResponse(
@@ -81,13 +113,17 @@ data class AssignedServiceProviderResponse(
     val name: String,
 )
 
-/** [direct] and [groups] say how the user gets in: assigned themselves, as a member of the named groups, or both. */
+/**
+ * [direct] and [groups] say how the user gets in: assigned themselves, as a member of the named groups, or both. [needsEmail] services
+ * know their users by the email, so a user without one gets no further.
+ */
 data class ReachedServiceProviderResponse(
     val id: UUID,
     val entityId: String,
     val name: String,
     val direct: Boolean,
     val groups: List<String>,
+    val needsEmail: Boolean,
 )
 
 data class GroupOfUserResponse(
@@ -119,10 +155,15 @@ private fun UserView.directoryStatus(): DirectoryStatus? =
         DirectoryState.RELEASED, null -> null
     }
 
-/** Not a data class: `toString` must not print the email or the name. */
+/**
+ * [linkUntil] is how long a link an admin handed over works, null for a user with an email. Not a data class: `toString` must not print the
+ * logins or the name.
+ */
 class UserCardResponse(
     val id: UUID,
-    val email: String,
+    val email: String?,
+    val username: String?,
+    val linkUntil: Instant?,
     val name: String?,
     val role: UserRole,
     val status: UserStatus,
@@ -140,7 +181,9 @@ private fun AuditEntryView.response(names: Map<UUID, String>): UserEventResponse
 private fun UserCard.response() =
     UserCardResponse(
         user.id,
-        email,
+        logins.email,
+        logins.username,
+        linkUntil,
         name,
         user.role,
         user.status,
@@ -151,12 +194,15 @@ private fun UserCard.response() =
                 it.serviceProvider.name,
                 it.direct,
                 it.groups,
+                it.serviceProvider.needsEmail,
             )
         },
         groups.map { (id, name) -> GroupOfUserResponse(id, name) },
         user.directoryStatus(),
         events.map { it.response(names) },
     )
+
+private fun <T : Any> unstored(body: T): ResponseEntity<T> = ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body)
 
 @RestController
 @RequestMapping("/api/admin")
@@ -173,11 +219,12 @@ class AdminUsersController(
         @RequestParam("status", required = false) status: UserStatus?,
         @RequestParam("groupId", required = false) groupId: UUID?,
         @RequestParam("serviceProviderId", required = false) serviceProviderId: UUID?,
+        @RequestParam("awaitingLink", required = false) awaitingLink: Boolean?,
     ): UsersResponse {
         val size = limit ?: DEFAULT_PAGE
         val from = offset ?: 0
         if (size !in 1..MAX_PAGE || from < 0) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
-        val page = queries.ask(ListUsers(size, from, role, status, groupId, serviceProviderId))
+        val page = queries.ask(ListUsers(size, from, role, status, groupId, serviceProviderId, awaitingLink ?: false))
         return UsersResponse(page.users.map { it.response() }, page.total)
     }
 
@@ -186,7 +233,7 @@ class AdminUsersController(
     fun search(
         @RequestBody request: UserSearchRequest,
     ): UserSearchResponse {
-        val found = queries.ask(FindUserByEmail(request.email))
+        val found = queries.ask(FindUserByLogin(request.login))
         return UserSearchResponse(listOfNotNull(found?.let { FoundUserResponse(it.id, it.role, it.status) }))
     }
 
@@ -199,7 +246,34 @@ class AdminUsersController(
     @ResponseStatus(HttpStatus.CREATED)
     fun invite(
         @RequestBody request: InvitationRequest,
-    ) = InvitedUserResponse(commands.dispatch(InviteUser(request.email, request.role, request.groupIds.orEmpty().groupIds())))
+    ) = InvitedUserResponse(
+        commands.dispatch(
+            InviteUser(request.email, request.role, request.groupIds.orEmpty().groupIds(), request.username, request.name),
+        ),
+    )
+
+    /** One answer for all of them, so a page of codes to print is whole or not there. */
+    @PostMapping("/users/activation-links")
+    fun issueActivationLinks(
+        @RequestBody request: ActivationLinksRequest,
+    ): ResponseEntity<AccessLinksResponse> {
+        val ids = request.userIds.filterNotNull().toSet()
+        if (ids.size != request.userIds.size || ids.size !in 1..MAX_PAGE) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        val links = commands.dispatch(IssueActivationLinks(ids))
+        return unstored(AccessLinksResponse(links.map { it.response() }))
+    }
+
+    @PostMapping("/users/{id}/reset-link")
+    fun issueResetLink(
+        @PathVariable id: UUID,
+    ): ResponseEntity<AccessLinkResponse> = unstored(commands.dispatch(IssueResetLink(id)).response())
+
+    @PutMapping("/users/{id}/username")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun changeUsername(
+        @PathVariable id: UUID,
+        @RequestBody request: UsernameRequest,
+    ) = commands.dispatch(ChangeUsername(id, request.username))
 
     @PostMapping("/users/{id}/invitation")
     @ResponseStatus(HttpStatus.NO_CONTENT)

@@ -21,6 +21,12 @@ class LastAdminRequired(
 
 class EmailTaken : DomainRuleViolation("The tenant already has a user with this email")
 
+class UsernameTaken : DomainRuleViolation("The tenant already has a user with this username")
+
+class EmailRequired(
+    id: UUID,
+) : DomainRuleViolation("User $id has no email, which an admin needs")
+
 /** The directory of the customer says otherwise, and it is the one who decides. */
 class DirectoryDecides(
     message: String,
@@ -29,8 +35,8 @@ class DirectoryDecides(
 /** Answers for login and status. The profile and each credential are aggregates of their own, linked by ID. */
 internal class User(
     val id: UUID,
-    emailIndex: ByteArray,
-    emailCiphertext: ByteArray,
+    email: SealedLogin?,
+    username: SealedLogin?,
     role: UserRole,
     status: UserStatus,
     val version: Long,
@@ -47,14 +53,19 @@ internal class User(
         private set
 
     val managed: Boolean get() = directoryState == DirectoryState.ACTIVE || directoryState == DirectoryState.INACTIVE
-    var emailIndex = emailIndex
+    var email = email
         private set
-    var emailCiphertext = emailCiphertext
+    var username = username
         private set
     var role = role
         private set
     var status = status
         private set
+
+    init {
+        if (email == null && username == null) throw LoginRequired()
+        ensureFit(role)
+    }
 
     fun activate() {
         move(INVITED, to = ACTIVE)
@@ -70,12 +81,15 @@ internal class User(
         blockedByDirectory = false
     }
 
-    fun changeEmail(
-        index: ByteArray,
-        ciphertext: ByteArray,
-    ) {
-        emailIndex = index
-        emailCiphertext = ciphertext
+    fun changeEmail(email: SealedLogin) {
+        this.email = email
+    }
+
+    /** Null takes it away. A directory knows its users by their email alone, and an admin leaves them as it made them. */
+    fun changeUsername(username: SealedLogin?) {
+        if (managed) throw DirectoryDecides("The directory manages user $id")
+        if (username == null && email == null) throw LoginRequired()
+        this.username = username
     }
 
     /** Over a block by the directory it makes the block one of the admin, which the directory cannot undo. */
@@ -130,10 +144,16 @@ internal class User(
         otherActiveAdmins: Int,
     ) {
         if (role != TENANT_ADMIN) ensureNotLastAdmin(otherActiveAdmins)
+        ensureFit(role)
         this.role = role
     }
 
     fun ensureErasable(otherActiveAdmins: Int) = ensureNotLastAdmin(otherActiveAdmins)
+
+    /** What the tenant and the platform have to tell an admin goes by mail, and so does the way back of an only admin. */
+    private fun ensureFit(role: UserRole) {
+        if (role == TENANT_ADMIN && email == null) throw EmailRequired(id)
+    }
 
     /** Only an active admin can replace this one: an invitation may expire, and a blocked admin cannot act. */
     private fun ensureNotLastAdmin(otherActiveAdmins: Int) {
@@ -151,9 +171,9 @@ internal class User(
     companion object {
         fun invited(
             id: UUID,
-            emailIndex: ByteArray,
-            emailCiphertext: ByteArray,
+            email: SealedLogin?,
+            username: SealedLogin?,
             role: UserRole,
-        ) = User(id, emailIndex, emailCiphertext, role, INVITED, version = 0)
+        ) = User(id, email, username, role, INVITED, version = 0)
     }
 }

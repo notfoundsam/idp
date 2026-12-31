@@ -130,7 +130,7 @@ class ReinviteAdminHandlerTest :
             val mail = mails(1).single()
             mail.to.shouldContainExactly(ADMIN)
             mail.text shouldContain "/invite#token="
-            val user = TenantContext.with(tenant) { identity.findByEmail(ADMIN) }.shouldNotBeNull()
+            val user = TenantContext.with(tenant) { identity.findByLogin(ADMIN) }.shouldNotBeNull()
             user.role shouldBe UserRole.TENANT_ADMIN
             user.status shouldBe UserStatus.INVITED
             eventually(30.seconds) { contacts(tenant) shouldBe 0 }
@@ -317,7 +317,7 @@ class ReinviteAdminHandlerTest :
 
             shouldThrow<IllegalStateException> { context.getBean(ReinviteAdminHandler::class.java).handle(event) }
 
-            TenantContext.with(other) { identity.findByEmail(ADMIN) }.shouldBeNull()
+            TenantContext.with(other) { identity.findByLogin(ADMIN) }.shouldBeNull()
             contacts(tenant) shouldBe 1
             received().shouldBeEmpty()
         }

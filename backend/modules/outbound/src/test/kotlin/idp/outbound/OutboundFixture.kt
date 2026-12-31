@@ -3,6 +3,7 @@ package idp.outbound
 import idp.federation.application.FederationService
 import idp.federation.application.ProductSp
 import idp.federation.application.SpSettings
+import idp.identity.application.AccessLinkService
 import idp.identity.application.DirectoryService
 import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
@@ -70,6 +71,7 @@ class Outbound(
     val clock = MovableClock()
     val audit = RecordingAudit()
     val identity = IdentityService(transaction, keys, audit, OutboxPublisher(clock), clock)
+    val links = AccessLinkService(transaction, identity, audit, clock)
     val directory = DirectoryService(transaction, keys, audit, OutboxPublisher(clock), identity, clock)
     val groups = GroupService(transaction, audit, clock)
     val federation = FederationService(transaction, keys, audit, identity, clock)

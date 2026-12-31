@@ -10,11 +10,11 @@ import idp.sharedkernel.security.SecurityContext
 import java.net.URI
 import java.util.UUID
 
-/** Not a data class: `toString` must not print the email. */
+/** Not a data class: `toString` must not print the login. */
 class RefusedLogin(
     val application: String,
     val applicationUrl: String,
-    val email: String,
+    val login: String,
 )
 
 /** Names no user: the page tells whoever is signed in who they are. */
@@ -32,7 +32,7 @@ class GetRefusedLoginHandler(
         val actor = checkNotNull(SecurityContext.currentOrNull()).actor as Actor.User
         val sp = federation.serviceProvider(message.spId) ?: throw ServiceProviderNotFound(message.spId)
         val acs = sp.acs.firstOrNull { it.isDefault } ?: sp.acs.first()
-        return RefusedLogin(sp.name, originOf(acs.url), checkNotNull(identity.emailOf(actor.id)))
+        return RefusedLogin(sp.name, originOf(acs.url), checkNotNull(identity.loginsOf(actor.id)).shown)
     }
 
     /** SAML names no home page, and the ACS answers nothing but a Response, so the way back is the host it is on. */

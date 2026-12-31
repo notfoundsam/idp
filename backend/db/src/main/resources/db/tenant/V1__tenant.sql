@@ -51,10 +51,13 @@ REVOKE UPDATE, DELETE, TRUNCATE ON audit_entries FROM ${flyway:defaultSchema};
 -- invited_at is the last time an invitation was asked for, and stays outside version: asking again changes nothing about the user.
 -- accepted tells where a blocked user returns to. directory_state is what the directory of the customer said last, null for a user no
 -- directory manages, and RELEASED once it deleted the user. blocked_by_directory tells its block from one by an admin.
+-- A user signs in with an email, a username or both, and an admin always has an email.
 CREATE TABLE users (
     id               uuid PRIMARY KEY,
-    email_index      bytea       NOT NULL UNIQUE,
-    email_ciphertext bytea       NOT NULL,
+    email_index      bytea UNIQUE,
+    email_ciphertext bytea,
+    username_index      bytea UNIQUE,
+    username_ciphertext bytea,
     role             text        NOT NULL CHECK (role IN ('TENANT_ADMIN', 'USER')),
     status           text        NOT NULL CHECK (status IN ('INVITED', 'ACTIVE', 'BLOCKED')),
     invited_at       timestamptz NOT NULL DEFAULT now(),
@@ -64,7 +67,11 @@ CREATE TABLE users (
     external_id_index      bytea UNIQUE,
     external_id_ciphertext bytea,
     version          bigint      NOT NULL DEFAULT 0,
-    created_at       timestamptz NOT NULL DEFAULT now()
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT users_email_whole CHECK ((email_index IS NULL) = (email_ciphertext IS NULL)),
+    CONSTRAINT users_username_whole CHECK ((username_index IS NULL) = (username_ciphertext IS NULL)),
+    CONSTRAINT users_has_login CHECK (email_index IS NOT NULL OR username_index IS NOT NULL),
+    CONSTRAINT users_admin_has_email CHECK (role <> 'TENANT_ADMIN' OR email_index IS NOT NULL)
 );
 
 CREATE INDEX users_directory ON users (created_at, id) WHERE directory_state IS NOT NULL;

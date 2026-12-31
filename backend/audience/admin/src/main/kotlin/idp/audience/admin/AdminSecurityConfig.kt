@@ -8,6 +8,7 @@ import idp.audience.admin.application.command.BlockUser
 import idp.audience.admin.application.command.CancelUserImport
 import idp.audience.admin.application.command.ChangeGroup
 import idp.audience.admin.application.command.ChangeSpSettings
+import idp.audience.admin.application.command.ChangeUsername
 import idp.audience.admin.application.command.CheckProvisioning
 import idp.audience.admin.application.command.CompleteKeyRotation
 import idp.audience.admin.application.command.ConnectProvisioning
@@ -20,6 +21,8 @@ import idp.audience.admin.application.command.EndAllSessions
 import idp.audience.admin.application.command.EndUserSessions
 import idp.audience.admin.application.command.EraseUser
 import idp.audience.admin.application.command.InviteUser
+import idp.audience.admin.application.command.IssueActivationLinks
+import idp.audience.admin.application.command.IssueResetLink
 import idp.audience.admin.application.command.PauseProvisioning
 import idp.audience.admin.application.command.PromoteToAdmin
 import idp.audience.admin.application.command.RegisterServiceProvider
@@ -38,7 +41,7 @@ import idp.audience.admin.application.command.UnassignGroups
 import idp.audience.admin.application.command.UnassignUsers
 import idp.audience.admin.application.command.UnblockUser
 import idp.audience.admin.application.command.UploadUserImport
-import idp.audience.admin.application.query.FindUserByEmail
+import idp.audience.admin.application.query.FindUserByLogin
 import idp.audience.admin.application.query.GetAssignedGroups
 import idp.audience.admin.application.query.GetAssignedUsers
 import idp.audience.admin.application.query.GetDirectory
@@ -80,11 +83,14 @@ private val READ_OVERVIEW = Permission("admin.overview")
 object AdminSecurityConfig : SecurityConfig {
     override val permissions: Map<KClass<out Message<*>>, Permission?> =
         mapOf(
-            FindUserByEmail::class to MANAGE_USERS,
+            FindUserByLogin::class to MANAGE_USERS,
             GetUserCard::class to MANAGE_USERS,
             ListUsers::class to MANAGE_USERS,
             InviteUser::class to MANAGE_USERS,
             ResendInvitation::class to MANAGE_USERS,
+            IssueActivationLinks::class to MANAGE_USERS,
+            IssueResetLink::class to MANAGE_USERS,
+            ChangeUsername::class to MANAGE_USERS,
             PromoteToAdmin::class to MANAGE_USERS,
             DemoteToUser::class to MANAGE_USERS,
             BlockUser::class to MANAGE_USERS,

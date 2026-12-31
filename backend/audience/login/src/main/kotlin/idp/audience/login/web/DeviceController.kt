@@ -25,9 +25,9 @@ class DevicePasskeyRequest(
     val passkey: PasskeyEnrollmentRequest,
 )
 
-/** Not a data class: `toString` must not print the email. */
+/** Not a data class: `toString` must not print the login. */
 class DevicePasskeyOptionsResponse(
-    val email: String,
+    val login: String,
     val options: PasskeyEnrollmentOptionsResponse,
 )
 
@@ -55,7 +55,7 @@ class DeviceController(
         http: HttpServletRequest,
     ): DevicePasskeyOptionsResponse {
         val begun = commands.dispatch(BeginDevicePasskey(request.proof()))
-        return DevicePasskeyOptionsResponse(begun.email, begun.options.response(http.serverName))
+        return DevicePasskeyOptionsResponse(begun.login, begun.options.response(http.serverName))
     }
 
     @PostMapping("/passkey")

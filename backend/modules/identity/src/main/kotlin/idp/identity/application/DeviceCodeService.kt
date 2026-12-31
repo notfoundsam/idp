@@ -111,7 +111,7 @@ class DeviceCodeService(
         when (proof) {
             is DeviceProof.Link -> DeviceCodeKey.Token(OneTimeToken(proof.token).hash())
             is DeviceProof.Typed ->
-                users.findByEmailIndex(dsl, identity.emailIndex(proof.login))?.let {
+                identity.findByLogin(dsl, proof.login)?.let {
                     DeviceCodeKey.Code(it.id, DeviceCode(proof.code).hash())
                 }
         }

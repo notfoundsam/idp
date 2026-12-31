@@ -54,7 +54,7 @@ class ProductApiTest :
 
         fun audit(product: TestProduct) = with(environment) { application.audit() }.filter { it.actor == Actor.Product(product.id) }
 
-        fun userOf(email: String) = acme.acting { identity.findByEmail(email) }.shouldNotBeNull()
+        fun userOf(email: String) = acme.acting { identity.findByLogin(email) }.shouldNotBeNull()
 
         fun users(): Int = environment.sql.queryForObject("SELECT count(*) FROM ${acme.table("users")}", Int::class.java)!!
 
@@ -260,7 +260,7 @@ class ProductApiTest :
                 } finally {
                     environment.entitle(acme, Plan.HUB)
                 }
-                acme.acting { identity.findByEmail(email("one-too-many")) } shouldBe null
+                acme.acting { identity.findByLogin(email("one-too-many")) } shouldBe null
             }
 
             test("refuses an address that is none, a name nobody has and a body it does not know") {
@@ -269,7 +269,7 @@ class ProductApiTest :
                 listOf("{}", "[]", "{", """{"email":null}""", """{"email":"${email("ada")}","role":"TENANT_ADMIN"}""").forEach {
                     backend().call("PUT", PRODUCT_USERS, it).status shouldBe 400
                 }
-                acme.acting { identity.findByEmail(email("ada")) } shouldBe null
+                acme.acting { identity.findByLogin(email("ada")) } shouldBe null
             }
         }
 

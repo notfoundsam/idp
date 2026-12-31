@@ -59,8 +59,8 @@ class PasswordService internal constructor(
         tenantWords: Set<String>,
     ): PreparedPassword {
         policy.checkLength(password)
-        val email = identity.emailOf(userId) ?: throw UserNotFound(userId)
-        policy.check(password, tenantWords + email.substringBefore('@'))
+        val logins = identity.loginsOf(userId) ?: throw UserNotFound(userId)
+        policy.check(password, tenantWords + setOfNotNull(logins.email?.substringBefore('@'), logins.username))
         return PreparedPassword(userId, limit.run { hasher.hash(password) })
     }
 

@@ -224,7 +224,7 @@ class ScimApiTest :
                 directory.get("$SCIM_USERS?filter=${encoded("title eq \"x\"")}").problem() shouldBe (400 to "invalidFilter")
                 directory.get("$SCIM_USERS?count=many").problem() shouldBe (400 to "invalidValue")
                 listOf("nonsense", UUID.randomUUID()).forEach { directory.get("$SCIM_USERS/$it").problem() shouldBe (404 to null) }
-                acme.acting { identity.findByEmail(email("fresh")) } shouldBe null
+                acme.acting { identity.findByLogin(email("fresh")) } shouldBe null
             }
 
             test("stop at the user limit") {

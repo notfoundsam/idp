@@ -8,16 +8,17 @@ import java.util.UUID
 /** The members of a group and the users of a Service Provider come in pages of this size, by ID. */
 internal const val PEOPLE_PAGE = 100
 
-/** Not a data class: `toString` must not print the email or the name. */
+/** Has an email, a username or both. Not a data class: `toString` must not print them or the name. */
 class ListedUserResponse(
     val id: UUID,
-    val email: String,
+    val email: String?,
+    val username: String?,
     val name: String?,
     val role: UserRole,
     val status: UserStatus,
 )
 
-internal fun PersonView.response() = ListedUserResponse(user.id, email, name, user.role, user.status)
+internal fun PersonView.response() = ListedUserResponse(user.id, logins.email, logins.username, name, user.role, user.status)
 
 /** [read] holds one more than a page shows, when there is a next one. */
 internal fun <R> peoplePage(
