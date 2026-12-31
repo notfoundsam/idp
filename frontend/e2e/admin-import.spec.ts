@@ -5,16 +5,18 @@ import { expect, test } from './support/test'
 
 const idOf = (body: string) => (JSON.parse(body) as { users: { id: string }[] }).users[0]?.id ?? ''
 
-test('a file with one bad row brings in the others, who get their mail and are in their groups', async ({ page, request, browser, context }) => {
+test('a file with bad rows brings in the others, who get their mail or wait for a QR code, and are in their groups', async ({ page, request, browser, context }) => {
   test.setTimeout(120_000)
   await acceptInvitation(page, request, IMPORT_ADMIN)
   await enrollTotp(page)
   await atConsole(page, IMPORT_ADMIN)
   const suffix = randomBytes(4).toString('hex')
   const email = `imported-${suffix}@acme.test`
+  const username = `00-${suffix}`
   const group = `Import ${suffix}`
-  const file = (rows: string) => ({ name: 'users.csv', mimeType: 'text/csv', buffer: Buffer.from(`\uFEFFemail;name;groups\r\n${rows}`) })
+  const file = (rows: string) => ({ name: 'users.csv', mimeType: 'text/csv', buffer: Buffer.from(`\uFEFFemail;username;name;groups\r\n${rows}`) })
   let user = ''
+  let worker = ''
 
   try {
     await page.getByTestId('admin-nav').getByRole('link', { name: 'Users' }).click()
@@ -24,20 +26,23 @@ test('a file with one bad row brings in the others, who get their mail and are i
     await expect(page.getByTestId('import-status')).toHaveAttribute('data-status', 'REFUSED', { timeout: 20_000 })
     await expect(page.getByTestId('import-status')).toContainText('The first row has to name the columns')
 
-    await page.getByLabel('File', { exact: true }).setInputFiles(file(`${email};Ida Imported;${group}\r\nnobody;;\r\n${IMPORT_ADMIN};;\r\n`))
+    await page.getByLabel('File', { exact: true }).setInputFiles(file(`${email};;Ida Imported;${group}\r\nnobody;;;\r\n${IMPORT_ADMIN};;;\r\n;${username};Fay Factory;${group}\r\n;${username.toUpperCase()};;\r\n`))
     await page.getByRole('button', { name: 'Check the file' }).click()
     await expect(page.getByTestId('import-status')).toHaveAttribute('data-status', 'READY', { timeout: 20_000 })
-    await expect(page.getByTestId('import-new')).toHaveText('1')
+    await expect(page.getByTestId('import-new')).toHaveText('2')
     await expect(page.getByTestId('import-known')).toHaveText('1')
     await expect(page.getByTestId('import-groups')).toHaveText(group)
-    await expect(page.getByTestId('import-issue')).toHaveCount(1)
-    await expect(page.getByTestId('import-issue')).toContainText('This is not an email address')
+    await expect(page.getByTestId('import-without-email')).toContainText('1 new user has no email')
+    await expect(page.getByTestId('import-issue')).toHaveCount(2)
+    await expect(page.getByTestId('import-issue').first()).toContainText('The email address is missing or not valid')
+    await expect(page.getByTestId('import-issue').last()).toContainText('Keep one row for each user')
 
     await page.reload()
     await page.getByRole('button', { name: 'Start the import' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Start now' }).click()
     await expect(page.getByTestId('import-status')).toHaveAttribute('data-status', 'DONE', { timeout: 30_000 })
-    await expect(page.getByTestId('import-refused')).toHaveText('1')
+    await expect(page.getByTestId('import-refused')).toHaveText('2')
+    await expect(page.getByTestId('import-without-email')).toContainText('1 user without an email was added')
 
     const imported = await newBrowser(browser)
     await acceptInvitation(imported.page, request, email)
@@ -50,8 +55,17 @@ test('a file with one bad row brings in the others, who get their mail and are i
     await expect(page.getByText('Ida Imported')).toBeVisible()
     await expect(page.getByRole('link', { name: group })).toBeVisible()
     expect((await api(page, 'GET', `/api/admin/audit?targetType=USER&targetId=${user}`)).body).toContain('user.created')
+
+    worker = idOf((await api(page, 'POST', '/api/admin/users/search', { login: username })).body)
+    await page.goto(`${CONSOLE}admin/users/${worker}`)
+    await expect(page.getByTestId('user-login')).toHaveText(username)
+    await expect(page.getByRole('link', { name: group })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Make a QR code' })).toBeVisible()
   } finally {
     // Asserting here would hide the failure of the test behind one of the cleanup.
-    if (user !== '') await contextApi(context, 'DELETE', `/api/admin/users/${user}`).catch(() => undefined)
+    for (const id of [user, worker].filter((it) => it !== '')) await contextApi(context, 'DELETE', `/api/admin/users/${id}`).catch(() => undefined)
+    const groups = await contextApi(context, 'GET', '/api/admin/groups').catch(() => null)
+    const made = groups?.status === 200 ? (JSON.parse(groups.body) as { groups: { id: string; name: string }[] }).groups.find((it) => it.name === group) : undefined
+    if (made !== undefined) await contextApi(context, 'DELETE', `/api/admin/groups/${made.id}`).catch(() => undefined)
   }
 })

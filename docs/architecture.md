@@ -104,7 +104,7 @@ The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` f
 
 1. **Check:** `CHECKING` becomes `READY` with a report of what the file would do, or `REFUSED`. Nobody is touched.
 2. **Start:** an admin confirms, which makes it `APPLYING`.
-3. **Batches:** 100 rows in one transaction with the position and the event of the next batch, due 10 seconds later. An event at an older version does nothing, so a repeat or a batch cut off by an admin changes nobody.
+3. **Batches:** the check and each batch find the user of a row by its email or its username and judge it by the same rules (`Matches`), since a user may change in between. 100 rows in one transaction with the position and the event of the next batch, due 10 seconds later. An event at an older version does nothing, so a repeat or a batch cut off by an admin changes nobody.
 4. **End:** `DONE`, or `CANCELLED` by an admin, by a plan that no longer includes it, or a day without a step. The file goes with it.
 
 ## Accounts in the services of a tenant

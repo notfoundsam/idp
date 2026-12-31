@@ -729,7 +729,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply an import that was checked. Users are invited in the background, up to 100 every 10 seconds */
+        /** Apply an import that was checked. Up to 100 rows are applied every 10 seconds in the background. New users with an email are invited by mail, those without one wait for an activation link */
         post: operations["startUserImport"];
         delete?: never;
         options?: never;
@@ -959,7 +959,7 @@ export interface components {
         UserImportUpload: {
             /**
              * Format: binary
-             * @description CSV in UTF-8, at most 2 MiB and 10,000 rows. The header names the columns: `email`, and if wanted `name` and `groups`, which holds names separated by `;`
+             * @description CSV in UTF-8, at most 2 MiB and 10,000 rows. The header names the columns: `email`, `username` or both, and if wanted `name` and `groups`, which holds names separated by `;`. Each row has an email, a username or both
              */
             file: string;
         };
@@ -1047,7 +1047,9 @@ export interface components {
             /** @description The rows applied or refused so far */
             done: number;
             newUsers: number;
-            /** @description Rows about users the tenant has, who get the name and join the groups */
+            /** @description How many of the new users have no email, so no invitation is mailed to them. Those the user limit leaves out are not counted */
+            newWithoutEmail: number;
+            /** @description Rows about users the tenant has, who get the name, a username when they had none, and join the groups */
             knownUsers: number;
             /** @description Rows that change nothing */
             refused: number;
@@ -1065,10 +1067,10 @@ export interface components {
             /** @description The row in a spreadsheet, the header being the first */
             row: number;
             /**
-             * @description Why the row changes nothing. With `MANAGED_GROUP` and `GROUP_LIMIT` only the group is left out and the rest of the row counts
+             * @description Why the row changes nothing. With `MANAGED_GROUP` and `GROUP_LIMIT` only the group is left out and the rest of the row counts. `REPEATED` when a row above names the same login or the same user, `LOGIN_CONFLICT` when the email and the username are not those of one user, or the row brings an email for a user who has none
              * @enum {string}
              */
-            problem: "COLUMNS" | "EMAIL" | "NAME" | "GROUPS" | "REPEATED" | "MANAGED_USER" | "USER_LIMIT" | "MANAGED_GROUP" | "GROUP_LIMIT";
+            problem: "COLUMNS" | "EMAIL" | "USERNAME" | "NAME" | "GROUPS" | "REPEATED" | "LOGIN_CONFLICT" | "MANAGED_USER" | "USER_LIMIT" | "MANAGED_GROUP" | "GROUP_LIMIT";
             group: string | null;
         };
         DirectoryToken: {

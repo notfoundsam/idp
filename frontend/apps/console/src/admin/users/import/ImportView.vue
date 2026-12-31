@@ -12,7 +12,7 @@ import { GROUPS, hasStatus, journalOf, MAX_IMPORT_BYTES, USER_IMPORT, USERS, use
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../../entitlements'
 import HubAction from '../../hub/HubAction.vue'
 
-const EXAMPLE = 'email,name,groups\nada@example.com,Ada Lovelace,Sales;Staff\ngrace@example.com,Grace Hopper,'
+const EXAMPLE = 'email,username,name,groups\nada@example.com,,Ada Lovelace,Sales;Staff\n,00123,Grace Hopper,Factory'
 
 const { admin } = useConsole()
 const { t, d, n } = useI18n(CONSOLE_TEXTS)
@@ -25,6 +25,7 @@ const report = computed(() => latest.value?.report ?? null)
 const open = computed(() => latest.value !== null && ['CHECKING', 'READY', 'APPLYING'].includes(latest.value.status))
 /** Rows were applied, or are being applied, so the counts tell what happened and not what would. */
 const applied = computed(() => latest.value !== null && ['APPLYING', 'DONE', 'CANCELLED'].includes(latest.value.status) && (report.value?.done ?? 0) > 0)
+const mailed = computed(() => (report.value === null ? 0 : report.value.newUsers - report.value.overLimit - report.value.newWithoutEmail))
 
 const file = ref<File | null>(null)
 const tooLarge = ref(false)
@@ -146,6 +147,9 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
       <Banner v-if="report && report.overLimit > 0" variant="warning" data-testid="import-over-limit">
         {{ t('import.overLimit', { count: report.overLimit }) }}
       </Banner>
+      <Banner v-if="report && report.newWithoutEmail > 0 && latest.status !== 'APPLYING'" data-testid="import-without-email">
+        {{ open ? t('import.withoutEmail', { count: report.newWithoutEmail }) : t('import.addedWithoutEmail', { count: report.newWithoutEmail }) }}
+      </Banner>
 
       <div v-if="open" class="console-actions">
         <template v-if="latest.status === 'READY' && entitlements.data.value">
@@ -153,7 +157,9 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
             <template #trigger>
               <Button variant="primary">{{ t('import.start') }}</Button>
             </template>
-            <p>{{ t('import.startConsequence', { count: report?.newUsers ?? 0 }) }}</p>
+            <p v-if="mailed > 0">{{ t('import.startConsequence', { count: mailed }) }}</p>
+            <p v-if="report && report.newWithoutEmail > 0">{{ t('import.withoutEmail', { count: report.newWithoutEmail }) }}</p>
+            <p>{{ t('import.startKnown') }}</p>
             <template #error="{ error }">
               <ProblemMessage :error="error" :conflict="t('import.movedOn')" />
             </template>
@@ -195,6 +201,8 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
       <pre class="import-example" :aria-label="t('import.example')" tabindex="0">{{ EXAMPLE }}</pre>
       <ul class="import-rules">
         <li>{{ t('import.ruleColumns') }}</li>
+        <li>{{ t('import.ruleUsername') }}</li>
+        <li>{{ t('import.ruleZeros') }}</li>
         <li>{{ t('import.ruleKnown') }}</li>
         <li>{{ t('import.ruleGroups') }}</li>
         <li>{{ t('import.ruleNobody') }}</li>

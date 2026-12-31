@@ -65,10 +65,16 @@ internal class Users {
             .forNoKeyUpdate()
             .fetchOne() != null
 
-    fun findByEmailIndexes(
+    /** Whoever holds one of these logins, once. */
+    fun findByIndexes(
         dsl: DSLContext,
-        indexes: Collection<ByteArray>,
-    ): List<User> = dsl.selectFrom(USERS).where(USERS.EMAIL_INDEX.`in`(indexes)).fetch(::toUser)
+        emails: Collection<ByteArray>,
+        usernames: Collection<ByteArray>,
+    ): List<User> =
+        dsl
+            .selectFrom(USERS)
+            .where(USERS.EMAIL_INDEX.`in`(emails).or(USERS.USERNAME_INDEX.`in`(usernames)))
+            .fetch(::toUser)
 
     fun findByEmailIndex(
         dsl: DSLContext,

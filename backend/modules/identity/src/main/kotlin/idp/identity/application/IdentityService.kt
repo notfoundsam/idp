@@ -234,16 +234,24 @@ class IdentityService(
         ip: String? = null,
     ) {
         val wanted = username?.let(Username::of)
-        transaction.execute { dsl ->
-            val user = load(dsl, userId)
-            val cipher = keys.userCipher(userId)
-            if (cipher.read(user.username?.ciphertext, USERNAME_FIELD, userId) == wanted?.value) return@execute
-            val sealed = wanted?.let { SealedLogin(usernameIndex(it.value), cipher.seal(it.value, USERNAME_FIELD, userId)) }
-            ensureFree(dsl, email = null, sealed?.index, holder = userId)
-            user.changeUsername(sealed)
-            users.save(dsl, user)
-            audit.recordChange(AuditRecord(actor, USERNAME_CHANGED, AuditTarget.user(userId), ip))
-        }
+        transaction.execute { dsl -> changeUsername(dsl, load(dsl, userId), wanted, actor, ip) }
+    }
+
+    /** Fails when somebody changed [user] since it was read, so it never overwrites a username the caller did not see. */
+    internal fun changeUsername(
+        dsl: DSLContext,
+        user: User,
+        username: Username?,
+        actor: Actor,
+        ip: String?,
+    ) {
+        val cipher = keys.userCipher(user.id)
+        if (cipher.read(user.username?.ciphertext, USERNAME_FIELD, user.id) == username?.value) return
+        val sealed = username?.let { SealedLogin(usernameIndex(it.value), cipher.seal(it.value, USERNAME_FIELD, user.id)) }
+        ensureFree(dsl, email = null, sealed?.index, holder = user.id)
+        user.changeUsername(sealed)
+        users.save(dsl, user)
+        audit.recordChange(AuditRecord(actor, USERNAME_CHANGED, AuditTarget.user(user.id), ip))
     }
 
     /**

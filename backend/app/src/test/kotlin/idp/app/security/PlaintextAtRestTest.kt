@@ -242,7 +242,7 @@ class PlaintextAtRestTest :
             val links = admin.browser.post("/api/admin/users/activation-links", usersBody(nameless.json().text("id"))).json()
             keep("activation token", links.get("links").single().text("token"))
             admin.browser.post("/api/admin/users/$member/block").status shouldBe 204
-            val file = usersForm("email,name,groups\n$IMPORTED,$NAME,$MISPLACED\n")
+            val file = usersForm("email,username,name,groups\n$IMPORTED,${keep("imported username", "factory-4711")},$NAME,$MISPLACED\n")
             val import =
                 UUID.fromString(
                     admin.browser

@@ -16,6 +16,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import tools.jackson.databind.JsonNode
 import java.util.UUID
@@ -78,12 +79,44 @@ class AdminUserImportsApiTest :
                 .size() shouldBe 3
         }
 
-        test("neither the answer nor the journal repeats an address or the name of the file") {
+        test("a file of usernames brings in who waits for a link, and says what is wrong with the other rows") {
+            val (browser, admin) = admin("username-importer")
+            val known = with(environment) { application.user("known-by-email@acme.test") }
+
+            val id =
+                browser.upload(
+                    "username,email,name\nimport-0042,,Factory\nnot allowed,,\nimport-0043,known-by-email@acme.test,\nimport-0043,,\n",
+                )
+            check(id)
+            browser.latest().get("report").run {
+                listOf("newUsers", "newWithoutEmail", "knownUsers", "refused").map { get(it).asInt() } shouldBe listOf(1, 1, 1, 2)
+                get("issues").values().map { it.get("row").asInt() to it.text("problem") } shouldBe listOf(3 to "USERNAME", 5 to "REPEATED")
+            }
+            browser.post(confirmation(id)).status shouldBe 204
+            apply(id)
+
+            val factory = acme.acting { identity.findByLogin("import-0042") }.shouldNotBeNull().id
+            browser.get("/api/admin/users?awaitingLink=true").body shouldContain factory.toString()
+            acme.acting { identity.findByLogin("import-0043") }?.id shouldBe known
+            with(environment) { application.audit() }
+                .filter { it.actor == Actor.User(admin) && it.target == AuditTarget.user(known) }
+                .map { it.action } shouldBe listOf("user.username_changed")
+
+            val taking = browser.upload("username,email\nimport-0042,mailbox@acme.test\n")
+            check(taking)
+            val issues = browser.latest().get("report").get("issues")
+            issues.values().single().text("problem") shouldBe "LOGIN_CONFLICT"
+            browser.post(cancellation(taking)).status shouldBe 204
+        }
+
+        test("neither the answer nor the journal repeats a login or the name of the file") {
             val (browser, _) = admin("discreet")
             val id =
                 browser
-                    .multipart(IMPORTS, usersForm("email\nhidden@acme.test\nhidden@acme.test\n", "leavers-of-may.csv"))
-                    .json()
+                    .multipart(
+                        IMPORTS,
+                        usersForm("email,username\nhidden@acme.test,\nhidden@acme.test,\n,hidden-too\n,hidden-too\n", "leavers-of-may.csv"),
+                    ).json()
                     .text("id")
             check(id)
 
