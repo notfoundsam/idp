@@ -63,9 +63,10 @@ root_leads_to_console() {
   [ "$(curl -s -o /dev/null -w '%{redirect_url}' --cacert "$CA" --resolve acme.$IDP_DOMAIN:443:127.0.0.1 https://acme.$IDP_DOMAIN/)" = "https://acme.$IDP_DOMAIN/console/" ]
 }
 
-# A healthy container is not routed yet: Traefik picks it up about a second later.
+# A healthy container is not routed yet: Traefik picks it up about a second later. The hosts of the products take longer: Traefik asks
+# scim for them, which starts last, and the pauses between its attempts grow to half a minute meanwhile.
 wait_for_routes() {
-  for _ in $(seq 1 15); do
+  for _ in $(seq 1 90); do
     reaches_spring acme.$IDP_DOMAIN && reaches_spring ops.$IDP_DOMAIN && expect_status acme.$IDP_DOMAIN /login/ 200 &&
       expect_status time-clock.$IDP_DOMAIN / 200 && return
     sleep 1
