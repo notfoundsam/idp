@@ -137,6 +137,16 @@ describe('the audit log', () => {
     expect(rows(wrapper)[2]?.find('[data-testid="audit-only-target"]').exists()).toBe(false)
   })
 
+  test('names the changes that a user confirmed, and gives one it does not know as it is', async () => {
+    const journal = await adminAt('/admin/audit')
+    const details = { notices: 'TOTP_ADDED,MFA_RESET,NEWER_CHANGE' }
+    journal.answer('readAuditJournal', page([entryWith({ action: 'user.notices_confirmed', targetType: 'USER', targetId: CAROL, details })]))
+    const wrapper = await start(journal)
+
+    expect(actions(wrapper)).toEqual(['Changes of the sign-in confirmed by the user'])
+    expect(detailsOf(wrapper)).toEqual(['Changes: authenticator app added, second factors reset, NEWER_CHANGE'])
+  })
+
   test('says why a service refused a user, and gives a reason it does not know as it is', async () => {
     const journal = await adminAt('/admin/audit')
     const denied = (id: string, reason: string) => entryWith({ id, action: 'sp.login_denied', details: { reason } })

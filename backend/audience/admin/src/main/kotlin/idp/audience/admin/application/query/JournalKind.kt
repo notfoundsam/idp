@@ -34,6 +34,7 @@ enum class JournalKind(
         "user.passkey_counter_regressed",
         "user.device_code_issued",
         "user.mfa_reset",
+        "user.notices_confirmed",
         "account.credential_refused",
         "recovery.token_refused",
     ),

@@ -3,6 +3,7 @@ package idp.identity.application
 import idp.identity.adapters.persistence.Passkeys
 import idp.identity.adapters.persistence.RecoveryCodes
 import idp.identity.adapters.persistence.Totps
+import idp.identity.adapters.persistence.UserNotices
 import idp.identity.adapters.persistence.Users
 import idp.identity.domain.credential.RecoveryCode
 import idp.identity.domain.credential.TotpCredential
@@ -51,6 +52,7 @@ class TotpService(
     private val users = Users()
     private val totps = Totps()
     private val recoveryCodes = RecoveryCodes()
+    private val notices = UserNotices()
     private val floor = FactorFloor(users, totps, Passkeys())
     private val random = SecureRandom()
 
@@ -82,8 +84,9 @@ class TotpService(
             val credential = totps.find(dsl, userId)?.takeUnless { it.isConfirmed } ?: return@execute false
             val step = checkedStep(dsl, credential, code, now) ?: return@execute false
             if (!totps.confirm(dsl, credential, step, now)) return@execute false
-            val version = users.find(dsl, userId)?.version ?: throw UserNotFound(userId)
-            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, version, IdentityEvents.TOTP_ENROLLED))
+            val user = users.find(dsl, userId) ?: throw UserNotFound(userId)
+            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, user.version, IdentityEvents.TOTP_ENROLLED))
+            notices.addWithoutEmail(dsl, user, UserNoticeKind.TOTP_ADDED, now)
             audit.recordChange(AuditRecord(actor, IdentityEvents.TOTP_ENROLLED, AuditTarget.user(userId), ip))
             true
         }

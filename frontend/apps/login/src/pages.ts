@@ -1,6 +1,8 @@
 export const LOGIN_PATH = '/login/'
 export const FORGOT_PASSWORD_PATH = '/login/forgot-password'
 export const ADD_DEVICE_PATH = '/add-device'
+/** Where a signed-in user changes the password and removes a passkey. */
+export const SIGN_IN_METHODS_PATH = '/console/security'
 /** Where a signed-in user without an email adds one. */
 export const ADD_EMAIL_PATH = '/console/security#email'
 

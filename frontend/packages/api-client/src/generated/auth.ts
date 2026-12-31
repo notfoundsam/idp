@@ -497,6 +497,16 @@ export interface components {
             returnUrl: string | null;
             /** @description Whether the page offers a passkey for this device before it goes on. A browser is offered one twice, 30 days apart */
             offerPasskey: boolean;
+            /** @description What changed in how the user signs in while they had no email, the newest first, for the page to show before it goes on. A change of the last minutes before the login waits for a later one. Empty when the flow only continued a session. They come again with each login until `confirmNotices` of the account API takes them, for 90 days at most */
+            notices: components["schemas"]["Notice"][];
+        };
+        Notice: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "PASSKEY_ADDED" | "TOTP_ADDED" | "PASSWORD_RESET" | "MFA_RESET" | "EMAIL_ADDED";
+            /** Format: date-time */
+            occurredAt: string;
         };
         TotpEnrollment: {
             /** @description Base32 */

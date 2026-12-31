@@ -89,22 +89,37 @@ export function fakeOffer(possible = false) {
   return offer satisfies PasskeyOffer
 }
 
+/** What the account API answers to a confirmation, and the ids it got. */
+export function fakeAccount() {
+  const account = {
+    confirmed: [] as string[][],
+    answer: async (): Promise<undefined> => undefined,
+    confirmNotices: (ids: string[]) => {
+      account.confirmed.push(ids)
+      return account.answer()
+    },
+  }
+  return account
+}
+
 export function loginWith(options: { search?: string; version?: string; reloads?: boolean; canKeepPasskey?: boolean } = {}) {
   const scripted = scriptedClient()
   const release = reactive(new Release(options.version ?? '1.0.0'))
   const navigation = fakeNavigation(options.search)
   const reloads = { count: 0 }
   const offer = fakeOffer(options.canKeepPasskey)
+  const account = fakeAccount()
   const login = createLogin({
     client: scripted.client,
     release,
     navigation,
     offer,
+    account,
     reload: () => {
       if (options.reloads === false) return false
       reloads.count++
       return true
     },
   })
-  return { ...scripted, release, navigation, reloads, offer, login }
+  return { ...scripted, release, navigation, reloads, offer, account, login }
 }

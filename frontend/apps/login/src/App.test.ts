@@ -112,7 +112,7 @@ describe('steps on screen', () => {
     setup.answer('startFlow', flowAt('PASSWORD'))
     setup.answer('submitPassword', flowAt('SECOND_FACTOR', ['TOTP']))
     setup.answer('submitTotp', flowAt('COMPLETE'))
-    setup.answer('completeFlow', { returnUrl: null, offerPasskey: true })
+    setup.answer('completeFlow', { returnUrl: null, offerPasskey: true, notices: [] })
     const { wrapper } = await mounted(setup)
     await wrapper.get('#password').setValue('secret')
     await submitted(wrapper)
@@ -127,6 +127,81 @@ describe('steps on screen', () => {
     expect(wrapper.get('[role="alert"]').text()).toBe(loginEn['offer.notCreated'])
     await wrapper.findAll('button').find((it) => it.text() === loginEn['offer.decline'])?.trigger('click')
     expect(setup.navigation.assigned).toEqual(['/console/'])
+  })
+
+  /** A login that ends with [notices] on screen, in the language of the page. */
+  async function noticed(languages = ['en-US']) {
+    const setup = loginWith()
+    setup.answer('startFlow', flowAt('IDENTIFY'))
+    setup.answer('submitLogin', flowAt('PASSWORD'))
+    setup.answer('submitPassword', flowAt('COMPLETE'))
+    const kinds = ['PASSKEY_ADDED', 'TOTP_ADDED', 'PASSWORD_RESET', 'MFA_RESET', 'EMAIL_ADDED']
+    const notices = kinds.map((kind, index) => ({ id: `n${index}`, kind, occurredAt: `2027-01-0${index + 1}T09:30:00Z` }))
+    setup.answer('completeFlow', { returnUrl: null, offerPasskey: false, notices })
+    const { wrapper } = await mounted(setup, null, 'login', null, testI18n(languages))
+    document.body.append(wrapper.element)
+    await wrapper.get('#login').setValue('0042')
+    await submitted(wrapper)
+    await wrapper.get('#password').setValue('secret')
+    await submitted(wrapper)
+    const press = async (text: string) => {
+      await wrapper.findAll('button').find((it) => it.text() === text)?.trigger('click')
+      await settled()
+    }
+    return { ...setup, wrapper, press }
+  }
+
+  test('a login ends with what changed and when, and goes on once the user knows of it', async () => {
+    const { wrapper, press, account, navigation } = await noticed()
+    expect(wrapper.get('h1').text()).toBe(loginEn['title.notices'])
+    expect(document.title).toBe(loginEn['title.notices'])
+    expect(wrapper.get('[data-testid="flow-login"]').text()).toBe('0042')
+    expect(document.activeElement).toBe(wrapper.get('[data-step="NOTICES"]').element)
+    const rows = wrapper.findAll('[data-testid="notices"] li')
+    expect(rows.map((it) => it.get('span').text())).toEqual([
+      loginEn['notices.passkeyAdded'],
+      loginEn['notices.totpAdded'],
+      loginEn['notices.passwordReset'],
+      loginEn['notices.mfaReset'],
+      loginEn['notices.emailAdded'],
+    ])
+    const shown = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date('2027-01-01T09:30:00Z'))
+    expect(rows[0]?.get('time').text()).toBe(shown)
+    expect(rows[0]?.get('time').attributes('datetime')).toBe('2027-01-01T09:30:00Z')
+    expect(wrapper.findAll('.button--primary')).toHaveLength(1)
+    await press(loginEn['notices.confirm'])
+    expect(account.confirmed).toEqual([['n0', 'n1', 'n2', 'n3', 'n4']])
+    expect(navigation.assigned).toEqual(['/console/'])
+    wrapper.unmount()
+  })
+
+  test('a user who knows nothing of a change is told what to do, in the language of the page, and nothing is confirmed', async () => {
+    const ru = LOGIN_TEXTS.ru
+    const { wrapper, press, account, navigation } = await noticed(['ru'])
+    await press(ru['notices.disown'])
+    const advice = wrapper.get('h2')
+    expect(advice.text()).toBe(ru['notices.adviceTitle'])
+    expect(document.activeElement).toBe(advice.element)
+    expect(wrapper.findAll('ol li').map((it) => it.text())).toEqual([ru['notices.advicePassword'], ru['notices.adviceFactors'], ru['notices.adviceAdmin']])
+    expect(wrapper.find('[data-testid="notices"]').exists()).toBe(true)
+    const link = wrapper.get('.button--primary')
+    expect(link.text()).toBe(ru['notices.openMethods'])
+    expect(link.attributes()).toMatchObject({ href: '/console/security', target: '_blank', rel: 'noopener' })
+    expect(navigation.assigned).toEqual([])
+    await press(ru['notices.goOn'])
+    expect(account.confirmed).toEqual([])
+    expect(navigation.assigned).toEqual(['/console/'])
+    wrapper.unmount()
+  })
+
+  test('somebody who pressed the wrong answer still confirms, and waits with every button held', async () => {
+    const { wrapper, press, account } = await noticed()
+    account.answer = () => new Promise(() => {})
+    await press(loginEn['notices.disown'])
+    await press(loginEn['notices.confirm'])
+    expect(account.confirmed).toHaveLength(1)
+    expect(wrapper.findAll('button').every((it) => it.attributes('disabled') !== undefined)).toBe(true)
+    wrapper.unmount()
   })
 
   test('a browser without passkeys, where only a passkey will do, is told what to do instead of being shown nothing', async () => {
@@ -156,7 +231,7 @@ describe('steps on screen', () => {
     setup.answer('startFlow', flowAt('ENROLL_MFA', ['TOTP']))
     setup.answer('beginTotpEnrollment', { secret: 'JBSWY3DPEHPK3PXP' })
     setup.answer('confirmTotpEnrollment', { ...flowAt('COMPLETE'), recoveryCodes: ['aaaa-bbbb'] })
-    setup.answer('completeFlow', { returnUrl: null, offerPasskey: false })
+    setup.answer('completeFlow', { returnUrl: null, offerPasskey: false, notices: [] })
     const { wrapper } = await mounted(setup)
     await wrapper.get('button').trigger('click')
     await settled()

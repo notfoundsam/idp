@@ -84,6 +84,14 @@ describe('requests', () => {
     expect(sent.map(csrf)).toEqual(['token-value'])
   })
 
+  test('confirmed notices go by their ids', async () => {
+    const { client, sent } = recording(empty)
+    await expect(client.confirmNotices(['6f1c', '9a2b'])).resolves.toBeUndefined()
+    expect(sent.map((it) => `${it.init.method} ${it.path}`)).toEqual(['POST /api/account/notices/confirmation'])
+    expect(sent[0]?.init.body).toBe('{"ids":["6f1c","9a2b"]}')
+    expect(sent.map(csrf)).toEqual(['token-value'])
+  })
+
   test('a password change sends both passwords and whether to end the other sessions', async () => {
     const { client, sent } = recording(empty)
     await client.changePassword({ currentPassword: 'old', newPassword: 'new', endOtherSessions: true })

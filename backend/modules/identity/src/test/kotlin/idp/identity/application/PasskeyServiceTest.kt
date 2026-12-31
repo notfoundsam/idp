@@ -484,6 +484,21 @@ class PasskeyServiceTest :
                 }
             }
 
+            test("leaves a notice only to a user without an email, whom no mail tells") {
+                PasskeyFixture().run {
+                    val tenant = tenant()
+                    val reached = tenant.user()
+                    val alone = TenantContext.with(tenant) { identity.invite(null, UserRole.USER, ADMIN, username = "ada") }
+
+                    listOf(reached, alone).forEach { tenant.registered(it) }
+
+                    val notice = sql.queryForList("SELECT * FROM ${tenant.table("user_notices")}").single()
+                    notice["user_id"] shouldBe alone
+                    notice["kind"] shouldBe "PASSKEY_ADDED"
+                    (notice["occurred_at"] as Timestamp).toInstant() shouldBe clock.now
+                }
+            }
+
             test("nothing is stored when the audit record fails") {
                 PasskeyFixture().run {
                     val tenant = tenant()

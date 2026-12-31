@@ -49,6 +49,7 @@ export function createAccountClient(options: ClientOptions) {
     endSession: (id: string) => call<undefined>('DELETE', session(id)),
     /** Of `auth.yaml`: the address counts once its mailbox confirmed it, which the pages of the login do. */
     requestEmailChange: (email: string) => call<undefined>('POST', '/api/email-change', { email }),
+    confirmNotices: (ids: string[]) => call<undefined>('POST', '/api/account/notices/confirmation', { ids }),
     logout: () => call<undefined>('POST', '/api/account/logout'),
   }
 }

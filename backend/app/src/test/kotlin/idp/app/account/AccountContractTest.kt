@@ -33,6 +33,7 @@ private const val PASSKEY = "/api/account/passkeys/{id}"
 private const val RECOVERY_CODES = "/api/account/recovery-codes"
 private const val SESSIONS = "/api/account/sessions"
 private const val SESSION = "/api/account/sessions/{id}"
+private const val NOTICES_CONFIRMATION = "/api/account/notices/confirmation"
 private const val LOGOUT = "/api/account/logout"
 private const val ACCOUNT = " /api/account/"
 private const val NEW_PASSWORD = "amber-falcon-gathers-slowly"
@@ -72,6 +73,7 @@ class AccountContractTest :
         test("the request bodies name what the controller reads") {
             requestFields(PASSWORD_CHANGE) shouldBe setOf("currentPassword", "newPassword", "endOtherSessions")
             requestFields(TOTP_CONFIRMATION) shouldBe setOf("code")
+            requestFields(NOTICES_CONFIRMATION) shouldBe setOf("ids")
             requestFields(PASSKEYS) shouldBe setOf("attestationObject", "clientDataJson")
         }
 
@@ -117,6 +119,16 @@ class AccountContractTest :
             anonymous.get(SESSIONS).conforms(GET, SESSIONS).status shouldBe 401
             anonymous.delete(SESSIONS).conforms(DELETE, SESSIONS).status shouldBe 401
             anonymous.delete(SESSION.replace("{id}", ended)).conforms(DELETE, SESSION).status shouldBe 401
+        }
+
+        test("confirming notices conforms, also when refused") {
+            val (browser, _) = signedIn("contract-notices")
+            val body = """{"ids":["${UUID.randomUUID()}"]}"""
+
+            Browser(application).post(NOTICES_CONFIRMATION, body).conforms(POST, NOTICES_CONFIRMATION).status shouldBe 401
+            browser.post(NOTICES_CONFIRMATION, "{}").conforms(POST, NOTICES_CONFIRMATION).status shouldBe 400
+            browser.post(NOTICES_CONFIRMATION, body, echoCsrf = false).status shouldBe 403
+            browser.post(NOTICES_CONFIRMATION, body).conforms(POST, NOTICES_CONFIRMATION).status shouldBe 204
         }
 
         test("logging out conforms, also when refused and without a session") {
@@ -207,6 +219,7 @@ class AccountContractTest :
                 Triple(POST, DEVICE_CODE, browser.post(DEVICE_CODE)),
                 Triple(DELETE, PASSKEY, browser.delete(passkey)),
                 Triple(POST, RECOVERY_CODES, browser.post(RECOVERY_CODES)),
+                Triple(POST, NOTICES_CONFIRMATION, browser.post(NOTICES_CONFIRMATION, """{"ids":["${UUID.randomUUID()}"]}""")),
                 Triple(DELETE, SESSIONS, browser.delete(SESSIONS)),
                 Triple(DELETE, SESSION, browser.delete(SESSION.replace("{id}", "${UUID.randomUUID()}"))),
             ).forEach { (method, template, reply) -> reply.conforms(method, template).status shouldBe 403 }

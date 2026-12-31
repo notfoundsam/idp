@@ -1172,6 +1172,24 @@ class SessionsTest :
                     tenant.sessionRow(second)["authenticated_at"].asInstant() shouldBe started
                 }
 
+                test("names the start of a new login, and none when the flow went on from a session") {
+                    val tenant = tenant()
+                    val user = tenant.user()
+                    val flow = tenant.passwordFlow()
+                    val startedAt = tenant.flowRow(flow)["expires_at"].asInstant().minus(FLOW_TTL)
+                    advance(Duration.ofMinutes(5))
+
+                    val login = tenant.acting { completeFlow(flow, IP, USER_AGENT) }
+
+                    login.loginStartedAt shouldBe startedAt
+                    tenant.confirmTotp(user)
+                    val steppedUp = tenant.steppedUp(login.session.shouldNotBeNull().token)
+                    tenant.acting { completeFlow(steppedUp, IP, USER_AGENT) }.run {
+                        session.shouldNotBeNull()
+                        loginStartedAt.shouldBeNull()
+                    }
+                }
+
                 test("leaves the session alone when it proves nothing new") {
                     val tenant = tenant()
                     tenant.user()

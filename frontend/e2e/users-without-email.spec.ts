@@ -22,7 +22,7 @@ import {
   signOut,
 } from './support/login'
 import { linkFromMail } from './support/mail'
-import { authnRequest, responseTo, serveAcs, type TestSp } from './support/saml'
+import { authnRequest, responseTo, samlResponseOf, serveAcs, type TestSp } from './support/saml'
 import { expect, test } from './support/test'
 
 const CARD = /\/console\/admin\/users\/([0-9a-f-]{36})$/
@@ -47,6 +47,12 @@ const ENGLISH = {
   forgot: 'No email address in your account?',
   addEmail: 'Add an email address',
   email: 'Email address',
+  recoveryCode: 'Use a recovery code instead',
+  notices: 'Changes to your sign-in',
+  passwordReset: 'A new password was set with a QR code or a link from an administrator',
+  known: 'Yes, I know about this',
+  unknown: 'No, this was not me',
+  advice: 'Someone else may have access to your account',
 }
 type Texts = typeof ENGLISH
 
@@ -69,6 +75,12 @@ const LANGUAGES: Texts[] = [
     forgot: 'В вашей учётной записи нет почты?',
     addEmail: 'Добавить адрес почты',
     email: 'Адрес почты',
+    recoveryCode: 'Использовать код восстановления',
+    notices: 'Изменения в способах входа',
+    passwordReset: 'Задан новый пароль по QR-коду или ссылке от администратора',
+    known: 'Да, я об этом знаю',
+    unknown: 'Нет, это не я',
+    advice: 'Доступ к вашей учётной записи может быть у кого-то ещё',
   },
   {
     locale: 'ja-JP',
@@ -87,6 +99,12 @@ const LANGUAGES: Texts[] = [
     forgot: 'アカウントにメールアドレスが登録されていない場合は',
     addEmail: 'メールアドレスを追加',
     email: 'メールアドレス',
+    recoveryCode: '代わりにリカバリーコードを使う',
+    notices: 'サインイン方法の変更',
+    passwordReset: '管理者からの QR コードまたはリンクで、新しいパスワードが設定されました',
+    known: 'はい、心当たりがあります',
+    unknown: 'いいえ、心当たりがありません',
+    advice: 'ほかの人がアカウントを使える状態になっている可能性があります',
   },
 ]
 
@@ -119,6 +137,14 @@ async function checked(page: Page, shown: Locator, dialog?: Locator) {
   await expect(shown).toBeVisible()
   await fitsWidth(page, dialog)
   await expectAccessible(page)
+}
+
+/** The page after a login that tells [changes], the newest first. */
+async function noticed(page: Page, changes: string[], texts: Texts = ENGLISH) {
+  await expect(page.getByRole('heading', { name: texts.notices, exact: true })).toBeVisible()
+  const listed = page.getByTestId('notices').getByRole('listitem')
+  await expect(listed).toHaveCount(changes.length)
+  for (const [index, change] of changes.entries()) await expect(listed.nth(index)).toContainText(change)
 }
 
 /** An admin at a desk and an employee with a phone, who has a staff number and no mailbox. */
@@ -166,7 +192,7 @@ test.describe('a user without an email', () => {
     await context.close()
   })
 
-  test('gets in by the QR code of the admin, signs in with the username, and sets a new password by another QR code', async ({ request }) => {
+  test('gets in by the QR code of the admin, signs in with the username, sets a new password by another QR code, and reads of each change', async ({ request }) => {
     await acceptInvitation(admin, request, HANDOVER_ADMIN)
     await enrollTotp(admin)
     await atConsole(admin, HANDOVER_ADMIN)
@@ -205,6 +231,8 @@ test.describe('a user without an email', () => {
     await enterLogin(phone, username.toLowerCase())
     await enterPassword(phone, password)
     await enterTotp(phone, enrolled.secret)
+    await noticed(phone, ['An authenticator app was added'])
+    await phone.getByRole('button', { name: ENGLISH.known }).tap()
     await atConsole(phone, username)
 
     await phone.goto(`${ACME}/login/?reauthenticate`)
@@ -241,6 +269,14 @@ test.describe('a user without an email', () => {
     await enterLogin(phone, username)
     await enterPassword(phone, password)
     await enterRecoveryCode(phone, codes[0] ?? '')
+    await noticed(phone, [ENGLISH.passwordReset])
+    await phone.getByRole('button', { name: ENGLISH.unknown }).tap()
+    await expect(phone.getByRole('heading', { name: ENGLISH.advice })).toBeFocused()
+    const [methods] = await Promise.all([phone.waitForEvent('popup'), phone.getByRole('link', { name: 'Open “Sign-in methods” in a new tab' }).tap()])
+    await expect(methods).toHaveURL(SECURITY)
+    await expect(methods.getByTestId('totp-status')).toBeVisible()
+    await methods.close()
+    await phone.getByRole('button', { name: 'Continue without confirming' }).tap()
     await atConsole(phone, username)
   })
 
@@ -266,7 +302,7 @@ test.describe('a user without an email', () => {
     await expect(phone.getByRole('region', { name: 'Email', exact: true })).toBeInViewport()
   })
 
-  for (const texts of LANGUAGES) {
+  for (const [index, texts] of LANGUAGES.entries()) {
     test(`${texts.locale}: the QR codes and every page they lead to fit a phone of 360px, and axe finds nothing serious`, async ({ browser }) => {
       const locale = { ...PHONE, locale: texts.locale }
       const desk = await newPage(browser, { ...locale, storageState: await admin.context().storageState() })
@@ -308,6 +344,23 @@ test.describe('a user without an email', () => {
       await checked(guest, guest.getByTestId('no-email'))
       await guest.context().close()
 
+      const back = await newPage(browser, locale)
+      await back.goto(`${ACME}/login/`)
+      await back.locator('#login').fill(username)
+      await back.locator('#login').press('Enter')
+      await back.locator('#password').fill(password)
+      await back.locator('#password').press('Enter')
+      await back.getByRole('button', { name: texts.recoveryCode }).tap()
+      await back.locator('#recovery-code').fill(codes[index + 2] ?? '')
+      await back.locator('#recovery-code').press('Enter')
+      await noticed(back, [texts.passwordReset], texts)
+      await checked(back, back.getByRole('button', { name: texts.known }))
+      await back.getByRole('button', { name: texts.unknown }).tap()
+      await checked(back, back.getByRole('heading', { name: texts.advice }))
+      await back.reload()
+      await atConsole(back, username)
+      await back.context().close()
+
       const own = await newPage(browser, { ...locale, storageState: await phone.context().storageState() })
       await own.goto(authnRequest(ACME, sp).url)
       await checked(own, own.getByRole('link', { name: texts.addEmail }))
@@ -337,7 +390,20 @@ test.describe('a user without an email', () => {
     await phone.goto(CONSOLE)
     await atConsole(phone, email)
     await signOut(phone)
-    await signIn(phone, email, password, (it) => enterRecoveryCode(it, codes[1] ?? ''))
+
+    await phone.goto(authnRequest(ACME, sp).url)
+    await enterLogin(phone, email)
+    await enterPassword(phone, password)
+    await enterRecoveryCode(phone, codes[1] ?? '')
+    await noticed(phone, ['An email address was added to your account', ENGLISH.passwordReset])
+    const [posted] = await Promise.all([phone.waitForRequest(sp.acs), phone.getByRole('button', { name: ENGLISH.known }).tap()])
+    await phone.waitForURL(sp.acs)
+    expect(samlResponseOf(posted)).toContain(`>${email}</`)
+
+    await phone.goto(CONSOLE)
+    await atConsole(phone, email)
+    await signOut(phone)
+    await signIn(phone, email, password, (it) => enterRecoveryCode(it, codes[5] ?? ''))
 
     await admin.goto(card())
     await expect(admin.getByTestId('profile-email')).toHaveText(email)

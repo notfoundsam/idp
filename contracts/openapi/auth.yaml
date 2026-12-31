@@ -847,7 +847,7 @@ components:
     Completed:
       type: object
       additionalProperties: false
-      required: [returnUrl, offerPasskey]
+      required: [returnUrl, offerPasskey, notices]
       properties:
         returnUrl:
           type: [string, "null"]
@@ -855,6 +855,29 @@ components:
         offerPasskey:
           type: boolean
           description: Whether the page offers a passkey for this device before it goes on. A browser is offered one twice, 30 days apart
+        notices:
+          type: array
+          maxItems: 25
+          description: >-
+            What changed in how the user signs in while they had no email, the newest first, for the page to show before it goes on. A
+            change of the last minutes before the login waits for a later one. Empty when the flow only continued a session. They come
+            again with each login until `confirmNotices` of the account API takes them, for 90 days at most
+          items:
+            $ref: "#/components/schemas/Notice"
+    Notice:
+      type: object
+      additionalProperties: false
+      required: [id, kind, occurredAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [PASSKEY_ADDED, TOTP_ADDED, PASSWORD_RESET, MFA_RESET, EMAIL_ADDED]
+        occurredAt:
+          type: string
+          format: date-time
     TotpEnrollment:
       type: object
       additionalProperties: false

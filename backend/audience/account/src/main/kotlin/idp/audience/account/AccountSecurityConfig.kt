@@ -3,6 +3,7 @@ package idp.audience.account
 import idp.audience.account.application.command.BeginPasskeySetup
 import idp.audience.account.application.command.BeginTotpSetup
 import idp.audience.account.application.command.ChangePassword
+import idp.audience.account.application.command.ConfirmNotices
 import idp.audience.account.application.command.ConfirmTotpSetup
 import idp.audience.account.application.command.EndOtherSessions
 import idp.audience.account.application.command.EndSession
@@ -40,6 +41,7 @@ object AccountSecurityConfig : SecurityConfig {
             IssueDeviceCode::class to OWN_ACCOUNT,
             RemovePasskey::class to OWN_ACCOUNT,
             RenewRecoveryCodes::class to OWN_ACCOUNT,
+            ConfirmNotices::class to OWN_ACCOUNT,
             GetSessions::class to OWN_ACCOUNT,
             EndSession::class to OWN_ACCOUNT,
             EndOtherSessions::class to OWN_ACCOUNT,

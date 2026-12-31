@@ -36,6 +36,7 @@ import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.PasswordService
 import idp.identity.application.TotpService
+import idp.identity.application.UserNoticeService
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -157,8 +158,9 @@ class LoginConfiguration {
     @Bean
     fun completeFlowHandler(
         authentication: AuthenticationService,
+        notices: UserNoticeService,
         audit: AuditLog,
-    ) = CompleteFlowHandler(authentication, audit)
+    ) = CompleteFlowHandler(authentication, notices, audit)
 
     @Bean
     fun acceptInvitationHandler(

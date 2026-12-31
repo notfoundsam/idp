@@ -184,6 +184,9 @@ class WorkerConfiguration(
     @Bean
     fun passkeyChallengeCleanup(identity: IdentityService): TenantCleanup = identity.passkeyChallengeCleanup
 
+    @Bean
+    fun noticeCleanup(identity: IdentityService): TenantCleanup = identity.noticeCleanup
+
     /** `worker` starts no flow. The two credential services are here only because the service reads factors through them. */
     @Bean
     fun authenticationService(

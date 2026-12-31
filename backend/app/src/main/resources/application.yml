@@ -55,6 +55,8 @@ idp:
     # Above what the limit on starting flows lets in during the 15 minutes a flow lives, so filling it needs Valkey to be down.
     max-open-flows: 100000
     max-request-size: 32KB
+    # How long a change of the sign-in methods waits before a login shows it to a user without an email, see ADR-026.
+    notice-hold: ${LOGIN_NOTICE_HOLD:15m}
   admin:
     # The largest metadata file of 128 KiB with the name and the framing of the form. A larger file within it is refused by the importer.
     max-metadata-upload: 160KB

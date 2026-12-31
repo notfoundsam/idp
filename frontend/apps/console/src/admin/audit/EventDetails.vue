@@ -34,6 +34,8 @@ function valueOf(key: string, value: string): string {
     case 'factor':
     case 'factors':
       return each(value, 'factor')
+    case 'notices':
+      return each(value, 'signInChange')
     case 'role':
     case 'from':
     case 'to':
