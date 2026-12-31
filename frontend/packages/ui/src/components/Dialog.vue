@@ -4,9 +4,21 @@ import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPor
 import { UI_TEXTS, useI18n } from '../i18n'
 import { NO_DESCRIPTION } from './overlay'
 
-defineProps<{ title: string; description?: string }>()
+const props = withDefaults(
+  defineProps<{
+    title: string
+    description?: string
+    /** Closes only by its own actions, so what it shows once is not lost to Escape or to a press beside it. */
+    persistent?: boolean
+  }>(),
+  { persistent: false },
+)
 const open = defineModel<boolean>('open', { default: false })
 const { t } = useI18n(UI_TEXTS)
+
+function hold(event: Event) {
+  if (props.persistent) event.preventDefault()
+}
 </script>
 
 <template>
@@ -14,10 +26,15 @@ const { t } = useI18n(UI_TEXTS)
     <DialogTrigger v-if="$slots.trigger" as-child><slot name="trigger" /></DialogTrigger>
     <DialogPortal>
       <DialogOverlay class="overlay" />
-      <DialogContent class="sheet dialog" v-bind="description ? {} : NO_DESCRIPTION">
+      <DialogContent
+        class="sheet dialog"
+        v-bind="description ? {} : NO_DESCRIPTION"
+        @escape-key-down="hold"
+        @interact-outside="hold"
+      >
         <header class="dialog__header">
           <DialogTitle class="dialog__title">{{ title }}</DialogTitle>
-          <DialogClose class="dialog__close" :aria-label="t('dialog.close')">
+          <DialogClose v-if="!persistent" class="dialog__close" :aria-label="t('dialog.close')">
             <X :size="20" aria-hidden="true" />
           </DialogClose>
         </header>

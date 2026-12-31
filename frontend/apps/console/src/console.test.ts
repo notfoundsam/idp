@@ -2,7 +2,7 @@ import { qrModules } from '@idp/ui'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { consoleEn } from './i18n'
-import { bodyButton, button, chooseFrom, click, consoleAt, EMAIL, factorsWith, hasButton, inBody, refused, sessionsOf, settle, signOut } from './testing'
+import { bodyButton, button, chooseFrom, click, clickInBody, consoleAt, EMAIL, factorsWith, hasButton, inBody, refused, sessionsOf, settle, signOut } from './testing'
 
 let mounted: VueWrapper | null = null
 
@@ -26,6 +26,11 @@ const PASSKEY = {
   lastUsedAt: null,
   backedUp: true,
 }
+
+const shownCodes = () => inBody('[role="dialog"] [data-testid="recovery-codes"] li').map((it) => it.textContent?.trim())
+
+/** The offer stands in the section of the factor that changed, so it is on the screen where the user pressed. */
+const offerOf = (wrapper: VueWrapper) => wrapper.find('[data-testid="end-sessions-offer"]').element.closest('section')?.querySelector('h2')?.textContent
 
 async function signedIn(path = '/', factors = factorsWith(), options: Parameters<typeof consoleAt>[1] = {}) {
   const page = await consoleAt(path, options)
@@ -147,12 +152,12 @@ describe('TOTP', () => {
     await wrapper.get('[data-testid="totp-form"]').trigger('submit')
     await settle()
     expect(page.called('confirmTotp')[0]?.args).toEqual(['123456'])
-    expect(wrapper.findAll('[data-testid="recovery-codes"] li').map((it) => it.text())).toEqual(['code-1', 'code-2'])
+    expect(shownCodes()).toEqual(['code-1', 'code-2'])
     expect(wrapper.get('[data-testid="totp-status"]').text()).toContain('is set up')
-    expect(wrapper.find('[data-testid="end-sessions-offer"]').exists()).toBe(true)
 
-    await click(wrapper, 'I have saved them')
-    expect(wrapper.find('[data-testid="recovery-codes"]').exists()).toBe(false)
+    await clickInBody('I have saved them')
+    expect(shownCodes()).toEqual([])
+    expect(offerOf(wrapper)).toBe(consoleEn['totp.title'])
   })
 
   test('a wrong code is refused and the secret stays on screen', async () => {
@@ -244,8 +249,10 @@ describe('passkeys', () => {
     await click(wrapper, 'Add a passkey')
     expect(asked?.publicKey?.user.name).toBe(EMAIL)
     expect(page.called('addPasskey')[0]?.args).toEqual([{ attestationObject: 'Ag', clientDataJson: 'Aw' }])
-    expect(wrapper.find('[data-testid="recovery-codes"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="end-sessions-offer"]').exists()).toBe(true)
+    expect(shownCodes()).toEqual([])
+    expect(offerOf(wrapper)).toBe(consoleEn['passkeys.title'])
+    await click(wrapper, 'Not now')
+    expect(wrapper.find('[data-testid="end-sessions-offer"]').exists()).toBe(false)
   })
 
   test('a passkey the browser does not create adds nothing', async () => {
@@ -331,15 +338,55 @@ describe('another device', () => {
 })
 
 describe('recovery codes', () => {
-  test('are renewed and shown once', async () => {
+  test('are renewed once the user knows that the ones before stop working, and stay on screen until saved', async () => {
     const page = await signedIn('/', factorsWith({ totp: true, recoveryCodesLeft: 3 }))
     page.answer('getFactors', factorsWith({ totp: true, recoveryCodesLeft: 10 }))
     page.answer('renewRecoveryCodes', { recoveryCodes: ['new-1', 'new-2'] })
     const wrapper = await start(page)
     expect(wrapper.get('[data-testid="recovery-codes-left"]').text()).toContain('3')
+    button(wrapper, 'Get new recovery codes').element.focus()
     await click(wrapper, 'Get new recovery codes')
-    expect(wrapper.findAll('[data-testid="recovery-codes"] li').map((it) => it.text())).toEqual(['new-1', 'new-2'])
+    expect(inBody('[role="alertdialog"]')[0]?.textContent).toContain(consoleEn['recovery.renewConsequence'])
+    expect(page.called('renewRecoveryCodes')).toHaveLength(0)
+
+    await clickInBody('Get new codes')
+    expect(inBody('[role="alertdialog"]')).toEqual([])
+    expect(shownCodes()).toEqual(['new-1', 'new-2'])
     expect(wrapper.get('[data-testid="recovery-codes-left"]').text()).toContain('10')
+
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await settle()
+    expect(shownCodes()).toEqual(['new-1', 'new-2'])
+
+    await clickInBody('I have saved them')
+    expect(shownCodes()).toEqual([])
+    expect(document.activeElement).toBe(button(wrapper, 'Get new recovery codes').element)
+    expect(wrapper.find('[data-testid="end-sessions-offer"]').exists()).toBe(false)
+  })
+
+  test('stay as they are when the user cancels', async () => {
+    const page = await signedIn('/', factorsWith({ totp: true, recoveryCodesLeft: 3 }))
+    const wrapper = await start(page)
+    await click(wrapper, 'Get new recovery codes')
+    await clickInBody('Cancel')
+    expect(page.called('renewRecoveryCodes')).toHaveLength(0)
+    expect(shownCodes()).toEqual([])
+  })
+
+  test('are renewed without a question when none is left', async () => {
+    const page = await signedIn('/', factorsWith({ totp: true, recoveryCodesLeft: 0 }))
+    page.answer('renewRecoveryCodes', { recoveryCodes: ['new-1'] })
+    await click(await start(page), 'Get new recovery codes')
+    expect(shownCodes()).toEqual(['new-1'])
+  })
+
+  test.each([0, 3])('with %i left, a login that is too old leads to a fresh one and shows no codes', async (left) => {
+    const page = await signedIn('/', factorsWith({ totp: true, recoveryCodesLeft: left }))
+    page.answer('renewRecoveryCodes', refused(403, 'reauthentication_required'))
+    await click(await start(page), 'Get new recovery codes')
+    if (left > 0) await clickInBody('Get new codes')
+    expect(inBody('[role="alert"] a').map((it) => it.getAttribute('href'))).toEqual(['/login/?reauthenticate'])
+    expect(shownCodes()).toEqual([])
   })
 
   test('are not offered without a second factor', async () => {
@@ -474,7 +521,8 @@ describe('logout', () => {
     page.answer('logout', undefined)
     const wrapper = await start(page)
     await click(wrapper, 'Get new recovery codes')
-    expect(wrapper.text()).toContain('secret-code')
+    await clickInBody('Get new codes')
+    expect(document.body.textContent).toContain('secret-code')
 
     await signOut()
     expect(page.called('logout')).toHaveLength(1)
@@ -482,9 +530,9 @@ describe('logout', () => {
     expect(wrapper.get('[data-testid="signed-out"]').text()).toContain('You are signed out')
     expect(page.queries.getQueryCache().getAll()).toEqual([])
     const store = page.pinia.state.value['account']
-    expect(store).toMatchObject({ recoveryCodes: [], offerToEndSessions: false, signedOut: 'done' })
+    expect(store).toMatchObject({ recoveryCodes: [], changedFactor: null, sessionsEnded: false, signedOut: 'done' })
     expect(wrapper.text()).not.toContain(EMAIL)
-    expect(wrapper.text()).not.toContain('secret-code')
+    expect(document.body.textContent).not.toContain('secret-code')
   })
 
   test('forgets the account also when the server cannot be reached, and says that the session may live on', async () => {

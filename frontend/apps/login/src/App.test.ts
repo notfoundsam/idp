@@ -163,7 +163,7 @@ describe('steps on screen', () => {
     await wrapper.get('form').trigger('submit')
     await settled()
     expect(wrapper.get('[data-testid="recovery-codes"]').text()).toBe('aaaa-bbbb')
-    await wrapper.get('button').trigger('click')
+    await wrapper.get('.button--primary').trigger('click')
     await settled()
     expect(setup.navigation.assigned).toEqual(['/console/'])
   })
