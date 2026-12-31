@@ -2,7 +2,7 @@ import { qrModules } from '@idp/ui'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { consoleEn } from './i18n'
-import { bodyButton, button, chooseFrom, click, clickInBody, consoleAt, EMAIL, factorsWith, hasButton, inBody, refused, sessionsOf, settle, signOut } from './testing'
+import { bodyButton, button, chooseFrom, click, clickInBody, consoleAt, EMAIL, factorsWith, freshLoginTo, hasButton, inBody, refused, sessionsOf, settle, signOut } from './testing'
 
 let mounted: VueWrapper | null = null
 
@@ -52,6 +52,26 @@ describe('every page', () => {
     page.answer('getSessions', refused(401))
     await start(page)
     expect(page.browser.assigned).toEqual(['/login/'])
+  })
+
+  test('a page that finds no session comes back after the login with its filters', async () => {
+    const page = await consoleAt('/admin/users?status=BLOCKED&page=2#danger')
+    page.answer('getSessions', refused(401))
+    await start(page)
+    expect(page.browser.assigned).toEqual([`/login/?return=${encodeURIComponent('/console/admin/users?status=BLOCKED&page=2#danger')}`])
+  })
+
+  test('an address with a section scrolls to it once the page has read what it shows, and only once', async () => {
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+    const page = await signedIn('/security#recovery-codes', factorsWith({ totp: true, recoveryCodesLeft: 3 }))
+    const wrapper = await start(page)
+    expect(scrolled.mock.contexts).toEqual([wrapper.get('#recovery-codes').element])
+    await page.router.push('/sessions')
+    await settle()
+    await page.router.push('/security#recovery-codes')
+    await settle()
+    expect(scrolled).toHaveBeenCalledOnce()
+    scrolled.mockRestore()
   })
 
   test('a server that cannot be reached is named, and no account is shown', async () => {
@@ -199,7 +219,7 @@ describe('TOTP', () => {
     const wrapper = await start(page)
     await click(wrapper, 'Remove authenticator app')
     expect(wrapper.get('[role="alert"]').text()).toContain('sign in again')
-    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe(freshLoginTo('/#authenticator'))
     expect(wrapper.find('[data-testid="end-sessions-offer"]').exists()).toBe(false)
   })
 
@@ -332,7 +352,7 @@ describe('another device', () => {
     page.answer('issueDeviceCode', refused(403, 'reauthentication_required'))
     const wrapper = await start(page)
     await click(wrapper, consoleEn['newDevice.add'])
-    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe(freshLoginTo('/#new-device'))
     expect(wrapper.find('[data-testid="new-device"]').exists()).toBe(false)
   })
 })
@@ -394,7 +414,7 @@ describe('recovery codes', () => {
     page.answer('renewRecoveryCodes', refused(403, 'reauthentication_required'))
     await click(await start(page), 'Get new recovery codes')
     if (left > 0) await clickInBody('Get new codes')
-    expect(inBody('[role="alert"] a').map((it) => it.getAttribute('href'))).toEqual(['/login/?reauthenticate'])
+    expect(inBody('[role="alert"] a').map((it) => it.getAttribute('href'))).toEqual([freshLoginTo('/#recovery-codes')])
     expect(shownCodes()).toEqual([])
   })
 
@@ -501,7 +521,7 @@ describe('sessions', () => {
     expect(page.called('endOtherSessions')).toHaveLength(1)
     const alert = endOthersDialog()?.querySelector('[role="alert"]')
     expect(alert?.textContent).toContain('sign in again')
-    expect(alert?.querySelector('a')?.getAttribute('href')).toBe('/login/?reauthenticate')
+    expect(alert?.querySelector('a')?.getAttribute('href')).toBe(freshLoginTo('/sessions#danger'))
     expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(2)
   })
 
@@ -510,7 +530,7 @@ describe('sessions', () => {
     page.answer('endSession', refused(403, 'reauthentication_required'))
     const wrapper = await start(page)
     await chooseFrom('Actions for Browser other', 'End session')
-    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe(freshLoginTo('/sessions'))
     expect(wrapper.findAll('[data-testid="session"]')).toHaveLength(2)
   })
 

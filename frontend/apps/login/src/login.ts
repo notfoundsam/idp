@@ -1,7 +1,7 @@
 import { ApiError, type Client, type EnrolledFlow, type Flow, type Release, type Step } from '@idp/api-client'
 import { answerWithPasskey } from '@idp/ui'
 import { reactive } from 'vue'
-import { LOGIN_PATH } from './pages'
+import { LOGIN_PATH, returnAddressOf } from './pages'
 import type { PasskeyOffer } from './passkeyOffer'
 import { troubleOf } from './problems'
 
@@ -43,12 +43,18 @@ export interface LoginState {
 export function browserNavigation(window: Window): Navigation {
   return {
     search: window.location.search,
-    assign: (url) => window.location.assign(url),
+    assign: (url) => {
+      const { href } = window.location
+      const target = new URL(url, href)
+      const samePage = target.hash !== '' && target.href.split('#')[0] === href.split('#')[0]
+      if (!samePage) return window.location.assign(url)
+      // The offer of a passkey has put the destination into the address, and going to an anchor of the same address loads nothing.
+      window.history.replaceState(window.history.state, '', url)
+      window.location.reload()
+    },
     replace: (url) => window.history.replaceState(window.history.state, '', url),
   }
 }
-
-const flowUrl = (id: string) => `${LOGIN_PATH}?${new URLSearchParams({ flow: id }).toString()}`
 
 /**
  * Walks a flow the way the server leads it. A new release is loaded with a full reload when the page moves to another step, so a
@@ -70,6 +76,11 @@ export function createLogin({ client, release, reload, navigation, offer }: Logi
   let destination = DIRECT_LOGIN_TARGET
   let invitation: string | null = null
   let invitationFlow: string | null = null
+  const returnTo = returnAddressOf(navigation.search)
+  const returning = returnTo === null ? [] : [['return', returnTo]]
+  /** The page to lead back to stays in the address, so a reload keeps it. */
+  const flowUrl = (id: string) => `${LOGIN_PATH}?${new URLSearchParams([['flow', id], ...returning]).toString()}`
+  const restartPath = returnTo === null ? LOGIN_PATH : `${LOGIN_PATH}?${new URLSearchParams(returning).toString()}`
 
   /** The console sends `?reauthenticate` when a change needs a fresh login, which proves every factor anew. */
   async function begin(): Promise<void> {
@@ -136,7 +147,7 @@ export function createLogin({ client, release, reload, navigation, offer }: Logi
     state.phase = 'leaving'
     const mayOfferPasskey = lacksPasskey && (await offer.possible())
     const completed = await client.completeFlow(id, { mayOfferPasskey })
-    destination = completed.returnUrl ?? DIRECT_LOGIN_TARGET
+    destination = completed.returnUrl ?? returnTo ?? DIRECT_LOGIN_TARGET
     if (!completed.offerPasskey) return leave()
     navigation.replace(destination)
     clearProblem()
@@ -284,6 +295,7 @@ export function createLogin({ client, release, reload, navigation, offer }: Logi
     state,
     client,
     navigation,
+    restartPath,
     begin,
     beginInvitation,
     acceptInvitation,

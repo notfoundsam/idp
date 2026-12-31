@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { pageAt, refusalOf, takeToken } from './pages'
+import { pageAt, refusalOf, returnAddressOf, takeToken } from './pages'
 
 function address(hash: string, pathname = '/invite', search = '') {
   const replaced: string[] = []
@@ -28,6 +28,36 @@ describe('pages', () => {
     expect(pageAt('/login/')).toBe('login')
     expect(pageAt('/login/any/path')).toBe('login')
     expect(pageAt('/invite/')).toBe('login')
+  })
+})
+
+describe('the page of the console to lead back to', () => {
+  const asked = (page: string) => returnAddressOf(`?reauthenticate&return=${encodeURIComponent(page)}`)
+
+  test('keeps its filters and its section', () => {
+    expect(asked('/console/security#recovery-codes')).toBe('/console/security#recovery-codes')
+    expect(asked('/console/admin/users?status=BLOCKED&page=2')).toBe('/console/admin/users?status=BLOCKED&page=2')
+    expect(returnAddressOf('?reauthenticate')).toBeNull()
+  })
+
+  test.each([
+    'https://evil.test/console/',
+    '//evil.test/console/',
+    '/\\evil.test/console/',
+    '/console',
+    '/console.evil.test/',
+    '/console/../api/account/logout',
+    '/console/%2e%2e/saml/sso',
+    '/console/..\\login/',
+    ['java', 'script:alert(1)'].join(''),
+    '',
+  ])('is none for %s, which is no page of this console', (page) => {
+    expect(asked(page)).toBeNull()
+  })
+
+  test('stays on this host whatever follows the path', () => {
+    expect(asked('/console//evil.test/')).toBe('/console//evil.test/')
+    expect(new URL(asked('/console/\\evil.test') ?? '', 'https://acme.idp.test').host).toBe('acme.idp.test')
   })
 })
 

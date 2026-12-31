@@ -38,7 +38,7 @@ function cancel() {
 </script>
 
 <template>
-  <Section :title="t('totp.title')" :description="t('totp.description')">
+  <Section anchor="authenticator" :title="t('totp.title')" :description="t('totp.description')">
     <template v-if="factors.totp">
       <p class="factor-status">
         <CircleCheck class="factor-status__on" :size="20" aria-hidden="true" />

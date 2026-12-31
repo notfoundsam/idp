@@ -26,7 +26,7 @@ function done() {
 </script>
 
 <template>
-  <Section :title="t('newDevice.title')" :description="t('newDevice.description')">
+  <Section anchor="new-device" :title="t('newDevice.title')" :description="t('newDevice.description')">
     <div v-if="issued" class="new-device" data-testid="new-device">
       <p>{{ t('newDevice.scan') }}</p>
       <QrCode class="new-device__qr" :value="`https://${address}#token=${issued.token}`" :label="t('newDevice.qrCode')" />

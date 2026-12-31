@@ -1,5 +1,7 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
+import { defineComponent, h, inject } from 'vue'
+import { LANDING, SECTION_ANCHOR } from '../landing'
 import Section from './Section.vue'
 
 describe('the section', () => {
@@ -14,6 +16,23 @@ describe('the section', () => {
     expect(wrapper.get('.section__description').text()).toBe('Sign in without a password')
     expect(wrapper.get('.section__actions button').text()).toBe('Add')
     expect(wrapper.get('.section__body').text()).toBe('content')
+  })
+
+  test('tells what stands in it its anchor, and scrolls into view when the address leads to it', () => {
+    const Inside = defineComponent(() => {
+      const anchor = inject(SECTION_ANCHOR, 'none')
+      return () => h('p', anchor)
+    })
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+    const section = (anchor?: string) =>
+      mount(Section, { props: { anchor }, slots: { default: () => h(Inside) }, global: { provide: { [LANDING as symbol]: (it: string) => it === 'passkeys' } } })
+    expect(section().get('p').text()).toBe('none')
+    expect(section('password').get('section').attributes('id')).toBe('password')
+    expect(scrolled).not.toHaveBeenCalled()
+    const wrapper = section('passkeys')
+    expect(wrapper.get('p').text()).toBe('passkeys')
+    expect(scrolled.mock.contexts).toEqual([wrapper.get('section').element])
+    scrolled.mockRestore()
   })
 
   test('without a title has no header and no name', () => {

@@ -12,13 +12,14 @@ import {
   en,
   factorsWith,
   FREE,
+  freshLoginTo,
   hasButton,
   HUB,
   inBody,
+  type Operation,
   refused,
   sessionsOf,
   settle,
-  type Operation,
 } from '../testing'
 import { timeoutsRefused } from './admin'
 
@@ -325,7 +326,7 @@ describe('users', () => {
       await wrapper.get('[name="select-all"]').setValue(true)
       await wrapper.get('[name="give-target"]').setValue('service:s1')
       await submit(wrapper, 'give-form')
-      expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+      expect(wrapper.get('[role="alert"] a').attributes('href')).toBe(freshLoginTo('/admin/users'))
       expect(giving(wrapper).text()).toBe('Give access to 2 users')
 
       await submit(wrapper, 'give-form')
@@ -466,7 +467,7 @@ describe('users', () => {
     const wrapper = await start(page)
     await click(wrapper, 'Sign everyone out')
     await clickInBody('Sign everyone out now')
-    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/login/?reauthenticate')
+    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe(freshLoginTo('/admin/users#danger'))
     expect(page.called('logout')).toHaveLength(0)
     expect(page.router.currentRoute.value.name).toBe('users')
   })
@@ -737,7 +738,7 @@ describe('the card of a user', () => {
 
     await click(wrapper, 'Reset MFA')
     await clickInBody('Remove their factors')
-    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/login/?reauthenticate')
+    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe(freshLoginTo(`/admin/users/${ID}#factors`))
 
     await clickInBody('Remove their factors')
     expect(page.called('resetMfa').map((it) => it.args)).toEqual([[ID], [ID]])
@@ -871,7 +872,7 @@ describe('the policy', () => {
     page.answer('savePolicy', refused(403, 'reauthentication_required'))
     const wrapper = await start(page)
     await submit(wrapper, 'policy-form')
-    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe(freshLoginTo('/admin/policy'))
   })
 })
 

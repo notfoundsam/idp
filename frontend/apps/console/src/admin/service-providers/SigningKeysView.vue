@@ -112,7 +112,7 @@ const actionsOf = (key: SigningKey): MenuItem[] =>
       <a :href="metadata" class="keys-metadata" data-testid="metadata-url">{{ metadata }}</a>
     </Section>
 
-    <Section :title="t('keys.list')" :description="rotating ? t('keys.completeDescription') : t('keys.startDescription')">
+    <Section anchor="keys" :title="t('keys.list')" :description="rotating ? t('keys.completeDescription') : t('keys.startDescription')">
       <ProblemMessage :error="keys.error.value" />
       <p v-if="keys.isPending.value && !keys.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
       <DataList

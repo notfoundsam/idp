@@ -70,7 +70,7 @@ const actionsOf = (session: Session): MenuItem[] =>
         </DataList>
         <ProblemMessage :error="endOne.error.value" />
       </Section>
-      <Section v-if="others > 0" :title="t('page.dangerZone')" danger>
+      <Section v-if="others > 0" anchor="danger" :title="t('page.dangerZone')" danger>
         <p class="console-muted">{{ t('sessions.endOthersDescription') }}</p>
         <div class="console-actions">
           <ConfirmDialog

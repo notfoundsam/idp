@@ -2,6 +2,19 @@ export const LOGIN_PATH = '/login/'
 export const FORGOT_PASSWORD_PATH = '/login/forgot-password'
 export const ADD_DEVICE_PATH = '/add-device'
 
+const CONSOLE_PATH = '/console/'
+
+/**
+ * Where the console asked to lead back to. Anyone can write such an address, so only a page of the console of this very host counts, and
+ * the login never sends a user elsewhere.
+ */
+export function returnAddressOf(search: string): string | null {
+  const asked = new URLSearchParams(search).get('return')
+  if (asked === null || !asked.startsWith(CONSOLE_PATH)) return null
+  const { pathname, search: query, hash } = new URL(asked, 'https://console.invalid')
+  return pathname.startsWith(CONSOLE_PATH) ? pathname + query + hash : null
+}
+
 export type Page = 'login' | 'forgot-password' | 'invite' | 'reset-password' | 'confirm-email' | 'add-device' | 'no-access' | 'failed'
 
 const PAGES: ReadonlyMap<string, Page> = new Map<string, Page>([

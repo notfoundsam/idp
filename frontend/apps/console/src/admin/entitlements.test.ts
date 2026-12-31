@@ -12,6 +12,7 @@ import {
   en,
   factorsWith,
   FREE,
+  freshLoginTo,
   HUB,
   inBody,
   refused,
@@ -154,7 +155,7 @@ describe('the admin pages', () => {
   test('a read without a live session leads to the login', async () => {
     const page = await adminAt('/admin/users', refused(401) as unknown as Entitlements)
     await start(page)
-    expect(page.browser.assigned).toEqual(['/login/'])
+    expect(page.browser.assigned).toEqual(['/login/?return=%2Fconsole%2Fadmin%2Fusers'])
   })
 
   test('are not read for a user who is not an admin', async () => {
@@ -641,7 +642,7 @@ describe('the policy', () => {
 
     await click(wrapper, 'Reset to the defaults')
     await clickInBody('Reset the policy')
-    expect(bodyGet('[role="alertdialog"] [role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(bodyGet('[role="alertdialog"] [role="alert"] a').attributes('href')).toBe(freshLoginTo('/admin/policy#defaults'))
     expect(has(wrapper, '[data-testid="reset-conflict"]')).toBe(false)
     expect(has(wrapper, '[data-testid="policy-reset"]')).toBe(false)
   })

@@ -111,7 +111,7 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
     <ProblemMessage :error="read.error.value" />
     <p v-if="read.isPending.value && !read.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
 
-    <Section v-if="latest" :title="open ? t('import.current') : t('import.last')" :description="t('import.uploadedAt', { at: d(latest.createdAt) })">
+    <Section v-if="latest" anchor="last" :title="open ? t('import.current') : t('import.last')" :description="t('import.uploadedAt', { at: d(latest.createdAt) })">
       <Banner :variant="variant" data-testid="import-status" :data-status="latest.status">{{ statusText }}</Banner>
 
       <div v-if="latest.status === 'APPLYING' && report" class="import-progress">
@@ -193,7 +193,7 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
     </Section>
 
     <ProblemMessage v-if="!imports" :error="refused" />
-    <Section v-if="read.isSuccess.value && !open && imports" :title="t('import.upload')" :description="t('import.uploadDescription')">
+    <Section v-if="read.isSuccess.value && !open && imports" anchor="upload" :title="t('import.upload')" :description="t('import.uploadDescription')">
       <pre class="import-example" :aria-label="t('import.example')" tabindex="0">{{ EXAMPLE }}</pre>
       <ul class="import-rules">
         <li>{{ t('import.ruleColumns') }}</li>

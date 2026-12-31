@@ -5,6 +5,11 @@
   gap: var(--space-6);
 }
 
+/* A section that an address leads to stops below the bar, which stays on top. */
+section[id] {
+  scroll-margin-top: calc(var(--app-bar-height) + var(--space-4));
+}
+
 .console-form {
   display: flex;
   flex-direction: column;

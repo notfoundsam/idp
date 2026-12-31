@@ -31,7 +31,7 @@ const remove = useChange((id: string) => client.removePasskey(id), [FACTORS], ()
 </script>
 
 <template>
-  <Section :title="t('passkeys.title')" :description="t('passkeys.description')">
+  <Section anchor="passkeys" :title="t('passkeys.title')" :description="t('passkeys.description')">
     <ul v-if="factors.passkeys.length > 0" class="passkeys" :aria-label="t('passkeys.list')">
       <li v-for="passkey in factors.passkeys" :key="passkey.id" class="passkeys__item" data-testid="passkey">
         <KeyRound class="passkeys__icon" :size="20" aria-hidden="true" />

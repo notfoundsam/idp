@@ -104,7 +104,7 @@ onMounted(async () => {
       <Banner v-else-if="state.phase === 'expired'" variant="danger" data-testid="flow-expired">
         {{ t('flow.expired') }}
         <template #actions>
-          <a :href="LOGIN_PATH">{{ t('flow.restart') }}</a>
+          <a :href="login.restartPath">{{ t('flow.restart') }}</a>
         </template>
       </Banner>
       <Banner v-else-if="state.phase === 'failed'" variant="danger" data-testid="flow-failed">

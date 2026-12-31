@@ -185,7 +185,7 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
       <UserList />
     </Section>
 
-    <Section :title="t('page.dangerZone')" danger>
+    <Section anchor="danger" :title="t('page.dangerZone')" danger>
       <p class="console-muted">{{ t('users.endAllDescription') }}</p>
       <div class="console-actions">
         <ConfirmDialog

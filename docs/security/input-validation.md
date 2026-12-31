@@ -19,6 +19,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Password | Invitation, reset, change | 8 to 128 code points, not on the banned list, no word of the user's context or the product (`PasswordPolicy`) | `422`. A login with a longer one is a wrong password and is never hashed |
 | TOTP code, recovery code, mail token | Login, account, recovery | Any string, compared with what is stored | A wrong credential, `422`, or `410` for an expired token |
 | Device cookie | `__Host-device` on `/api/*` and `/saml/*` | 43 base64url characters (`DeviceToken.parse`) | An unknown device, the request goes on |
+| Page to lead back to after a login | `return` of `/login/`, read by the page alone | A path under `/console/` of the same host once the browser has resolved it (`returnAddressOf`, `pages.test.ts`) | The first page of the console |
 | Count of passkey offers | `__Host-passkey-offers` on `/api/flows/{id}/complete` | `1` or `2`, a dot and at most 10 digits (`PasskeyOfferCookie`) | No offer so far, the login goes on |
 | Passkey | Login, enrollment | base64url decoded once, then checked by the WebAuthn verifier against the challenge | `400` for a value that is no base64url, a refused credential otherwise |
 | Role, SP settings, target type of the journal, role and status that narrow the list of users | Admin API | One of the values the contract lists, in upper case | `400` |
