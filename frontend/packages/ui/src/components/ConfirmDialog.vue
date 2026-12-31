@@ -12,6 +12,7 @@ import {
 } from 'reka-ui'
 import { ref, watch } from 'vue'
 import { UI_TEXTS, useI18n } from '../i18n'
+import Banner from './Banner.vue'
 import Button from './Button.vue'
 
 const props = withDefaults(
@@ -28,6 +29,7 @@ const open = defineModel<boolean>('open', { default: false })
 defineSlots<{
   trigger?: () => unknown
   default?: () => unknown
+  /** Says why the action failed, as a `Banner`: the dialog draws no frame of its own around it. */
   error?: (props: { error: unknown }) => unknown
 }>()
 const { t } = useI18n(UI_TEXTS)
@@ -68,11 +70,9 @@ async function confirm() {
           <AlertDialogTitle class="confirm__title">{{ title }}</AlertDialogTitle>
         </div>
         <AlertDialogDescription as="div" class="confirm__consequence"><slot /></AlertDialogDescription>
-        <div v-if="error !== null" class="confirm__error">
-          <slot name="error" :error="error">
-            <p role="alert">{{ t('problem.unexpected') }}</p>
-          </slot>
-        </div>
+        <slot v-if="error !== null" name="error" :error="error">
+          <Banner variant="danger">{{ t('problem.unexpected') }}</Banner>
+        </slot>
         <footer class="sheet__actions">
           <AlertDialogCancel as-child>
             <Button :disabled="busy">{{ t('dialog.cancel') }}</Button>
@@ -111,13 +111,5 @@ async function confirm() {
   flex-direction: column;
   gap: var(--space-2);
   color: var(--color-text-muted);
-}
-
-.confirm__error {
-  padding: var(--space-3);
-  background: var(--color-danger-soft);
-  border: 1px solid var(--color-danger-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-danger);
 }
 </style>

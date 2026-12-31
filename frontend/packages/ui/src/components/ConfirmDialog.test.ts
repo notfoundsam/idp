@@ -114,6 +114,7 @@ describe('the confirm dialog', () => {
     await flushPromises()
     expect(dialog()).not.toBeNull()
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe('Failed: Error: refused')
+    expect(dialog()?.querySelector('[role="alert"]')?.parentElement, 'the dialog frames no message that has a frame').toBe(dialog())
     expect(dialog()?.getAttribute('aria-busy')).toBeNull()
     expect(button('Erase').disabled).toBe(false)
 
@@ -130,6 +131,7 @@ describe('the confirm dialog', () => {
     button('Erase').click()
     await flushPromises()
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe('Something went wrong. Try again.')
+    expect(dialog()?.querySelectorAll('.banner')).toHaveLength(1)
 
     button('Cancel').click()
     await flushPromises()

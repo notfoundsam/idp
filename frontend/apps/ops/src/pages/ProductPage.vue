@@ -86,7 +86,7 @@ onMounted(load)
             <template #trigger><Button variant="danger" data-testid="revoke-key">Revoke</Button></template>
             {{ product.settings.name }} can no longer call the API with it, for any tenant. It takes effect at once, and every operator
             gets a mail. A new key waits for approvals.
-            <template #error="{ error }"><p role="alert">{{ problemOf(error, 'product') }}</p></template>
+            <template #error="{ error }"><Banner variant="danger">{{ problemOf(error, 'product') }}</Banner></template>
           </ConfirmDialog>
         </li>
       </ul>
@@ -110,7 +110,7 @@ onMounted(load)
         <template #trigger><Button variant="danger" data-testid="suspend-product">Suspend</Button></template>
         Nobody of any tenant signs in to {{ product.settings.name }} any more, and it calls no API. It takes effect at once, and every
         operator gets a mail. Only a change that other operators approve lets it run again, after the delay.
-        <template #error="{ error }"><p role="alert">{{ problemOf(error, 'product') }}</p></template>
+        <template #error="{ error }"><Banner variant="danger">{{ problemOf(error, 'product') }}</Banner></template>
       </ConfirmDialog>
     </Section>
   </template>
