@@ -122,6 +122,8 @@ test.describe.serial('the account of a user', () => {
     codes = await shownCodes(page)
     expect(copied.split('\n')).toEqual(codes)
     await expect(page.getByRole('button', { name: 'Get new recovery codes' })).toBeFocused()
+    await expect(page.getByTestId('end-sessions-offer')).toContainText('Your old codes no longer work')
+    await expect(page.getByTestId('end-sessions-offer')).toBeInViewport({ ratio: 1 })
     expect(codes.length).toBeGreaterThanOrEqual(5)
     await expect(page.getByTestId('recovery-codes-left')).toHaveText(`${codes.length} recovery codes left.`)
 

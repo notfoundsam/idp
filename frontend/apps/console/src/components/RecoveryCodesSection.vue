@@ -6,6 +6,7 @@ import { useConsole } from '../context'
 import { CONSOLE_TEXTS } from '../i18n'
 import { FACTORS, useChange } from '../queries'
 import { useAccountStore } from '../store'
+import EndSessionsOffer from './EndSessionsOffer.vue'
 import ProblemMessage from './ProblemMessage.vue'
 
 const props = defineProps<{ factors: Factors }>()
@@ -21,7 +22,7 @@ let renewed = false
 const renew = useChange(() => client.renewRecoveryCodes(), [FACTORS], (result) => {
   confirming.value = false
   renewed = true
-  store.recoveryCodes = result.recoveryCodes
+  store.factorChanged('recoveryCodes', result.recoveryCodes)
 })
 
 /** The codes opened from a question that is gone, so closing them gives the focus back to the button behind both. */
@@ -65,5 +66,6 @@ watch(
       </template>
     </template>
     <p v-else class="console-muted">{{ t('recovery.needsFactor') }}</p>
+    <EndSessionsOffer factor="recoveryCodes" />
   </Section>
 </template>

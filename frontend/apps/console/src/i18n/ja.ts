@@ -78,6 +78,7 @@ export const ja: Messages<typeof en> = {
   'recovery.newTitle': '新しいリカバリーコード',
   'recovery.saved': '保存しました',
   'offer.text': 'サインイン方法が変更されました。ほかの人がアカウントを使った可能性がある場合は、ほかのすべての場所からもサインアウトしてください。',
+  'offer.codesText': '以前のコードは使えなくなりました。ほかの人がコードを使った可能性がある場合は、ほかのすべての場所からもサインアウトしてください。',
   'offer.endSessions': 'ほかのすべての場所からサインアウト',
   'offer.notNow': '後で',
   'notice.sessionsEnded': 'ほかのセッションを終了しました。',
