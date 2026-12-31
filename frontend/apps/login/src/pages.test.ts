@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { pageAt, refusalOf, returnAddressOf, takeToken } from './pages'
+import { pageAt, refusalOf, returnAddressOf, takeLink } from './pages'
 
 function address(hash: string, pathname = '/invite', search = '') {
   const replaced: string[] = []
@@ -69,37 +69,67 @@ describe('the refusal in an address', () => {
       application,
       reference: 'K7QM-3XRD',
       at: '2027-01-15T08:00:00.000Z',
+      needsEmail: false,
     })
   })
 
+  test('says that a service needs an email, and no other reason', () => {
+    expect(refusalOf(`?application=${application}&reason=email`).needsEmail).toBe(true)
+    for (const reason of ['', 'EMAIL', 'email2', 'phone', '<b>email</b>']) {
+      expect(refusalOf(`?application=${application}&reason=${encodeURIComponent(reason)}`).needsEmail).toBe(false)
+    }
+  })
+
   test('loses every part that has another shape, so nobody puts words of their own on the page', () => {
-    const none = { application: null, reference: null, at: null }
+    const none = { application: null, reference: null, at: null, needsEmail: false }
     expect(refusalOf('')).toEqual(none)
     expect(refusalOf('?application=../../account/logout&reference=Call%20555-0100&at=soon')).toEqual(none)
     expect(refusalOf(`?application=${application}x&reference=K7QM-3XRD%0Acall&at=18000000001`)).toEqual(none)
   })
 })
 
-describe('tokens from mails', () => {
+describe('links from mails and QR codes', () => {
+  const NONE = { token: null, username: null }
+
   test('the token is read from the fragment and the fragment leaves the address', () => {
     const at = address('#token=abc-DEF_123', '/invite', '?lang=en')
-    expect(takeToken(at)).toBe('abc-DEF_123')
+    expect(takeLink(at)).toEqual({ token: 'abc-DEF_123', username: null })
     expect(at.replaced).toEqual(['/invite?lang=en'])
   })
 
   test('a fragment without a token is dropped all the same', () => {
     const at = address('#other=1')
-    expect(takeToken(at)).toBeNull()
+    expect(takeLink(at)).toEqual(NONE)
     expect(at.replaced).toEqual(['/invite'])
   })
 
   test('an empty token counts as none', () => {
-    expect(takeToken(address('#token='))).toBeNull()
+    expect(takeLink(address('#token='))).toEqual(NONE)
   })
 
   test('an address without a fragment is left as it is', () => {
     const at = address('')
-    expect(takeToken(at)).toBeNull()
+    expect(takeLink(at)).toEqual(NONE)
     expect(at.replaced).toEqual([])
+  })
+
+  test.each(['0042', 'a', 'Ivan.Petrov_1-2', 'x'.repeat(64)])('the username %s comes along with the token', (username) => {
+    const at = address(`#${new URLSearchParams({ token: 'abc', login: username }).toString()}`)
+    expect(takeLink(at)).toEqual({ token: 'abc', username })
+    expect(at.replaced).toEqual(['/invite'])
+  })
+
+  test.each([
+    '',
+    'alice@acme.test',
+    'Call 555-0100 now',
+    '<img src=x>',
+    '.hidden',
+    'x'.repeat(65),
+    '0042\n',
+    '\u0430dmin',
+    '\uff10\uff10\uff14\uff12',
+  ])('a login that is no username is left out, and the token stays: %j', (login) => {
+    expect(takeLink(address(`#${new URLSearchParams({ token: 'abc', login }).toString()}`))).toEqual({ token: 'abc', username: null })
   })
 })

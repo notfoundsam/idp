@@ -166,6 +166,10 @@ textarea:disabled {
   color: var(--color-text-muted);
 }
 
+input[readonly] {
+  background-color: var(--color-surface-muted);
+}
+
 button {
   cursor: pointer;
 }

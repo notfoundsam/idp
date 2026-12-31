@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { PageHeader, useI18n } from '@idp/ui'
+import EmailSection from '../components/EmailSection.vue'
 import NewRecoveryCodes from '../components/NewRecoveryCodes.vue'
 import NewDeviceSection from '../components/NewDeviceSection.vue'
 import PasskeysSection from '../components/PasskeysSection.vue'
@@ -20,6 +21,7 @@ const login = useLogin()
   <NewRecoveryCodes />
   <div class="console-stack">
     <PasswordSection />
+    <EmailSection />
     <ProblemMessage :error="factors.error.value" />
     <p v-if="factors.isPending.value && !factors.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
     <template v-if="factors.data.value">

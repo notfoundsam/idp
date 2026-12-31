@@ -75,6 +75,15 @@ describe('requests', () => {
     expect(sent.map(csrf)).toEqual(Array(5).fill('token-value'))
   })
 
+  test('a new email goes to the API of the login, which answers without a body', async () => {
+    const { client, sent } = recording(() => new Response(null, { status: 202 }))
+    await expect(client.requestEmailChange('ivan@acme.test')).resolves.toBeUndefined()
+    expect(sent[0]?.init.method).toBe('POST')
+    expect(sent[0]?.path).toBe('/api/email-change')
+    expect(sent[0]?.init.body).toBe('{"email":"ivan@acme.test"}')
+    expect(sent.map(csrf)).toEqual(['token-value'])
+  })
+
   test('a password change sends both passwords and whether to end the other sessions', async () => {
     const { client, sent } = recording(empty)
     await client.changePassword({ currentPassword: 'old', newPassword: 'new', endOtherSessions: true })
