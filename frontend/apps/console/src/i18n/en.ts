@@ -76,6 +76,7 @@ export const en = {
   'recovery.newTitle': 'Your new recovery codes',
   'recovery.saved': 'I have saved them',
   'offer.text': 'Your sign-in methods changed. If someone else may have used your account, sign out everywhere else too.',
+  'offer.codesText': 'Your old codes no longer work. If someone else may have used them, sign out everywhere else too.',
   'offer.endSessions': 'Sign out everywhere else',
   'offer.notNow': 'Not now',
   'notice.sessionsEnded': 'Your other sessions are ended.',

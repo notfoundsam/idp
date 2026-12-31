@@ -73,7 +73,7 @@ A user sees their live sessions with the time of the login, the last activity, a
 
 Ending one other session or all of them needs a login at most 10 minutes old, like a change of a factor, so a stolen session cannot end the one of its owner. Ending all of them also ends the logins in progress, like a password reset. The current session ends only by logging out.
 
-After a passkey or an authenticator app is added or removed, the client offers to end the other sessions, in the section where the factor changed. The change already needed a fresh login, so the offer works at once. New recovery codes bring no offer, because they void the ones before: the page of the sessions ends the others under the same fresh login. A password change needs the current password instead, so it takes `endOtherSessions` and ends them in the same transaction as the new password.
+After a passkey or an authenticator app is added or removed, or the recovery codes are renewed, the client offers to end the other sessions, in the section where the change was made. New codes void the ones before but end no session that was opened with one. The change already needed a fresh login, so the offer works at once. A password change needs the current password instead, so it takes `endOtherSessions` and ends them in the same transaction as the new password.
 
 ## Revocation
 

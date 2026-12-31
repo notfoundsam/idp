@@ -339,9 +339,11 @@ describe('another device', () => {
 
 describe('recovery codes', () => {
   test('are renewed once the user knows that the ones before stop working, and stay on screen until saved', async () => {
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
     const page = await signedIn('/', factorsWith({ totp: true, recoveryCodesLeft: 3 }))
     page.answer('getFactors', factorsWith({ totp: true, recoveryCodesLeft: 10 }))
     page.answer('renewRecoveryCodes', { recoveryCodes: ['new-1', 'new-2'] })
+    page.answer('endOtherSessions', undefined)
     const wrapper = await start(page)
     expect(wrapper.get('[data-testid="recovery-codes-left"]').text()).toContain('3')
     button(wrapper, 'Get new recovery codes').element.focus()
@@ -361,7 +363,14 @@ describe('recovery codes', () => {
     await clickInBody('I have saved them')
     expect(shownCodes()).toEqual([])
     expect(document.activeElement).toBe(button(wrapper, 'Get new recovery codes').element)
-    expect(wrapper.find('[data-testid="end-sessions-offer"]').exists()).toBe(false)
+    expect(offerOf(wrapper)).toBe(consoleEn['recovery.title'])
+    expect(wrapper.get('[data-testid="end-sessions-offer"]').text()).toContain(consoleEn['offer.codesText'])
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
+
+    await click(wrapper, 'Sign out everywhere else')
+    expect(page.called('endOtherSessions')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="notice"]').text()).toBe(consoleEn['notice.sessionsEnded'])
+    scrolled.mockRestore()
   })
 
   test('stay as they are when the user cancels', async () => {

@@ -2,8 +2,8 @@ import { defineStore, type Pinia } from 'pinia'
 
 export type SignedOut = 'done' | 'unconfirmed'
 
-/** The kinds of factor a user adds and removes, each in a section of its own. */
-export type ChangedFactor = 'totp' | 'passkeys'
+/** What a user changes to sign in, each in a section of its own. */
+export type ChangedFactor = 'totp' | 'passkeys' | 'recoveryCodes'
 
 /** What the console keeps between pages: codes shown once, and what the user is offered after a change. */
 export const useAccountStore = defineStore('account', {
