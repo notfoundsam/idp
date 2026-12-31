@@ -5,7 +5,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { CONSOLE_TEXTS } from '../../i18n'
-import { hasStatus, roleOf, ROLES, statusBadgeOf, STATUSES, statusOf, useGroups, USERS_ON_PAGE, useServiceProviders, useUsers } from '../admin'
+import { hasStatus, roleOf, ROLES, statusBadgeOf, STATUSES, statusOf, useGroups, USERS_ON_PAGE, useServiceProvider, useServiceProviders, useUsers } from '../admin'
 import GiveAccess from './GiveAccess.vue'
 
 /** Every user of the tenant, the newest first. What narrows the list is in the address of the page, so going back from a card keeps it. */
@@ -33,6 +33,9 @@ const role = narrowBy('role')
 const status = narrowBy('status')
 const group = narrowBy('group')
 const service = narrowBy('service')
+/** The page of a service marks only whom it lists, so the members of its groups get their mark here. */
+const narrowedTo = useServiceProvider(service)
+const needsEmail = computed(() => narrowedTo.data.value?.serviceProvider.settings.nameIdFormat === 'EMAIL')
 
 const page = computed(() => {
   const wanted = Number(route.query.page ?? 1)
@@ -73,8 +76,8 @@ const everybody = computed({
 
 const columns = computed<DataColumn<ListedUser>[]>(() => [
   { key: 'selected', label: t('users.select') },
-  { key: 'email', label: t('users.email') },
-  { key: 'name', label: t('user.name'), value: (it) => it.name ?? t('user.noName') },
+  { key: 'login', label: t('users.login') },
+  { key: 'name', label: t('user.name'), value: (it) => it.name ?? t('user.notGiven') },
   { key: 'role', label: t('user.role'), value: (it) => roleOf(t, it.role) },
   { key: 'status', label: t('user.status') },
 ])
@@ -147,11 +150,14 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
         <template #cell-selected="{ row }">
           <input v-model="selected" class="user-select" type="checkbox" name="select" :value="row.id" :aria-label="t('users.selectNamed', { login: loginOf(row) })" />
         </template>
-        <template #cell-email="{ row }">
+        <template #cell-login="{ row }">
           <RouterLink class="user-link" :to="{ name: 'user', params: { id: row.id } }">{{ loginOf(row) }}</RouterLink>
         </template>
         <template #cell-status="{ row }">
-          <Badge :variant="statusBadgeOf(row.status)">{{ statusOf(t, row.status) }}</Badge>
+          <span class="user-states">
+            <Badge :variant="statusBadgeOf(row.status)">{{ statusOf(t, row.status) }}</Badge>
+            <Badge v-if="needsEmail && row.email === null" variant="warning" data-testid="lacks-email">{{ t('service.lacksEmail') }}</Badge>
+          </span>
         </template>
       </DataList>
       <ListPager :page="page" :size="USERS_ON_PAGE" :total="total" @go="go" />
@@ -188,6 +194,12 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
 .user-select {
   min-width: var(--space-6);
   min-height: var(--space-6);
+}
+
+.user-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
 }
 
 .user-link {

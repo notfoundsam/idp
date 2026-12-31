@@ -135,7 +135,7 @@ describe('the page of a group', () => {
     const wrapper = await start(page)
     expect(has(wrapper, '[data-testid="no-members"]')).toBe(true)
 
-    await wrapper.get('#pick-email').setValue('carol@acme.test')
+    await wrapper.get('#pick-login').setValue('carol@acme.test')
     await submit(wrapper, 'pick-form')
     await click(wrapper, en('group.addSelected'))
     expect(page.called('addGroupMembers')[0]?.args).toEqual([SALES, [CAROL]])
@@ -153,7 +153,7 @@ describe('the page of a group', () => {
     page.answer('searchUsers', [member(CAROL)])
     page.answer('addGroupMembers', refused(404))
     const wrapper = await start(page)
-    await wrapper.get('#pick-email').setValue('carol@acme.test')
+    await wrapper.get('#pick-login').setValue('carol@acme.test')
     await submit(wrapper, 'pick-form')
     await click(wrapper, en('group.addSelected'))
     expect(wrapper.get('[role="alert"]').text()).toBe(en('refused.userGone'))

@@ -5,9 +5,10 @@ import { ref } from 'vue'
 import { LOGIN_TEXTS } from '../i18n'
 import { FORGOT_PASSWORD_PATH, LOGIN_PATH } from '../pages'
 import { createRecovery } from '../recovery'
+import LinkUsername from '../steps/LinkUsername.vue'
 import ProblemMessage from '../steps/ProblemMessage.vue'
 
-const props = defineProps<{ client: Client; token: string | null }>()
+const props = defineProps<{ client: Client; token: string | null; username: string | null }>()
 
 const { t } = useI18n(LOGIN_TEXTS)
 const recovery = createRecovery()
@@ -27,6 +28,7 @@ function send(token: string) {
   </template>
   <template v-else>
     <form class="auth-stack" @submit.prevent="send(token)">
+      <LinkUsername :username="username" />
       <NewPassword v-model="password" />
       <ProblemMessage :state="recovery.state" :rejected="t('problem.passwordLinkRefused')" />
       <Button type="submit" variant="primary" block :loading="recovery.state.busy">{{ t('newPassword.submit') }}</Button>

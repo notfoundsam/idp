@@ -49,7 +49,7 @@ async function restorePolicy(page: Page): Promise<number> {
 
 async function card(page: Page) {
   await page.reload()
-  await expect(page.getByTestId('user-email')).toBeVisible()
+  await expect(page.getByTestId('user-login')).toBeVisible()
 }
 
 /** One admin, invited anew before every run, who manages a user invited by the test itself, and then the policy. */
@@ -57,7 +57,7 @@ test.describe.serial('an admin of the tenant', () => {
   let password = ''
   let codes: string[] = []
 
-  test('finds users by the whole address, invites, changes, blocks, resets and erases one', async ({ page, request, browser }) => {
+  test('finds users by the whole login, invites, changes, blocks, resets and erases one', async ({ page, request, browser }) => {
     password = await acceptInvitation(page, request, ADMIN_USER)
     codes = (await enrollTotp(page)).codes
     await atConsole(page, ADMIN_USER)
@@ -68,13 +68,13 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page.getByTestId('user-count')).toContainText(/Invited and active users\s*\d+, unlimited/)
     await expect(page.getByTestId('user-limit')).toHaveCount(0)
     await expect(page.getByTestId('hub-action')).toHaveCount(0)
-    await page.getByLabel('Email address').fill(ALICE.login.toUpperCase())
+    await page.getByLabel('Email or username').fill(ALICE.login.toUpperCase())
     await page.getByRole('button', { name: 'Find' }).click()
     await expect(page.getByTestId('found-user')).toContainText('User')
     await expect(page.getByTestId('found-user')).toContainText('Active')
-    await page.getByLabel('Email address').fill('alice@acme')
+    await page.getByLabel('Email or username').fill('alice@acme')
     await page.getByRole('button', { name: 'Find' }).click()
-    await expect(page.getByTestId('no-user')).toHaveText('No user has the address alice@acme.')
+    await expect(page.getByTestId('no-user')).toHaveText('No user has the email or username alice@acme.')
     await expect(page.getByTestId('found-user')).toHaveCount(0)
 
     const listed = page.getByTestId('listed-user')
@@ -86,19 +86,19 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page).toHaveURL(/\?service=[0-9a-f-]{36}&role=TENANT_ADMIN$/)
     await page.getByLabel('Service', { exact: true }).selectOption({ label: 'Any' })
     await listed.getByRole('link', { name: ADMIN_USER, exact: true }).click()
-    await expect(page.getByTestId('user-email')).toHaveText(ADMIN_USER)
+    await expect(page.getByTestId('user-login')).toHaveText(ADMIN_USER)
     await page.goBack()
     await expect(page.getByLabel('Role', { exact: true })).toHaveValue('TENANT_ADMIN')
 
     await invite(page, ALICE.login)
-    await expect(page.getByRole('dialog', { name: 'Invite a user' }).getByRole('alert')).toContainText('already has it')
+    await expect(page.getByRole('dialog', { name: 'Invite a user' }).getByRole('alert')).toContainText('already has this email or username')
 
     const invitee = `e2e-${randomBytes(6).toString('hex')}@acme.test`
     await invite(page, invitee)
     await expect(page).toHaveURL(CARD)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByTestId('admin-notice')).toHaveText(`An invitation is on its way to ${invitee}.`)
-    await expect(page.getByTestId('user-email')).toHaveText(invitee)
+    await expect(page.getByTestId('user-login')).toHaveText(invitee)
     await expect(page.getByTestId('user-status')).toContainText('Invited')
     await expect(page.getByTestId('user-event').filter({ hasText: 'User created' })).toHaveCount(1)
     await linkFromMail(request, { to: invitee, subject: 'You are invited', path: '/invite' })
@@ -118,7 +118,7 @@ test.describe.serial('an admin of the tenant', () => {
     await page.getByLabel(`Select ${invitee}`).check()
     await page.getByLabel('A service or a group').selectOption({ label: 'SimpleSAMLphp' })
     await page.getByRole('button', { name: 'Give access to 1 user' }).click()
-    await expect(page.getByTestId('given')).toHaveText('1 user can sign in to SimpleSAMLphp now.')
+    await expect(page.getByTestId('given')).toHaveText('1 user is assigned to SimpleSAMLphp now.')
     await page.goto(invited)
     await expect(service).toHaveCount(1)
 
@@ -172,13 +172,13 @@ test.describe.serial('an admin of the tenant', () => {
     await erasing.getByRole('button', { name: 'Erase for good' }).click()
     await expect(page).toHaveURL(`${CONSOLE}admin/users`)
     await expect(page.getByTestId('admin-notice')).toHaveText(`${invitee} is erased.`)
-    await page.getByLabel('Email address').fill(invitee)
+    await page.getByLabel('Email or username').fill(invitee)
     await page.getByRole('button', { name: 'Find' }).click()
     await expect(page.getByTestId('no-user')).toBeVisible()
     await page.goBack()
     await expect(page).toHaveURL(cardUrl)
     await expect(page.getByTestId('no-such-user')).toBeVisible()
-    await expect(page.getByTestId('user-email')).toHaveCount(0)
+    await expect(page.getByTestId('user-login')).toHaveCount(0)
   })
 
   test('saves the policy, refuses timeouts out of bounds, offers to load it again on 412, and resets it, also over a stale version', async ({ page, context }) => {

@@ -37,4 +37,5 @@ function send() {
     <ProblemMessage :state="recovery.state" />
     <Button type="submit" variant="primary" block :loading="recovery.state.busy">{{ t('forgot.submit') }}</Button>
   </form>
+  <p data-testid="no-email">{{ t('forgot.noEmail') }}</p>
 </template>

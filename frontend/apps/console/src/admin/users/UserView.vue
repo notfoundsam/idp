@@ -2,7 +2,7 @@
 import { loginOf, type Role, type UserCard } from '@idp/api-client'
 import { Badge, Banner, Button, ConfirmDialog, DescriptionList, PageHeader, Section, useI18n } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
-import { computed, ref, toRef } from 'vue'
+import { computed, nextTick, ref, toRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import DangerRow from '../../components/DangerRow.vue'
@@ -13,12 +13,11 @@ import { type QueryKeys, useChange } from '../../queries'
 import {
   actionOf,
   actorOf,
-  GROUPS,
   hasStatus,
   isFull,
   journalOf,
   roleOf,
-  SERVICE_PROVIDERS,
+  SHOWING_USERS,
   statusBadgeOf,
   statusOf,
   useGroups,
@@ -30,6 +29,8 @@ import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
 import GroupLinks from '../groups/GroupLinks.vue'
 import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore, type AdminNotice } from '../store'
+import AccessLink from './AccessLink.vue'
+import UsernameSection from './UsernameSection.vue'
 
 const props = defineProps<{ id: string }>()
 const { t, d } = useI18n(CONSOLE_TEXTS)
@@ -43,7 +44,10 @@ const managesUsers = useFeature('CONSOLE_USERS')
 const full = computed(() => entitlements.data.value !== undefined && isFull(entitlements.data.value))
 const card = useUserCard(toRef(props, 'id'))
 const login = computed(() => (card.data.value ? loginOf(card.data.value) : props.id))
+const lacksEmail = computed(() => card.data.value?.email === null)
 const notice = ref(store.take())
+const handOver = store.takeHandOver()
+const header = useTemplateRef<InstanceType<typeof PageHeader>>('header')
 
 /** Two roles: an admin can only be made a user, and a user an admin, which only a plan with `CONSOLE_USERS` does. */
 const otherRole = computed<Role>(() => (card.data.value?.role === 'TENANT_ADMIN' ? 'USER' : 'TENANT_ADMIN'))
@@ -61,9 +65,12 @@ const block = change((id) => admin.blockUser(id), { key: 'notice.blocked' }, [US
 const unblock = change((id) => admin.unblockUser(id), { key: 'notice.unblocked' }, [USERS, ENTITLEMENTS])
 const endSessions = change((id) => admin.endUserSessions(id), { key: 'notice.userSessionsEnded' })
 const resetMfa = change((id) => admin.resetMfa(id), { key: 'notice.mfaReset' })
-/** The card leaves the cache, so going back to it shows that the user is gone rather than what they were. */
+const erased = ref(false)
+/** Nothing holds the card of a user who is gone. It leaves the cache, so going back to it shows that the user is gone rather than what they were. */
 const erase = useChange(() => admin.eraseUser(props.id), [ENTITLEMENTS], async () => {
   store.notice = { key: 'notice.erased', name: login.value }
+  erased.value = true
+  await nextTick()
   await router.push({ name: 'users' })
   queries.removeQueries({ queryKey: [...USERS, props.id] })
 })
@@ -77,7 +84,7 @@ const ownGroups = computed(() => (groups.data.value ?? []).filter((it) => !it.ma
 async function changing(run: Promise<unknown>) {
   await run
   notice.value = null
-  await Promise.all([USERS, GROUPS, SERVICE_PROVIDERS].map((queryKey) => queries.invalidateQueries({ queryKey })))
+  await Promise.all(SHOWING_USERS.map((queryKey) => queries.invalidateQueries({ queryKey })))
 }
 
 function wayIn({ direct, groups }: UserCard['serviceProviders'][number]) {
@@ -103,7 +110,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
   <Banner v-if="hasStatus(card.error.value, 404)" variant="danger" data-testid="no-such-user">{{ t('user.missing') }}</Banner>
   <ProblemMessage v-else :error="card.error.value" />
   <template v-if="card.data.value">
-    <PageHeader :title="login" data-testid="user-email">
+    <PageHeader ref="header" :title="login" data-testid="user-login">
       <template v-if="card.data.value.directory" #meta>
         <Badge data-testid="managed-badge">{{ t('directory.badge') }}</Badge>
       </template>
@@ -115,7 +122,15 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         <DescriptionList>
           <div>
             <dt>{{ t('user.name') }}</dt>
-            <dd>{{ card.data.value.name ?? t('user.noName') }}</dd>
+            <dd>{{ card.data.value.name ?? t('user.notGiven') }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('user.email') }}</dt>
+            <dd data-testid="profile-email">{{ card.data.value.email ?? t('user.notGiven') }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('user.username') }}</dt>
+            <dd data-testid="profile-username">{{ card.data.value.username ?? t('user.notGiven') }}</dd>
           </div>
           <div>
             <dt>{{ t('user.role') }}</dt>
@@ -130,8 +145,10 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         </DescriptionList>
       </Section>
 
+      <UsernameSection :user="card.data.value" @started="notice = null" @done="(told) => (notice = told)" />
+
       <Section anchor="role" :title="t('user.role')" :description="t('user.roleDescription')">
-        <p v-if="card.data.value.role === 'USER' && card.data.value.email === null" class="console-muted" data-testid="admin-needs-email">
+        <p v-if="card.data.value.role === 'USER' && lacksEmail" class="console-muted" data-testid="admin-needs-email">
           {{ t('user.adminNeedsEmail') }}
         </p>
         <form
@@ -154,7 +171,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
       </Section>
 
       <Section
-        v-if="card.data.value.status === 'INVITED' && card.data.value.email !== null"
+        v-if="card.data.value.status === 'INVITED' && !lacksEmail"
         anchor="invitation"
         :title="t('user.invitation')"
         :description="t('user.invitationDescription')"
@@ -164,6 +181,8 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
           <Button :loading="resend.isPending.value" @click="act(resend)">{{ t('user.resend') }}</Button>
         </div>
       </Section>
+
+      <AccessLink v-if="!erased" :user="card.data.value" :fresh="handOver === card.data.value.id" @started="notice = null" @gone="header?.focus()" />
 
       <Section anchor="sessions" :title="t('nav.sessions')" :description="t('user.sessionsDescription')">
         <ProblemMessage :error="endSessions.error.value" />
@@ -192,6 +211,9 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
       </Section>
 
       <Section anchor="services" :title="t('nav.serviceProviders')" :description="t('user.servicesDescription')">
+        <p v-if="lacksEmail && card.data.value.serviceProviders.some((it) => it.needsEmail)" class="console-muted" data-testid="services-need-email">
+          {{ t('user.servicesNeedEmail') }}
+        </p>
         <GroupLinks
           :items="card.data.value.serviceProviders"
           :options="services.data.value ?? []"
@@ -210,6 +232,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         >
           <template #detail="{ item }">
             <small class="console-muted user-list__detail" data-testid="way-in">{{ wayIn(item) }}</small>
+            <Badge v-if="lacksEmail && item.needsEmail" variant="warning" class="user-service__mark" data-testid="lacks-email">{{ t('service.lacksEmail') }}</Badge>
           </template>
         </GroupLinks>
       </Section>
@@ -302,6 +325,10 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
   gap: var(--space-1);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.user-service__mark {
+  align-self: flex-start;
 }
 
 .user-list__detail {

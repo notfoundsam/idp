@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { Banner, Button, ConfirmDialog, useI18n } from '@idp/ui'
+import { Button, ConfirmDialog, useI18n } from '@idp/ui'
 import ProblemMessage from '../../../components/ProblemMessage.vue'
 import { CONSOLE_TEXTS } from '../../../i18n'
-import { hasStatus } from '../../admin'
 
 /** Says what the sync does before it starts, and for how many people. */
 defineProps<{ people: number; action: () => Promise<unknown> }>()
@@ -17,8 +16,7 @@ const { t } = useI18n(CONSOLE_TEXTS)
     <p>{{ t('provisioning.activateConsequence', { count: people }) }}</p>
     <p>{{ t('provisioning.takeover') }}</p>
     <template #error="{ error }">
-      <Banner v-if="hasStatus(error, 409)" variant="danger">{{ t('provisioning.movedOn') }}</Banner>
-      <ProblemMessage v-else :error="error" />
+      <ProblemMessage :error="error" :conflict="t('provisioning.movedOn')" />
     </template>
   </ConfirmDialog>
 </template>

@@ -10,6 +10,7 @@ import { messageOf } from '../problems'
 defineProps<{
   error: unknown
   rejected?: string
+  conflict?: string
 }>()
 const { t } = useI18n(CONSOLE_TEXTS)
 const { t: ui } = useI18n(UI_TEXTS)
@@ -26,7 +27,7 @@ const signInAgain = computed(() => {
 
 <template>
   <Banner v-if="error" variant="danger">
-    {{ messageOf(t, ui, error, rejected) }}
+    {{ messageOf(t, ui, error, rejected, conflict) }}
     <a v-if="needsReauthentication(error)" :href="signInAgain">{{ t('problem.signInAgain') }}</a>
   </Banner>
 </template>

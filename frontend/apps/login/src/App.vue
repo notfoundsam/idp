@@ -16,6 +16,7 @@ const props = defineProps<{
   reloadPage: () => void
   page?: Page
   token?: string | null
+  username?: string | null
 }>()
 
 const IdentifyStep = defineAsyncComponent(() => import('./steps/IdentifyStep.vue'))
@@ -36,6 +37,7 @@ const ui = useI18n(UI_TEXTS).t
 const { t } = useI18n(LOGIN_TEXTS)
 const page = props.page ?? 'login'
 const token = props.token ?? null
+const username = props.username ?? null
 const state = props.login.state
 const refusal = refusalOf(props.login.navigation.search)
 
@@ -85,14 +87,14 @@ onMounted(async () => {
   <AuthCard :host="host" :title="title" :identity="identity">
     <UpdateBanner :release="release" :reload-page="reloadPage" />
     <ForgotPassword v-if="page === 'forgot-password'" :client="login.client" />
-    <ResetPassword v-else-if="page === 'reset-password'" :client="login.client" :token="token" />
+    <ResetPassword v-else-if="page === 'reset-password'" :client="login.client" :token="token" :username="username" />
     <ConfirmEmail v-else-if="page === 'confirm-email'" :client="login.client" :token="token" />
     <AddDevice v-else-if="page === 'add-device'" :client="login.client" :token="token" :credentials="credentials" />
     <NoAccess v-else-if="page === 'no-access'" :client="login.client" :refusal="refusal" :leave="login.navigation.assign" />
     <LoginFailed v-else-if="page === 'failed'" :reference="refusal.reference" />
     <template v-else>
       <Banner v-if="state.phase === 'loading' || state.phase === 'leaving'">{{ t('flow.loading') }}</Banner>
-      <InvitationStep v-else-if="state.phase === 'invitation'" :login="login" />
+      <InvitationStep v-else-if="state.phase === 'invitation'" :login="login" :username="username" />
       <template v-else-if="state.phase === 'step' && state.flow">
         <IdentifyStep v-if="state.flow.step === 'IDENTIFY'" :login="login" :credentials="credentials" />
         <PasswordStep v-else-if="state.flow.step === 'PASSWORD'" :login="login" />

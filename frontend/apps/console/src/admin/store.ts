@@ -9,11 +9,14 @@ type PlainNotice =
   | 'notice.unblocked'
   | 'notice.userSessionsEnded'
   | 'notice.mfaReset'
+  | 'notice.usernameSaved'
+  | 'notice.usernameSavedLinkOut'
+  | 'notice.usernameRemoved'
   | 'notice.directoryDisconnected'
   | 'notice.rotationStarted'
   | 'notice.rotationCompleted'
 
-type NamedNotice = 'notice.tokenRevoked' | 'notice.groupCreated' | 'notice.groupDeleted' | 'notice.invited' | 'notice.erased' | 'notice.connected' | 'notice.removed'
+type NamedNotice = 'notice.tokenRevoked' | 'notice.groupCreated' | 'notice.groupDeleted' | 'notice.invited' | 'notice.added' | 'notice.erased' | 'notice.connected' | 'notice.removed'
 
 type CountedNotice = 'notice.joined' | 'notice.left' | 'notice.assigned' | 'notice.revoked'
 
@@ -37,12 +40,19 @@ export const useAdminStore = defineStore('admin', {
   state: () => ({
     notice: null as AdminNotice | null,
     refusal: null as Explanation | null,
+    /** A new user without an email, whose card makes the QR code at once. The next card takes it, whoever it is about. */
+    handOver: null as string | null,
   }),
   actions: {
     take(): AdminNotice | null {
       const notice = this.notice
       this.notice = null
       return notice
+    },
+    takeHandOver(): string | null {
+      const user = this.handOver
+      this.handOver = null
+      return user
     },
   },
 })

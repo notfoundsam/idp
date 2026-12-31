@@ -12,10 +12,11 @@ async function mounted(
   page: Page = 'login',
   token: string | null = null,
   i18n = testI18n(),
+  username: string | null = null,
 ) {
   const reloadPage = vi.fn()
   const wrapper = mount(App, {
-    props: { login: setup.login, release: setup.release, credentials, host: 'acme.idp.test', reloadPage, page, token },
+    props: { login: setup.login, release: setup.release, credentials, host: 'acme.idp.test', reloadPage, page, token, username },
     global: { plugins: [i18n] },
   })
   await settled()
@@ -205,7 +206,8 @@ describe('pages of mail links', () => {
     const { wrapper } = await onPage(setup, 'invite', 'mail-token')
     await wrapper.get('#new-password').setValue('password')
     await submitted(wrapper)
-    expect(wrapper.get('[role="alert"]').text()).toBe(loginEn['problem.passwordLinkRefused'])
+    expect(wrapper.get('[role="alert"]').text()).toBe(loginEn['problem.invitationRefused'])
+    expect(wrapper.get('[role="alert"]').text()).toContain('ask your administrator')
     expect(wrapper.find('#new-password').exists()).toBe(true)
   })
 
@@ -264,6 +266,46 @@ describe('pages of mail links', () => {
   })
 })
 
+describe('the username of a link', () => {
+  const linked = (setup: ReturnType<typeof loginWith>, page: Page, username: string | null) =>
+    mounted(setup, null, page, 'qr-token', testI18n(), username)
+
+  test.each<Page>(['invite', 'reset-password'])('stands on the page %s where a password manager reads it, and cannot be changed', async (page) => {
+    const { wrapper } = await linked(loginWith(), page, '0042')
+    const field = wrapper.get<HTMLInputElement>('form input[name="username"]')
+    expect(wrapper.get('label[for="username"]').text()).toBe('Username')
+    expect(field.element.value).toBe('0042')
+    expect(field.attributes('autocomplete')).toBe('username')
+    expect(field.attributes('readonly')).toBeDefined()
+    expect(field.attributes('hidden')).toBeUndefined()
+    expect(field.element.compareDocumentPosition(wrapper.get('#new-password').element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  test.each<Page>(['invite', 'reset-password'])('leaves no field on the page %s when the link has none', async (page) => {
+    const { wrapper } = await linked(loginWith(), page, null)
+    expect(wrapper.find('input[name="username"]').exists()).toBe(false)
+    expect(wrapper.find('#new-password').exists()).toBe(true)
+  })
+
+  test('goes to no server, and names nobody on the steps after it', async () => {
+    const invited = loginWith()
+    invited.answer('startFlow', flowAt('IDENTIFY'))
+    invited.answer('acceptInvitation', flowAt('ENROLL_MFA', ['TOTP']))
+    const invitation = await linked(invited, 'invite', '0042')
+    await invitation.wrapper.get('#new-password').setValue('first password of mine')
+    await submitted(invitation.wrapper)
+    expect(invitation.wrapper.find('[data-step="ENROLL_MFA"]').exists()).toBe(true)
+    expect(invitation.wrapper.text()).not.toContain('0042')
+
+    const forgotten = loginWith()
+    forgotten.answer('confirmPasswordReset', null)
+    const reset = await linked(forgotten, 'reset-password', '0042')
+    await reset.wrapper.get('#new-password').setValue('a new password of mine')
+    await submitted(reset.wrapper)
+    expect(JSON.stringify([...invited.calls, ...forgotten.calls])).not.toContain('0042')
+  })
+})
+
 describe('forgotten passwords', () => {
   test('the password step leads to the reset form', async () => {
     const setup = loginWith()
@@ -281,6 +323,17 @@ describe('forgotten passwords', () => {
     expect(setup.calls).toEqual([{ operation: 'requestPasswordReset', args: ['alice@acme.test'] }])
     expect(wrapper.get('[data-testid="reset-requested"]').text()).toBe(loginEn['forgot.sent'])
     expect(wrapper.find('form').exists()).toBe(false)
+  })
+
+  test('without an email the administrator helps, which the page says to everybody, before and after the request', async () => {
+    const setup = loginWith()
+    setup.answer('requestPasswordReset', null)
+    const { wrapper } = await onPage(setup, 'forgot-password')
+    expect(wrapper.get('[data-testid="no-email"]').text()).toBe(loginEn['forgot.noEmail'])
+    await wrapper.get('#login').setValue('0042')
+    await submitted(wrapper)
+    expect(wrapper.get('[data-testid="reset-requested"]').text()).toBe(loginEn['forgot.sent'])
+    expect(wrapper.get('[data-testid="no-email"]').text()).toBe(loginEn['forgot.noEmail'])
   })
 
   test('a limit on mails says how long to wait and keeps the form', async () => {
@@ -384,6 +437,7 @@ const SCREENS: readonly Screen[] = [
   { name: 'the link of a new device', page: 'add-device', token: 'qr-token', credentials: true, title: 'title.addDevice', shows: 'addDevice.intro' },
   { name: 'the code of a new device', page: 'add-device', credentials: true, title: 'title.addDevice', shows: 'addDevice.typed' },
   { name: 'a service without access', page: 'no-access', search: REFUSED, refused: true, title: 'title.noAccess', shows: 'noAccess.switch' },
+  { name: 'a service that needs an email', page: 'no-access', search: `${REFUSED}&reason=email`, refused: true, title: 'title.noAccess', shows: 'noAccess.addEmail' },
   { name: 'a failed login', page: 'failed', search: '?reference=K7QM-3XRD', title: 'title.failed', shows: 'failed.text' },
 ]
 
@@ -734,6 +788,38 @@ describe('a service that lets the user not in', () => {
     expect(wrapper.get('[data-testid="no-access"]').text()).toBe(loginEn['noAccess.textUnnamed'])
     expect(wrapper.text()).toContain('K7QM-3XRD')
     expect(button(wrapper, 'noAccess.switch')).toBeUndefined()
+  })
+
+  test('for want of an email says so, leads to where one is added and asks the administrator for just that', async () => {
+    const copied: string[] = []
+    copying(async (text) => void copied.push(text))
+    const setup = loginWith({ search: `${REFUSED}&reason=email` })
+    setup.answer('getRefusedLogin', { ...EXPENSES, login: '0042' })
+    const { wrapper } = await onPage(setup, 'no-access')
+    expect(wrapper.get('[data-testid="no-access"]').text()).toContain('Expenses needs an email address, and your account has none.')
+    const add = wrapper.get('a.button--primary')
+    expect(add.text()).toBe(loginEn['noAccess.addEmail'])
+    expect(add.attributes('href')).toBe('/console/security#email')
+    await button(wrapper, 'noAccess.copy')?.trigger('click')
+    await settled()
+    expect(copied[0]?.split('\n')[0]).toBe(loginEn['noAccess.requestEmail'])
+    expect(copied[0]).toContain('0042')
+  })
+
+  test('for want of an email and without a session names nothing, and still leads to where one is added', async () => {
+    const setup = loginWith({ search: `${REFUSED}&reason=email` })
+    setup.answer('getRefusedLogin', refused(401))
+    const { wrapper } = await onPage(setup, 'no-access')
+    expect(wrapper.get('[data-testid="no-access"]').text()).toBe(loginEn['noAccess.needsEmailUnnamed'])
+    expect(wrapper.find('a[href="/console/security#email"]').exists()).toBe(true)
+  })
+
+  test('for a reason the page does not know reads as without one', async () => {
+    const setup = loginWith({ search: `${REFUSED}&reason=phone` })
+    setup.answer('getRefusedLogin', EXPENSES)
+    const { wrapper } = await onPage(setup, 'no-access')
+    expect(wrapper.get('[data-testid="no-access"]').text()).toContain('You do not have access to Expenses.')
+    expect(wrapper.find('a[href="/console/security#email"]').exists()).toBe(false)
   })
 
   test('from an address that names nothing asks the API nothing', async () => {

@@ -69,10 +69,10 @@ async function everyPageFits(page: Page, origin: string, admin: string, service?
   await expectAccessible(page)
   await endingAll.getByRole('button', { name: 'Cancel' }).tap()
   await expect(endingAll).toHaveCount(0)
-  await page.getByLabel('Email address').fill(admin)
+  await page.getByLabel('Email or username').fill(admin)
   await page.getByRole('button', { name: 'Find' }).tap()
   await page.getByTestId('found-user').getByRole('link').tap()
-  await expect(page.getByTestId('user-email')).toHaveText(admin)
+  await expect(page.getByTestId('user-login')).toHaveText(admin)
   await fitsWidth(page)
   await expectAccessible(page)
 
@@ -151,13 +151,13 @@ test('on a phone an admin signs in with the password and TOTP, finds a user thro
 
     await navigate(page, 'Users')
     await expect(page).toHaveURL(`${CONSOLE}admin/users`)
-    await page.getByLabel('Email address').fill(target)
+    await page.getByLabel('Email or username').fill(target)
     await page.getByRole('button', { name: 'Find' }).tap()
     await expect(page.getByTestId('found-user')).toContainText('Active')
     await fitsWidth(page)
     await page.getByTestId('found-user').getByRole('link').tap()
     await expect(page).toHaveURL(CARD)
-    await expect(page.getByTestId('user-email')).toHaveText(target)
+    await expect(page.getByTestId('user-login')).toHaveText(target)
     await fitsWidth(page)
 
     const danger = page.getByRole('region', { name: 'Danger zone' })

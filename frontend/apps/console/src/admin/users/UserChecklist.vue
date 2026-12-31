@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { loginOf, type ListedUser } from '@idp/api-client'
-import { Button, useI18n } from '@idp/ui'
+import { Badge, Button, useI18n } from '@idp/ui'
 import { useMutation } from '@tanstack/vue-query'
 import { ref } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
@@ -9,9 +9,9 @@ import UserMarks from './UserMarks.vue'
 
 /**
  * Users of a service or a group. The checked ones go to [save] at once, which tells the outcome: this list
- * is gone once nobody is left in it. Without [save] it only shows them.
+ * is gone once nobody is left in it. Without [save] it only shows them. [needsEmail] marks whom the service refuses for lack of an email.
  */
-const props = defineProps<{ users: readonly ListedUser[]; submitLabel?: string; save?: (ids: string[]) => Promise<unknown> }>()
+const props = defineProps<{ users: readonly ListedUser[]; submitLabel?: string; save?: (ids: string[]) => Promise<unknown>; needsEmail?: boolean }>()
 const emit = defineEmits<{ started: [] }>()
 const { t } = useI18n(CONSOLE_TEXTS)
 
@@ -39,6 +39,7 @@ function submit() {
           <span v-else class="listed-user__login">{{ loginOf(user) }}</span>
           <span v-if="user.name !== null" class="console-muted">{{ user.name }}</span>
           <UserMarks :role="user.role" :status="user.status">
+            <Badge v-if="needsEmail && user.email === null" variant="warning" data-testid="lacks-email">{{ t('service.lacksEmail') }}</Badge>
             <RouterLink :to="{ name: 'user', params: { id: user.id } }">{{ t('service.card') }}</RouterLink>
           </UserMarks>
         </span>

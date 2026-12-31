@@ -1,8 +1,26 @@
+import { ApiError } from '@idp/api-client'
 import { qrModules } from '@idp/ui'
 import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { consoleEn } from './i18n'
-import { bodyButton, button, chooseFrom, click, clickInBody, consoleAt, EMAIL, factorsWith, freshLoginTo, hasButton, inBody, refused, sessionsOf, settle, signOut } from './testing'
+import {
+  bodyButton,
+  button,
+  chooseFrom,
+  click,
+  clickInBody,
+  consoleAt,
+  EMAIL,
+  factorsWith,
+  freshLoginTo,
+  hasButton,
+  inBody,
+  refused,
+  sessionsOf,
+  settle,
+  signOut,
+  submit,
+} from './testing'
 
 let mounted: VueWrapper | null = null
 
@@ -151,6 +169,115 @@ describe('the password', () => {
     expect(wrapper.get('[role="alert"]').text()).toBe(consoleEn['problem.passwordRefused'])
     expect((wrapper.get('#new-password').element as HTMLInputElement).value).toBe('new password')
     expect(wrapper.find('[data-testid="password-changed"]').exists()).toBe(false)
+  })
+})
+
+describe('the email of a user without one', () => {
+  const NEW = 'ivan@acme.test'
+
+  async function withoutEmail(path = '/security', options: Parameters<typeof consoleAt>[1] = {}) {
+    const page = await consoleAt(path, options)
+    page.answer('getFactors', factorsWith())
+    page.answer('getSessions', { ...sessionsOf(), email: null, username: '0042' })
+    return page
+  }
+
+  async function asked(wrapper: VueWrapper, address = NEW) {
+    await wrapper.get('#new-email').setValue(address)
+    await submit(wrapper, 'email-form')
+  }
+
+  test('is not asked for when the user has one', async () => {
+    const wrapper = await start(await signedIn('/security'))
+    expect(wrapper.find('#email').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="email-form"]').exists()).toBe(false)
+  })
+
+  test('is not asked for before the account is read', async () => {
+    const page = await consoleAt('/security')
+    page.answer('getFactors', factorsWith())
+    page.answer('getSessions', refused(503))
+    expect((await start(page)).find('[data-testid="email-form"]').exists()).toBe(false)
+  })
+
+  test('gets a mail with a link, and the page says what waits and what changes with the address', async () => {
+    const page = await withoutEmail()
+    page.answer('requestEmailChange', undefined)
+    const wrapper = await start(page)
+    expect(wrapper.get('#new-email').attributes('type')).toBe('email')
+    expect(wrapper.get('#new-email-hint').text()).toBe(consoleEn['email.consequence'])
+    await asked(wrapper, ` ${NEW} `)
+    expect(page.called('requestEmailChange').map((it) => it.args)).toEqual([[NEW]])
+    const sent = wrapper.get('[data-testid="email-requested"]')
+    expect(sent.attributes('role')).toBe('status')
+    expect(sent.text()).toContain(`We sent a link to ${NEW}.`)
+    expect(wrapper.get('[data-testid="account-email"]').text()).toBe('0042')
+  })
+
+  test('has its section scrolled to from another page', async () => {
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+    const wrapper = await start(await withoutEmail('/security#email'))
+    expect(scrolled.mock.contexts).toEqual([wrapper.get('#email').element])
+    scrolled.mockRestore()
+  })
+
+  test('needs a fresh login, which leads back to the section', async () => {
+    const page = await withoutEmail()
+    page.answer('requestEmailChange', refused(403, 'reauthentication_required'))
+    const wrapper = await start(page)
+    await asked(wrapper)
+    expect(wrapper.get('#email [role="alert"] a').attributes('href')).toBe(freshLoginTo('/security#email'))
+    expect(wrapper.find('[data-testid="email-requested"]').exists()).toBe(false)
+  })
+
+  test.each([
+    [422, 'problem.emailRefused'],
+    [409, 'email.managed'],
+  ] as const)('is refused with %i, which the page explains and keeps what was typed', async (status, text) => {
+    const page = await withoutEmail()
+    page.answer('requestEmailChange', refused(status))
+    const wrapper = await start(page)
+    await asked(wrapper)
+    expect(wrapper.findAll('#email [role="alert"]').map((it) => it.text())).toEqual([consoleEn[text]])
+    expect(wrapper.get<HTMLInputElement>('#new-email').element.value).toBe(NEW)
+    expect(wrapper.find('[data-testid="email-requested"]').exists()).toBe(false)
+  })
+
+  test('says how long to wait after too many requests, and no more that a link was sent', async () => {
+    const page = await withoutEmail()
+    page.answer('requestEmailChange', undefined, new ApiError(429, 600))
+    const wrapper = await start(page)
+    await asked(wrapper)
+    await asked(wrapper, 'other@acme.test')
+    expect(wrapper.get('#email [role="alert"]').text()).toContain('600 seconds')
+    expect(wrapper.find('[data-testid="email-requested"]').exists()).toBe(false)
+  })
+
+  test('is sent once, however often the button is pressed', async () => {
+    const page = await withoutEmail()
+    page.answer('requestEmailChange', new Promise(() => undefined))
+    const wrapper = await start(page)
+    await wrapper.get('#new-email').setValue(NEW)
+    const press = async () => {
+      wrapper.get<HTMLButtonElement>('[data-testid="email-form"] button').element.click()
+      await settle()
+    }
+    await press()
+    await press()
+    expect(page.called('requestEmailChange')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="email-form"] button').attributes('disabled')).toBeDefined()
+  })
+
+  test('is not asked for any more once it is confirmed and the account is read anew', async () => {
+    const page = await consoleAt('/security')
+    page.answer('getFactors', factorsWith())
+    page.answer('getSessions', { ...sessionsOf(), email: null, username: '0042' }, { ...sessionsOf(), email: NEW, username: '0042' })
+    const wrapper = await start(page)
+    expect(wrapper.find('#email').exists()).toBe(true)
+    await page.queries.invalidateQueries({ queryKey: ['account', 'sessions'] })
+    await settle()
+    expect(wrapper.find('#email').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="account-email"]').text()).toBe(NEW)
   })
 })
 

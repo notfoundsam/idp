@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { lacksFeature, reachedUserLimit, type FoundUser, type Role } from '@idp/api-client'
+import { lacksFeature, reachedUserLimit, type FoundUser, type InvitationRequest, type Role } from '@idp/api-client'
 import { Banner, Button, ConfirmDialog, Dialog, Field, Meter, PageHeader, Section, useI18n } from '@idp/ui'
 import { ChevronRight } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { useLogout } from '../../logout'
-import { GROUPS, hasStatus, isFull, ROLES, roleOf, useGroups, USERS } from '../admin'
+import { GROUPS, hasStatus, isFull, ROLES, roleOf, TYPED_LOGIN, useGroups, USERS } from '../admin'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
 import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore } from '../store'
@@ -29,11 +29,11 @@ const { logout } = useLogout()
 const notice = ref(store.take())
 
 const wanted = ref('')
-const found = ref<{ email: string; users: FoundUser[] } | null>(null)
+const found = ref<{ login: string; users: FoundUser[] } | null>(null)
 const search = useMutation({
-  mutationFn: (email: string) => admin.searchUsers(email),
-  onSuccess: (users, email) => {
-    found.value = { email, users }
+  mutationFn: (login: string) => admin.searchUsers(login),
+  onSuccess: (users, login) => {
+    found.value = { login, users }
   },
 })
 
@@ -44,21 +44,44 @@ function find() {
 }
 
 const inviting = ref(false)
-const invitee = ref('')
+const invitee = reactive({ name: '', email: '', username: '' })
 const role = ref<Role>('USER')
 const joins = useFeature('GROUPS')
 const groups = useGroups()
 /** The directory alone decides who is in a group it manages. */
 const offered = computed(() => (joins.value ? (groups.data.value ?? []).filter((it) => !it.managed) : []))
 const joining = ref<string[]>([])
+const invitation = computed<InvitationRequest>(() => ({
+  name: invitee.name.trim() || undefined,
+  email: invitee.email.trim() || undefined,
+  username: invitee.username.trim() || undefined,
+  role: role.value,
+  groupIds: joining.value.length > 0 ? joining.value : undefined,
+}))
+
 const invite = useMutation({
-  mutationFn: () => admin.inviteUser({ email: invitee.value.trim(), role: role.value, ...(joining.value.length > 0 ? { groupIds: joining.value } : {}) }),
-  onSuccess: async (invited) => {
-    store.notice = { key: 'notice.invited', name: invitee.value.trim() }
+  mutationFn: (wanted: InvitationRequest) => admin.inviteUser(wanted),
+  onSuccess: async (invited, { email, username }) => {
+    store.notice = email ? { key: 'notice.invited', name: email } : { key: 'notice.added', name: username ?? '' }
+    store.handOver = email ? null : invited.id
     for (const queryKey of [ENTITLEMENTS, USERS, GROUPS]) void queries.invalidateQueries({ queryKey })
     await router.push({ name: 'user', params: { id: invited.id } })
   },
 })
+
+const form = useTemplateRef<HTMLFormElement>('form')
+const submitted = ref(false)
+const lacksLogin = computed(() => {
+  if (invitation.value.email !== undefined) return null
+  if (role.value === 'TENANT_ADMIN') return t('users.adminNeedsEmail')
+  return invitation.value.username === undefined ? t('users.loginMissing') : null
+})
+
+function submitInvitation() {
+  submitted.value = true
+  if (lacksLogin.value === null) invite.mutate(invitation.value)
+  else form.value?.querySelector<HTMLInputElement>('#invite-email')?.focus()
+}
 
 /**
  * A refusal for the plan or the limit opens its explanation, which takes the place of the form, so the page keeps the reason: the
@@ -80,7 +103,8 @@ const refused = computed(() => {
 watch(inviting, (open) => {
   if (!open) return
   invite.reset()
-  invitee.value = ''
+  Object.assign(invitee, { name: '', email: '', username: '' })
+  submitted.value = false
   role.value = 'USER'
   joining.value = []
   void groups.refetch()
@@ -111,15 +135,25 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
         <template #trigger>
           <Button variant="primary">{{ t('users.invite') }}</Button>
         </template>
-        <form class="console-form" data-testid="invite-form" @submit.prevent="invite.mutate(undefined)">
+        <form ref="form" class="console-form" data-testid="invite-form" @submit.prevent="submitInvitation">
+          <Field id="invite-name" v-model="invitee.name" :label="t('user.name')" name="invite-name" autocomplete="off" maxlength="200" />
           <Field
             id="invite-email"
-            v-model="invitee"
-            :label="t('users.inviteEmail')"
+            v-model="invitee.email"
+            :label="t('user.email')"
+            :hint="role === 'TENANT_ADMIN' && !submitted ? t('users.adminNeedsEmail') : undefined"
+            :error="submitted ? lacksLogin : null"
             name="invite-email"
             type="email"
             autocomplete="off"
-            required
+          />
+          <Field
+            id="invite-username"
+            v-model="invitee.username"
+            v-bind="TYPED_LOGIN"
+            :label="t('user.username')"
+            :hint="t('users.usernameHint')"
+            name="invite-username"
           />
           <Field id="invite-role" :label="t('users.inviteRole')">
             <template #default="{ control }">
@@ -156,12 +190,11 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
     <Section>
       <form class="users-search" data-testid="search-form" @submit.prevent="find">
         <Field
-          id="search-email"
+          id="search-login"
           v-model="wanted"
-          :label="t('users.searchEmail')"
-          name="search-email"
-          type="email"
-          autocomplete="off"
+          v-bind="TYPED_LOGIN"
+          :label="t('users.login')"
+          name="search-login"
           :placeholder="t('users.findHint')"
           required
         />
@@ -173,14 +206,14 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
           <li v-for="user in found.users" :key="user.id" data-testid="found-user">
             <RouterLink class="found-user" :to="{ name: 'user', params: { id: user.id } }">
               <span class="found-user__text">
-                <span class="found-user__email">{{ found.email }}</span>
+                <span class="found-user__login">{{ found.login }}</span>
                 <UserMarks :role="user.role" :status="user.status" />
               </span>
               <ChevronRight class="found-user__go" :size="20" aria-hidden="true" />
             </RouterLink>
           </li>
         </ul>
-        <p v-else class="console-muted" data-testid="no-user">{{ t('users.noUser', { email: found.email }) }}</p>
+        <p v-else class="console-muted" data-testid="no-user">{{ t('users.noUser', { login: found.login }) }}</p>
       </template>
       <UserList />
     </Section>
@@ -295,7 +328,7 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
   min-width: 0;
 }
 
-.found-user__email {
+.found-user__login {
   font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
 }

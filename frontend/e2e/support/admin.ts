@@ -77,12 +77,12 @@ export async function registerSp(page: Page, name: string, entityId: string): Pr
 export async function invite(page: Page, email: string, role: 'USER' | 'TENANT_ADMIN' = 'USER') {
   const dialog = page.getByRole('dialog', { name: 'Invite a user' })
   if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'Invite a user' }).click()
-  await dialog.getByLabel('Email of the new user').fill(email)
+  await dialog.getByLabel('Email', { exact: true }).fill(email)
   await dialog.getByLabel('Role', { exact: true }).selectOption(role)
   await dialog.getByRole('button', { name: 'Invite', exact: true }).click()
 }
 
-/** The ID of the user with [email], which only the whole address finds. */
+/** The ID of the user with [email], which only the whole of it finds. */
 export async function userIdOf(page: Page, email: string): Promise<string | undefined> {
   const answer = await api(page, 'POST', '/api/admin/users/search', { login: email })
   expect(answer.status).toBe(200)

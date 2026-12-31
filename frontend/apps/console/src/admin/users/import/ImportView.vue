@@ -155,8 +155,7 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
             </template>
             <p>{{ t('import.startConsequence', { count: report?.newUsers ?? 0 }) }}</p>
             <template #error="{ error }">
-              <Banner v-if="hasStatus(error, 409)" variant="danger">{{ t('import.movedOn') }}</Banner>
-              <ProblemMessage v-else :error="error" />
+              <ProblemMessage :error="error" :conflict="t('import.movedOn')" />
             </template>
           </ConfirmDialog>
           <HubAction v-else :label="t('import.start')" reason="DIRECTORY_IMPORT" variant="primary" />
@@ -167,8 +166,7 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
           </template>
           <p>{{ t('import.cancelConsequence') }}</p>
           <template #error="{ error }">
-            <Banner v-if="hasStatus(error, 409)" variant="danger">{{ t('import.movedOn') }}</Banner>
-            <ProblemMessage v-else :error="error" />
+            <ProblemMessage :error="error" :conflict="t('import.movedOn')" />
           </template>
         </ConfirmDialog>
       </div>
