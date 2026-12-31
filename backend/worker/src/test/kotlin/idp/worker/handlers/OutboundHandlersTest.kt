@@ -4,6 +4,7 @@ import idp.audit.application.AuditService
 import idp.federation.application.FederationEvents
 import idp.federation.application.FederationService
 import idp.federation.spMetadata
+import idp.identity.application.AccessLinkService
 import idp.identity.application.GroupEvents
 import idp.identity.application.GroupService
 import idp.identity.application.IdentityEvents
@@ -14,6 +15,7 @@ import idp.outbound.application.Egress
 import idp.outbound.application.OutboundEvents
 import idp.outbound.application.OutboundService
 import idp.outbound.application.OutboundSync
+import idp.outbound.application.ProvisioningProblem
 import idp.outbound.testing.FakeScimServer
 import idp.outbound.testing.ScimAnswer
 import idp.sharedkernel.audit.Actor
@@ -58,10 +60,10 @@ private class CallingWorker(
     val jdbc = JdbcTemplate(database.owner())
     private val kms = OpenBaoKeyManagementService(TestOpenBao.address, TestOpenBao.TOKEN)
     private val runtime = database.role("worker_runtime")
-    private val transaction = TenantTransaction(runtime)
+    val transaction = TenantTransaction(runtime)
     private val platform = PlatformTransaction(runtime)
     private val keys = KeyHierarchy(kms, transaction, platform, Duration.ofMinutes(1))
-    private val audit = AuditService(transaction, keys)
+    val audit = AuditService(transaction, keys)
     val clock = MovableClock()
     private val outbox = OutboxPublisher(clock)
     val identity = IdentityService(transaction, keys, audit, outbox, clock)
@@ -170,6 +172,27 @@ class OutboundHandlersTest :
                 acting { identity.eraseUser(ada, ADMIN) }
                 settle()
                 server.accounts().keys shouldBe setOf(BOB)
+                count("platform.outbox WHERE status <> 'DONE'") shouldBe 0
+            }
+        }
+
+        test("a user without an email comes to the service once they confirm one") {
+            worker {
+                val ada = acting { identity.invite(null, UserRole.USER, ADMIN, username = "ada") }
+                val sp = connected(ada, user(BOB))
+                active() shouldBe setOf(BOB)
+                view(sp).problems.map { it.userId to it.problem } shouldBe listOf(ada to ProvisioningProblem.NO_EMAIL)
+
+                acting {
+                    val link = AccessLinkService(transaction, identity, audit, clock).issueActivations(setOf(ada), ADMIN).single()
+                    identity.acceptInvitation(link.token, Actor.Anonymous)
+                    identity.requestEmailChange(ada, ADA, Actor.User(ada))
+                    identity.confirmEmailChange(checkNotNull(identity.issueEmailChange(ada, Actor.System)))
+                }
+                settle()
+
+                active() shouldBe setOf(ADA, BOB)
+                view(sp).problemCount shouldBe 0
                 count("platform.outbox WHERE status <> 'DONE'") shouldBe 0
             }
         }

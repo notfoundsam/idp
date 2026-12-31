@@ -125,7 +125,7 @@ class OutboundSync(
         val product = sp.productId?.let { products.of(it) ?: return skip(spId, turn) }
         val start = begin(spId, turn, product) ?: return
         val progress = Progress(left = start.work.size > turnSize)
-        val service = if (start.probes) probe(start.service, spId, turn, progress) else start.service
+        val service = if (start.unchecked) probe(start.service, spId, turn, progress) else start.service
         val end = clock.instant().plus(turnTime)
         for (item in start.work.take(turnSize)) {
             if (progress.stopped != null) break
@@ -135,14 +135,16 @@ class OutboundSync(
             }
             if (!take(service, spId, turn, item, progress)) return
         }
+        if (start.troubled && !progress.asked && !progress.left) probe(service, spId, turn, progress)
         finish(spId, turn, progress)
     }
 
     private class Start(
         val service: ScimService,
         val work: List<Work>,
-        /** Nobody checked the address yet, or it failed and no account to send would tell whether it works again. */
-        val probes: Boolean,
+        val unchecked: Boolean,
+        /** The service failed before. When no account to send tells whether it works again, it is asked. */
+        val troubled: Boolean,
     )
 
     private fun probe(
@@ -160,7 +162,7 @@ class OutboundSync(
             }
             return service.patching(patches)
         } catch (failure: ServiceFailure) {
-            progress.stopped = failure
+            progress.refused(failure)
             return service
         }
     }
@@ -168,6 +170,8 @@ class OutboundSync(
     private class Progress(
         var left: Boolean,
     ) {
+        var asked = false
+            private set
         var worked = false
         var stopped: ServiceFailure? = null
         var retry = false
@@ -175,11 +179,18 @@ class OutboundSync(
         private var inARow = 0
 
         fun done() {
+            asked = true
             worked = true
             inARow = 0
         }
 
+        fun refused(failure: ServiceFailure) {
+            asked = true
+            stopped = failure
+        }
+
         fun failed(failure: ServiceFailure) {
+            asked = true
             if (failure.stops || ++inARow == FAILURES_IN_A_ROW) stopped = failure
             if (failure.problem.passes) retry = true
             if (failure.problem == ProvisioningProblem.SERVER_ERROR) erred = true
@@ -206,7 +217,7 @@ class OutboundSync(
             val standings = identity.standings(access + known.map { it.userId })
             accounts.markErased(dsl, spId, known.map { it.userId }.filterNot(standings::containsKey), clock.instant())
             val work = workOf(known, standings, access)
-            Start(serviceOf(connection, product), work, connection.checkedAt == null || (work.isEmpty() && connection.problem != null))
+            Start(serviceOf(connection, product), work, unchecked = connection.checkedAt == null, troubled = connection.problem != null)
         }
 
     /** False when another turn or the admin took over. */

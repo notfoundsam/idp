@@ -417,7 +417,7 @@ class OutboundSyncTest :
 
         test("users without an email are named and not sent, do not count against the service, and follow once they have one") {
             FakeScimServer().use { server ->
-                Outbound().run {
+                Outbound(turnSize = 5).run {
                     val nameless = List(12) { number -> acting { identity.invite(null, UserRole.USER, ADMIN, username = "user$number") } }
                     val sp = connected(server, *nameless.toTypedArray(), user(BOB))
 
@@ -425,6 +425,7 @@ class OutboundSyncTest :
                     server.count("POST") shouldBe 1
                     view(sp).run { problemCount to problem } shouldBe (12 to null)
                     view(sp).problems.map { it.problem }.toSet() shouldBe setOf(ProvisioningProblem.NO_EMAIL)
+                    due().shouldBeEmpty()
 
                     val first = nameless.first()
                     acting {
@@ -436,6 +437,29 @@ class OutboundSyncTest :
 
                     server.activeOnes() shouldBe setOf(ADA, BOB)
                     view(sp).problemCount shouldBe 11
+                }
+            }
+        }
+
+        test("a user without an email does not hide the problem of a service, which is asked instead") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val ada = user(ADA)
+                    val sp = connected(server)
+                    server.answer = { ScimAnswer(401) }
+                    assign(sp, ada)
+                    changed()
+                    unassign(sp, ada)
+                    assign(sp, acting { identity.invite(null, UserRole.USER, ADMIN, username = "ada") })
+                    clock.offset += Duration.ofMinutes(2)
+                    run()
+                    view(sp).problem shouldBe ProvisioningProblem.UNAUTHORIZED
+
+                    server.answer = { null }
+                    clock.offset += Duration.ofHours(1)
+                    run()
+                    view(sp).run { listOf(problem, working) } shouldBe listOf(null, false)
+                    server.activeOnes().shouldBeEmpty()
                 }
             }
         }

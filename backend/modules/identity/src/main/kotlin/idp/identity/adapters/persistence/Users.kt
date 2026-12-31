@@ -118,15 +118,15 @@ internal class Users {
         index: ByteArray,
     ): User? = dsl.selectFrom(USERS).where(USERS.EXTERNAL_ID_INDEX.eq(index)).fetchOne(::toUser)
 
-    /** Those of [ids] the tenant has. */
-    fun present(
+    /** Those of [ids] a directory may name: it knows people by their email. */
+    fun presentWithEmail(
         dsl: DSLContext,
         ids: Collection<UUID>,
     ): Set<UUID> =
         dsl
             .select(USERS.ID)
             .from(USERS)
-            .where(USERS.ID.`in`(ids))
+            .where(USERS.ID.`in`(ids), USERS.EMAIL_INDEX.isNotNull)
             .fetch { it.value1()!! }
             .toSet()
 

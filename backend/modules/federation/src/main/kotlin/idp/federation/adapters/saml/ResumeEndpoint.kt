@@ -57,10 +57,7 @@ class ResumeEndpoint(
         if (subject == null) {
             val page =
                 if (demands.passive) {
-                    replies.error(
-                        replyTo,
-                        SamlError.REQUEST_DENIED,
-                    )
+                    replies.error(replyTo, SamlError.REQUEST_DENIED)
                 } else {
                     SamlPages.denied(sp.id, reference, clock.instant(), needsEmail)
                 }
