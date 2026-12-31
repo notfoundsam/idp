@@ -49,7 +49,7 @@ async function restorePolicy(page: Page): Promise<number> {
 
 async function card(page: Page) {
   await page.reload()
-  await expect(page.getByTestId('user-email')).toBeVisible()
+  await expect(page.getByTestId('user-login')).toBeVisible()
 }
 
 /** One admin, invited anew before every run, who manages a user invited by the test itself, and then the policy. */
@@ -86,7 +86,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page).toHaveURL(/\?service=[0-9a-f-]{36}&role=TENANT_ADMIN$/)
     await page.getByLabel('Service', { exact: true }).selectOption({ label: 'Any' })
     await listed.getByRole('link', { name: ADMIN_USER, exact: true }).click()
-    await expect(page.getByTestId('user-email')).toHaveText(ADMIN_USER)
+    await expect(page.getByTestId('user-login')).toHaveText(ADMIN_USER)
     await page.goBack()
     await expect(page.getByLabel('Role', { exact: true })).toHaveValue('TENANT_ADMIN')
 
@@ -98,7 +98,7 @@ test.describe.serial('an admin of the tenant', () => {
     await expect(page).toHaveURL(CARD)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByTestId('admin-notice')).toHaveText(`An invitation is on its way to ${invitee}.`)
-    await expect(page.getByTestId('user-email')).toHaveText(invitee)
+    await expect(page.getByTestId('user-login')).toHaveText(invitee)
     await expect(page.getByTestId('user-status')).toContainText('Invited')
     await expect(page.getByTestId('user-event').filter({ hasText: 'User created' })).toHaveCount(1)
     await linkFromMail(request, { to: invitee, subject: 'You are invited', path: '/invite' })
@@ -178,7 +178,7 @@ test.describe.serial('an admin of the tenant', () => {
     await page.goBack()
     await expect(page).toHaveURL(cardUrl)
     await expect(page.getByTestId('no-such-user')).toBeVisible()
-    await expect(page.getByTestId('user-email')).toHaveCount(0)
+    await expect(page.getByTestId('user-login')).toHaveCount(0)
   })
 
   test('saves the policy, refuses timeouts out of bounds, offers to load it again on 412, and resets it, also over a stale version', async ({ page, context }) => {

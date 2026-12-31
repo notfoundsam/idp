@@ -7,7 +7,7 @@ import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { useChange } from '../../queries'
-import { GROUPS, hasStatus, useGroups } from '../admin'
+import { GROUPS, useGroups } from '../admin'
 import { useEntitlements, useFeature } from '../entitlements'
 import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore } from '../store'
@@ -72,8 +72,7 @@ const columns = computed<DataColumn<GroupSummary>[]>(() => [
         <form class="console-form" data-testid="group-form" @submit.prevent="submit">
           <Field id="group-name" v-model="name" :label="t('groups.name')" name="group-name" maxlength="200" autocomplete="off" required />
           <Field id="group-description" v-model="description" :label="t('groups.descriptionField')" name="group-description" maxlength="500" autocomplete="off" />
-          <Banner v-if="hasStatus(create.error.value, 409)" variant="danger">{{ t('refused.groupName') }}</Banner>
-          <ProblemMessage v-else :error="create.error.value" :rejected="t('refused.group')" />
+          <ProblemMessage :error="create.error.value" :rejected="t('refused.group')" :conflict="t('refused.groupName')" />
           <div class="console-actions">
             <Button type="submit" variant="primary" :loading="create.isPending.value">{{ t('groups.createSubmit') }}</Button>
           </div>

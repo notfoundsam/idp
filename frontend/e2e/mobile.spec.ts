@@ -72,7 +72,7 @@ async function everyPageFits(page: Page, origin: string, admin: string, service?
   await page.getByLabel('Email or username').fill(admin)
   await page.getByRole('button', { name: 'Find' }).tap()
   await page.getByTestId('found-user').getByRole('link').tap()
-  await expect(page.getByTestId('user-email')).toHaveText(admin)
+  await expect(page.getByTestId('user-login')).toHaveText(admin)
   await fitsWidth(page)
   await expectAccessible(page)
 
@@ -157,7 +157,7 @@ test('on a phone an admin signs in with the password and TOTP, finds a user thro
     await fitsWidth(page)
     await page.getByTestId('found-user').getByRole('link').tap()
     await expect(page).toHaveURL(CARD)
-    await expect(page.getByTestId('user-email')).toHaveText(target)
+    await expect(page.getByTestId('user-login')).toHaveText(target)
     await fitsWidth(page)
 
     const danger = page.getByRole('region', { name: 'Danger zone' })

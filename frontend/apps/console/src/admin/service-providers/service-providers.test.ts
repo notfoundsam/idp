@@ -515,7 +515,7 @@ describe('the card of a service', () => {
     expect(wrapper.get('[role="alert"] a').attributes('href')).toBe(freshLoginTo(`/admin/service-providers/${SP}#settings`))
   })
 
-  test('assigns every selected user in one request, each found by the whole address', async () => {
+  test('assigns every selected user in one request, each found by the whole login', async () => {
     const page = await card({
       assigned: [
         [],

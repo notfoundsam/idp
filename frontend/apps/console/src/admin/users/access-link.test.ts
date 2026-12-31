@@ -140,7 +140,7 @@ describe('the QR code of a new user without an email', () => {
     await bodyGet('[data-testid="invite-form"]').trigger('submit')
     await settle()
 
-    expect(wrapper.get('[data-testid="user-email"]').text()).toBe('dan@acme.test')
+    expect(wrapper.get('[data-testid="user-login"]').text()).toBe('dan@acme.test')
     expect(page.called('issueActivationLinks')).toEqual([])
     expect(dialog()).toBeNull()
   })
@@ -158,7 +158,7 @@ describe('the QR code of a new user without an email', () => {
     await createUser(wrapper)
 
     expect(dialog()).toBeNull()
-    expect(wrapper.get('[data-testid="user-email"]').text()).toBe('00123')
+    expect(wrapper.get('[data-testid="user-login"]').text()).toBe('00123')
     expect(wrapper.get('[data-testid="admin-notice"]').text()).toBe(en('notice.added', { name: '00123' }))
     expect(wrapper.get('#access-link [role="alert"]').text()).toContain(told)
     await focused(wrapper, 'Make a QR code')
@@ -450,6 +450,22 @@ describe('the QR code on the card', () => {
     await settle()
     expect(question()).toBeNull()
     expect(document.activeElement).toBe(wrapper.get('h1').element)
+  })
+
+  test('says why it was refused after the user spent the link while the question was open', async () => {
+    const page = await cardPage()
+    page.answer('getUser', cardWith({ status: 'ACTIVE', linkUntil: UNTIL }), cardWith({ status: 'ACTIVE' }))
+    page.answer('issueResetLink', refused(422))
+    const wrapper = await start(page)
+    await click(wrapper, 'New password by QR code')
+    expect(question()).not.toBeNull()
+    await page.queries.invalidateQueries()
+    await settle()
+    expect(question()).toBeNull()
+    await focused(wrapper, 'New password by QR code')
+
+    await click(wrapper, 'New password by QR code')
+    expect(wrapper.get('#access-link [role="alert"]').text()).toBe(en('refused.link'))
   })
 
   test('needs a fresh login, which leads back to the section, from the question too', async () => {

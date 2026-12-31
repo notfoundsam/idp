@@ -211,7 +211,7 @@ export const en = {
     'Your organisation has as many invited and active users as its limit allows, so nobody can be invited or unblocked. Block or erase a user to make room.',
   'users.invite': 'Invite a user',
   'users.inviteDescription': 'The new user gets an email with a link to set a password. The link works once. Somebody without an email gets a username and a QR code from you instead.',
-  'users.usernameHint': 'Such as a staff number: letters A to Z, digits, dots, hyphens and underscores, with a letter or a digit first.',
+  'users.usernameHint': 'Such as a staff number: up to 64 letters A to Z, digits, dots, hyphens and underscores, with a letter or a digit first.',
   'users.loginMissing': 'Enter an email or a username.',
   'users.adminNeedsEmail': 'An admin needs an email.',
   'users.inviteRole': 'Role',

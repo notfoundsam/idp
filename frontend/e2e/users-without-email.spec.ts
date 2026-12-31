@@ -179,7 +179,7 @@ test.describe('a user without an email', () => {
     await create(admin, username)
     const invitation = await handedOver(admin, username)
     expect(invitation).toMatch(new RegExp(`^${ACME}/invite#token=[A-Za-z0-9_-]{43}&login=${username}$`))
-    await expect(admin.getByTestId('user-email')).toHaveText(username)
+    await expect(admin.getByTestId('user-login')).toHaveText(username)
     await expect(admin.getByTestId('profile-username')).toHaveText(username)
     await expect(admin.getByRole('button', { name: 'Send the invitation again' })).toHaveCount(0)
 

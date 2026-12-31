@@ -271,7 +271,7 @@ describe('users', () => {
 
     await row.get('a').trigger('click')
     await settle()
-    expect(wrapper.get('[data-testid="user-email"]').text()).toBe('00123')
+    expect(wrapper.get('[data-testid="user-login"]').text()).toBe('00123')
 
     await click(wrapper, 'Erase user')
     expect(dialog()?.textContent).toContain('Erase 00123 for good?')
@@ -471,7 +471,7 @@ describe('users', () => {
     await submitInvitation()
     expect(page.called('inviteUser')[0]?.args).toEqual([{ name: 'Dan Doe', username: '00123', role: 'USER' }])
     expect(notice(wrapper)).toBe(en('notice.added', { name: '00123' }))
-    expect(wrapper.get('[data-testid="user-email"]').text()).toBe('00123')
+    expect(wrapper.get('[data-testid="user-login"]').text()).toBe('00123')
   })
 
   test('a new user may have both logins, and gets the mail', async () => {
@@ -720,7 +720,7 @@ describe('the card of a user', () => {
     )
     const wrapper = await start(page)
     expect(page.called('getUser')[0]?.args).toEqual([ID])
-    expect(wrapper.get('[data-testid="user-email"]').text()).toBe('carol@acme.test')
+    expect(wrapper.get('[data-testid="user-login"]').text()).toBe('carol@acme.test')
     expect(wrapper.get('h1').text()).toBe('carol@acme.test')
     expect(wrapper.text()).toContain('Carol')
     expect(wrapper.findAll('[data-testid="way-in"]').map((it) => it.text())).toEqual([
@@ -803,7 +803,7 @@ describe('the card of a user', () => {
     page.answer('getUser', refused(404))
     const wrapper = await start(page)
     expect(wrapper.get('[data-testid="no-such-user"]').text()).toContain('no such user')
-    expect(wrapper.find('[data-testid="user-email"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="user-login"]').exists()).toBe(false)
   })
 
   test('blocks an active user after a confirmation, unblocks a blocked one, and reads the card anew after each', async () => {
@@ -885,6 +885,14 @@ describe('the card of a user', () => {
     const typed = (wrapper: VueWrapper) => (wrapper.get('#user-username').element as HTMLInputElement).value
     const problem = (wrapper: VueWrapper) => wrapper.get('[data-testid="username-form"] [role="alert"]').text()
 
+    /** The button that opens the question has the same name. */
+    async function confirmRemoval() {
+      const confirm = inBody<HTMLButtonElement>('[role="alertdialog"] button').find((it) => it.textContent?.trim() === 'Remove username')
+      if (confirm === undefined) throw new Error(`The question has no such button: ${dialog()?.textContent}`)
+      confirm.click()
+      await settle()
+    }
+
     test('is shown beside the email, or as not given', async () => {
       const page = await adminAt(`/admin/users/${ID}`)
       page.answer('getUser', cardWith({ username: 'carol.7' }))
@@ -923,8 +931,7 @@ describe('the card of a user', () => {
       expect(page.called('changeUsername')).toHaveLength(2)
 
       await click(wrapper, 'Remove username')
-      inBody<HTMLButtonElement>('[role="alertdialog"] button').find((it) => it.textContent?.trim() === 'Remove username')?.click()
-      await settle()
+      await confirmRemoval()
       expect(page.called('changeUsername').map((it) => it.args)).toEqual([[ID, '00123'], [ID, '00124'], [ID, null]])
       expect(notice(wrapper)).toBe(en('notice.usernameRemoved'))
       expect(typed(wrapper)).toBe('')
@@ -966,6 +973,19 @@ describe('the card of a user', () => {
       expect(wrapper.find('[data-testid="admin-notice"]').exists()).toBe(false)
     })
 
+    test('that is too long is sent whole, as a cut one would be the login of nobody, and the page names the limit', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith())
+      page.answer('changeUsername', refused(422))
+      const wrapper = await start(page)
+      expect(wrapper.get('#user-username').attributes('maxlength')).toBeUndefined()
+      await wrapper.get('#user-username').setValue('1'.repeat(65))
+      await submit(wrapper, 'username-form')
+      expect(page.called('changeUsername').map((it) => it.args)).toEqual([[ID, '1'.repeat(65)]])
+      expect(problem(wrapper)).toBe(en('refused.username'))
+      expect(wrapper.get('[data-testid="username-form"]').text()).toContain('up to 64 letters')
+    })
+
     test.each([
       ['the email went', refused(422), en('refused.onlyLogin')],
       ['a directory took the user over', refused(409), en('user.usernameManaged')],
@@ -975,8 +995,7 @@ describe('the card of a user', () => {
       page.answer('changeUsername', failure)
       const wrapper = await start(page)
       await click(wrapper, 'Remove username')
-      inBody<HTMLButtonElement>('[role="alertdialog"] button').find((it) => it.textContent?.trim() === 'Remove username')?.click()
-      await settle()
+      await confirmRemoval()
       expect(inBody('[role="alertdialog"] [role="alert"]').map((it) => it.textContent?.trim())).toEqual([told])
     })
 
@@ -996,8 +1015,7 @@ describe('the card of a user', () => {
       page.answer('changeUsername', refused(403, 'reauthentication_required'))
       const wrapper = await start(page)
       await click(wrapper, 'Remove username')
-      inBody<HTMLButtonElement>('[role="alertdialog"] button').find((it) => it.textContent?.trim() === 'Remove username')?.click()
-      await settle()
+      await confirmRemoval()
       expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe(freshLoginTo(`/admin/users/${ID}#username`))
     })
 
@@ -1122,7 +1140,7 @@ describe('the card of a user', () => {
     expect(dialog()?.querySelector('[role="alert"]')?.textContent?.trim()).toBe(en('refused.lastAdmin'))
     expect(bodyButton('Erase for good')?.disabled).toBe(false)
     expect(page.router.currentRoute.value.name).toBe('user')
-    expect(wrapper.get('[data-testid="user-email"]').text()).toBe('carol@acme.test')
+    expect(wrapper.get('[data-testid="user-login"]').text()).toBe('carol@acme.test')
   })
 
   test('is shown in the language of the page', async () => {

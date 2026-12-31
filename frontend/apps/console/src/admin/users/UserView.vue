@@ -47,7 +47,7 @@ const login = computed(() => (card.data.value ? loginOf(card.data.value) : props
 const lacksEmail = computed(() => card.data.value?.email === null)
 const notice = ref(store.take())
 const handOver = store.takeHandOver()
-const header = useTemplateRef<{ focus: () => void }>('header')
+const header = useTemplateRef<InstanceType<typeof PageHeader>>('header')
 
 /** Two roles: an admin can only be made a user, and a user an admin, which only a plan with `CONSOLE_USERS` does. */
 const otherRole = computed<Role>(() => (card.data.value?.role === 'TENANT_ADMIN' ? 'USER' : 'TENANT_ADMIN'))
@@ -110,7 +110,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
   <Banner v-if="hasStatus(card.error.value, 404)" variant="danger" data-testid="no-such-user">{{ t('user.missing') }}</Banner>
   <ProblemMessage v-else :error="card.error.value" />
   <template v-if="card.data.value">
-    <PageHeader ref="header" :title="login" data-testid="user-email">
+    <PageHeader ref="header" :title="login" data-testid="user-login">
       <template v-if="card.data.value.directory" #meta>
         <Badge data-testid="managed-badge">{{ t('directory.badge') }}</Badge>
       </template>

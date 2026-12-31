@@ -84,7 +84,7 @@ test.describe('axe', () => {
     await expectAccessible(page)
 
     await page.getByTestId('found-user').getByRole('link').click()
-    await expect(page.getByTestId('user-email')).toHaveText(ALICE.login)
+    await expect(page.getByTestId('user-login')).toHaveText(ALICE.login)
     await expect(page.getByTestId('user-status')).toBeVisible()
     await expectAccessible(page)
 

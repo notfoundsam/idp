@@ -23,7 +23,7 @@ async function card(page: Page, email: string) {
   await page.getByLabel('Email or username').fill(email)
   await page.getByRole('button', { name: 'Find' }).click()
   await page.getByTestId('found-user').getByRole('link').click()
-  await expect(page.getByTestId('user-email')).toHaveText(email)
+  await expect(page.getByTestId('user-login')).toHaveText(email)
 }
 
 /**

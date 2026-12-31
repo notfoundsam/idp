@@ -77,9 +77,9 @@ watch(issue.isError, (failed) => {
   if (failed && !confirming.value) void focusButton()
 })
 
-/** The section goes with its question once the user has an email or is blocked. */
-watch(kind, (now) => {
-  if (now !== null || !confirming.value) return
+/** The question goes once the user has an email or is blocked, or once the link it asks about is spent. */
+watch(() => kind.value !== null && props.user.linkUntil !== null, (asks) => {
+  if (asks || !confirming.value) return
   confirming.value = false
   void focusButton()
 })

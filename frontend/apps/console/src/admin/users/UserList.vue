@@ -35,7 +35,7 @@ const group = narrowBy('group')
 const service = narrowBy('service')
 /** The page of a service marks only whom it lists, so the members of its groups get their mark here. */
 const narrowedTo = useServiceProvider(service)
-const needsEmail = computed(() => service.value !== '' && narrowedTo.data.value?.serviceProvider.settings.nameIdFormat === 'EMAIL')
+const needsEmail = computed(() => narrowedTo.data.value?.serviceProvider.settings.nameIdFormat === 'EMAIL')
 
 const page = computed(() => {
   const wanted = Number(route.query.page ?? 1)
