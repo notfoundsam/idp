@@ -28,5 +28,6 @@ createConsoleApp({
     matchMedia: (query) => window.matchMedia(query),
     assign: (url) => window.location.assign(url),
     reload: () => window.location.reload(),
+    print: () => window.print(),
   },
 }).mount('#app')

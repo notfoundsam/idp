@@ -25,7 +25,7 @@ private val ONCE_IN: Duration = Duration.ofHours(1)
 
 /**
  * [groupId] keeps its members, [spId] everybody who gets into the Service Provider, also through a group, and [awaitingLink] the invited
- * without an email who hold no link that works.
+ * without an email who hold no link that works. [holdingLink] keeps those who hold one.
  */
 class ListUsers(
     val limit: Int,
@@ -35,6 +35,7 @@ class ListUsers(
     val groupId: UUID? = null,
     val spId: UUID? = null,
     val awaitingLink: Boolean = false,
+    val holdingLink: Boolean = false,
 ) : Query<UsersPage>
 
 /** [total] counts everybody the filters keep, on whatever page. */
@@ -65,7 +66,7 @@ class ListUsersHandler(
             }
         val among = if (members != null && admitted != null) members intersect admitted else members ?: admitted
         listed.record()
-        val filter = PeopleFilter(message.role, message.status, among, message.awaitingLink)
+        val filter = PeopleFilter(message.role, message.status, among, message.awaitingLink, message.holdingLink)
         return UsersPage(identity.people(filter, message.limit, message.offset), identity.countPeople(filter))
     }
 }

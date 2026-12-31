@@ -99,9 +99,13 @@ private class Links {
             }
         }.outcome()
 
-    fun awaiting(): Set<UUID> =
-        acting { identity.people(PeopleFilter(awaitingLink = true), 10) }.map { it.user.id }.toSet().also {
-            acting { identity.countPeople(PeopleFilter(awaitingLink = true)) } shouldBe it.size
+    fun awaiting() = found(PeopleFilter(awaitingLink = true))
+
+    fun holding() = found(PeopleFilter(holdingLink = true))
+
+    private fun found(filter: PeopleFilter): Set<UUID> =
+        acting { identity.people(filter, 10) }.map { it.user.id }.toSet().also {
+            acting { identity.countPeople(filter) } shouldBe it.size
         }
 }
 
@@ -163,11 +167,14 @@ class AccessLinkServiceTest :
                     shouldThrow<UserNotFound> { acting { service.issueActivations(waiting.toSet() + UUID.randomUUID(), ADMIN) } }
 
                     awaiting() shouldBe waiting.toSet()
+                    holding().shouldBeEmpty()
                     acting { service.issueActivations(waiting.toSet(), ADMIN) }.map { it.username } shouldContainExactlyInAnyOrder
                         listOf("ada", "bob")
                     awaiting().shouldBeEmpty()
+                    holding() shouldBe waiting.toSet()
                     clock.offset = Duration.ofHours(73)
                     awaiting() shouldBe waiting.toSet()
+                    holding().shouldBeEmpty()
                 }
             }
 

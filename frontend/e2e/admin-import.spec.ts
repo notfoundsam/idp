@@ -43,6 +43,8 @@ test('a file with bad rows brings in the others, who get their mail or wait for 
     await expect(page.getByTestId('import-status')).toHaveAttribute('data-status', 'DONE', { timeout: 30_000 })
     await expect(page.getByTestId('import-refused')).toHaveText('2')
     await expect(page.getByTestId('import-without-email')).toContainText('1 user without an email was added')
+    await page.getByTestId('import-without-email').getByRole('link', { name: 'Make and print QR codes' }).click()
+    await expect(page.getByTestId('link-user').filter({ hasText: username })).toContainText('Fay Factory')
 
     const imported = await newBrowser(browser)
     await acceptInvitation(imported.page, request, email)

@@ -342,7 +342,7 @@ describe('forgotten passwords', () => {
     const { wrapper } = await onPage(setup, 'forgot-password')
     await wrapper.get('#login').setValue('alice@acme.test')
     await submitted(wrapper)
-    expect(wrapper.get('[role="alert"]').text()).toContain('600 s')
+    expect(wrapper.get('[role="alert"]').text()).toContain('10 minutes')
     expect(wrapper.find('form').exists()).toBe(true)
   })
 

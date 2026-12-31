@@ -128,6 +128,9 @@ function usersUrl(filter: UserFilter, offset: number): string {
   return search === '' ? '/api/admin/users' : `/api/admin/users?${search}`
 }
 
+/** As many links as one call issues, and as many users as one page of a list holds. */
+export const LINKS_PER_CALL = 100
+
 export function createAdminClient(options: ClientOptions) {
   const call = createTransport(options)
   const user = (id: string, action = '') => `/api/admin/users/${encodeURIComponent(id)}${action}`
@@ -138,6 +141,10 @@ export function createAdminClient(options: ClientOptions) {
   return {
     /** [offset] skips the users of the pages before. */
     listUsers: (filter: UserFilter = {}, offset = 0) => call<Schemas['Users']>('GET', usersUrl(filter, offset)),
+    /** The invited without an email: who holds no link that works, or with [holding] who holds one. */
+    listLinkUsers: (holding: boolean, offset = 0) =>
+      call<Schemas['Users']>('GET', `/api/admin/users?${holding ? 'holdingLink' : 'awaitingLink'}=true&limit=${LINKS_PER_CALL}&offset=${offset}`),
+    countAwaitingLink: async () => (await call<Schemas['Users']>('GET', '/api/admin/users?awaitingLink=true&limit=1')).total,
     /** By the whole email or username. */
     searchUsers: async (login: string) => (await call<Schemas['UserSearch']>('POST', '/api/admin/users/search', { login })).users,
     inviteUser: (request: InvitationRequest) => call<InvitedUser>('POST', '/api/admin/users', request),

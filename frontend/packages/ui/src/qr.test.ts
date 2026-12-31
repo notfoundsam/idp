@@ -2,8 +2,10 @@ import { describe, expect, test } from 'vitest'
 import { otpauthUri } from './otpauth'
 import { qrModules } from './qr'
 
-const squaresOf = (path: string) =>
-  [...path.matchAll(/M(\d+) (\d+)h1v1h-1z/g)].map(([, x, y]) => ({ x: Number(x), y: Number(y) }))
+const barsOf = (path: string) =>
+  [...path.matchAll(/M(\d+) (\d+)h(\d+)v1h-\3z/g)].map(([, x, y, width]) => ({ x: Number(x), y: Number(y), width: Number(width) }))
+
+const squaresOf = (path: string) => barsOf(path).flatMap(({ x, y, width }) => Array.from({ length: width }, (_, i) => ({ x: x + i, y })))
 
 describe('the QR code', () => {
   const uri = otpauthUri('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', 'acme.idp.test', 'someone.with.a.long.name@acme.test')
@@ -21,8 +23,10 @@ describe('the QR code', () => {
     }
   })
 
-  test('draws only whole squares, each module once', () => {
-    expect(path).toBe(squares.map(({ x, y }) => `M${x} ${y}h1v1h-1z`).join(''))
+  test('draws only whole bars, each module once and no two bars side by side', () => {
+    expect(path).toBe(barsOf(path).map(({ x, y, width }) => `M${x} ${y}h${width}v1h-${width}z`).join(''))
+    const dark = new Set(squares.map(({ x, y }) => `${x},${y}`))
+    expect(barsOf(path).filter(({ x, y, width }) => dark.has(`${x - 1},${y}`) || dark.has(`${x + width},${y}`))).toEqual([])
     expect(new Set(squares.map(({ x, y }) => `${x},${y}`)).size).toBe(squares.length)
   })
 

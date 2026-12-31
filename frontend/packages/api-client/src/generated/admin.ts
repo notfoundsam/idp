@@ -1519,6 +1519,8 @@ export interface operations {
                 serviceProviderId?: string;
                 /** @description With `true` only the invited without an email who hold no activation link that works */
                 awaitingLink?: boolean;
+                /** @description With `true` only the invited without an email who hold an activation link that works, such as one that was lost and needs another */
+                holdingLink?: boolean;
             };
             header?: never;
             path?: never;

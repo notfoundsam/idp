@@ -249,7 +249,7 @@ describe('the email of a user without one', () => {
     const wrapper = await start(page)
     await asked(wrapper)
     await asked(wrapper, 'other@acme.test')
-    expect(wrapper.get('#email [role="alert"]').text()).toContain('600 seconds')
+    expect(wrapper.get('#email [role="alert"]').text()).toContain('10 minutes')
     expect(wrapper.find('[data-testid="email-requested"]').exists()).toBe(false)
   })
 

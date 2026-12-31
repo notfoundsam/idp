@@ -7,6 +7,10 @@ export function sharedMessage(t: UiTranslate, problem: SharedProblem): string {
   return t(`problem.${problem}` as const)
 }
 
+/** Beyond this many seconds a wait is told in minutes. */
+const LONG_WAIT = 120
+
 export function throttled(t: UiTranslate, retryAfter: number | null): string {
-  return retryAfter === null ? t('problem.throttledWithoutWait') : t('problem.throttled', { count: retryAfter })
+  if (retryAfter === null) return t('problem.throttledWithoutWait')
+  return retryAfter > LONG_WAIT ? t('problem.throttledLong', { count: Math.ceil(retryAfter / 60) }) : t('problem.throttled', { count: retryAfter })
 }

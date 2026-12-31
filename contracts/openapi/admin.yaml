@@ -68,6 +68,14 @@ paths:
           schema:
             type: boolean
             default: false
+        - name: holdingLink
+          in: query
+          description: >-
+            With `true` only the invited without an email who hold an activation link that works, such as one that was lost and needs
+            another
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: A page of users

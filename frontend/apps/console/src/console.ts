@@ -36,6 +36,7 @@ export const routes = [
           { path: '', redirect: { name: 'home' } },
           { path: 'users', name: 'users', component: () => import('./admin/users/UsersView.vue') },
           { path: 'users/import', name: 'import', component: () => import('./admin/users/import/ImportView.vue') },
+          { path: 'users/links', name: 'links', component: () => import('./admin/users/links/LinksView.vue') },
           { path: 'users/:id', name: 'user', component: () => import('./admin/users/UserView.vue'), props: true },
           { path: 'groups', name: 'groups', component: () => import('./admin/groups/GroupsView.vue') },
           { path: 'groups/:id', name: 'group', component: () => import('./admin/groups/GroupView.vue'), props: true },

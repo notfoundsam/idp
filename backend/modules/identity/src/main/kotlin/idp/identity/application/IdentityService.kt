@@ -154,13 +154,14 @@ class PersonView(
 
 /**
  * Null leaves a field open. [among] keeps those alone, so a caller narrows by what another context knows. [awaitingLink] keeps invited
- * users without an email who hold no link that works.
+ * users without an email who hold no link that works, and [holdingLink] those who hold one.
  */
 class PeopleFilter(
     val role: UserRole? = null,
     val status: UserStatus? = null,
     val among: Set<UUID>? = null,
     val awaitingLink: Boolean = false,
+    val holdingLink: Boolean = false,
 )
 
 /** What a user lets other systems know of them. Each one is a field of its own, decrypted only when asked for. */

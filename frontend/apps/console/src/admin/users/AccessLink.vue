@@ -2,12 +2,12 @@
 import type { AccessLink, UserCard } from '@idp/api-client'
 import { Banner, Button, ConfirmDialog, Section, useI18n } from '@idp/ui'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, type RouteLocationNormalized } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { useChange } from '../../queries'
 import { USERS } from '../admin'
+import { useLinkHold, type LinkKind } from './access-link'
 import AccessLinkDialog from './AccessLinkDialog.vue'
 
 /** [fresh] is a user created just now, whose link is made at once. */
@@ -18,7 +18,7 @@ const { t, d } = useI18n(CONSOLE_TEXTS)
 const { admin } = useConsole()
 
 /** Everybody with an email gets the mail instead. */
-const kind = computed(() => {
+const kind = computed<LinkKind | null>(() => {
   if (props.user.email !== null) return null
   if (props.user.status === 'INVITED') return 'activation'
   return props.user.status === 'ACTIVE' ? 'reset' : null
@@ -29,26 +29,31 @@ const label = computed(() => {
 })
 
 /** Keeps its kind, since the user may activate the account while the QR code is still on the screen. */
-const issued = ref<{ kind: 'activation' | 'reset'; link: AccessLink } | null>(null)
-/** When the request that has no answer yet was sent. */
-const askedAt = ref<number | null>(null)
+const issued = ref<{ kind: LinkKind; link: AccessLink } | null>(null)
 const held = ref(false)
 const confirming = ref(false)
+
+const wait = useTemplateRef<{ $el: HTMLElement }>('wait')
+const { pending, requesting } = useLinkHold(
+  () => issued.value !== null,
+  async () => {
+    held.value = true
+    await nextTick()
+    wait.value?.$el.scrollIntoView({ block: 'nearest' })
+  },
+)
 
 /** Answers nothing, because the cache of the changes would keep the token. */
 const issue = useChange(async () => {
   const wanted = kind.value
   if (wanted === null) throw new Error('No link for this user')
   held.value = false
-  askedAt.value = Date.now()
-  try {
+  await requesting(async () => {
     const link = wanted === 'activation' ? (await admin.issueActivationLinks([props.user.id]))[0] : await admin.issueResetLink(props.user.id)
     if (link === undefined) throw new Error('The API answered no link')
     confirming.value = false
     issued.value = { kind: wanted, link }
-  } finally {
-    askedAt.value = null
-  }
+  })
 }, [USERS])
 
 function start() {
@@ -88,37 +93,6 @@ function close() {
   issued.value = null
   return focusButton()
 }
-
-const HOLD_MS = 10_000
-let signingOut = false
-
-/**
- * From the request on, since the server ends the link before when it answers, and nobody would see the new one. Only for a while, so an
- * answer that never comes does not lock the page.
- */
-const holds = () => !signingOut && (issued.value !== null || (askedAt.value !== null && Date.now() - askedAt.value < HOLD_MS))
-
-const wait = useTemplateRef<{ $el: HTMLElement }>('wait')
-async function stay(to: RouteLocationNormalized) {
-  // The session is over by then. After a new release the page of the logout loads with a full navigation, which must not ask either.
-  if (to.name === 'signed-out') signingOut = true
-  if (!holds()) return true
-  held.value = true
-  await nextTick()
-  wait.value?.$el.scrollIntoView({ block: 'nearest' })
-  return false
-}
-onBeforeRouteLeave(stay)
-onBeforeRouteUpdate(stay)
-
-const ask = (event: BeforeUnloadEvent) => {
-  if (holds()) event.preventDefault()
-}
-watch(() => askedAt.value !== null || issued.value !== null, (now, _, onCleanup) => {
-  if (!now) return
-  window.addEventListener('beforeunload', ask)
-  onCleanup(() => window.removeEventListener('beforeunload', ask))
-})
 </script>
 
 <template>
@@ -130,7 +104,7 @@ watch(() => askedAt.value !== null || issued.value !== null, (now, _, onCleanup)
   >
     <p v-if="user.linkUntil !== null" class="console-muted" data-testid="link-until">{{ t('link.until', { date: d(user.linkUntil) }) }}</p>
     <ProblemMessage v-if="!confirming" :error="issue.error.value" :rejected="t('refused.link')" />
-    <Banner v-if="held && askedAt !== null" ref="wait" data-testid="link-wait">{{ t('link.wait') }}</Banner>
+    <Banner v-if="held && pending" ref="wait" data-testid="link-wait">{{ t('link.wait') }}</Banner>
     <div class="console-actions">
       <ConfirmDialog
         v-if="user.linkUntil !== null"
@@ -149,6 +123,9 @@ watch(() => askedAt.value !== null || issued.value !== null, (now, _, onCleanup)
       </ConfirmDialog>
       <Button v-else ref="button" :loading="issue.isPending.value" @click="start">{{ label }}</Button>
     </div>
+    <p v-if="kind === 'activation' && user.linkUntil !== null">
+      <RouterLink :to="{ name: 'links', query: { again: null } }">{{ t('links.toHolding') }}</RouterLink>
+    </p>
   </Section>
   <AccessLinkDialog v-if="issued" :kind="issued.kind" :link="issued.link" :held="held" @done="close" />
 </template>

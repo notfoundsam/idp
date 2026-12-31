@@ -8,7 +8,7 @@ import ProblemMessage from '../../../components/ProblemMessage.vue'
 import { useConsole } from '../../../context'
 import { CONSOLE_TEXTS } from '../../../i18n'
 import { useChange } from '../../../queries'
-import { GROUPS, hasStatus, journalOf, MAX_IMPORT_BYTES, USER_IMPORT, USERS, useUserImport } from '../../admin'
+import { GROUPS, hasStatus, journalOf, MAX_IMPORT_BYTES, USER_IMPORT, USERS, useAwaitingLink, useUserImport } from '../../admin'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../../entitlements'
 import HubAction from '../../hub/HubAction.vue'
 
@@ -26,6 +26,9 @@ const open = computed(() => latest.value !== null && ['CHECKING', 'READY', 'APPL
 /** Rows were applied, or are being applied, so the counts tell what happened and not what would. */
 const applied = computed(() => latest.value !== null && ['APPLYING', 'DONE', 'CANCELLED'].includes(latest.value.status) && (report.value?.done ?? 0) > 0)
 const mailed = computed(() => (report.value === null ? 0 : report.value.newUsers - report.value.overLimit - report.value.newWithoutEmail))
+
+const cameWithoutEmail = computed(() => !open.value && (report.value?.newWithoutEmail ?? 0) > 0)
+const awaiting = useAwaitingLink(() => cameWithoutEmail.value)
 
 const file = ref<File | null>(null)
 const tooLarge = ref(false)
@@ -149,6 +152,9 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
       </Banner>
       <Banner v-if="report && report.newWithoutEmail > 0 && latest.status !== 'APPLYING'" data-testid="import-without-email">
         {{ open ? t('import.withoutEmail', { count: report.newWithoutEmail }) : t('import.addedWithoutEmail', { count: report.newWithoutEmail }) }}
+        <template v-if="cameWithoutEmail && (awaiting.data.value ?? 0) > 0" #actions>
+          <RouterLink :to="{ name: 'links' }" data-testid="to-links">{{ t('links.open') }}</RouterLink>
+        </template>
       </Banner>
 
       <div v-if="open" class="console-actions">

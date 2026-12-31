@@ -219,11 +219,24 @@ class AdminUsersController(
         @RequestParam("groupId", required = false) groupId: UUID?,
         @RequestParam("serviceProviderId", required = false) serviceProviderId: UUID?,
         @RequestParam("awaitingLink", required = false) awaitingLink: Boolean?,
+        @RequestParam("holdingLink", required = false) holdingLink: Boolean?,
     ): UsersResponse {
         val size = limit ?: DEFAULT_PAGE
         val from = offset ?: 0
         if (size !in 1..MAX_PAGE || from < 0) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
-        val page = queries.ask(ListUsers(size, from, role, status, groupId, serviceProviderId, awaitingLink ?: false))
+        val page =
+            queries.ask(
+                ListUsers(
+                    size,
+                    from,
+                    role,
+                    status,
+                    groupId,
+                    serviceProviderId,
+                    awaitingLink = awaitingLink ?: false,
+                    holdingLink = holdingLink ?: false,
+                ),
+            )
         return UsersResponse(page.users.map { it.response() }, page.total)
     }
 

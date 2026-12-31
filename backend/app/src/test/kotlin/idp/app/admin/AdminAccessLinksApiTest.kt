@@ -249,6 +249,7 @@ class AdminAccessLinksApiTest :
                 waiting.found() shouldContainAll listOf(first, second)
                 waiting.found() shouldNotContainAnyOf others
                 val total = waiting.json().get("total").asInt()
+                val before = browser.get("$USERS?holdingLink=true&limit=1").json()
                 browser.activation(first).status shouldBe 200
 
                 val left = browser.get("$USERS?awaitingLink=true&limit=100")
@@ -257,6 +258,12 @@ class AdminAccessLinksApiTest :
                 left.json().get("total").asInt() shouldBe total - 1
                 browser.get("$USERS?awaitingLink=false&limit=100").found() shouldContain first
                 browser.get("$USERS?awaitingLink=perhaps").status shouldBe 400
+
+                val holding = browser.get("$USERS?holdingLink=true&limit=100")
+                holding.found() shouldContain first
+                holding.found() shouldNotContainAnyOf others + second
+                holding.json().get("total").asInt() shouldBe before.get("total").asInt() + 1
+                Browser(application).get("$USERS?holdingLink=true").status shouldBe 401
             }
         }
 

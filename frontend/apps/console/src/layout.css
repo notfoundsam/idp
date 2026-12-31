@@ -26,3 +26,22 @@ section[id] {
 .console-muted {
   color: var(--color-text-muted);
 }
+
+@page {
+  margin: 12mm;
+}
+
+@media print {
+  /* Safari cuts through what stands in a flex container or a grid, whatever `break-inside` says. */
+  .console-stack {
+    display: block;
+  }
+
+  .console-stack > * + * {
+    margin-top: var(--space-6);
+  }
+
+  .console-screen-only {
+    display: none !important;
+  }
+}

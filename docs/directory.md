@@ -66,7 +66,7 @@ ada@example.com,,Ada Lovelace,Sales;Staff
 - Spreadsheets drop leading zeros and turn `00123` into `123`, which is another username. Format the column as text before you fill it in, and import a CSV file with this column as text instead of opening it.
 - Groups are separated by `;`, so put them in quotes when the columns are separated by `;` too. Spreadsheets do that by themselves.
 - The file is checked first, and you see what it would do. Nobody is invited before you start it, and an import nobody starts is given up after a day.
-- Whoever is new and has an email gets an invitation by mail. For somebody without one, make a QR code on their page in the console and hand it over in person.
+- Whoever is new and has an email gets an invitation by mail. For those without one, the finished import leads to the page that makes QR codes for up to a hundred at a time and prints a sheet for each, to hand over in person.
 - Who is there is found by the email or the username. They get the name, join the groups of the file, and get the username if they have none. An empty field changes nothing.
 - A row is left out when its email and its username belong to different users, when the user has another username or email than the file says, or when it brings an email for a user who has none. Change a username in the console. Only the user adds or changes an email, so that a file never hands an account to a mailbox.
 - Each user has one row. A second row with the same email or username, or about the same user, is left out.

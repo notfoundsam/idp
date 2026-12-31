@@ -170,6 +170,26 @@ describe('an import of users', () => {
     expect(has(mailed.wrapper, 'import-without-email')).toBe(false)
   })
 
+  test('leads to the QR codes once it has ended, while somebody waits for one', async () => {
+    const links = async (status: UserImport['status'], waiting: number, newWithoutEmail = 1) => {
+      mounted?.unmount()
+      const page = await adminAt('/admin/users/import')
+      page.answer('countAwaitingLink', waiting)
+      page.answer('getLatestUserImport', importWith(status, { report: reportWith({ done: 3, newWithoutEmail }) }))
+      mounted = await page.start()
+      return { page, to: mounted.findAll('[data-testid="to-links"]').map((it) => it.attributes('href')) }
+    }
+    expect((await links('DONE', 2)).to).toEqual(['/console/admin/users/links'])
+    expect((await links('CANCELLED', 2)).to).toEqual(['/console/admin/users/links'])
+    expect((await links('DONE', 0)).to).toEqual([])
+    const ready = await links('READY', 2)
+    expect(ready.to).toEqual([])
+    expect(ready.page.called('countAwaitingLink')).toEqual([])
+    const mailed = await links('DONE', 2, 0)
+    expect(mailed.to).toEqual([])
+    expect(mailed.page.called('countAwaitingLink')).toEqual([])
+  })
+
   test('shows a file with usernames, and warns of the zeros a spreadsheet drops', async () => {
     const { wrapper } = await open([null])
     const rows = wrapper.get('pre').text().split('\n')
