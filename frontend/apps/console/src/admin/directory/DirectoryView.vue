@@ -163,7 +163,7 @@ const actionsOf = (token: DirectoryToken): MenuItem[] => [
       </DescriptionList>
     </Section>
 
-    <Section :title="t('directory.tokens')">
+    <Section anchor="tokens" :title="t('directory.tokens')">
       <ProblemMessage :error="directory.error.value" />
       <p v-if="directory.isPending.value && !directory.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
       <DataList
@@ -186,7 +186,7 @@ const actionsOf = (token: DirectoryToken): MenuItem[] => [
       </DataList>
     </Section>
 
-    <Section v-if="connected" :title="t('page.dangerZone')" danger>
+    <Section v-if="connected" anchor="danger" :title="t('page.dangerZone')" danger>
       <DangerRow :description="t('directory.disconnectDescription')">
         <ConfirmDialog :title="t('directory.disconnectTitle')" :confirm-label="t('directory.disconnectConfirm')" :action="confirmDisconnection" danger>
           <template #trigger>

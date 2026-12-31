@@ -1,5 +1,5 @@
 import { ApiError, lacksFeature, reachedUserLimit, type AccountClient, type AdminClient, type Release } from '@idp/api-client'
-import { createI18n, MATCH_MEDIA } from '@idp/ui'
+import { createI18n, LANDING, MATCH_MEDIA } from '@idp/ui'
 import { MutationCache, QueryCache, QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
 import { createApp, type App, type Plugin } from 'vue'
@@ -7,7 +7,7 @@ import { createRouter, type RouterHistory } from 'vue-router'
 import { ENTITLEMENTS } from './admin/entitlements'
 import { useAdminStore } from './admin/store'
 import ConsoleApp from './App.vue'
-import { CONSOLE, LOGIN_PATH, type Browser } from './context'
+import { CONSOLE, loginPath, type Browser } from './context'
 import { resettable } from './store'
 
 export interface ConsoleDependencies {
@@ -75,7 +75,7 @@ export function createConsole({ client, admin, release, browser, history, strict
   const signIn = (error: unknown) => {
     if (leaving || !(error instanceof ApiError && error.status === 401)) return
     leaving = true
-    browser.assign(LOGIN_PATH)
+    browser.assign(loginPath(router.resolve(router.currentRoute.value.fullPath).href))
   }
   const pinia = createPinia()
   /** The plan or the count of users changed since the page read them, so the page reads them anew and hides what is gone. */
@@ -105,6 +105,14 @@ export function createConsole({ client, admin, release, browser, history, strict
     return false
   })
 
+  // The address leads to a section once. One that comes back later, such as after a change, leaves the page where the user scrolled it.
+  let landed = false
+  const landsOn = (anchor: string) => {
+    if (landed || router.currentRoute.value.hash !== `#${anchor}`) return false
+    landed = true
+    return true
+  }
+
   const plugin: Plugin = {
     install(app: App) {
       app.use(i18n)
@@ -113,6 +121,7 @@ export function createConsole({ client, admin, release, browser, history, strict
       app.use(VueQueryPlugin, { queryClient: queries })
       app.provide(CONSOLE, { client, admin, release, browser, resetStores })
       app.provide(MATCH_MEDIA, browser.matchMedia)
+      app.provide(LANDING, landsOn)
     },
   }
   return { plugin, router, queries, pinia, i18n }

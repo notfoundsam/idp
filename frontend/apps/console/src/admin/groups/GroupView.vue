@@ -96,7 +96,7 @@ function confirmRemoval() {
     <div class="console-stack">
       <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
 
-      <Section :title="t('nav.serviceProviders')" :description="t('group.servicesDescription')">
+      <Section anchor="services" :title="t('nav.serviceProviders')" :description="t('group.servicesDescription')">
         <ProblemMessage :error="services.error.value" />
         <GroupLinks
           :items="current.serviceProviders"
@@ -110,7 +110,7 @@ function confirmRemoval() {
         />
       </Section>
 
-      <Section :title="t('groups.members')" :description="t(managed ? 'group.managedMembers' : 'group.membersDescription')">
+      <Section anchor="members" :title="t('groups.members')" :description="t(managed ? 'group.managedMembers' : 'group.membersDescription')">
         <ProblemMessage :error="members.error.value" />
         <template v-if="members.data.value">
           <UserChecklist v-if="managed && users.length > 0" :users="users" />
@@ -128,7 +128,7 @@ function confirmRemoval() {
         </template>
       </Section>
 
-      <Section v-if="entitlements.data.value && !managed" :title="t('group.add')" :description="t('group.addDescription')">
+      <Section v-if="entitlements.data.value && !managed" anchor="add" :title="t('group.add')" :description="t('group.addDescription')">
         <UserPicker
           v-if="changeable"
           :submit-label="t('group.addSelected')"
@@ -140,7 +140,7 @@ function confirmRemoval() {
         </div>
       </Section>
 
-      <Section v-if="changeable && !managed && version !== null" :title="t('group.details')">
+      <Section v-if="changeable && !managed && version !== null" anchor="details" :title="t('group.details')">
         <form class="console-form group-details" data-testid="group-details" @submit.prevent="submitDetails">
           <Field id="group-name" v-model="form.name" :label="t('groups.name')" name="group-name" maxlength="200" autocomplete="off" required />
           <Field id="group-description" v-model="form.description" :label="t('groups.descriptionField')" name="group-description" maxlength="500" autocomplete="off" />
@@ -159,7 +159,7 @@ function confirmRemoval() {
 
       <RouterLink :to="journalOf({ type: 'GROUP', id: current.id })" data-testid="group-journal">{{ t('group.journal') }}</RouterLink>
 
-      <Section v-if="!managed" :title="t('page.dangerZone')" danger>
+      <Section v-if="!managed" anchor="danger" :title="t('page.dangerZone')" danger>
         <DangerRow :description="t('group.deleteDescription')">
           <ConfirmDialog :title="t('group.deleteTitle', { name: current.name })" :confirm-label="t('group.deleteConfirm')" :action="confirmRemoval" danger>
             <template #trigger>

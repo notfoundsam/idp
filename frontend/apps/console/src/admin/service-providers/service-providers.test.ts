@@ -13,6 +13,7 @@ import {
   en,
   factorsWith,
   FREE,
+  freshLoginTo,
   hasButton,
   HUB,
   inBody,
@@ -211,7 +212,7 @@ describe('the list of services', () => {
     const wrapper = await start(page)
     await chooseFrom('Actions for Wiki', 'Remove service')
     await clickInBody('Remove for good')
-    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/login/?reauthenticate')
+    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe(freshLoginTo('/admin/service-providers'))
     expect(has(wrapper, '[data-testid="admin-notice"]')).toBe(false)
     expect(wrapper.findAll('[data-testid="service-provider-item"]')).toHaveLength(1)
   })
@@ -321,7 +322,7 @@ describe('connecting a service', () => {
     const { page } = await importing(refused(403, 'reauthentication_required'))
     await pick(new File(['<md:EntityDescriptor/>'], 'wiki.xml'))
     await send()
-    expect(bodyGet('[data-testid="import-form"] [role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(bodyGet('[data-testid="import-form"] [role="alert"] a').attributes('href')).toBe(freshLoginTo('/admin/service-providers'))
     expect(page.router.currentRoute.value.name).toBe('service-providers')
   })
 
@@ -510,7 +511,7 @@ describe('the card of a service', () => {
     page.answer('saveServiceProviderSettings', refused(403, 'reauthentication_required'))
     const wrapper = await start(page)
     await submit(wrapper, 'settings-form')
-    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe(freshLoginTo(`/admin/service-providers/${SP}#settings`))
   })
 
   test('assigns every selected user in one request, each found by the whole address', async () => {
@@ -600,7 +601,7 @@ describe('the card of a service', () => {
     await wrapper.get('#pick-email').setValue('carol@acme.test')
     await submit(wrapper, 'pick-form')
     await click(wrapper, 'Assign selected')
-    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe(freshLoginTo(`/admin/service-providers/${SP}#assign`))
     expect(wrapper.findAll('[data-testid="picked-user"]')).toHaveLength(1)
   })
 
@@ -647,7 +648,7 @@ describe('the card of a service', () => {
     const wrapper = await start(page)
     await wrapper.get(`#revoke-${CAROL}`).setValue(true)
     await submit(wrapper, 'revoke-form')
-    expect(wrapper.get('[data-testid="revoke-form"] [role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(wrapper.get('[data-testid="revoke-form"] [role="alert"] a').attributes('href')).toBe(freshLoginTo(`/admin/service-providers/${SP}#users`))
     expect(field(wrapper, `#revoke-${CAROL}`).checked).toBe(true)
   })
 
@@ -678,7 +679,7 @@ describe('the card of a service', () => {
     const wrapper = await start(page)
     await click(wrapper, 'Remove service')
     await clickInBody('Remove for good')
-    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/login/?reauthenticate')
+    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe(freshLoginTo(`/admin/service-providers/${SP}#danger`))
     expect(page.router.currentRoute.value.name).toBe('service-provider')
     expect(wrapper.get('[data-testid="sp-name"]').text()).toBe('Wiki')
   })
@@ -901,7 +902,7 @@ describe('the signing keys', () => {
     page.answer('startKeyRotation', refused(403, 'reauthentication_required'))
     const wrapper = await start(page)
     await click(wrapper, 'Start rotation')
-    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe('/login/?reauthenticate')
+    expect(wrapper.get('[role="alert"] a').attributes('href')).toBe(freshLoginTo('/admin/signing-keys'))
     expect(fingerprints(wrapper)).toHaveLength(1)
   })
 
@@ -923,7 +924,7 @@ describe('the signing keys', () => {
     const wrapper = await start(page)
     await click(wrapper, 'Complete rotation')
     await clickInBody('Complete now')
-    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe('/login/?reauthenticate')
+    expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe(freshLoginTo('/admin/signing-keys'))
     expect(fingerprints(wrapper)).toHaveLength(2)
   })
 

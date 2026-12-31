@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest'
-import { DIRECT_LOGIN_TARGET } from './login'
+import { describe, expect, test, vi } from 'vitest'
+import { browserNavigation, DIRECT_LOGIN_TARGET } from './login'
 import { FLOW_ID, flowAt, loginWith, passkeyCredentials, refused } from './testing'
 
 describe('starting', () => {
@@ -32,6 +32,50 @@ describe('starting', () => {
     await login.submit((id) => login.client.submitLogin(id, 'alice@acme.test'))
     await login.submit((id) => login.client.submitPassword(id, 'secret'))
     expect(navigation.assigned).toEqual([DIRECT_LOGIN_TARGET])
+  })
+
+  test('a login that the console asked for leads back to its page, also after a reload', async () => {
+    const page = '/console/security#recovery-codes'
+    const address = `/login/?${new URLSearchParams({ flow: FLOW_ID, return: page }).toString()}`
+    const first = loginWith({ search: `?reauthenticate&return=${encodeURIComponent(page)}` })
+    first.answer('startFlow', flowAt('IDENTIFY'))
+    await first.login.begin()
+    expect(first.navigation.replaced).toBe(address)
+    expect(first.login.restartPath).toBe(`/login/?${new URLSearchParams({ return: page }).toString()}`)
+
+    const reloaded = loginWith({ search: new URL(address, 'https://acme.idp.test').search })
+    reloaded.answer('getFlow', flowAt('COMPLETE'))
+    reloaded.answer('completeFlow', { returnUrl: null, offerPasskey: false })
+    await reloaded.login.begin()
+    expect(reloaded.navigation.assigned).toEqual([page])
+  })
+
+  test('an SP that waits for the login goes before the page in the address', async () => {
+    const { login, answer, navigation } = loginWith({ search: `?flow=${FLOW_ID}&return=%2Fconsole%2Fsecurity` })
+    answer('getFlow', flowAt('COMPLETE'))
+    answer('completeFlow', { returnUrl: `/saml/resume/${FLOW_ID}`, offerPasskey: false })
+    await login.begin()
+    expect(navigation.assigned).toEqual([`/saml/resume/${FLOW_ID}`])
+  })
+
+  test('another site in the address is ignored', async () => {
+    const { login, answer, navigation } = loginWith({ search: `?flow=${FLOW_ID}&return=https%3A%2F%2Fevil.test%2Fconsole%2F` })
+    answer('getFlow', flowAt('COMPLETE'))
+    answer('completeFlow', { returnUrl: null, offerPasskey: false })
+    await login.begin()
+    expect(navigation.assigned).toEqual([DIRECT_LOGIN_TARGET])
+    expect(login.restartPath).toBe('/login/')
+  })
+
+  test.each([
+    ['https://acme.idp.test/login/?flow=1', 'assign'],
+    ['https://acme.idp.test/console/security#recovery-codes', 'reload'],
+  ])('from %s the browser loads the page with its section by: %s', (href, by) => {
+    const location = { href, search: '', assign: vi.fn(), reload: vi.fn() }
+    const history = { state: null, replaceState: vi.fn() }
+    browserNavigation({ location, history } as unknown as Window).assign('/console/security#recovery-codes')
+    expect(location.assign).toHaveBeenCalledTimes(by === 'assign' ? 1 : 0)
+    expect(location.reload).toHaveBeenCalledTimes(by === 'reload' ? 1 : 0)
   })
 
   test('a page opened directly asks for no fresh login', async () => {

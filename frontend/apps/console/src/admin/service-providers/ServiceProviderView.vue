@@ -176,7 +176,7 @@ function confirmRemoval() {
         <RouterLink :to="journalOf({ type: 'SERVICE_PROVIDER', id: current.id })" data-testid="sp-journal">{{ t('services.journal') }}</RouterLink>
       </Section>
 
-      <Section :title="t('service.settings')" :description="t('service.settingsDescription')">
+      <Section anchor="settings" :title="t('service.settings')" :description="t('service.settingsDescription')">
         <template v-if="product">
           <p class="console-muted" data-testid="product-note">{{ t('service.productNote') }}</p>
           <DescriptionList data-testid="product-settings">
@@ -232,7 +232,7 @@ function confirmRemoval() {
         </ReadOnlySettings>
       </Section>
 
-      <Section :title="t('service.users')" :description="t('service.usersDescription')">
+      <Section anchor="users" :title="t('service.users')" :description="t('service.usersDescription')">
         <ProblemMessage :error="assigned.error.value" />
         <template v-if="assigned.data.value">
           <UserChecklist
@@ -249,7 +249,7 @@ function confirmRemoval() {
         </template>
       </Section>
 
-      <Section v-if="entitlements.data.value" :title="t('service.assign')" :description="t('service.assignDescription')">
+      <Section v-if="entitlements.data.value" anchor="assign" :title="t('service.assign')" :description="t('service.assignDescription')">
         <UserPicker
           v-if="assignable"
           :submit-label="t('service.assignSelected')"
@@ -261,7 +261,7 @@ function confirmRemoval() {
         </div>
       </Section>
 
-      <Section :title="t('nav.groups')" :description="t('service.groupsDescription')">
+      <Section anchor="groups" :title="t('nav.groups')" :description="t('service.groupsDescription')">
         <ProblemMessage :error="assignedGroups.error.value ?? groups.error.value" />
         <GroupLinks
           v-if="assignedGroups.data.value"
@@ -280,7 +280,7 @@ function confirmRemoval() {
         <RouterLink :to="{ name: 'provisioning', params: { id: current.id } }" data-testid="provisioning-link">{{ t('provisioning.open') }}</RouterLink>
       </Section>
 
-      <Section v-if="!product" :title="t('page.dangerZone')" danger>
+      <Section v-if="!product" anchor="danger" :title="t('page.dangerZone')" danger>
         <DangerRow :description="t('service.removeDescription')">
           <ConfirmDialog
             :title="t('services.removeTitle', { name: current.name })"

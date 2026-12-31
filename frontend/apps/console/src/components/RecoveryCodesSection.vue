@@ -39,7 +39,7 @@ watch(
 </script>
 
 <template>
-  <Section :title="t('recovery.title')" :description="t('recovery.description')">
+  <Section anchor="recovery-codes" :title="t('recovery.title')" :description="t('recovery.description')">
     <template v-if="secondFactor">
       <p data-testid="recovery-codes-left">{{ t('recovery.left', { count: factors.recoveryCodesLeft }) }}</p>
       <div v-if="factors.recoveryCodesLeft > 0" class="console-actions">

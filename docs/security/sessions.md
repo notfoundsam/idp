@@ -55,7 +55,7 @@ A browser without a live session needs no token, and a dead session cookie does 
 
 ## Dangerous actions
 
-A message can demand a recent login, and `SecurityDecorator` then compares the login time of the session with the clock. Older than 10 minutes, the request gets `403` with `reauthentication_required`, and the refusal is audited. The client starts a flow with `reauthenticate`, which ignores the session and asks for every factor again. That issues a new session with a new login time.
+A message can demand a recent login, and `SecurityDecorator` then compares the login time of the session with the clock. Older than 10 minutes, the request gets `403` with `reauthentication_required`, and the refusal is audited. The client starts a flow with `reauthenticate`, which ignores the session and asks for every factor again. That issues a new session with a new login time. The console's link to that login leads back to the section of the refused change, where the user makes the change again: the console never repeats it alone. A page that finds its session ended comes back after the login in the same way.
 
 A flow that continues a session does not count: it keeps the login time, so it cannot refresh it. A principal that did not log in here never counts as fresh.
 

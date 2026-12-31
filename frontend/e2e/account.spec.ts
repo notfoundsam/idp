@@ -184,6 +184,33 @@ test.describe.serial('the account of a user', () => {
     await signOut(page)
   })
 
+  test('a login leads back to where the user was: the section of a refused change, or the page of a link', async ({ page }) => {
+    await signIn(page, ACCOUNT_USER, password, (it) => enterRecoveryCode(it, codes[5] ?? ''))
+    await page.goto(SECURITY)
+    // A login grows old after 10 minutes, so the refusal of the server comes from here.
+    await page.route('**/api/account/recovery-codes', (route) =>
+      route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ status: 403, error: 'reauthentication_required' }) }),
+    )
+    await page.getByRole('button', { name: 'Get new recovery codes' }).click()
+    await page.getByRole('button', { name: 'Get new codes' }).click()
+    await page.getByRole('alertdialog').getByRole('link', { name: 'Sign in again' }).click()
+    await enterLogin(page, ACCOUNT_USER)
+    await page.reload()
+    await enterPassword(page, password)
+    await enterRecoveryCode(page, codes[6] ?? '')
+    await page.waitForURL(`${SECURITY}#recovery-codes`)
+    await expect(page.getByRole('region', { name: 'Recovery codes' })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+
+    await signOut(page)
+    await page.goto(`${CONSOLE}admin/audit?kind=USERS`)
+    await enterLogin(page, ACCOUNT_USER)
+    await enterPassword(page, password)
+    await enterRecoveryCode(page, codes[7] ?? '')
+    await page.waitForURL(`${CONSOLE}admin/audit?kind=USERS`)
+    await signOut(page)
+  })
+
   test('shows the logout on every page and forgets the account even when the server cannot be reached (V7.4.4, V14.3.1)', async ({
     page,
     context,

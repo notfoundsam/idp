@@ -131,10 +131,10 @@ function resetStarted() {
         </div>
       </form>
 
-      <Section v-if="editable" :title="t('policy.defaults')">
+      <Section v-if="editable" anchor="defaults" :title="t('policy.defaults')">
         <PolicyReset :version="version" :fetching="policy.isFetching.value" :reload="reload" @started="resetStarted" />
       </Section>
-      <Section v-else :title="t('policy.current')">
+      <Section v-else anchor="defaults" :title="t('policy.current')">
         <ReadOnlySettings :feature="entitlements.data.value ? 'CUSTOM_POLICY' : null" :settings="savedPolicy">
           <PolicyReset :version="version" :fetching="policy.isFetching.value" :reload="reload" @started="resetStarted" />
         </ReadOnlySettings>

@@ -1,20 +1,31 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { inject, onMounted, provide, useId, useTemplateRef } from 'vue'
+import { LANDING, SECTION_ANCHOR } from '../landing'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title?: string
     description?: string
     /** Holds actions that cannot be undone, such as the danger zone of a page. */
     danger?: boolean
+    /** Names the section in the address of its page, so that a link can lead to it. */
+    anchor?: string
   }>(),
   { danger: false },
 )
 const titleId = useId()
+const section = useTemplateRef<HTMLElement>('section')
+const landsOn = inject(LANDING, () => false)
+
+if (props.anchor !== undefined) provide(SECTION_ANCHOR, props.anchor)
+/** The browser looks for the anchor before the page has read what it shows, so the section scrolls to itself. */
+onMounted(() => {
+  if (props.anchor !== undefined && landsOn(props.anchor)) section.value?.scrollIntoView()
+})
 </script>
 
 <template>
-  <section class="section" :class="{ 'section--danger': danger }" :aria-labelledby="title ? titleId : undefined">
+  <section :id="anchor" ref="section" class="section" :class="{ 'section--danger': danger }" :aria-labelledby="title ? titleId : undefined">
     <header v-if="title || $slots.actions" class="section__header">
       <div class="section__heading">
         <h2 v-if="title" :id="titleId" class="section__title">{{ title }}</h2>

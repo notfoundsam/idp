@@ -129,7 +129,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         </DescriptionList>
       </Section>
 
-      <Section :title="t('user.role')" :description="t('user.roleDescription')">
+      <Section anchor="role" :title="t('user.role')" :description="t('user.roleDescription')">
         <form
           v-if="card.data.value.role === 'TENANT_ADMIN' || managesUsers"
           class="console-form"
@@ -149,21 +149,21 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         <p v-if="entitlements.data.value && !managesUsers" class="console-muted" data-testid="demotion-note">{{ t('hub.note.demotion') }}</p>
       </Section>
 
-      <Section v-if="card.data.value.status === 'INVITED'" :title="t('user.invitation')" :description="t('user.invitationDescription')">
+      <Section v-if="card.data.value.status === 'INVITED'" anchor="invitation" :title="t('user.invitation')" :description="t('user.invitationDescription')">
         <ProblemMessage :error="resend.error.value" :rejected="t('refused.alreadyAccepted')" />
         <div class="console-actions">
           <Button :loading="resend.isPending.value" @click="act(resend)">{{ t('user.resend') }}</Button>
         </div>
       </Section>
 
-      <Section :title="t('nav.sessions')" :description="t('user.sessionsDescription')">
+      <Section anchor="sessions" :title="t('nav.sessions')" :description="t('user.sessionsDescription')">
         <ProblemMessage :error="endSessions.error.value" />
         <div class="console-actions">
           <Button :loading="endSessions.isPending.value" @click="act(endSessions)">{{ t('user.endSessions') }}</Button>
         </div>
       </Section>
 
-      <Section :title="t('user.factors')" :description="t('user.factorsDescription')">
+      <Section anchor="factors" :title="t('user.factors')" :description="t('user.factorsDescription')">
         <div class="console-actions">
           <ConfirmDialog
             :title="t('user.resetMfaTitle', { email: card.data.value.email })"
@@ -182,7 +182,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         </div>
       </Section>
 
-      <Section :title="t('nav.serviceProviders')" :description="t('user.servicesDescription')">
+      <Section anchor="services" :title="t('nav.serviceProviders')" :description="t('user.servicesDescription')">
         <GroupLinks
           :items="card.data.value.serviceProviders"
           :options="services.data.value ?? []"
@@ -205,7 +205,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         </GroupLinks>
       </Section>
 
-      <Section :title="t('nav.groups')" :description="t('user.groupsDescription')">
+      <Section anchor="groups" :title="t('nav.groups')" :description="t('user.groupsDescription')">
         <GroupLinks
           :items="card.data.value.groups"
           :options="ownGroups"
@@ -234,7 +234,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         <RouterLink :to="journalOf({ type: 'USER', id: card.data.value.id })" data-testid="user-journal">{{ t('user.journal') }}</RouterLink>
       </Section>
 
-      <Section :title="t('page.dangerZone')" danger>
+      <Section anchor="danger" :title="t('page.dangerZone')" danger>
         <DangerRow v-if="card.data.value.status === 'ACTIVE'" :description="t('user.blockDescription')">
           <ConfirmDialog
             :title="t('user.blockTitle', { email: card.data.value.email })"

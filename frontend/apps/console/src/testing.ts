@@ -21,6 +21,9 @@ export const SCRIPT_URL = ['java', 'script:alert(1)'].join('')
 
 export const refused = (status: number, error: string | null = null) => new ApiError(status, null, error)
 
+/** The link that a change needing a fresh login shows, which leads back to [page] of the console. */
+export const freshLoginTo = (page: string) => `/login/?reauthenticate&return=${encodeURIComponent(`/console${page}`)}`
+
 export const EMAIL = 'alice@acme.test'
 
 export const factorsWith = (overrides: Partial<Factors> = {}): Factors => ({

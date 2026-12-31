@@ -114,7 +114,7 @@ const columns = computed<DataColumn<AccountProblem>[]>(() => [
       <Section v-if="read.isSuccess.value && connection === null && address === 'NONE'" :title="t('provisioning.about')">
         <p data-testid="provisioning-none">{{ t('provisioning.takesNone') }}</p>
       </Section>
-      <Section v-else-if="read.isSuccess.value && connection === null" :title="t('provisioning.about')" :description="t(address === 'ADMIN' ? 'provisioning.aboutDescription' : 'provisioning.aboutProduct')">
+      <Section v-else-if="read.isSuccess.value && connection === null" anchor="about" :title="t('provisioning.about')" :description="t(address === 'ADMIN' ? 'provisioning.aboutDescription' : 'provisioning.aboutProduct')">
         <ul class="provisioning-rules">
           <li>{{ t('provisioning.ruleWho', { count: people }) }}</li>
           <li>{{ t('provisioning.ruleData') }}</li>
@@ -125,7 +125,7 @@ const columns = computed<DataColumn<AccountProblem>[]>(() => [
         <ConnectionForm v-else-if="provisions" url="" :error="connect.error.value" :pending="connect.isPending.value" @save="(it) => connect.mutate(it)" />
       </Section>
 
-      <Section v-if="connection" :title="t('provisioning.connection')">
+      <Section v-if="connection" anchor="connection" :title="t('provisioning.connection')">
         <Banner :variant="VARIANTS[state ?? 'CHECKING']" data-testid="provisioning-status" :data-status="state">{{ statusText }}</Banner>
         <DescriptionList>
           <div v-if="address === 'ADMIN'">
@@ -202,7 +202,7 @@ const columns = computed<DataColumn<AccountProblem>[]>(() => [
         </DataList>
       </Section>
 
-      <Section v-if="connection" :title="t('page.dangerZone')" danger>
+      <Section v-if="connection" anchor="danger" :title="t('page.dangerZone')" danger>
         <DangerRow :description="t(address === 'ADMIN' ? 'provisioning.removeDescription' : 'provisioning.removeProduct')">
           <ConfirmDialog
             :title="t('provisioning.removeTitle')"
