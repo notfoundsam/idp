@@ -8,10 +8,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The users of the tenant, the newest first, with address and name. Both are sealed, so nothing sorts or searches by them, see `searchUsers`. `total` counts everybody the filters keep. The journal keeps that an admin read a list, once an hour */
+        /** The users of the tenant, the newest first, with email, username and name. All are sealed, so nothing sorts or searches by them, see `searchUsers`. `total` counts everybody the filters keep. The journal keeps that an admin read a list, once an hour */
         get: operations["listUsers"];
         put?: never;
-        /** Create a user who waits for the invitation that is mailed to them */
+        /** Create a user who waits for the invitation that is mailed to them. Without an email no mail leaves, and `issueActivationLinks` gives the link to hand over */
         post: operations["inviteUser"];
         delete?: never;
         options?: never;
@@ -28,8 +28,69 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Find the user with an address. Only the whole address finds them, in any case, and a part of one finds nobody. The address goes in the body, so it stays out of URLs and logs */
+        /** Find the user with an email or a username. Only the whole of it finds them, in any case, and a part of one finds nobody. It goes in the body, so it stays out of URLs and logs */
         post: operations["searchUsers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/activation-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue the links that let invited users without an email in, for the admin to hand over. The answer alone holds the tokens and is `no-store`
+         * @description Each link works once, for 72 hours, and voids the one before of the same user. The client puts the token into the fragment of the page that accepts an invitation. One user who may not have a link refuses all of them. Free on every plan.
+         */
+        post: operations["issueActivationLinks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{id}/reset-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue the link that lets an active user without an email choose a new password, for the admin to hand over. The answer alone holds the token and is `no-store`
+         * @description The link works once, for 24 hours, and voids the one before. The client puts the token into the fragment of the page that resets a password. The second factors stay, and the sessions of the user end once the password is set. Free on every plan.
+         */
+        post: operations["issueResetLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{id}/username": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Give a user a username, change it or take it away. Sessions and the password stay */
+        put: operations["changeUsername"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -753,7 +814,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The journal of the tenant, the newest record first, with the IP and the details. A record whose actor was erased keeps the fact and loses the IP and the details. The next page starts from `next`. Reading it shows the emails of users, so the journal keeps that an admin did, once an hour */
+        /** The journal of the tenant, the newest record first, with the IP and the details. A record whose actor was erased keeps the fact and loses the IP and the details. The next page starts from `next`. Reading it shows the logins of users, so the journal keeps that an admin did, once an hour */
         get: operations["readAuditJournal"];
         put?: never;
         post?: never;
@@ -769,17 +830,44 @@ export interface components {
     schemas: {
         /** @enum {string} */
         Role: "TENANT_ADMIN" | "USER";
+        /** @description Names an email, a username or both. A `TENANT_ADMIN` needs an email */
         InvitationRequest: {
-            email: string;
+            email?: string | null;
+            username?: components["schemas"]["Username"];
+            /** @description 1 to 200 characters after trimming */
+            name?: string | null;
             role: components["schemas"]["Role"];
             /** @description Groups the user is in from the start. Needs `GROUPS` */
             groupIds?: string[] | null;
+        };
+        /** @description 1 to 64 of the letters A to Z, digits, `.`, `_` and `-` after trimming, the first a letter or a digit. Unique in the tenant whatever its case, and full-width characters count as the plain ones */
+        Username: string | null;
+        /** @description Null takes the username away from a user who has an email */
+        UsernameRequest: {
+            username: components["schemas"]["Username"];
+        };
+        ActivationLinksRequest: {
+            userIds: string[];
+        };
+        AccessLinks: {
+            links: components["schemas"]["AccessLink"][];
+        };
+        AccessLink: {
+            /** Format: uuid */
+            userId: string;
+            username: string;
+            name: string | null;
+            /** @description Opens the account to whoever holds it, so it belongs into the fragment of a link and never into a log */
+            token: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         RoleChangeRequest: {
             role: components["schemas"]["Role"];
         };
         UserSearchRequest: {
-            email: string;
+            /** @description The email or the username */
+            login: string;
         };
         UserSearch: {
             users: components["schemas"]["FoundUser"][];
@@ -792,10 +880,17 @@ export interface components {
         };
         /** @enum {string} */
         UserStatus: "INVITED" | "ACTIVE" | "BLOCKED";
+        /** @description The user has an email, a username or both */
         UserCard: {
             /** Format: uuid */
             id: string;
-            email: string;
+            email: string | null;
+            username: string | null;
+            /**
+             * Format: date-time
+             * @description Until when the link works that an admin issued last for a user without an email. Null without one that works
+             */
+            linkUntil: string | null;
             name: string | null;
             role: components["schemas"]["Role"];
             status: components["schemas"]["UserStatus"];
@@ -826,7 +921,7 @@ export interface components {
              * @description The user, product or directory token that acted, null for `SYSTEM` and `ANONYMOUS`
              */
             actorId: string | null;
-            /** @description The email of the user or the name of the product or directory token that acted. Null for `SYSTEM`, `ANONYMOUS` and whoever is gone */
+            /** @description The email or else the username of the user, or the name of the product or directory token that acted. Null for `SYSTEM`, `ANONYMOUS` and whoever is gone */
             actorName: string | null;
         };
         Policy: {
@@ -897,7 +992,7 @@ export interface components {
              * @description Why the last call of the service failed. `UNREACHABLE` for no connection or no answer in time, `TLS` for a certificate that does not hold, `NOT_ALLOWED` for an address in a private network, `UNAUTHORIZED` for the token, `NOT_FOUND` for the path, `THROTTLED` and `SERVER_ERROR` as the service says, `NOT_SCIM` for an answer that is none of SCIM, `REFUSED` when it refuses one account after another
              * @enum {string|null}
              */
-            problem: "UNREACHABLE" | "TLS" | "NOT_ALLOWED" | "UNAUTHORIZED" | "NOT_FOUND" | "THROTTLED" | "SERVER_ERROR" | "NOT_SCIM" | "REFUSED" | "CONFLICT" | "NOT_DELETED" | null;
+            problem: "UNREACHABLE" | "TLS" | "NOT_ALLOWED" | "UNAUTHORIZED" | "NOT_FOUND" | "THROTTLED" | "SERVER_ERROR" | "NOT_SCIM" | "REFUSED" | "CONFLICT" | "NO_EMAIL" | "NOT_DELETED" | null;
             /** Format: date-time */
             problemSince: string | null;
             /**
@@ -910,7 +1005,7 @@ export interface components {
             /** @description The active accounts the IdP keeps in the service */
             accounts: number;
             problemCount: number;
-            /** @description The first 100 accounts that are not as wanted */
+            /** @description The first 100 accounts that are not as wanted, those of users without an email last */
             problems: components["schemas"]["AccountProblem"][];
         };
         AccountProblem: {
@@ -920,10 +1015,10 @@ export interface components {
              */
             userId: string;
             /**
-             * @description As for the connection. `REFUSED` when the service takes this account not, `CONFLICT` when the address belongs to an account that cannot be taken over, `NOT_DELETED` when the service only deactivated the account of an erased user
+             * @description As for the connection. `REFUSED` when the service takes this account not, `CONFLICT` when the address belongs to an account that cannot be taken over, `NO_EMAIL` when the user has none, which the service knows people by, `NOT_DELETED` when the service only deactivated the account of an erased user
              * @enum {string}
              */
-            problem: "UNREACHABLE" | "TLS" | "NOT_ALLOWED" | "UNAUTHORIZED" | "NOT_FOUND" | "THROTTLED" | "SERVER_ERROR" | "NOT_SCIM" | "REFUSED" | "CONFLICT" | "NOT_DELETED";
+            problem: "UNREACHABLE" | "TLS" | "NOT_ALLOWED" | "UNAUTHORIZED" | "NOT_FOUND" | "THROTTLED" | "SERVER_ERROR" | "NOT_SCIM" | "REFUSED" | "CONFLICT" | "NO_EMAIL" | "NOT_DELETED";
         };
         LatestUserImport: {
             latest: components["schemas"]["UserImport"] | null;
@@ -1058,6 +1153,8 @@ export interface components {
             direct: boolean;
             /** @description The names of the groups that let the user in */
             groups: string[];
+            /** @description Whether the Service Provider knows its users by the email, so it refuses one without it */
+            needsEmail: boolean;
         };
         GroupOfUser: {
             /** Format: uuid */
@@ -1137,10 +1234,12 @@ export interface components {
              */
             total: number;
         };
+        /** @description The user has an email, a username or both */
         ListedUser: {
             /** Format: uuid */
             id: string;
-            email: string;
+            email: string | null;
+            username: string | null;
             name: string | null;
             role: components["schemas"]["Role"];
             status: components["schemas"]["UserStatus"];
@@ -1208,7 +1307,7 @@ export interface components {
         };
         AuditJournal: {
             entries: components["schemas"]["AuditEntry"][];
-            /** @description By ID, the email of each user and the name of each group, service, product and directory token that the records point at, in the target and in the `sp_id` and `group_id` of the details. What is gone has none */
+            /** @description By ID, the email or else the username of each user and the name of each group, service, product and directory token that the records point at, in the target and in the `sp_id` and `group_id` of the details. What is gone has none */
             names: {
                 [key: string]: string;
             };
@@ -1224,7 +1323,7 @@ export interface components {
         /** @enum {string} */
         JournalKind: "SIGN_INS" | "SIGN_IN_METHODS" | "USERS" | "GROUPS" | "SERVICES" | "DIRECTORY" | "ORGANISATION" | "REFUSALS";
         /** @enum {string} */
-        AuditAction: "login.succeeded" | "login.failed" | "login.pressure" | "session.opened" | "session.logged_out" | "session.revoked" | "session.revoked_for_user" | "session.revoked_for_tenant" | "device.revoked" | "sp.login" | "sp.login_denied" | "user.password_set" | "user.password_reset_requested" | "user.password_reset_issued" | "user.password_reset" | "user.totp_enrolled" | "user.totp_removed" | "user.recovery_codes_issued" | "user.recovery_code_used" | "user.passkey_registered" | "user.passkey_removed" | "user.passkey_counter_regressed" | "user.device_code_issued" | "user.mfa_reset" | "account.credential_refused" | "recovery.token_refused" | "user.created" | "user.reinvited" | "user.invitation_issued" | "user.invitation_resent" | "user.invitation_accepted" | "user.email_change_requested" | "user.email_change_issued" | "user.email_changed" | "user.profile_updated" | "user.role_changed" | "user.blocked" | "user.unblocked" | "user.erased" | "users.listed" | "user_import.uploaded" | "user_import.started" | "user_import.finished" | "user_import.stopped" | "user_import.cancelled" | "group.created" | "group.changed" | "group.deleted" | "group.member_added" | "group.member_removed" | "sp.registered" | "sp.settings_changed" | "sp.removed" | "sp.product_changed" | "sp.product_disabled" | "sp.user_assigned" | "sp.user_unassigned" | "sp.group_assigned" | "sp.group_unassigned" | "provisioning.connected" | "provisioning.enabled" | "provisioning.paused" | "provisioning.removed" | "provisioning.sync_requested" | "provisioning.account_created" | "provisioning.account_linked" | "provisioning.account_activated" | "provisioning.account_deactivated" | "provisioning.account_deleted" | "saml.signing_key_created" | "saml.key_rotation_started" | "saml.key_rotation_completed" | "directory.token_created" | "directory.token_revoked" | "directory.disconnected" | "user.directory_managed" | "user.directory_changed" | "user.directory_released" | "policy.changed" | "tenant.kek_replaced" | "tenant.previous_kek_destroyed" | "access.denied" | "access.feature_required" | "access.reauthentication_required" | "access.csrf_rejected";
+        AuditAction: "login.succeeded" | "login.failed" | "login.pressure" | "session.opened" | "session.logged_out" | "session.revoked" | "session.revoked_for_user" | "session.revoked_for_tenant" | "device.revoked" | "sp.login" | "sp.login_denied" | "user.password_set" | "user.password_reset_requested" | "user.password_reset_issued" | "user.password_reset" | "user.totp_enrolled" | "user.totp_removed" | "user.recovery_codes_issued" | "user.recovery_code_used" | "user.passkey_registered" | "user.passkey_removed" | "user.passkey_counter_regressed" | "user.device_code_issued" | "user.mfa_reset" | "account.credential_refused" | "recovery.token_refused" | "user.created" | "user.reinvited" | "user.invitation_issued" | "user.invitation_resent" | "user.invitation_accepted" | "user.email_change_requested" | "user.email_change_issued" | "user.email_changed" | "user.profile_updated" | "user.role_changed" | "user.username_changed" | "user.blocked" | "user.unblocked" | "user.erased" | "users.listed" | "user_import.uploaded" | "user_import.started" | "user_import.finished" | "user_import.stopped" | "user_import.cancelled" | "group.created" | "group.changed" | "group.deleted" | "group.member_added" | "group.member_removed" | "sp.registered" | "sp.settings_changed" | "sp.removed" | "sp.product_changed" | "sp.product_disabled" | "sp.user_assigned" | "sp.user_unassigned" | "sp.group_assigned" | "sp.group_unassigned" | "provisioning.connected" | "provisioning.enabled" | "provisioning.paused" | "provisioning.removed" | "provisioning.sync_requested" | "provisioning.account_created" | "provisioning.account_linked" | "provisioning.account_activated" | "provisioning.account_deactivated" | "provisioning.account_deleted" | "saml.signing_key_created" | "saml.key_rotation_started" | "saml.key_rotation_completed" | "directory.token_created" | "directory.token_revoked" | "directory.disconnected" | "user.directory_managed" | "user.directory_changed" | "user.directory_released" | "policy.changed" | "tenant.kek_replaced" | "tenant.previous_kek_destroyed" | "access.denied" | "access.feature_required" | "access.reauthentication_required" | "access.csrf_rejected";
         AuditEntry: {
             /** Format: uuid */
             id: string;
@@ -1238,7 +1337,7 @@ export interface components {
              * @description The user, product or directory token that acted, null for `SYSTEM` and `ANONYMOUS`
              */
             actorId: string | null;
-            /** @description The email of the user or the name of the product or directory token that acted. Null for `SYSTEM`, `ANONYMOUS` and whoever is gone */
+            /** @description The email or else the username of the user, or the name of the product or directory token that acted. Null for `SYSTEM`, `ANONYMOUS` and whoever is gone */
             actorName: string | null;
             targetType: components["schemas"]["AuditTargetType"] | null;
             /** Format: uuid */
@@ -1416,6 +1515,8 @@ export interface operations {
                 groupId?: string;
                 /** @description Only who gets into the Service Provider, directly or through a group */
                 serviceProviderId?: string;
+                /** @description With `true` only the invited without an email who hold no activation link that works */
+                awaitingLink?: boolean;
             };
             header?: never;
             path?: never;
@@ -1465,7 +1566,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The user is created and the mail is on its way */
+            /** @description The user is created, and the mail is on its way to the email if there is one */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1494,7 +1595,7 @@ export interface operations {
                 };
             };
             413: components["responses"]["TooLarge"];
-            /** @description The address is not valid, or the tenant already has a user with it. The answer does not say which */
+            /** @description The email, the username or the name is not valid, the tenant already has a user with one of the logins, there is no login at all, or an admin would have no email. The answer does not say which */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1518,7 +1619,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The user with the address, or none */
+            /** @description The user with the login, or none */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1531,6 +1632,131 @@ export interface operations {
             401: components["responses"]["NoSession"];
             403: components["responses"]["Forbidden"];
             413: components["responses"]["TooLarge"];
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    issueActivationLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivationLinksRequest"];
+            };
+        };
+        responses: {
+            /** @description A link for each of the users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessLinks"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Refused"];
+            /** @description The tenant lacks one of the users. Nobody gets a link */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            413: components["responses"]["TooLarge"];
+            /** @description One of the users has an email or waits for no invitation. Nobody gets a link */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    issueResetLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessLink"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["UserNotFound"];
+            413: components["responses"]["TooLarge"];
+            /** @description The user has an email or is not active */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    changeUsername: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UsernameRequest"];
+            };
+        };
+        responses: {
+            /** @description The user signs in with the username from now on, or has none */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["PaidRefused"];
+            404: components["responses"]["UserNotFound"];
+            /** @description The directory of the tenant manages the user */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            413: components["responses"]["TooLarge"];
+            /** @description The username is not valid, the tenant already has a user with it, or it is the only login of the user and cannot go. The answer does not say which */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
         };
@@ -1558,7 +1784,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["UserNotFound"];
             413: components["responses"]["TooLarge"];
-            /** @description The user has already accepted an invitation */
+            /** @description The user has already accepted an invitation, or has no email to mail it to */
             422: {
                 headers: {
                     [name: string]: unknown;

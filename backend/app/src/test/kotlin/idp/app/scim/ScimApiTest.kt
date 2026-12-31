@@ -183,6 +183,34 @@ class ScimApiTest :
                 status(user) shouldBe "ACTIVE"
             }
 
+            test("without an email are none of the directory's business") {
+                val user = with(environment) { application.user(email = null, username = "floor-0042") }
+                val path = "$SCIM_USERS/$user"
+                val group = directory.post(SCIM_GROUPS, """{"displayName":"Floor"}""").json().text("id")
+                val written = audit().size
+
+                listOf(
+                    directory.get(path),
+                    directory.put(path, """{"userName":"${email("floor")}","active":false}"""),
+                    directory.patch(path, """{"op":"replace","path":"active","value":false}"""),
+                    directory.delete(path),
+                ).forEach { it.problem() shouldBe (404 to null) }
+                directory
+                    .patch("$SCIM_GROUPS/$group", """{"op":"add","path":"members","value":[{"value":"$user"}]}""")
+                    .problem() shouldBe (400 to "invalidValue")
+
+                directory.get("$SCIM_USERS?count=1000").body shouldNotContain "$user"
+                directory
+                    .get("$SCIM_USERS?filter=${encoded("userName eq \"floor-0042\"")}")
+                    .json()
+                    .get("totalResults")
+                    .asInt() shouldBe 0
+                directory.get("$SCIM_GROUPS/$group").body shouldNotContain "$user"
+                audit() shouldHaveSize written
+                acme.acting { identity.loginsOf(user) }.shouldNotBeNull().email shouldBe null
+                status(user) shouldBe "ACTIVE"
+            }
+
             test("the address of an admin and the last admin stay") {
                 val boss =
                     with(environment) { application.user("boss@${globex.host}", globex, password = null, role = UserRole.TENANT_ADMIN) }
@@ -224,7 +252,7 @@ class ScimApiTest :
                 directory.get("$SCIM_USERS?filter=${encoded("title eq \"x\"")}").problem() shouldBe (400 to "invalidFilter")
                 directory.get("$SCIM_USERS?count=many").problem() shouldBe (400 to "invalidValue")
                 listOf("nonsense", UUID.randomUUID()).forEach { directory.get("$SCIM_USERS/$it").problem() shouldBe (404 to null) }
-                acme.acting { identity.findByEmail(email("fresh")) } shouldBe null
+                acme.acting { identity.findByLogin(email("fresh")) } shouldBe null
             }
 
             test("stop at the user limit") {

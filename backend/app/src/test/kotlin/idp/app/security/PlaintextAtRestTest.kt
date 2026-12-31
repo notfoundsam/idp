@@ -3,6 +3,8 @@ package idp.app.security
 import idp.app.account.passwordChangeBody
 import idp.app.admin.inviteBody
 import idp.app.admin.signedIn
+import idp.app.admin.usernameInviteBody
+import idp.app.admin.usersBody
 import idp.app.admin.usersForm
 import idp.app.login.ACME
 import idp.app.login.Browser
@@ -236,6 +238,9 @@ class PlaintextAtRestTest :
             invited.status shouldBe 201
             val newcomer = UUID.fromString(invited.json().text("id"))
             keep("waiting invitation token", environment.acme.acting { identity.issueInvitation(newcomer, Actor.System) }!!)
+            val nameless = admin.browser.post("/api/admin/users", usernameInviteBody(keep("username", "factory-0815")))
+            val links = admin.browser.post("/api/admin/users/activation-links", usersBody(nameless.json().text("id"))).json()
+            keep("activation token", links.get("links").single().text("token"))
             admin.browser.post("/api/admin/users/$member/block").status shouldBe 204
             val file = usersForm("email,name,groups\n$IMPORTED,$NAME,$MISPLACED\n")
             val import =

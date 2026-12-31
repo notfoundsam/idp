@@ -1,6 +1,7 @@
 package idp.app.login
 
 import idp.authentication.application.SessionCookie
+import idp.identity.application.AccessLinkService
 import idp.identity.application.IdentityEvents
 import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
@@ -13,6 +14,7 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -34,6 +36,7 @@ class RecoveryApiTest :
         val application = environment.start()
         val sql = environment.sql
         val identity = application.getBean(IdentityService::class.java)
+        val links = application.getBean(AccessLinkService::class.java)
 
         afterSpec { application.close() }
 
@@ -43,6 +46,12 @@ class RecoveryApiTest :
             name: String,
             tenant: TestTenant = environment.acme,
         ): UUID = with(environment) { application.user(email(name), tenant) }
+
+        fun withoutEmail(
+            username: String,
+            password: String? = PASSWORD,
+            status: String = "ACTIVE",
+        ): UUID = with(environment) { application.user(email = null, password = password, status = status, username = username) }
 
         fun audit(tenant: TestTenant = environment.acme) = with(environment) { application.audit(tenant) }
 
@@ -146,7 +155,69 @@ class RecoveryApiTest :
             }
         }
 
+        context("a user without an email") {
+            test("accepts the invitation of the link and signs in with the username") {
+                val invited = withoutEmail("activated-7", password = null, status = "INVITED")
+                val link = environment.acme.acting { links.issueActivations(setOf(invited), Actor.System) }.single()
+                val browser = browser()
+
+                browser.post("/api/flows/${browser.startFlow()}/invitation", invitationBody(link.token, PASSWORD)).status shouldBe 200
+
+                browser().loggedIn("activated-7")
+            }
+
+            test("gets no password that is the username, neither at the invitation nor at the reset") {
+                val invited = withoutEmail("quiet-otter-7", password = null, status = "INVITED")
+                val invitation = environment.acme.acting { links.issueActivations(setOf(invited), Actor.System) }.single()
+                val browser = browser()
+                val flow = browser.startFlow()
+                val active = withoutEmail("loud-badger-7")
+                val reset = environment.acme.acting { links.issueReset(active, Actor.System) }
+
+                val replies =
+                    listOf(
+                        browser.post("/api/flows/$flow/invitation", invitationBody(invitation.token, "quiet-otter-7")),
+                        browser().post(CONFIRM_RESET, invitationBody(reset.token, "Loud-Badger-7")),
+                    )
+
+                replies.forEach {
+                    it.status shouldBe 422
+                    it.body.shouldBeEmpty()
+                }
+                browser().post(CONFIRM_RESET, invitationBody(reset.token, NEW_PASSWORD)).status shouldBe 204
+                browser().loggedIn("loud-badger-7", NEW_PASSWORD)
+            }
+
+            test("asks for a reset, gets the answer of everybody and no mail, and a link handed over still works") {
+                val user = withoutEmail("forgetful-7")
+                user("mailed")
+                val link = environment.acme.acting { links.issueReset(user, Actor.System) }
+                val before = outboxEvents(environment.acme, IdentityEvents.PASSWORD_RESET_REQUESTED)
+
+                val replies = listOf("forgetful-7", "stranger-7", email("mailed")).map { browser().post(PASSWORD_RESET, loginBody(it)) }
+
+                replies.forEach {
+                    it.status shouldBe 202
+                    it.body.shouldBeEmpty()
+                }
+                replies.map { it.cookies() }.toSet() shouldHaveSize 1
+                outboxEvents(environment.acme, IdentityEvents.PASSWORD_RESET_REQUESTED) shouldBe before + replies.size
+                environment.acme.acting { identity.issuePasswordReset(user, Actor.System) }.shouldBeNull()
+                browser().post(CONFIRM_RESET, invitationBody(link.token, NEW_PASSWORD)).status shouldBe 204
+            }
+        }
+
         context("a forgotten password") {
+            test("is asked for by the username too, and the token goes to the email of the user") {
+                val user = with(environment) { application.user(email("both"), username = "both-7") }
+
+                browser().post(PASSWORD_RESET, loginBody("both-7")).status shouldBe 202
+
+                val request = audit().first { it.action == IdentityEvents.PASSWORD_RESET_REQUESTED }
+                request.target shouldBe AuditTarget.user(user)
+                browser().post(CONFIRM_RESET, invitationBody(resetToken(user), NEW_PASSWORD)).status shouldBe 204
+            }
+
             test("answers the same for an active user, a blocked one and nobody at all") {
                 user("known")
                 val blocked = user("blocked")

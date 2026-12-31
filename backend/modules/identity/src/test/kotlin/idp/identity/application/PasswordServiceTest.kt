@@ -22,6 +22,8 @@ import idp.sharedkernel.tenant.TenantContext
 import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
+import idp.sharedkernel.testing.outcome
+import idp.sharedkernel.testing.startWaiting
 import idp.sharedkernel.throttle.TooManyRequestsException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -227,6 +229,47 @@ class PasswordServiceTest :
                 }
             }
 
+            test("ends a reset that waits, as someone else may hold its link") {
+                Fixture().run {
+                    val tenant = tenant()
+                    val user = tenant.userWithPassword()
+                    val reset =
+                        TenantContext.with(tenant) {
+                            identity.acceptInvitation(checkNotNull(identity.issueInvitation(user, ADMIN)), ADMIN)
+                            identity.issuePasswordReset(user, ADMIN).shouldNotBeNull()
+                        }
+
+                    tenant.acting { setPassword(user, "amber kettle meadow", emptySet(), Actor.User(user)) }
+
+                    TenantContext.with(tenant) { identity.passwordResetOwner(reset) }.shouldBeNull()
+                }
+            }
+
+            test("and the use of a reset link at the same moment both go through, the later password stays") {
+                Fixture().run {
+                    val tenant = tenant()
+                    val user = tenant.userWithPassword()
+                    val later = "amber kettle meadow"
+                    val prepared = tenant.acting { prepare(user, WRONG, emptySet()) }
+                    val reset =
+                        TenantContext.with(tenant) {
+                            identity.acceptInvitation(checkNotNull(identity.issueInvitation(user, ADMIN)), ADMIN)
+                            identity.issuePasswordReset(user, ADMIN).shouldNotBeNull()
+                        }
+
+                    val change =
+                        tenant.inTransaction {
+                            identity.completePasswordReset(reset)
+                            sql
+                                .startWaiting { tenant.acting { setPassword(user, later, emptySet(), Actor.User(user)) } }
+                                .also { service.store(prepared, Actor.User(user)) }
+                        }
+
+                    change.outcome().getOrThrow()
+                    tenant.acting { verify(user, later) } shouldBe true
+                }
+            }
+
             test("a banned password is refused and nothing is stored or audited") {
                 Fixture().run {
                     val tenant = tenant()
@@ -248,6 +291,20 @@ class PasswordServiceTest :
                     val failure = shouldThrow<WeakPassword> { tenant.acting { setPassword(user, "lovelace-winter", emptySet(), ADMIN) } }
 
                     failure.reason shouldBe PasswordRejection.CONTEXT_WORD
+                }
+            }
+
+            test("the username is refused, beside an email and without one") {
+                Fixture().run {
+                    val tenant = tenant()
+                    val both = TenantContext.with(tenant) { identity.invite("ada@acme.test", UserRole.USER, ADMIN, username = "lovelace") }
+                    val alone = TenantContext.with(tenant) { identity.invite(null, UserRole.USER, ADMIN, username = "hopper") }
+
+                    listOf(both to "lovelace-winter", alone to "winter-hopper-7").forEach { (user, password) ->
+                        shouldThrow<WeakPassword> { tenant.acting { setPassword(user, password, emptySet(), ADMIN) } }.reason shouldBe
+                            PasswordRejection.CONTEXT_WORD
+                    }
+                    tenant.acting { setPassword(alone, "lovelace-winter", emptySet(), ADMIN) }
                 }
             }
 

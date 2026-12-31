@@ -137,14 +137,15 @@ class LoginEnvironment {
         )
 
     fun ConfigurableApplicationContext.user(
-        email: String = EMAIL,
+        email: String? = EMAIL,
         tenant: TestTenant = acme,
         password: String? = PASSWORD,
         status: String = "ACTIVE",
         role: UserRole = UserRole.USER,
+        username: String? = null,
     ): UUID =
         tenant.acting {
-            val id = getBean(IdentityService::class.java).invite(email, role, Actor.System)
+            val id = getBean(IdentityService::class.java).invite(email, role, Actor.System, username = username)
             password?.let { getBean(PasswordService::class.java).setPassword(id, it, emptySet(), Actor.System) }
             sql.update("UPDATE ${tenant.table("users")} SET status = ?, accepted = (? <> 'INVITED') WHERE id = ?", status, status, id)
             id
@@ -354,10 +355,10 @@ class Browser(
 
     /** A full login under a relaxed policy. */
     fun loggedIn(
-        email: String = EMAIL,
+        login: String = EMAIL,
         password: String = PASSWORD,
     ): Browser {
-        val flow = identified(email)
+        val flow = identified(login)
         check(password(flow, password).status == 200) { "The password was refused" }
         check(complete(flow).status == 200) { "The login did not complete" }
         return this

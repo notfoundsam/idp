@@ -136,6 +136,7 @@ class FlowContractTest :
 
             browser.post(PASSWORD_RESET, loginBody("forgets@acme.test")).conforms(POST, PASSWORD_RESET).status shouldBe 202
             browser.post(PASSWORD_RESET, loginBody("nobody@acme.test")).conforms(POST, PASSWORD_RESET).status shouldBe 202
+            browser.post(PASSWORD_RESET, loginBody("nobody-7")).conforms(POST, PASSWORD_RESET).status shouldBe 202
             browser.post(PASSWORD_RESET, "{}").conforms(POST, PASSWORD_RESET).status shouldBe 400
             browser.post(CONFIRM_RESET, invitationBody("made-up", PASSWORD)).conforms(POST, CONFIRM_RESET).status shouldBe 422
             browser.post(CONFIRM_RESET, invitationBody(token, "short")).conforms(POST, CONFIRM_RESET).status shouldBe 422
@@ -315,9 +316,12 @@ class FlowContractTest :
                     federation.serviceProviderByEntityId(product.entityId).shouldNotBeNull().id
                 }
             with(environment) { application.user("refused@acme.test", acme, role = UserRole.USER) }
+            with(environment) { application.user(email = null, username = "refused-7") }
             val browser = Browser(application).loggedIn("refused@acme.test")
 
             browser.get(path(REFUSED_LOGIN, service)).conforms(GET, REFUSED_LOGIN).status shouldBe 200
+            val withoutEmail = Browser(application).loggedIn("refused-7").get(path(REFUSED_LOGIN, service)).conforms(GET, REFUSED_LOGIN)
+            withoutEmail.json().text("login") shouldBe "refused-7"
             browser.get(path(REFUSED_LOGIN, "nonsense")).conforms(GET, REFUSED_LOGIN).status shouldBe 400
             browser.get(path(REFUSED_LOGIN, UUID.randomUUID())).conforms(GET, REFUSED_LOGIN).status shouldBe 404
             Browser(application).get(path(REFUSED_LOGIN, service)).conforms(GET, REFUSED_LOGIN).status shouldBe 401

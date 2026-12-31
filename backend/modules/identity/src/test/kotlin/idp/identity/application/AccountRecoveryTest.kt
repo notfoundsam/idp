@@ -478,8 +478,8 @@ class AccountRecoveryTest :
                     tenant.emailToken(user)
 
                     tenant.acting { emailOf(user) } shouldBe EMAIL
-                    tenant.acting { findByEmail(EMAIL) }.shouldNotBeNull().id shouldBe user
-                    tenant.acting { findByEmail(NEW_EMAIL) }.shouldBeNull()
+                    tenant.acting { findByLogin(EMAIL) }.shouldNotBeNull().id shouldBe user
+                    tenant.acting { findByLogin(NEW_EMAIL) }.shouldBeNull()
                 }
             }
 
@@ -532,8 +532,8 @@ class AccountRecoveryTest :
                     tenant.acting { confirmEmailChange(token, IP) } shouldBe user
 
                     tenant.acting { emailOf(user) } shouldBe NEW_EMAIL
-                    tenant.acting { findByEmail(NEW_EMAIL) }.shouldNotBeNull().id shouldBe user
-                    tenant.acting { findByEmail(EMAIL) }.shouldBeNull()
+                    tenant.acting { findByLogin(NEW_EMAIL) }.shouldNotBeNull().id shouldBe user
+                    tenant.acting { findByLogin(EMAIL) }.shouldBeNull()
                     tenant.acting { pendingEmailOf(user) }.shouldBeNull()
                     tenant.invited(EMAIL) shouldNotBe user
                 }

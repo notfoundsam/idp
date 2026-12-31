@@ -270,8 +270,8 @@ test.describe('a new tenant', () => {
 
     const probe = await operator.context().newPage()
     await probe.goto(`${first.origin}/login/`)
-    await expect(probe.getByLabel('Email')).toBeVisible()
-    expect((await api(probe, 'POST', '/api/admin/users/search', { email: first.admin })).status).toBe(401)
+    await expect(probe.getByLabel('Email or username')).toBeVisible()
+    expect((await api(probe, 'POST', '/api/admin/users/search', { login: first.admin })).status).toBe(401)
     await probe.close()
   })
 
@@ -405,7 +405,7 @@ test.describe('a new tenant', () => {
     const { name, value } = session
     await thief.context().addCookies([{ name, value, url: second.origin, secure: true, httpOnly: true, sameSite: 'Lax' }])
     await thief.goto(`${second.origin}/login/`)
-    await expect(thief.getByLabel('Email')).toBeVisible()
+    await expect(thief.getByLabel('Email or username')).toBeVisible()
     for (const path of [`/api/admin/users/${outsiderId}`, '/api/admin/service-providers', '/api/admin/audit']) {
       expect((await api(thief, 'GET', path)).status).toBe(401)
     }
@@ -419,7 +419,7 @@ test.describe('a new tenant', () => {
     await enterLogin(page, member.email)
     await page.getByRole('link', { name: 'Forgot your password?' }).click()
     const earlier = await mailIds(request, member.email, 'Reset your')
-    await page.getByLabel('Email').fill(member.email)
+    await page.getByLabel('Email or username').fill(member.email)
     await page.getByRole('button', { name: 'Send link' }).click()
     await expect(page.getByTestId('reset-requested')).toBeVisible()
     await page.goto(await linkFromMail(request, { to: member.email, subject: 'Reset your', path: '/reset-password', skip: earlier }))

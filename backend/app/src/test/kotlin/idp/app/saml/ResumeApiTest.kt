@@ -15,7 +15,9 @@ import idp.federation.SP_ACS
 import idp.federation.SP_ENTITY_ID
 import idp.federation.TestSp
 import idp.federation.application.FederationService
+import idp.federation.application.NameIdFormat
 import idp.federation.application.ProductSp
+import idp.federation.application.SamlAttribute
 import idp.federation.application.SpSettings
 import idp.federation.authnRequest
 import idp.federation.requestedContext
@@ -42,6 +44,7 @@ private const val REQUEST_DENIED = "urn:oasis:names:tc:SAML:2.0:status:RequestDe
 private val BOUNCE = Regex("""url=(/saml/sso/[0-9a-f-]{36})""")
 private val FAILED = Regex("""^/login/failed\?reference=([2-9A-Z]{4}-[2-9A-Z]{4})$""")
 private val NO_ACCESS = Regex("""^/login/no-access\?application=([0-9a-f-]{36})&reference=([2-9A-Z]{4}-[2-9A-Z]{4})&at=(\d+)$""")
+private val NEEDS_EMAIL = Regex(NO_ACCESS.pattern.removeSuffix("$") + "&reason=email$")
 private val FLOW = Regex("""^/login/\?flow=([0-9a-f-]{36})$""")
 
 private fun Reply.samlResponse(): String {
@@ -316,7 +319,7 @@ class ResumeApiTest :
                 said.status shouldBe 200
                 said.json().text("application") shouldBe "Wiki"
                 said.json().text("applicationUrl") shouldBe URI(SP_ACS).resolve("/").toString()
-                said.json().text("email") shouldBe OUTSIDER
+                said.json().text("login") shouldBe OUTSIDER
             }
 
             test("reads that only with a session, and not about a service the tenant does not have") {
@@ -332,6 +335,68 @@ class ResumeApiTest :
                 reply.status shouldBe 200
                 reply.samlResponse() shouldContain REQUEST_DENIED
                 reply.samlResponse() shouldNotContain "Assertion"
+            }
+        }
+
+        context("a user without an email") {
+            val username = "floor-0042"
+            val entityId = "https://mailing.example/saml"
+            val worker = with(environment) { application.user(email = null, username = username) }
+
+            /** An SP that knows its users as [settings] say, and lets this one in. */
+            fun service(settings: SpSettings): UUID =
+                environment.acme.acting {
+                    val id =
+                        federation.serviceProviderByEntityId(entityId)?.id
+                            ?: federation.registerServiceProvider("Mailing", TestSp(entityId).metadata().toByteArray(), Actor.System)
+                    federation.changeSettings(id, settings, Actor.System)
+                    federation.assign(id, listOf(worker), Actor.System)
+                    id
+                }
+
+            test("learns that the service needs one, and the journal holds the reason under the reference of the page") {
+                val id = service(SpSettings(nameIdFormat = NameIdFormat.EMAIL))
+                val before = audit("sp.login").size
+                val browser = Browser(application)
+
+                val (service, reference) = browser.signedIn(authnRequest(issuer = entityId), username).leadsTo(NEEDS_EMAIL)
+
+                service shouldBe "$id"
+                val denial = audit("sp.login_denied").first()
+                denial.actor shouldBe Actor.User(worker)
+                denial.details shouldBe mapOf("sp_id" to "$id", "reason" to "email_missing", "reference" to reference)
+                audit("sp.login").size shouldBe before
+                browser.get("/api/refused-logins/$service").json().text("login") shouldBe username
+            }
+
+            test("with IsPassive gets RequestDenied at the checked ACS") {
+                val id = service(SpSettings(nameIdFormat = NameIdFormat.EMAIL))
+                val browser = Browser(application).loggedIn(username)
+
+                val reply = browser.signedIn(authnRequest(issuer = entityId, isPassive = true), username)
+
+                reply.status shouldBe 200
+                reply.body shouldContain """action="$SP_ACS""""
+                reply.samlResponse() shouldContain REQUEST_DENIED
+                reply.samlResponse() shouldNotContain "Assertion"
+                audit("sp.login_denied").first().details?.minus("reference") shouldBe
+                    mapOf("sp_id" to "$id", "reason" to "email_missing")
+            }
+
+            test("gets in where the service only asks for the address as an attribute, which is left out") {
+                service(SpSettings(attributes = setOf(SamlAttribute.EMAIL, SamlAttribute.DISPLAY_NAME)))
+
+                val response = Browser(application).signedIn(authnRequest(issuer = entityId), username).samlResponse()
+
+                response shouldContain SUCCESS
+                response shouldNotContain SamlAttribute.EMAIL.oid
+            }
+
+            test("is told nothing of an address by a service they are not assigned to") {
+                val id = service(SpSettings(nameIdFormat = NameIdFormat.EMAIL))
+                environment.acme.acting { federation.unassign(id, listOf(worker), Actor.System) }
+
+                Browser(application).signedIn(authnRequest(issuer = entityId), username).leadsTo(NO_ACCESS)
             }
         }
 

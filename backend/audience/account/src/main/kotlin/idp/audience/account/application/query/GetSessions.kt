@@ -6,14 +6,15 @@ import idp.audience.account.application.command.currentUser
 import idp.authentication.application.AuthenticationService
 import idp.authentication.application.UserSessionView
 import idp.identity.application.IdentityService
+import idp.identity.application.LoginsView
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
 import idp.sharedkernel.security.UserRole
 import java.util.UUID
 
-/** Not a data class: `toString` must not print the email, the IPs or the User-Agents. */
+/** Not a data class: `toString` must not print the logins, the IPs or the User-Agents. */
 class AccountSessions(
-    val email: String,
+    val logins: LoginsView,
     val role: UserRole,
     val sessions: List<UserSessionView>,
     val current: UUID,
@@ -31,6 +32,11 @@ class GetSessionsHandler(
 
     override fun handle(message: GetSessions): AccountSessions {
         val user = currentUser()
-        return AccountSessions(checkNotNull(identity.emailOf(user.id)), currentRole(), authentication.sessionsOf(user.id), currentSession())
+        return AccountSessions(
+            checkNotNull(identity.loginsOf(user.id)),
+            currentRole(),
+            authentication.sessionsOf(user.id),
+            currentSession(),
+        )
     }
 }

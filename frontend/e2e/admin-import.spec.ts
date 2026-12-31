@@ -45,7 +45,7 @@ test('a file with one bad row brings in the others, who get their mail and are i
     await atConsole(imported.page, email)
     await imported.context.close()
 
-    user = idOf((await api(page, 'POST', '/api/admin/users/search', { email })).body)
+    user = idOf((await api(page, 'POST', '/api/admin/users/search', { login: email })).body)
     await page.goto(`${CONSOLE}admin/users/${user}`)
     await expect(page.getByText('Ida Imported')).toBeVisible()
     await expect(page.getByRole('link', { name: group })).toBeVisible()

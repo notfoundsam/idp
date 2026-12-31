@@ -1,6 +1,8 @@
 package idp.federation
 
 import idp.federation.application.FederationService
+import idp.federation.application.SamlSubject
+import idp.federation.application.SignIn
 import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
@@ -16,6 +18,7 @@ import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
+import io.kotest.matchers.types.shouldBeInstanceOf
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Duration
 import java.util.UUID
@@ -23,6 +26,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 val ADMIN = Actor.User(UUID.randomUUID())
 const val IP = "198.51.100.7"
+
+/** Fails for a login that was denied. */
+val SignIn.subject: SamlSubject get() = shouldBeInstanceOf<SignIn.Granted>().subject
 
 class RecordingAudit : AuditLog {
     val changes = CopyOnWriteArrayList<AuditRecord>()

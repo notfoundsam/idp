@@ -12,7 +12,7 @@ import ProblemMessage from './ProblemMessage.vue'
 
 defineProps<{
   factors: Factors
-  email: string | null
+  login: string | null
 }>()
 
 const { t } = useI18n(CONSOLE_TEXTS)
@@ -50,7 +50,7 @@ function cancel() {
       </div>
     </template>
     <form v-else-if="secret" class="console-form totp-form" data-testid="totp-form" @submit.prevent="confirm.mutate(code.trim())">
-      <TotpSetup :secret="secret" :host="browser.host" :account="email" />
+      <TotpSetup :secret="secret" :host="browser.host" :account="login" />
       <Field
         id="totp"
         v-model="code"

@@ -107,6 +107,21 @@ private class Directory {
 
 class DirectoryServiceTest :
     FunSpec({
+        context("a user without an email") {
+            test("is none of the directory's business") {
+                Directory().run {
+                    val tenant = tenant()
+                    val user = tenant.asking { invite(null, UserRole.USER, ADMIN, username = "jyoung") }
+
+                    tenant.acting { find(user) }.shouldBeNull()
+                    tenant.acting { managed(0, 10) }.second shouldBe 0
+                    shouldThrow<UserNotFound> { tenant.acting { change(user, DirectoryChange(email = ADA), DIRECTORY) } }
+                    shouldThrow<UserNotFound> { tenant.acting { release(user, DIRECTORY) } }
+                    tenant.status(user) shouldBe UserStatus.INVITED
+                }
+            }
+        }
+
         context("creating") {
             test("invites the user under the name and ID of the directory, which finds them by either and in its list") {
                 Directory().run {
@@ -139,7 +154,7 @@ class DirectoryServiceTest :
                     val roomy = tenant()
                     roomy.provisioned(externalId = "one")
                     shouldThrow<DirectoryUserExists> { roomy.provisioned(BOB, externalId = "one") }
-                    roomy.asking { findByEmail(BOB) }.shouldBeNull()
+                    roomy.asking { findByLogin(BOB) }.shouldBeNull()
                 }
             }
 
@@ -203,7 +218,7 @@ class DirectoryServiceTest :
                     tenant.asking { previousEmailOf(bob) } shouldBe BOB
                     tenant.asking { pendingEmailOf(bob) }.shouldBeNull()
                     tenant.events(IdentityEvents.EMAIL_CHANGED) shouldBe 1
-                    tenant.asking { findByEmail(BOB) }.shouldBeNull()
+                    tenant.asking { findByLogin(BOB) }.shouldBeNull()
                 }
             }
 
@@ -273,6 +288,8 @@ class DirectoryServiceTest :
                 Directory().run {
                     val tenant = tenant()
                     val bob = tenant.active(BOB)
+                    val reset = tenant.asking { issuePasswordReset(bob, Actor.System) }.shouldNotBeNull()
+                    forget()
 
                     fun active(value: Boolean) = tenant.acting { change(bob, DirectoryChange(active = value), DIRECTORY) }
 
@@ -281,6 +298,7 @@ class DirectoryServiceTest :
                     shouldThrow<DirectoryDecides> { tenant.asking { unblock(bob, ADMIN) } }
                     active(true).user.active shouldBe true
                     tenant.status(bob) shouldBe UserStatus.ACTIVE
+                    tenant.asking { passwordResetOwner(reset) }.shouldBeNull()
                     actions() shouldBe listOf("user.directory_managed", "user.blocked", "user.unblocked")
                 }
             }

@@ -16,6 +16,13 @@ export type PasswordChangeRequest = Schemas['PasswordChangeRequest']
 
 export const REAUTHENTICATION_REQUIRED: Schemas['ReauthenticationRequired']['error'] = 'reauthentication_required'
 
+/** What a page calls a user by: the email, or else the username. The API gives every user at least one of them. */
+export function loginOf({ email, username }: { email: string | null; username: string | null }): string {
+  const login = email ?? username
+  if (login === null) throw new Error('The API named a user without a login')
+  return login
+}
+
 /** The login is older than a factor change allows, so the user has to sign in again before it. */
 export function needsReauthentication(error: unknown): boolean {
   return error instanceof ApiError && error.status === 403 && error.error === REAUTHENTICATION_REQUIRED

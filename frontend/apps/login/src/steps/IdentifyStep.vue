@@ -31,7 +31,7 @@ function passkey(credentials: CredentialsContainer) {
     <Field
       id="login"
       v-model="name"
-      :label="t('email.label')"
+      :label="t('login.label')"
       name="username"
       type="text"
       inputmode="email"

@@ -8,6 +8,7 @@ class FieldNamesTest :
         test("the name of every encrypted field stays as the stored ciphertext was sealed with") {
             listOf(
                 EMAIL_FIELD to "users.email_ciphertext",
+                USERNAME_FIELD to "users.username_ciphertext",
                 NEW_EMAIL_FIELD to "email_changes.new_email_ciphertext",
                 NAME_FIELD to "user_profiles.name_ciphertext",
                 PHONE_FIELD to "user_profiles.phone_ciphertext",

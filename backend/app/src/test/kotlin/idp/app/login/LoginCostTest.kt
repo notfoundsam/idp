@@ -20,7 +20,10 @@ import javax.sql.DataSource
 private const val WARM_UP = 5
 private const val SAMPLES = 9
 private const val CLOSE = "close"
+private const val EMAIL_LOGIN = "timed@acme.test"
+private const val USERNAME_LOGIN = "timed-7"
 private const val UNKNOWN_EMAIL = "nobody@acme.test"
+private const val UNKNOWN_USERNAME = "nobody-7"
 private val SHORTEST_HASH: Duration = Duration.ofMillis(5)
 
 private class Moment(
@@ -81,7 +84,7 @@ class LoginCostTest :
 
         afterSpec { application.close() }
         extension(RetryReport())
-        val timed by lazy { with(environment) { application.user("timed@acme.test") } }
+        val timed by lazy { with(environment) { application.user(EMAIL_LOGIN, username = USERNAME_LOGIN) } }
 
         /**
          * Clears the delay first: a user inside one skips the check of the password, which would hide a missing hash on either side.
@@ -113,19 +116,15 @@ class LoginCostTest :
         }
 
         // It compares the time of two requests on a shared runner, where noise alone can double one of them.
-        test("an unknown login costs a hash, like a known one").config(retries = 2) {
+        test("an unknown email or username costs a hash, like a known one").config(retries = 2) {
             timed
-            repeat(WARM_UP) {
-                attempt("timed@acme.test")
-                attempt(UNKNOWN_EMAIL)
-            }
+            val logins = listOf(EMAIL_LOGIN, USERNAME_LOGIN, UNKNOWN_EMAIL, UNKNOWN_USERNAME)
+            repeat(WARM_UP) { logins.forEach(::attempt) }
 
-            val known = median("timed@acme.test")
-            val unknown = median(UNKNOWN_EMAIL)
+            val medians = logins.map(::median)
 
-            unknown.toNanos() * 2 shouldBeGreaterThan known.toNanos()
-            known.toNanos() * 2 shouldBeGreaterThan unknown.toNanos()
-            unknown shouldBeGreaterThan SHORTEST_HASH
-            unknown shouldBeLessThan Duration.ofSeconds(5)
+            medians.min().toNanos() * 2 shouldBeGreaterThan medians.max().toNanos()
+            medians.min() shouldBeGreaterThan SHORTEST_HASH
+            medians.max() shouldBeLessThan Duration.ofSeconds(5)
         }
     })

@@ -11,18 +11,18 @@ import ProblemMessage from './ProblemMessage.vue'
 
 const props = defineProps<{
   factors: Factors
-  email: string | null
+  login: string | null
 }>()
 
 const { t, d } = useI18n(CONSOLE_TEXTS)
 const { client, browser } = useConsole()
 const store = useAccountStore()
 
-/** The options name no user, so the passkey is labelled with the email, or with the host. */
+/** The options name no user, so the passkey is labelled with their login, or with the host. */
 const add = useChange(
   async (credentials: CredentialsContainer) => {
     const options = await client.beginPasskey()
-    return client.addPasskey(await registerPasskey(credentials, options, props.email ?? browser.host))
+    return client.addPasskey(await registerPasskey(credentials, options, props.login ?? browser.host))
   },
   [FACTORS],
   (result) => store.factorChanged('passkeys', result.recoveryCodes),

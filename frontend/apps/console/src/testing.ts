@@ -35,6 +35,7 @@ export const factorsWith = (overrides: Partial<Factors> = {}): Factors => ({
 
 export const sessionsOf = (...others: string[]): Sessions => ({
   email: EMAIL,
+  username: null,
   role: 'USER',
   sessions: [
     { id: 'current', current: true, authenticatedAt: '2026-11-03T08:00:00Z', lastSeenAt: '2026-11-03T09:00:00Z', ip: '192.0.2.1', userAgent: 'This one' },

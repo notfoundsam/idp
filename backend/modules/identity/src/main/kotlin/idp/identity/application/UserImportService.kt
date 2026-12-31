@@ -9,6 +9,7 @@ import idp.identity.domain.Group
 import idp.identity.domain.ImportFile
 import idp.identity.domain.ImportRefused
 import idp.identity.domain.ImportRow
+import idp.identity.domain.Logins
 import idp.identity.domain.User
 import idp.identity.domain.UserImport
 import idp.sharedkernel.audit.Actor
@@ -274,8 +275,8 @@ class UserImportService(
 
         fun apply(rows: List<ImportRow>): UserImportReport {
             val indexes = rows.filter { it.problem == null }.associateWith { indexOf(it) }
-            users.lockEmails(dsl, indexes.values)
-            val known = users.findByEmailIndexes(dsl, indexes.values).associateBy { it.emailIndex.toHexString() }
+            users.lockLogins(dsl, indexes.values)
+            val known = users.findByEmailIndexes(dsl, indexes.values).associateBy { checkNotNull(it.email).index.toHexString() }
             val users = indexes.mapValues { (_, index) -> known[index.toHexString()] }
             var room = if (users.values.any { it == null }) identity.roomForUsers(dsl) else null
             rows.forEach { row ->
@@ -302,7 +303,7 @@ class UserImportService(
 
         private fun create(row: ImportRow): UUID {
             newUsers++
-            return identity.create(dsl, checkNotNull(row.email), UserRole.USER, row.name, admin, ip = null)
+            return identity.create(dsl, Logins(checkNotNull(row.email)), UserRole.USER, row.name, admin, ip = null)
         }
 
         private fun update(
@@ -339,7 +340,7 @@ class UserImportService(
                 .filter { it.problem == null }
                 .chunked(LOOKUP)
                 .flatMap { chunk -> users.findByEmailIndexes(dsl, chunk.map(::indexOf)) }
-                .associateBy { it.emailIndex.toHexString() }
+                .associateBy { checkNotNull(it.email).index.toHexString() }
         val managed = groups.all(dsl).associate { (group, _) -> group.name.lowercase() to group.managed }
         val newGroups = LinkedHashMap<String, String>()
         val issues = mutableListOf<UserImportIssue>()

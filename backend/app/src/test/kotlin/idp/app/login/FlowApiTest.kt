@@ -34,6 +34,7 @@ import kotlin.time.Duration.Companion.seconds
 
 private const val WAIT_SECONDS = 30L
 private const val UNKNOWN = "nobody@acme.test"
+private const val UNKNOWN_USERNAME = "nobody-7"
 private const val MAX_DEVICES = 20
 
 private fun email(name: String) = "$name@acme.test"
@@ -118,6 +119,34 @@ class FlowApiTest :
                 completed.json().get("returnUrl").isNull shouldBe true
                 browser.cookies.keys shouldContain SessionCookie.NAME
                 browser.cookies.keys shouldContain CsrfCookie.NAME
+            }
+
+            test("takes the email or the username of one user, however it is typed") {
+                with(environment) { application.user(email("either"), username = "Staff-0042") }
+
+                listOf(email("either"), email("either").replace("@", "＠"), "Staff-0042", " staff-0042 ", "ＳＴＡＦＦ-００４２").forEach { login ->
+                    val signedIn = browser().loggedIn(login).get("/api/account/sessions").json()
+                    signedIn.text("email") shouldBe email("either")
+                    signedIn.text("username") shouldBe "Staff-0042"
+                }
+                val browser = browser()
+                refused(browser.password(browser.identified("staff-42")))
+            }
+
+            test("takes the username of a user who has no email") {
+                with(environment) { application.user(email = null, username = "0077") }
+
+                val signedIn = browser().loggedIn("0077").get("/api/account/sessions").json()
+
+                signedIn.get("email").isNull shouldBe true
+                signedIn.text("username") shouldBe "0077"
+            }
+
+            test("takes no username of another tenant") {
+                with(environment) { application.user(email = null, tenant = globex, username = "globex-only") }
+                val browser = browser()
+
+                refused(browser.password(browser.identified("globex-only")))
             }
 
             test("a page reloaded halfway reads where the flow stands") {
@@ -793,25 +822,27 @@ class FlowApiTest :
 
         context("what a stranger can learn") {
             test("an unknown login reads like a known one at every step") {
-                user("known")
+                with(environment) { application.user(email("known"), username = "known-7") }
                 val known = browser()
-                val unknown = browser()
                 val knownFlow = known.startFlow()
-                val unknownFlow = unknown.startFlow()
-
                 val knownStep = known.post("/api/flows/$knownFlow/login", loginBody(email("known")))
-                val unknownStep = unknown.post("/api/flows/$unknownFlow/login", loginBody(UNKNOWN))
-
-                unknownStep.status shouldBe knownStep.status
-                unknownStep.json().text("step") shouldBe knownStep.json().text("step")
-                unknownStep.json().get("factors") shouldBe knownStep.json().get("factors")
-
                 val knownRefusal = known.password(knownFlow, WRONG_PASSWORD)
-                val unknownRefusal = unknown.password(unknownFlow, WRONG_PASSWORD)
 
-                unknownRefusal.status shouldBe knownRefusal.status
-                unknownRefusal.body shouldBe knownRefusal.body
-                unknownRefusal.cookies() shouldBe knownRefusal.cookies()
+                listOf("known-7", UNKNOWN, UNKNOWN_USERNAME).forEach { login ->
+                    val other = browser()
+                    val flow = other.startFlow()
+                    val step = other.post("/api/flows/$flow/login", loginBody(login))
+
+                    step.status shouldBe knownStep.status
+                    step.json().text("step") shouldBe knownStep.json().text("step")
+                    step.json().get("factors") shouldBe knownStep.json().get("factors")
+
+                    val refusal = other.password(flow, WRONG_PASSWORD)
+
+                    refusal.status shouldBe knownRefusal.status
+                    refusal.body shouldBe knownRefusal.body
+                    refusal.cookies() shouldBe knownRefusal.cookies()
+                }
             }
 
             test("a blocked user, an invited user and a user without a password read like a wrong password") {

@@ -38,6 +38,8 @@ function valueOf(key: string, value: string): string {
     case 'from':
     case 'to':
       return codeOf(t, `role.${value}`, value)
+    case 'reason':
+      return codeOf(t, `reason.${value}`, value)
     case 'mfa_for_users':
     case 'passkey_required':
       return value === 'true' ? t('policy.yes') : t('policy.no')

@@ -9,7 +9,7 @@ export const en = {
   'meter.usage': '{used} of {limit}',
   'meter.unlimited': '{used}, unlimited',
   'newPassword.label': 'New password',
-  'newPassword.rules': 'Use {min} to {max} characters, {recommended} or more is recommended: a few random words are long and easy to remember. A common password, or one that contains your name, your email address or the name of this service, is refused.',
+  'newPassword.rules': 'Use {min} to {max} characters, {recommended} or more is recommended: a few random words are long and easy to remember. A common password, or one that contains your name, your email address, your username or the name of this service, is refused.',
   'pager.label': 'Pages',
   'pager.range': '{from}–{to} of {total}',
   'pager.back': 'Back',

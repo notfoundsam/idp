@@ -290,6 +290,18 @@ class AdminAuditApiTest :
                 names(AuditTarget.user(user)).has("$group") shouldBe false
             }
 
+            test("a user without an email goes by the username, as the actor too") {
+                val (browser, _) = admin("journal-of-usernames")
+                val user = with(environment) { application.user(email = null, username = "Floor-0042") }
+                Browser(application).loggedIn("floor-0042")
+
+                val reply = browser.get(about(AuditTarget.user(user)))
+
+                reply.status shouldBe 200
+                reply.json().get("names").text("$user") shouldBe "Floor-0042"
+                reply.entries().first { it.text("action") == LOGIN }.text("actorName") shouldBe "Floor-0042"
+            }
+
             test("reading them leaves a record of the reader, once for however many pages") {
                 val (browser, admin) = admin("journal-recorded")
 

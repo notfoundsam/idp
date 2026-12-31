@@ -1,11 +1,13 @@
 package idp.identity.adapters.persistence
 
+import idp.db.jooq.tenant.tables.Invitations.INVITATIONS
 import idp.db.jooq.tenant.tables.UserProfiles.USER_PROFILES
 import idp.db.jooq.tenant.tables.Users.USERS
 import idp.db.jooq.tenant.tables.records.UsersRecord
 import idp.identity.application.DirectoryState
 import idp.identity.application.PeopleFilter
 import idp.identity.application.UserStanding
+import idp.identity.domain.SealedLogin
 import idp.identity.domain.User
 import idp.sharedkernel.persistence.VersionedUpdate
 import idp.sharedkernel.security.UserRole
@@ -20,14 +22,14 @@ import java.util.UUID
 
 /** Advisory locks are shared by every schema of the database: this class keeps the key apart from those of other uses. */
 private const val USER_LIMIT_LOCK = 1_746_220_115
-private const val EMAIL_LOCK = 1_746_220_116
+private const val LOGIN_LOCK = 1_746_220_116
 
 private val MANAGED = USERS.DIRECTORY_STATE.`in`(DirectoryState.ACTIVE.name, DirectoryState.INACTIVE.name)
 
 internal class Users {
     private val versioned = VersionedUpdate(USERS, USERS.ID, USERS.VERSION)
 
-    /** False when the tenant already has this email. */
+    /** False when the tenant already has this email or this username. */
     fun add(
         dsl: DSLContext,
         user: User,
@@ -36,13 +38,14 @@ internal class Users {
         dsl
             .insertInto(USERS)
             .set(USERS.ID, user.id)
-            .set(USERS.EMAIL_INDEX, user.emailIndex)
-            .set(USERS.EMAIL_CIPHERTEXT, user.emailCiphertext)
+            .set(USERS.EMAIL_INDEX, user.email?.index)
+            .set(USERS.EMAIL_CIPHERTEXT, user.email?.ciphertext)
+            .set(USERS.USERNAME_INDEX, user.username?.index)
+            .set(USERS.USERNAME_CIPHERTEXT, user.username?.ciphertext)
             .set(USERS.ROLE, user.role.name)
             .set(USERS.STATUS, user.status.name)
             .set(USERS.INVITED_AT, now.atOffset(ZoneOffset.UTC))
-            .onConflict(USERS.EMAIL_INDEX)
-            .doNothing()
+            .onConflictDoNothing()
             .execute() == 1
 
     fun find(
@@ -72,22 +75,27 @@ internal class Users {
         index: ByteArray,
     ): User? = dsl.selectFrom(USERS).where(USERS.EMAIL_INDEX.eq(index)).fetchOne(::toUser)
 
+    fun findByUsernameIndex(
+        dsl: DSLContext,
+        index: ByteArray,
+    ): User? = dsl.selectFrom(USERS).where(USERS.USERNAME_INDEX.eq(index)).fetchOne(::toUser)
+
     /**
-     * Held until the transaction ends, so of two callers that miss the same address the second finds the user of the first. Addresses
+     * Held until the transaction ends, so of two callers that miss the same login the second finds the user of the first. Logins
      * whose keys collide only wait for each other.
      */
-    fun lockEmail(
+    fun lockLogin(
         dsl: DSLContext,
         index: ByteArray,
     ) {
-        dsl.fetch("SELECT pg_advisory_xact_lock(?, ?)", EMAIL_LOCK, ByteBuffer.wrap(index).int)
+        dsl.fetch("SELECT pg_advisory_xact_lock(?, ?)", LOGIN_LOCK, ByteBuffer.wrap(index).int)
     }
 
-    /** As [lockEmail] for each, in one order, so two callers with many addresses cannot wait for each other. */
-    fun lockEmails(
+    /** As [lockLogin] for each, in one order, so two callers with many logins cannot wait for each other. */
+    fun lockLogins(
         dsl: DSLContext,
         indexes: Collection<ByteArray>,
-    ) = indexes.sortedBy { ByteBuffer.wrap(it).int }.forEach { lockEmail(dsl, it) }
+    ) = indexes.sortedBy { ByteBuffer.wrap(it).int }.forEach { lockLogin(dsl, it) }
 
     /** False when the user waits for no invitation, or one was asked for after [unlessSince]. */
     fun markInvited(
@@ -110,15 +118,15 @@ internal class Users {
         index: ByteArray,
     ): User? = dsl.selectFrom(USERS).where(USERS.EXTERNAL_ID_INDEX.eq(index)).fetchOne(::toUser)
 
-    /** Those of [ids] the tenant has. */
-    fun present(
+    /** Those of [ids] a directory may name: it knows people by their email. */
+    fun presentWithEmail(
         dsl: DSLContext,
         ids: Collection<UUID>,
     ): Set<UUID> =
         dsl
             .select(USERS.ID)
             .from(USERS)
-            .where(USERS.ID.`in`(ids))
+            .where(USERS.ID.`in`(ids), USERS.EMAIL_INDEX.isNotNull)
             .fetch { it.value1()!! }
             .toSet()
 
@@ -168,12 +176,13 @@ internal class Users {
     fun page(
         dsl: DSLContext,
         filter: PeopleFilter,
+        now: Instant,
         limit: Int,
         offset: Int = 0,
     ): List<Pair<User, Instant>> =
         dsl
             .selectFrom(USERS)
-            .where(conditionsOf(filter))
+            .where(conditionsOf(filter, now))
             .orderBy(USERS.CREATED_AT.desc(), USERS.ID.desc())
             .limit(limit)
             .offset(offset)
@@ -182,14 +191,29 @@ internal class Users {
     fun count(
         dsl: DSLContext,
         filter: PeopleFilter,
-    ): Int = dsl.fetchCount(USERS, conditionsOf(filter))
+        now: Instant,
+    ): Int = dsl.fetchCount(USERS, conditionsOf(filter, now))
 
-    private fun conditionsOf(filter: PeopleFilter): List<Condition> =
+    private fun conditionsOf(
+        filter: PeopleFilter,
+        now: Instant,
+    ): List<Condition> =
         listOfNotNull(
             filter.role?.let { USERS.ROLE.eq(it.name) },
             filter.status?.let { USERS.STATUS.eq(it.name) },
             filter.among?.let { USERS.ID.eq(DSL.any(*it.toTypedArray())) },
+            if (filter.awaitingLink) awaitsLink(now) else null,
         )
+
+    private fun awaitsLink(now: Instant): Condition =
+        USERS.EMAIL_INDEX.isNull
+            .and(USERS.STATUS.eq(UserStatus.INVITED.name))
+            .andNotExists(
+                DSL
+                    .selectOne()
+                    .from(INVITATIONS)
+                    .where(INVITATIONS.USER_ID.eq(USERS.ID), INVITATIONS.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC))),
+            )
 
     /** The users a directory manages, the oldest first, so a page stays the same while others are added. */
     fun managed(
@@ -276,8 +300,10 @@ internal class Users {
             user.id,
             user.version,
             mapOf(
-                USERS.EMAIL_INDEX to user.emailIndex,
-                USERS.EMAIL_CIPHERTEXT to user.emailCiphertext,
+                USERS.EMAIL_INDEX to user.email?.index,
+                USERS.EMAIL_CIPHERTEXT to user.email?.ciphertext,
+                USERS.USERNAME_INDEX to user.username?.index,
+                USERS.USERNAME_CIPHERTEXT to user.username?.ciphertext,
                 USERS.ROLE to user.role.name,
                 USERS.STATUS to user.status.name,
                 USERS.ACCEPTED to user.accepted,
@@ -296,8 +322,8 @@ internal class Users {
     private fun toUser(row: UsersRecord) =
         User(
             row.id!!,
-            row.emailIndex!!,
-            row.emailCiphertext!!,
+            row.emailIndex?.let { SealedLogin(it, row.emailCiphertext!!) },
+            row.usernameIndex?.let { SealedLogin(it, row.usernameCiphertext!!) },
             UserRole.valueOf(row.role!!),
             UserStatus.valueOf(row.status!!),
             row.version!!,

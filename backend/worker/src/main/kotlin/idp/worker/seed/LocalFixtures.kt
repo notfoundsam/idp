@@ -89,7 +89,7 @@ class LocalFixtures(
     }
 
     private fun userOf(user: LocalUser): UUID {
-        identity.findByEmail(user.email)?.let { return it.id }
+        identity.findByLogin(user.email)?.let { return it.id }
         val id =
             transaction.execute {
                 val id = identity.invite(user.email, UserRole.USER, Actor.System)

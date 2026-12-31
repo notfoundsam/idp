@@ -59,9 +59,10 @@ class SessionResponse(
     val userAgent: String?,
 )
 
-/** Not a data class: `toString` must not print the email. */
+/** Has an email, a username or both. Not a data class: `toString` must not print them. */
 class SessionsResponse(
-    val email: String,
+    val email: String?,
+    val username: String?,
     val role: UserRole,
     val sessions: List<SessionResponse>,
 )
@@ -206,7 +207,8 @@ class AccountController(
     fun sessions(): SessionsResponse {
         val listed = queries.ask(GetSessions())
         return SessionsResponse(
-            listed.email,
+            listed.logins.email,
+            listed.logins.username,
             listed.role,
             listed.sessions.map { SessionResponse(it.id, it.id == listed.current, it.authenticatedAt, it.lastSeenAt, it.ip, it.userAgent) },
         )

@@ -24,7 +24,7 @@ async function expectOwnSelect(select: Locator) {
 test.describe('axe', () => {
   test('finds nothing serious or critical on the steps of the sign-in that ask for the email and the password', async ({ page }) => {
     await page.goto(`${ACME}/login/`)
-    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByLabel('Email or username')).toBeVisible()
     await expectAccessible(page)
 
     await enterLogin(page, ALICE.login)
@@ -34,14 +34,14 @@ test.describe('axe', () => {
 
   test('fails a page with a button that has no name', async ({ page }) => {
     await page.goto(`${ACME}/login/`)
-    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByLabel('Email or username')).toBeVisible()
     await page.evaluate(() => document.querySelector('main')?.append(document.createElement('button')))
     await expect(expectAccessible(page)).rejects.toThrow(/button-name \(critical\)/)
   })
 
   test('fails a page with an element that the styles of its class do not reach', async ({ page }) => {
     await page.goto(`${ACME}/login/`)
-    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByLabel('Email or username')).toBeVisible()
     await page.evaluate(() => {
       const bare = document.createElement('div')
       bare.className = 'card-page__card'

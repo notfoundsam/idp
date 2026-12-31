@@ -3,6 +3,7 @@ package idp.federation.application
 import idp.federation.ADMIN
 import idp.federation.Federation
 import idp.federation.spMetadata
+import idp.federation.subject
 import idp.identity.application.GroupService
 import idp.identity.application.UserNotFound
 import idp.sharedkernel.tenant.TenantContext
@@ -117,7 +118,7 @@ class AccessEventsTest :
                 val subject = tenant.acting { subjectOf(sp, ada) }
 
                 tenant.acting { subjectOf(sp, ada) } shouldBe subject
-                tenant.acting { signIn(sp, ada) }!!.nameId shouldBe subject
+                tenant.acting { signIn(sp, ada) }.subject.nameId shouldBe subject
                 tenant.acting { subjectOf(tenant.register(spMetadata("https://other.test/saml")), ada) } shouldNotBe subject
             }
         }

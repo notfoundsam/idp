@@ -6,24 +6,25 @@ info:
     The tenant admin area. Every call needs a live session of a `TENANT_ADMIN` of the tenant the host names, and anyone else gets 403.
     A session belongs to its tenant, so a session of another tenant counts as none and gets 401, and a user of another tenant reads as
     missing. A call that changes something echoes the `__Host-csrf` cookie in `X-CSRF-Token` and gets 403 without it. Inviting a user,
-    changing a role, erasing a user, resetting their MFA, saving or resetting the policy, saving the settings of a Service Provider,
-    assigning users to one, removing a Service Provider and completing a rotation of the signing key need a session whose full login is
-    at most 10 minutes old: otherwise the answer is 403 with `reauthentication_required`, and the client walks a flow of the login API
-    started with `reauthenticate`, then repeats the call. Inviting a user, making a user an admin and assigning users to a Service
-    Provider need the feature `CONSOLE_USERS`, registering and configuring a Service Provider `CUSTOM_APPS`, and saving the policy
-    `CUSTOM_POLICY`. A tenant whose plan and grants lack the feature gets 403 with `feature_required` and the feature, checked before
-    the age of the login. Everything else is open on every plan: taking access away, such as removing users from a Service Provider,
-    removing the Service Provider or taking the admin role away, stays possible after a downgrade, and a tenant keeps a policy saved
-    under a former plan until it resets it. Inviting a user and unblocking one get 409 with `user_limit_reached` when the tenant
-    already has as many invited and active users as its plan allows. A client states its version in `X-Client-Version`, every
-    response states the backend's in `X-App-Version`, and a client older than the minimum gets 426.
+    issuing a link for one, changing a username or a role, erasing a user, resetting their MFA, saving or resetting the policy, saving
+    the settings of a Service Provider, assigning users to one, removing a Service Provider and completing a rotation of the signing key
+    need a session whose full login is at most 10 minutes old: otherwise the answer is 403 with `reauthentication_required`, and the
+    client walks a flow of the login API started with `reauthenticate`, then repeats the call. Inviting a user, changing a username,
+    making a user an admin and assigning users to a Service Provider need the feature `CONSOLE_USERS`, registering and configuring a
+    Service Provider `CUSTOM_APPS`, and saving the policy `CUSTOM_POLICY`. A tenant whose plan and grants lack the feature gets 403
+    with `feature_required` and the feature, checked before the age of the login. Everything else is open on every plan: taking access
+    away, such as removing users from a Service Provider, removing the Service Provider or taking the admin role away, stays possible
+    after a downgrade, and a tenant keeps a policy saved under a former plan until it resets it. Inviting a user and unblocking one get
+    409 with `user_limit_reached` when the tenant already has as many invited and active users as its plan allows. A client states its
+    version in `X-Client-Version`, every response states the backend's in `X-App-Version`, and a client older than the minimum gets
+    426.
 paths:
   /api/admin/users:
     get:
       operationId: listUsers
       summary: >-
-        The users of the tenant, the newest first, with address and name. Both are sealed, so nothing sorts or searches by them, see
-        `searchUsers`. `total` counts everybody the filters keep. The journal keeps that an admin read a list, once an hour
+        The users of the tenant, the newest first, with email, username and name. All are sealed, so nothing sorts or searches by them,
+        see `searchUsers`. `total` counts everybody the filters keep. The journal keeps that an admin read a list, once an hour
       parameters:
         - name: limit
           in: query
@@ -61,6 +62,12 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: awaitingLink
+          in: query
+          description: With `true` only the invited without an email who hold no activation link that works
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: A page of users
@@ -82,7 +89,9 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
     post:
       operationId: inviteUser
-      summary: Create a user who waits for the invitation that is mailed to them
+      summary: >-
+        Create a user who waits for the invitation that is mailed to them. Without an email no mail leaves, and `issueActivationLinks`
+        gives the link to hand over
       requestBody:
         required: true
         content:
@@ -91,7 +100,7 @@ paths:
               $ref: "#/components/schemas/InvitationRequest"
       responses:
         "201":
-          description: The user is created and the mail is on its way
+          description: The user is created, and the mail is on its way to the email if there is one
           content:
             application/json:
               schema:
@@ -115,7 +124,9 @@ paths:
         "413":
           $ref: "#/components/responses/TooLarge"
         "422":
-          description: The address is not valid, or the tenant already has a user with it. The answer does not say which
+          description: >-
+            The email, the username or the name is not valid, the tenant already has a user with one of the logins, there is no login at
+            all, or an admin would have no email. The answer does not say which
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
@@ -124,7 +135,7 @@ paths:
     post:
       operationId: searchUsers
       summary: >-
-        Find the user with an address. Only the whole address finds them, in any case, and a part of one finds nobody. The address goes
+        Find the user with an email or a username. Only the whole of it finds them, in any case, and a part of one finds nobody. It goes
         in the body, so it stays out of URLs and logs
       requestBody:
         required: true
@@ -134,7 +145,7 @@ paths:
               $ref: "#/components/schemas/UserSearchRequest"
       responses:
         "200":
-          description: The user with the address, or none
+          description: The user with the login, or none
           content:
             application/json:
               schema:
@@ -147,6 +158,113 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/users/activation-links:
+    post:
+      operationId: issueActivationLinks
+      summary: >-
+        Issue the links that let invited users without an email in, for the admin to hand over. The answer alone holds the tokens and is
+        `no-store`
+      description: >-
+        Each link works once, for 72 hours, and voids the one before of the same user. The client puts the token into the fragment of the
+        page that accepts an invitation. One user who may not have a link refuses all of them. Free on every plan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivationLinksRequest"
+      responses:
+        "200":
+          description: A link for each of the users
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessLinks"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          description: The tenant lacks one of the users. Nobody gets a link
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          description: One of the users has an email or waits for no invitation. Nobody gets a link
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/users/{id}/reset-link:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: issueResetLink
+      summary: >-
+        Issue the link that lets an active user without an email choose a new password, for the admin to hand over. The answer alone
+        holds the token and is `no-store`
+      description: >-
+        The link works once, for 24 hours, and voids the one before. The client puts the token into the fragment of the page that resets a
+        password. The second factors stay, and the sessions of the user end once the password is set. Free on every plan.
+      responses:
+        "200":
+          description: The link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessLink"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          description: The user has an email or is not active
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/admin/users/{id}/username:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      operationId: changeUsername
+      summary: Give a user a username, change it or take it away. Sessions and the password stay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UsernameRequest"
+      responses:
+        "204":
+          description: The user signs in with the username from now on, or has none
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/PaidRefused"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "409":
+          description: The directory of the tenant manages the user
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          description: >-
+            The username is not valid, the tenant already has a user with it, or it is the only login of the user and cannot go. The
+            answer does not say which
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
@@ -171,7 +289,7 @@ paths:
         "413":
           $ref: "#/components/responses/TooLarge"
         "422":
-          description: The user has already accepted an invitation
+          description: The user has already accepted an invitation, or has no email to mail it to
         "426":
           $ref: "#/components/responses/UpgradeRequired"
         "429":
@@ -1518,7 +1636,7 @@ paths:
       operationId: readAuditJournal
       summary: >-
         The journal of the tenant, the newest record first, with the IP and the details. A record whose actor was erased keeps the fact
-        and loses the IP and the details. The next page starts from `next`. Reading it shows the emails of users, so the journal keeps
+        and loses the IP and the details. The next page starts from `next`. Reading it shows the logins of users, so the journal keeps
         that an admin did, once an hour
       parameters:
         - name: limit
@@ -1666,10 +1784,16 @@ components:
     InvitationRequest:
       type: object
       additionalProperties: false
-      required: [email, role]
+      required: [role]
+      description: Names an email, a username or both. A `TENANT_ADMIN` needs an email
       properties:
         email:
-          type: string
+          type: [string, "null"]
+        username:
+          $ref: "#/components/schemas/Username"
+        name:
+          type: [string, "null"]
+          description: 1 to 200 characters after trimming
         role:
           $ref: "#/components/schemas/Role"
         groupIds:
@@ -1679,6 +1803,59 @@ components:
           items:
             type: string
             format: uuid
+    Username:
+      type: [string, "null"]
+      description: >-
+        1 to 64 of the letters A to Z, digits, `.`, `_` and `-` after trimming, the first a letter or a digit. Unique in the tenant
+        whatever its case, and full-width characters count as the plain ones
+    UsernameRequest:
+      type: object
+      additionalProperties: false
+      required: [username]
+      description: Null takes the username away from a user who has an email
+      properties:
+        username:
+          $ref: "#/components/schemas/Username"
+    ActivationLinksRequest:
+      type: object
+      additionalProperties: false
+      required: [userIds]
+      properties:
+        userIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+    AccessLinks:
+      type: object
+      additionalProperties: false
+      required: [links]
+      properties:
+        links:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccessLink"
+    AccessLink:
+      type: object
+      additionalProperties: false
+      required: [userId, username, name, token, expiresAt]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        name:
+          type: [string, "null"]
+        token:
+          type: string
+          description: Opens the account to whoever holds it, so it belongs into the fragment of a link and never into a log
+        expiresAt:
+          type: string
+          format: date-time
     RoleChangeRequest:
       type: object
       additionalProperties: false
@@ -1689,10 +1866,11 @@ components:
     UserSearchRequest:
       type: object
       additionalProperties: false
-      required: [email]
+      required: [login]
       properties:
-        email:
+        login:
           type: string
+          description: The email or the username
     UserSearch:
       type: object
       additionalProperties: false
@@ -1721,13 +1899,21 @@ components:
     UserCard:
       type: object
       additionalProperties: false
-      required: [id, email, name, role, status, serviceProviders, groups, directory, events]
+      required: [id, email, username, linkUntil, name, role, status, serviceProviders, groups, directory, events]
+      description: The user has an email, a username or both
       properties:
         id:
           type: string
           format: uuid
         email:
-          type: string
+          type: [string, "null"]
+        username:
+          type: [string, "null"]
+        linkUntil:
+          type: [string, "null"]
+          format: date-time
+          description: >-
+            Until when the link works that an admin issued last for a user without an email. Null without one that works
         name:
           type: [string, "null"]
         role:
@@ -1789,7 +1975,7 @@ components:
           description: The user, product or directory token that acted, null for `SYSTEM` and `ANONYMOUS`
         actorName:
           type: [string, "null"]
-          description: The email of the user or the name of the product or directory token that acted. Null for `SYSTEM`, `ANONYMOUS` and whoever is gone
+          description: The email or else the username of the user, or the name of the product or directory token that acted. Null for `SYSTEM`, `ANONYMOUS` and whoever is gone
     Policy:
       type: object
       additionalProperties: false
@@ -1910,7 +2096,7 @@ components:
             does not hold, `NOT_ALLOWED` for an address in a private network, `UNAUTHORIZED` for the token, `NOT_FOUND` for the path,
             `THROTTLED` and `SERVER_ERROR` as the service says, `NOT_SCIM` for an answer that is none of SCIM, `REFUSED` when it refuses
             one account after another
-          enum: [UNREACHABLE, TLS, NOT_ALLOWED, UNAUTHORIZED, NOT_FOUND, THROTTLED, SERVER_ERROR, NOT_SCIM, REFUSED, CONFLICT, NOT_DELETED, null]
+          enum: [UNREACHABLE, TLS, NOT_ALLOWED, UNAUTHORIZED, NOT_FOUND, THROTTLED, SERVER_ERROR, NOT_SCIM, REFUSED, CONFLICT, NO_EMAIL, NOT_DELETED, null]
         problemSince:
           type: [string, "null"]
           format: date-time
@@ -1928,7 +2114,7 @@ components:
           type: integer
         problems:
           type: array
-          description: The first 100 accounts that are not as wanted
+          description: The first 100 accounts that are not as wanted, those of users without an email last
           items:
             $ref: "#/components/schemas/AccountProblem"
     AccountProblem:
@@ -1944,8 +2130,9 @@ components:
           type: string
           description: >-
             As for the connection. `REFUSED` when the service takes this account not, `CONFLICT` when the address belongs to an account
-            that cannot be taken over, `NOT_DELETED` when the service only deactivated the account of an erased user
-          enum: [UNREACHABLE, TLS, NOT_ALLOWED, UNAUTHORIZED, NOT_FOUND, THROTTLED, SERVER_ERROR, NOT_SCIM, REFUSED, CONFLICT, NOT_DELETED]
+            that cannot be taken over, `NO_EMAIL` when the user has none, which the service knows people by, `NOT_DELETED` when the
+            service only deactivated the account of an erased user
+          enum: [UNREACHABLE, TLS, NOT_ALLOWED, UNAUTHORIZED, NOT_FOUND, THROTTLED, SERVER_ERROR, NOT_SCIM, REFUSED, CONFLICT, NO_EMAIL, NOT_DELETED]
     LatestUserImport:
       type: object
       additionalProperties: false
@@ -2182,7 +2369,7 @@ components:
     ReachedServiceProvider:
       type: object
       additionalProperties: false
-      required: [id, entityId, name, direct, groups]
+      required: [id, entityId, name, direct, groups, needsEmail]
       properties:
         id:
           type: string
@@ -2199,6 +2386,9 @@ components:
           description: The names of the groups that let the user in
           items:
             type: string
+        needsEmail:
+          type: boolean
+          description: Whether the Service Provider knows its users by the email, so it refuses one without it
     GroupOfUser:
       type: object
       additionalProperties: false
@@ -2346,13 +2536,16 @@ components:
     ListedUser:
       type: object
       additionalProperties: false
-      required: [id, email, name, role, status]
+      required: [id, email, username, name, role, status]
+      description: The user has an email, a username or both
       properties:
         id:
           type: string
           format: uuid
         email:
-          type: string
+          type: [string, "null"]
+        username:
+          type: [string, "null"]
         name:
           type: [string, "null"]
         role:
@@ -2493,7 +2686,7 @@ components:
         names:
           type: object
           description: >-
-            By ID, the email of each user and the name of each group, service, product and directory token that the records point at,
+            By ID, the email or else the username of each user and the name of each group, service, product and directory token that the records point at,
             in the target and in the `sp_id` and `group_id` of the details. What is gone has none
           additionalProperties:
             type: string
@@ -2555,6 +2748,7 @@ components:
         - user.email_changed
         - user.profile_updated
         - user.role_changed
+        - user.username_changed
         - user.blocked
         - user.unblocked
         - user.erased
@@ -2626,7 +2820,7 @@ components:
           description: The user, product or directory token that acted, null for `SYSTEM` and `ANONYMOUS`
         actorName:
           type: [string, "null"]
-          description: The email of the user or the name of the product or directory token that acted. Null for `SYSTEM`, `ANONYMOUS` and whoever is gone
+          description: The email or else the username of the user, or the name of the product or directory token that acted. Null for `SYSTEM`, `ANONYMOUS` and whoever is gone
         targetType:
           oneOf:
             - $ref: "#/components/schemas/AuditTargetType"

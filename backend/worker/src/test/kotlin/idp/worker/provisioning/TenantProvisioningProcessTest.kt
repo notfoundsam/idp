@@ -317,7 +317,7 @@ class TenantProvisioningProcessTest :
                     wrappedKeys(tenant) shouldHaveSize 1
                     entityId(tenant) shouldBe "https://acme.$BASE_DOMAIN/saml/metadata"
                     samlKeys(tenant) shouldHaveSize 1
-                    inTenant(tenant) { findByEmail(CONTACT) }.shouldNotBeNull().role shouldBe UserRole.TENANT_ADMIN
+                    inTenant(tenant) { findByLogin(CONTACT) }.shouldNotBeNull().role shouldBe UserRole.TENANT_ADMIN
                     tenancy.contact(tenant).shouldBeNull()
                 }
             }
@@ -384,7 +384,7 @@ class TenantProvisioningProcessTest :
 
                     deliver(tenant)
 
-                    val admin = inTenant(tenant) { findByEmail(CONTACT) }.shouldNotBeNull()
+                    val admin = inTenant(tenant) { findByLogin(CONTACT) }.shouldNotBeNull()
                     admin.role shouldBe UserRole.TENANT_ADMIN
                     admin.status shouldBe UserStatus.INVITED
                     invitedEvents(tenant).shouldContainExactly(admin.id)
@@ -773,7 +773,7 @@ class TenantProvisioningProcessTest :
                 Provisioning().run {
                     val tenant = approved()
                     deliver(tenant)
-                    val admin = inTenant(tenant) { findByEmail(CONTACT) }.shouldNotBeNull()
+                    val admin = inTenant(tenant) { findByLogin(CONTACT) }.shouldNotBeNull()
                     eraseSoleAdmin(tenant, admin.id)
 
                     mailing().drain()

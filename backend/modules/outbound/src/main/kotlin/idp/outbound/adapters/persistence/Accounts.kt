@@ -124,6 +124,7 @@ internal class Accounts {
         spId: UUID,
     ): Int = dsl.fetchCount(SCIM_ACCOUNTS, SCIM_ACCOUNTS.SP_ID.eq(spId), SCIM_ACCOUNTS.PROBLEM.isNotNull)
 
+    /** Users without an email come last: they may be many, and the faults of the service must not drown among them. */
     fun withProblems(
         dsl: DSLContext,
         spId: UUID,
@@ -132,7 +133,7 @@ internal class Accounts {
         dsl
             .selectFrom(SCIM_ACCOUNTS)
             .where(SCIM_ACCOUNTS.SP_ID.eq(spId), SCIM_ACCOUNTS.PROBLEM.isNotNull)
-            .orderBy(SCIM_ACCOUNTS.USER_ID)
+            .orderBy(DSL.field(SCIM_ACCOUNTS.PROBLEM.eq(ProvisioningProblem.NO_EMAIL.name)), SCIM_ACCOUNTS.USER_ID)
             .limit(limit)
             .fetch(::toAccount)
 

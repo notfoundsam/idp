@@ -153,7 +153,7 @@ test.describe('a phone of 360px', () => {
   test('shows every page of the sign-in without sideways scrolling', async ({ page }) => {
     await page.setViewportSize(NARROW)
     await page.goto(`${ACME}/login/`)
-    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByLabel('Email or username')).toBeVisible()
     await fitsWidth(page)
     await enterLogin(page, ALICE.login)
     await enterPassword(page, ALICE.password)
@@ -195,9 +195,9 @@ test.describe('the language of the login', () => {
     expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)), 'ru')
 
     await page.reload()
-    await expect(page.getByLabel('Почта')).toBeVisible()
+    await expect(page.getByLabel('Почта или логин')).toBeVisible()
     await page.getByLabel('Язык').selectOption('en')
-    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByLabel('Email or username')).toBeVisible()
   })
 })
 
@@ -255,7 +255,7 @@ test.describe.serial('an invited user', () => {
     await page.getByRole('link', { name: 'Forgot your password?' }).click()
     await expect(page).toHaveURL(`${ACME}/login/forgot-password`)
     const earlier = await mailIds(request, INVITEE, 'Reset your')
-    await page.getByLabel('Email').fill(INVITEE)
+    await page.getByLabel('Email or username').fill(INVITEE)
     await page.getByRole('button', { name: 'Send link' }).click()
     await expect(page.getByTestId('reset-requested')).toBeVisible()
 
@@ -372,7 +372,7 @@ test.describe('a new device', () => {
     await laptop.page.setViewportSize(NARROW)
     const authenticator = await virtualAuthenticator(laptop.page)
     await laptop.page.goto(`${ACME}/add-device`)
-    await laptop.page.getByLabel('Email').fill(CAROL.login)
+    await laptop.page.getByLabel('Email or username').fill(CAROL.login)
     await laptop.page.getByLabel('Code from the other device').fill(typed.code.toLowerCase())
     await fitsWidth(laptop.page)
     await expectAccessible(laptop.page)
@@ -433,7 +433,7 @@ test.describe('two tenants', () => {
     await context.addCookies([{ name: session.name, value: session.value, url: GLOBEX, secure: true, httpOnly: true, sameSite: 'Lax' }])
     expect(await sessionCookie(context, GLOBEX)).toMatchObject({ value: session.value })
     await page.goto(`${GLOBEX}/login/`)
-    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByLabel('Email or username')).toBeVisible()
     await expect(page).toHaveURL(FLOW_URL)
 
     await enterLogin(page, ALICE.login)

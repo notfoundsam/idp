@@ -14,6 +14,8 @@ For the admin of a tenant who wants the accounts of their users in Slack, GitHub
 
 The service gets the address as `userName` and `emails`, the name as `name` and `displayName`, whether the account is `active`, and as `externalId` an identifier that only this service gets. No phone, no groups, no roles.
 
+A service knows people by their address, so a user without an email gets no account.
+
 The IdP keeps one name. The last word goes out as the family name and the rest as the given name.
 
 An account with the same `userName` that is there already is taken over: from then on it follows the user, and is deactivated when they leave. That holds for the account of whoever administers the service too, so keep one admin of the service who does not come from the IdP.
@@ -39,6 +41,7 @@ A service that came with the platform needs no address and no token: open it, th
 | The certificate does not hold, or the address lies in a private network | The service has to be reachable from the internet with a valid certificate |
 | The service does not answer, asks us to call less often, or answered with an error of its own | Nothing. The IdP tries again, first after a minute, later once an hour. Every admin gets a mail after a day |
 | The service does not take this account | Look into the service: often no licence is left, or it refuses the domain of the address. The IdP tries again at night and when the user changes |
+| The user has no email | Nothing in the service. The account comes by itself once the user has an email |
 | The address belongs to another account there that we cannot take over | Rename or delete that account in the service |
 
 **Send everything again** repeats every account, for a service that lost some.

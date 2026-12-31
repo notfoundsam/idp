@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender
 import idp.app.account.passwordChangeBody
 import idp.app.admin.inviteBody
 import idp.app.admin.signedIn
+import idp.app.admin.usersBody
 import idp.app.login.LoginEnvironment
 import idp.app.login.PASSWORD
 import idp.app.login.Reply
@@ -26,6 +27,8 @@ private const val PASSWORD_CHANGE = "/api/account/password"
 private const val NEW_PASSWORD = "amber-falcon-gathers-slowly"
 private const val GUESSES_A_MINUTE = 10
 private const val RESENDS_AN_HOUR = 10
+private const val ACTIVATIONS_AN_HOUR = 60
+private const val RESET_LINKS_AN_HOUR = 30
 
 /** The limits of a signed-in user count per user, whose ID is random, so the pooled tenants of `LoginEnvironment` share no bucket. */
 class SessionLimitsTest :
@@ -105,5 +108,28 @@ class SessionLimitsTest :
                 environment.acme.context.tenantId,
                 UUID.fromString(invited.json().text("id")),
             ) shouldBe 1 + RESENDS_AN_HOUR
+        }
+
+        test("an admin who issues link after link is stopped, for each kind on its own, and another admin is not") {
+            val (browser, _) = environment.signedIn(application, "issuer@${environment.acme.host}")
+            val (other, _) = environment.signedIn(application, "other-issuer@${environment.acme.host}")
+            val waiting = with(environment) { application.user(email = null, password = null, status = "INVITED", username = "waiting-1") }
+            val active = with(environment) { application.user(email = null, password = null, username = "active-1") }
+            val activations = "/api/admin/users/activation-links"
+            val reset = "/api/admin/users/$active/reset-link"
+
+            val rejected =
+                rejections {
+                    repeat(ACTIVATIONS_AN_HOUR) { browser.post(activations, usersBody(waiting)).status shouldBe 200 }
+                    throttled(browser.post(activations, usersBody(waiting)))
+                    repeat(RESET_LINKS_AN_HOUR) { browser.post(reset).status shouldBe 200 }
+                    throttled(browser.post(reset))
+                }
+
+            rejected shouldHaveSize 2
+            rejected.first() shouldContain "IssueActivationLinks"
+            rejected.last() shouldContain "IssueResetLink"
+            other.post(activations, usersBody(waiting)).status shouldBe 200
+            other.post(reset).status shouldBe 200
         }
     })

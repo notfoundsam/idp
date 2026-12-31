@@ -3,6 +3,7 @@ package idp.identity.application
 import idp.identity.adapters.crypto.HashLimit
 import idp.identity.adapters.crypto.PasswordHasher
 import idp.identity.adapters.persistence.DeviceCodes
+import idp.identity.adapters.persistence.PasswordResets
 import idp.identity.adapters.persistence.Passwords
 import idp.identity.adapters.wordlist.BannedPasswords
 import idp.identity.domain.credential.PasswordCredential
@@ -35,6 +36,7 @@ class PasswordService internal constructor(
 ) {
     private val passwords = Passwords()
     private val deviceCodes = DeviceCodes()
+    private val passwordResets = PasswordResets()
 
     constructor(
         transaction: TenantTransaction,
@@ -59,18 +61,22 @@ class PasswordService internal constructor(
         tenantWords: Set<String>,
     ): PreparedPassword {
         policy.checkLength(password)
-        val email = identity.emailOf(userId) ?: throw UserNotFound(userId)
-        policy.check(password, tenantWords + email.substringBefore('@'))
+        val logins = identity.loginsOf(userId) ?: throw UserNotFound(userId)
+        policy.check(password, tenantWords + setOfNotNull(logins.email?.substringBefore('@'), logins.username))
         return PreparedPassword(userId, limit.run { hasher.hash(password) })
     }
 
-    /** Joins the transaction of the caller when there is one. A waiting device code goes too: someone else may have asked for it. */
+    /**
+     * Joins the transaction of the caller when there is one. A waiting device code and a waiting reset go too: someone else may have
+     * asked for them or hold the link. The reset goes first, in the order in which the use of a link takes the rows.
+     */
     fun store(
         prepared: PreparedPassword,
         actor: Actor,
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
+            passwordResets.delete(dsl, prepared.userId)
             passwords.replace(dsl, PasswordCredential.new(prepared.userId, prepared.hash))
             deviceCodes.delete(dsl, prepared.userId)
             audit.recordChange(AuditRecord(actor, PASSWORD_SET, AuditTarget.user(prepared.userId), ip))

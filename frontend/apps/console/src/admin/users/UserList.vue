@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ListedUser, UserFilter } from '@idp/api-client'
+import { loginOf, type ListedUser, type UserFilter } from '@idp/api-client'
 import { Badge, Banner, DataList, Field, FilterBar, ListPager, useI18n, type DataColumn } from '@idp/ui'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -145,10 +145,10 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
         empty-test-id="no-listed-users"
       >
         <template #cell-selected="{ row }">
-          <input v-model="selected" class="user-select" type="checkbox" name="select" :value="row.id" :aria-label="t('users.selectNamed', { email: row.email })" />
+          <input v-model="selected" class="user-select" type="checkbox" name="select" :value="row.id" :aria-label="t('users.selectNamed', { login: loginOf(row) })" />
         </template>
         <template #cell-email="{ row }">
-          <RouterLink class="user-link" :to="{ name: 'user', params: { id: row.id } }">{{ row.email }}</RouterLink>
+          <RouterLink class="user-link" :to="{ name: 'user', params: { id: row.id } }">{{ loginOf(row) }}</RouterLink>
         </template>
         <template #cell-status="{ row }">
           <Badge :variant="statusBadgeOf(row.status)">{{ statusOf(t, row.status) }}</Badge>

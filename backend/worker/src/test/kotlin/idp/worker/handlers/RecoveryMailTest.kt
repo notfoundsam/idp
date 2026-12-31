@@ -1,8 +1,10 @@
 package idp.worker.handlers
 
+import idp.identity.application.AccessLinkService
 import idp.identity.application.IdentityEvents
 import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
+import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.migration.TenantSchema
 import idp.sharedkernel.outbox.NewEvent
@@ -61,6 +63,7 @@ class RecoveryMailTest :
                 "--spring.mail.properties.mail.smtp.starttls.required=false",
             )
         val identity = context.getBean(IdentityService::class.java)
+        val transaction = context.getBean(TenantTransaction::class.java)
 
         afterSpec {
             context.close()
@@ -105,6 +108,14 @@ class RecoveryMailTest :
                 String::class.java,
                 tenantId,
             )!!
+
+        /** What `app` publishes once it stored a change, whose tests cover that it does. */
+        fun TenantContext.publish(
+            user: UUID,
+            eventType: String,
+        ) = TenantContext.with(this) {
+            transaction.execute { dsl -> OutboxPublisher().publish(dsl, NewEvent(IdentityEvents.AGGREGATE, user, 1, eventType)) }
+        }
 
         context("a password reset") {
             test("reaches the user with a working link that keeps the token in the fragment") {
@@ -187,15 +198,10 @@ class RecoveryMailTest :
         }
 
         context("a new factor") {
-            /** What `app` publishes once it stored the factor, whose tests cover that it does. */
             suspend fun noticeOf(eventType: String): Pair<TenantContext, ReceivedMail> {
                 val tenant = environment.tenant(context)
                 val user = tenant.active()
-                TenantContext.with(tenant) {
-                    context.getBean(TenantTransaction::class.java).execute { dsl ->
-                        OutboxPublisher().publish(dsl, NewEvent(IdentityEvents.AGGREGATE, user, 1, eventType))
-                    }
-                }
+                tenant.publish(user, eventType)
                 return tenant to mails(1).single()
             }
 
@@ -212,6 +218,81 @@ class RecoveryMailTest :
 
                 mail.to.shouldContainExactly(EMAIL)
                 mail.subject shouldBe "An authenticator app was added to your Acme account"
+            }
+        }
+
+        context("a user without an email") {
+            val links = AccessLinkService(transaction, identity, context.getBean(AuditLog::class.java))
+
+            fun TenantContext.invited(): UUID =
+                TenantContext.with(this) { identity.invite(null, UserRole.USER, Actor.System, username = "ada") }
+
+            fun TenantContext.accepted(): UUID =
+                invited().also { user ->
+                    TenantContext.with(this) {
+                        identity.acceptInvitation(links.issueActivations(setOf(user), Actor.System).single().token, Actor.Anonymous)
+                    }
+                }
+
+            fun TenantContext.issued(): Int =
+                environment.jdbc.queryForObject(
+                    "SELECT count(*) FROM ${table(
+                        "audit_entries",
+                    )} WHERE action IN ('user.invitation_issued', 'user.password_reset_issued')",
+                    Int::class.java,
+                )!!
+
+            test("gets no invitation by a late event, and the link handed over still works") {
+                val tenant = environment.tenant(context)
+                val user = tenant.invited()
+                val link = TenantContext.with(tenant) { links.issueActivations(setOf(user), Actor.System).single() }
+
+                tenant.publish(user, IdentityEvents.INVITED)
+
+                tenant.drained()
+                mailpit.messages().shouldBeEmpty()
+                tenant.issued() shouldBe 1
+                TenantContext.with(tenant) { identity.acceptInvitation(link.token, Actor.Anonymous) } shouldBe user
+            }
+
+            test("gets no reset by asking for one, and the link handed over still works") {
+                val tenant = environment.tenant(context)
+                val user = tenant.accepted()
+                val link = TenantContext.with(tenant) { links.issueReset(user, Actor.System) }
+                val issued = tenant.issued()
+
+                TenantContext.with(tenant) { identity.requestPasswordReset("ada") }
+
+                tenant.drained()
+                mailpit.messages().shouldBeEmpty()
+                tenant.issued() shouldBe issued
+                TenantContext.with(tenant) { identity.completePasswordReset(link.token) } shouldBe user
+            }
+
+            test("gets no mail about a new factor, and the events finish") {
+                val tenant = environment.tenant(context)
+                val user = tenant.accepted()
+
+                listOf(IdentityEvents.PASSKEY_REGISTERED, IdentityEvents.TOTP_ENROLLED).forEach { tenant.publish(user, it) }
+
+                tenant.drained()
+                mailpit.messages().shouldBeEmpty()
+            }
+
+            test("confirms a first address by its mail, and no old address is told") {
+                val tenant = environment.tenant(context)
+                val user = tenant.accepted()
+                TenantContext.with(tenant) { identity.requestEmailChange(user, EMAIL, Actor.User(user)) }
+                val confirmation = mails(1).single()
+                confirmation.to.shouldContainExactly(EMAIL)
+                mailpit.clear()
+
+                TenantContext.with(tenant) { identity.confirmEmailChange(tokenOf(confirmation)) }
+
+                tenant.drained()
+                mailpit.messages().shouldBeEmpty()
+                TenantContext.with(tenant) { identity.requestPasswordReset("ada") }
+                mails(1).single().to.shouldContainExactly(EMAIL)
             }
         }
 

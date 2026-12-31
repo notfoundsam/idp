@@ -175,7 +175,7 @@ test.describe.serial('the account of a user', () => {
   test('a fresh login that the console asks for proves every factor again and leads back to it', async ({ page }) => {
     await signIn(page, ACCOUNT_USER, password, (it) => enterRecoveryCode(it, codes[2] ?? ''))
     await page.goto(`${ACME}/login/?reauthenticate`)
-    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByLabel('Email or username')).toBeVisible()
     await enterLogin(page, ACCOUNT_USER)
     await enterPassword(page, password)
     await enterRecoveryCode(page, codes[3] ?? '')

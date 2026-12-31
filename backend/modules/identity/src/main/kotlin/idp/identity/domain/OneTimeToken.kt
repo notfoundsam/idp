@@ -6,7 +6,7 @@ import java.util.Base64
 
 private const val TOKEN_BYTES = 32
 
-/** The value leaves in a mail and only its hash is stored, so a stolen database opens nothing. */
+/** The value leaves in a mail or in the answer to an admin, and only its hash is stored, so a stolen database opens nothing. */
 internal class OneTimeToken(
     val value: String,
 ) {

@@ -241,6 +241,37 @@ describe('passkeys', () => {
     response: { attestationObject: new Uint8Array([2]).buffer, clientDataJSON: new Uint8Array([3]).buffer },
   }
 
+  const PASSKEY_OPTIONS = {
+    challenge: 'AQ',
+    rpId: 'acme.idp.test',
+    userHandle: 'Ag',
+    algorithms: [-7],
+    excludeCredentials: [],
+    residentKey: 'required',
+    userVerification: 'required',
+    attestation: 'none',
+  }
+
+  test('one of a user without an email is named by the username', async () => {
+    let asked: CredentialCreationOptions | undefined
+    const credentials = {
+      create: async (options: CredentialCreationOptions) => {
+        asked = options
+        return answered
+      },
+    } as unknown as CredentialsContainer
+    const page = await consoleAt('/', { credentials })
+    page.answer('getFactors', factorsWith())
+    page.answer('getSessions', { ...sessionsOf(), email: null, username: '0042' })
+    page.answer('beginPasskey', PASSKEY_OPTIONS)
+    page.answer('addPasskey', { recoveryCodes: [] })
+    const wrapper = await start(page)
+    expect(wrapper.get('[data-testid="account-email"]').text()).toBe('0042')
+
+    await click(wrapper, 'Add a passkey')
+    expect(asked?.publicKey?.user.name).toBe('0042')
+  })
+
   test('are listed with their dates, and one is added with the email as its name', async () => {
     let asked: CredentialCreationOptions | undefined
     const credentials = {
@@ -250,16 +281,7 @@ describe('passkeys', () => {
       },
     } as unknown as CredentialsContainer
     const page = await signedIn('/', factorsWith({ passkeys: [PASSKEY] }), { credentials })
-    page.answer('beginPasskey', {
-      challenge: 'AQ',
-      rpId: 'acme.idp.test',
-      userHandle: 'Ag',
-      algorithms: [-7],
-      excludeCredentials: [],
-      residentKey: 'required',
-      userVerification: 'required',
-      attestation: 'none',
-    })
+    page.answer('beginPasskey', PASSKEY_OPTIONS)
     page.answer('addPasskey', { recoveryCodes: [] })
     const wrapper = await start(page)
     expect(wrapper.findAll('[data-testid="passkey"]')).toHaveLength(1)
@@ -282,16 +304,7 @@ describe('passkeys', () => {
       },
     } as unknown as CredentialsContainer
     const page = await signedIn('/', factorsWith(), { credentials })
-    page.answer('beginPasskey', {
-      challenge: 'AQ',
-      rpId: 'acme.idp.test',
-      userHandle: 'Ag',
-      algorithms: [-7],
-      excludeCredentials: [],
-      residentKey: 'required',
-      userVerification: 'required',
-      attestation: 'none',
-    })
+    page.answer('beginPasskey', PASSKEY_OPTIONS)
     const wrapper = await start(page)
     await click(wrapper, 'Add a passkey')
     expect(page.called('addPasskey')).toHaveLength(0)

@@ -9,7 +9,7 @@ The first version cannot rotate a tenant key or compute the blind index again. T
 | Leaked | With a copy of the tenant schema or a backup | Without one |
 |---|---|---|
 | Tenant key | Every user key, so all personal data of the tenant, the audit details of the system, logins typed into flows, and the blind index key | Nothing: the tenant key encrypts no data itself |
-| Blind index key | Whether a guessed address belongs to a user of the tenant. Not the addresses themselves | Nothing |
+| Blind index key | Which guessed addresses, usernames and IDs of the directory belong to a user of the tenant. An address nobody guesses stays hidden, but a username is often a short staff number, so trying them all reads the usernames | Nothing |
 | `Decrypt` on the tenant KEK | The tenant key, then as above | Nothing |
 | The KEK itself | Cannot leak: AWS KMS keeps it in its HSMs, and OpenBao transit keys are not exportable | |
 
@@ -40,7 +40,7 @@ Write the result into the incident ticket: the tenants, whether a copy of their 
 
 ## 3. Notify
 
-If a copy of the data is likely, the personal data of the tenant counts as disclosed. Tell the tenant admins and the data protection contact at once, so the customer can meet a deadline of 72 hours, for example under GDPR. A leaked blind index key with a copy discloses only which guessed addresses are users.
+If a copy of the data is likely, the personal data of the tenant counts as disclosed. Tell the tenant admins and the data protection contact at once, so the customer can meet a deadline of 72 hours, for example under GDPR. A leaked blind index key with a copy discloses which guessed addresses are users, and the usernames that are short enough to try them all. Treat the usernames of the tenant as disclosed and tell the same people, unless nobody there has one.
 
 If no copy is likely and the path is closed, record the decision not to notify and its reasons in the ticket.
 
@@ -52,7 +52,7 @@ Until step 5 is done, watch every `Decrypt` of the tenant KEK outside the task r
 
 A new KEK does not help: the tenant key stays the same under it. The tenant key itself must change. The first version offers two ways:
 
-- **Rotate the tenant key as an incident change.** `tenant_keys.version` and the key ID in every Tink ciphertext leave room for a second tenant key. The change adds version 2, wraps every user key again under it, computes the blind index again from the decrypted addresses and encrypts the audit details of the system again. Flows expire on their own. Once no data uses version 1, delete its row. Backups keep version 1 until they expire.
+- **Rotate the tenant key as an incident change.** `tenant_keys.version` and the key ID in every Tink ciphertext leave room for a second tenant key. The change adds version 2, wraps every user key again under it, computes the blind index again from the decrypted emails, usernames and IDs of the directory and encrypts the audit details of the system again. Flows expire on their own. Once no data uses version 1, delete its row. Backups keep version 1 until they expire.
 - **Move the customer to a new tenant.** A new tenant gets a new KEK and a new tenant key. Users are invited again and enroll their factors again, SPs are registered again. Offboard the old tenant afterwards, which destroys its KEK and every backup's access to its data.
 
 Choose with the customer: the first keeps their users and setup, the second is ready at once.

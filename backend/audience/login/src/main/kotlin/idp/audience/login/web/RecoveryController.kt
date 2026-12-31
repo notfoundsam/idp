@@ -29,7 +29,7 @@ class TokenRequest(
     val token: String,
 )
 
-/** A token travels in the body, never in the URL: the mail keeps it in the fragment and the page moves it here. */
+/** A token travels in the body, never in the URL: the link keeps it in the fragment and the page moves it here. */
 @RestController
 @RequestMapping("/api")
 class RecoveryController(

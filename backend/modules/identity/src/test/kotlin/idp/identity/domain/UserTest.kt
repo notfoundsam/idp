@@ -14,17 +14,20 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import java.util.UUID
 
+private val EMAIL = SealedLogin(byteArrayOf(1), byteArrayOf(2))
+private val USERNAME = SealedLogin(byteArrayOf(5), byteArrayOf(6))
+
 private fun user(
     status: UserStatus = ACTIVE,
     role: UserRole = USER,
     accepted: Boolean = status != INVITED,
-) = User(UUID.randomUUID(), byteArrayOf(1), byteArrayOf(2), role, status, version = 0, accepted)
+) = User(UUID.randomUUID(), EMAIL, null, role, status, version = 0, accepted)
 
 class UserTest :
     FunSpec({
         context("a new user") {
             test("waits for the invitation with the given role") {
-                val user = User.invited(UUID.randomUUID(), byteArrayOf(1), byteArrayOf(2), TENANT_ADMIN)
+                val user = User.invited(UUID.randomUUID(), EMAIL, null, TENANT_ADMIN)
 
                 user.status shouldBe INVITED
                 user.role shouldBe TENANT_ADMIN
@@ -49,10 +52,44 @@ class UserTest :
 
         context("the email") {
             test("changes together with its index") {
-                val user = user().apply { changeEmail(byteArrayOf(3), byteArrayOf(4)) }
+                val changed = SealedLogin(byteArrayOf(3), byteArrayOf(4))
 
-                user.emailIndex shouldBe byteArrayOf(3)
-                user.emailCiphertext shouldBe byteArrayOf(4)
+                user().apply { changeEmail(changed) }.email shouldBe changed
+            }
+        }
+
+        context("a user without an email") {
+            fun nameless(status: UserStatus = ACTIVE) = User(UUID.randomUUID(), null, USERNAME, USER, status, version = 0)
+
+            test("never becomes an admin") {
+                val user = nameless()
+
+                shouldThrow<EmailRequired> { user.changeRole(TENANT_ADMIN, otherActiveAdmins = 1) }
+                user.role shouldBe USER
+                shouldThrow<EmailRequired> { User.invited(UUID.randomUUID(), null, USERNAME, TENANT_ADMIN) }
+            }
+
+            test("becomes one once there is an email") {
+                nameless().apply { changeEmail(EMAIL) }.apply { changeRole(TENANT_ADMIN, otherActiveAdmins = 1) }.role shouldBe TENANT_ADMIN
+            }
+
+            test("keeps a username, as nothing else is left to sign in with") {
+                shouldThrow<LoginRequired> { nameless().changeUsername(null) }
+            }
+        }
+
+        context("a username") {
+            test("is given to a user with an email, and taken away again") {
+                val user = user().apply { changeUsername(USERNAME) }
+                user.username shouldBe USERNAME
+
+                user.apply { changeUsername(null) }.username shouldBe null
+            }
+
+            test("stays as it is while a directory manages the user") {
+                val user = user().apply { activateByDirectory() }
+
+                shouldThrow<DirectoryDecides> { user.changeUsername(USERNAME) }
             }
         }
 

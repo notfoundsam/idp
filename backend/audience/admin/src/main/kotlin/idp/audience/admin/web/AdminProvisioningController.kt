@@ -36,6 +36,7 @@ enum class ProvisioningFault {
     NOT_SCIM,
     REFUSED,
     CONFLICT,
+    NO_EMAIL,
     NOT_DELETED,
 }
 

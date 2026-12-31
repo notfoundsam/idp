@@ -29,7 +29,7 @@ onMounted(async () => {
 const details = computed(() =>
   [
     { label: t('noAccess.application'), value: refused.value?.application },
-    { label: t('noAccess.account'), value: refused.value?.email },
+    { label: t('noAccess.account'), value: refused.value?.login },
     { label: t('noAccess.time'), value: props.refusal.at === null ? undefined : d(props.refusal.at) },
     { label: t('noAccess.reference'), value: props.refusal.reference ?? undefined },
   ].filter((it): it is { label: string; value: string } => it.value !== undefined),

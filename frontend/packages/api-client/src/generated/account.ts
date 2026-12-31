@@ -167,7 +167,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the email and the role of the user and their live sessions */
+        /** Read the logins and the role of the user and their live sessions */
         get: operations["getSessions"];
         put?: never;
         post?: never;
@@ -263,8 +263,10 @@ export interface components {
             /** @description Whether the authenticator syncs it to other devices */
             backedUp: boolean;
         };
+        /** @description The user signs in with the email or the username and has at least one of them */
         Sessions: {
-            email: string;
+            email: string | null;
+            username: string | null;
             /**
              * @description The role of the user, so the console shows the admin pages only to an admin. The admin API checks it anew
              * @enum {string}
@@ -294,7 +296,7 @@ export interface components {
             userAgent: string | null;
         };
         TotpSetup: {
-            /** @description Base32. The client builds the `otpauth://` URI with the name of the tenant and the email */
+            /** @description Base32. The client builds the `otpauth://` URI with the name of the tenant and the login */
             secret: string;
         };
         RecoveryCodes: {

@@ -155,6 +155,7 @@ export async function paste(page: Page, label: string, text: string) {
   await expect(field).toHaveValue(text)
 }
 
+/** The label starts with `Email` in the bundle of the previous release too, which `release.spec.ts` opens. */
 export async function enterLogin(page: Page, login: string) {
   await page.getByLabel('Email').fill(login)
   await page.getByRole('button', { name: 'Next' }).click()

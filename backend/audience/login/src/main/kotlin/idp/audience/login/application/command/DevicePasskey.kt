@@ -16,9 +16,9 @@ import idp.sharedkernel.bus.Command
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.TransactionScope
 
-/** Not a data class: `toString` must not print the email. [email] names the passkey on the new device. */
+/** Not a data class: `toString` must not print the login. [login] names the passkey on the new device. */
 class DevicePasskeyOptions(
-    val email: String,
+    val login: String,
     val options: PasskeyRegistrationOptions,
 )
 
@@ -43,12 +43,12 @@ class BeginDevicePasskeyHandler(
 
     override fun handle(message: BeginDevicePasskey): DevicePasskeyOptions {
         val userId = codes.ownerOf(message.proof)
-        val email = userId?.let(identity::emailOf)
-        if (userId == null || email == null) {
+        val login = userId?.let(identity::loginsOf)?.shown
+        if (userId == null || login == null) {
             audit.tokenRefused(DEVICE_CODE)
             throw DeviceCodeNotValid()
         }
-        return DevicePasskeyOptions(email, passkeys.beginRegistration(userId))
+        return DevicePasskeyOptions(login, passkeys.beginRegistration(userId))
     }
 }
 

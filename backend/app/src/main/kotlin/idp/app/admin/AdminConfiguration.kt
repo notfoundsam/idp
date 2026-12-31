@@ -10,6 +10,7 @@ import idp.audience.admin.application.command.BlockUserHandler
 import idp.audience.admin.application.command.CancelUserImportHandler
 import idp.audience.admin.application.command.ChangeGroupHandler
 import idp.audience.admin.application.command.ChangeSpSettingsHandler
+import idp.audience.admin.application.command.ChangeUsernameHandler
 import idp.audience.admin.application.command.CheckProvisioningHandler
 import idp.audience.admin.application.command.CompleteKeyRotationHandler
 import idp.audience.admin.application.command.ConnectProvisioningHandler
@@ -22,6 +23,8 @@ import idp.audience.admin.application.command.EndAllSessionsHandler
 import idp.audience.admin.application.command.EndUserSessionsHandler
 import idp.audience.admin.application.command.EraseUserHandler
 import idp.audience.admin.application.command.InviteUserHandler
+import idp.audience.admin.application.command.IssueActivationLinksHandler
+import idp.audience.admin.application.command.IssueResetLinkHandler
 import idp.audience.admin.application.command.PauseProvisioningHandler
 import idp.audience.admin.application.command.PromoteToAdminHandler
 import idp.audience.admin.application.command.RegisterServiceProviderHandler
@@ -40,7 +43,7 @@ import idp.audience.admin.application.command.UnassignGroupsHandler
 import idp.audience.admin.application.command.UnassignUsersHandler
 import idp.audience.admin.application.command.UnblockUserHandler
 import idp.audience.admin.application.command.UploadUserImportHandler
-import idp.audience.admin.application.query.FindUserByEmailHandler
+import idp.audience.admin.application.query.FindUserByLoginHandler
 import idp.audience.admin.application.query.GetAssignedGroupsHandler
 import idp.audience.admin.application.query.GetAssignedUsersHandler
 import idp.audience.admin.application.query.GetDirectoryHandler
@@ -76,6 +79,7 @@ import idp.audit.application.AuditService
 import idp.authentication.application.AuthenticationService
 import idp.catalog.application.ProductAccounts
 import idp.federation.application.FederationService
+import idp.identity.application.AccessLinkService
 import idp.identity.application.DirectoryService
 import idp.identity.application.DirectoryTokenService
 import idp.identity.application.GroupService
@@ -110,6 +114,15 @@ class AdminConfiguration {
         identity: IdentityService,
         groups: GroupService,
     ) = InviteUserHandler(identity, groups)
+
+    @Bean
+    fun issueActivationLinksHandler(links: AccessLinkService) = IssueActivationLinksHandler(links)
+
+    @Bean
+    fun issueResetLinkHandler(links: AccessLinkService) = IssueResetLinkHandler(links)
+
+    @Bean
+    fun changeUsernameHandler(identity: IdentityService) = ChangeUsernameHandler(identity)
 
     @Bean
     fun resendInvitationHandler(identity: IdentityService) = ResendInvitationHandler(identity)
@@ -157,7 +170,7 @@ class AdminConfiguration {
     fun getPolicyHandler(authentication: AuthenticationService) = GetPolicyHandler(authentication)
 
     @Bean
-    fun findUserByEmailHandler(identity: IdentityService) = FindUserByEmailHandler(identity)
+    fun findUserByLoginHandler(identity: IdentityService) = FindUserByLoginHandler(identity)
 
     @Bean
     fun listedUsers(audit: AuditService) = ListedUsers(audit)
@@ -173,11 +186,12 @@ class AdminConfiguration {
     @Bean
     fun getUserCardHandler(
         identity: IdentityService,
+        links: AccessLinkService,
         groups: GroupService,
         federation: FederationService,
         audit: AuditService,
         names: JournalNames,
-    ) = GetUserCardHandler(identity, groups, federation, audit, names)
+    ) = GetUserCardHandler(identity, links, groups, federation, audit, names)
 
     @Bean
     fun listServiceProvidersHandler(federation: FederationService) = ListServiceProvidersHandler(federation)

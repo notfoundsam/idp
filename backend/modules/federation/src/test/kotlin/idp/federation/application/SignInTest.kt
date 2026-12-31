@@ -4,18 +4,19 @@ import idp.federation.ADMIN
 import idp.federation.Federation
 import idp.federation.IP
 import idp.federation.spMetadata
+import idp.federation.subject
 import idp.identity.application.ProfileChange
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
+import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.tenant.TenantContext
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
-import io.kotest.matchers.nulls.shouldBeNull
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import java.util.UUID
 
 private const val EMAIL = "ada@acme.test"
@@ -56,7 +57,7 @@ class SignInTest :
                     val user = activeUser(tenant)
                     val sp = tenant.register()
 
-                    tenant.acting { signIn(sp, user, IP) }.shouldBeNull()
+                    tenant.acting { signIn(sp, user, IP) } shouldBe SignIn.Denied(needsEmail = false)
 
                     val denial = audit.denials.single()
                     denial.action shouldBe "sp.login_denied"
@@ -74,11 +75,11 @@ class SignInTest :
                     val tenant = tenant()
                     val user = activeUser(tenant)
                     val sp = assigned(tenant, user)
-                    tenant.acting { signIn(sp, user) }.shouldNotBeNull()
+                    tenant.acting { signIn(sp, user) }.shouldBeInstanceOf<SignIn.Granted>()
 
                     tenant.acting { unassign(sp, listOf(user), ADMIN) }
 
-                    tenant.acting { signIn(sp, user) }.shouldBeNull()
+                    tenant.acting { signIn(sp, user) } shouldBe SignIn.Denied(needsEmail = false)
                 }
             }
 
@@ -88,7 +89,7 @@ class SignInTest :
                     val user = activeUser(tenant)
                     val sp = assigned(tenant, user)
 
-                    tenant.acting { signIn(sp, user, IP) }.shouldNotBeNull()
+                    tenant.acting { signIn(sp, user, IP) }.shouldBeInstanceOf<SignIn.Granted>()
 
                     val login = audit.of("sp.login").single()
                     login.actor shouldBe Actor.User(user)
@@ -107,8 +108,8 @@ class SignInTest :
                     val user = activeUser(tenant)
                     val sp = assigned(tenant, user)
 
-                    val first = tenant.acting { signIn(sp, user) }.shouldNotBeNull()
-                    val second = tenant.acting { signIn(sp, user) }.shouldNotBeNull()
+                    val first = tenant.acting { signIn(sp, user) }.subject
+                    val second = tenant.acting { signIn(sp, user) }.subject
 
                     first.nameIdFormat shouldBe NameIdFormat.PERSISTENT
                     second.nameId shouldBe first.nameId
@@ -125,7 +126,7 @@ class SignInTest :
                     val wiki = assigned(tenant, user)
                     val crm = assigned(tenant, user, spMetadata(entityId = "https://crm.example/saml"))
 
-                    tenant.acting { signIn(wiki, user) }!!.nameId shouldNotBe tenant.acting { signIn(crm, user) }!!.nameId
+                    tenant.acting { signIn(wiki, user) }.subject.nameId shouldNotBe tenant.acting { signIn(crm, user) }.subject.nameId
                 }
             }
 
@@ -134,14 +135,14 @@ class SignInTest :
                     val tenant = tenant()
                     val user = activeUser(tenant)
                     val sp = assigned(tenant, user)
-                    val before = tenant.acting { signIn(sp, user) }!!.nameId
+                    val before = tenant.acting { signIn(sp, user) }.subject.nameId
 
                     TenantContext.with(tenant) {
                         identity.requestEmailChange(user, "ada.byron@acme.test", Actor.User(user))
                         identity.confirmEmailChange(checkNotNull(identity.issueEmailChange(user, Actor.System)))
                     }
 
-                    tenant.acting { signIn(sp, user) }!!.nameId shouldBe before
+                    tenant.acting { signIn(sp, user) }.subject.nameId shouldBe before
                 }
             }
 
@@ -150,13 +151,13 @@ class SignInTest :
                     val tenant = tenant()
                     val gone = activeUser(tenant)
                     val sp = assigned(tenant, gone)
-                    val old = tenant.acting { signIn(sp, gone) }!!.nameId
+                    val old = tenant.acting { signIn(sp, gone) }.subject.nameId
                     TenantContext.with(tenant) { identity.eraseUser(gone, ADMIN) }
 
                     val newcomer = activeUser(tenant)
                     tenant.acting { assign(sp, listOf(newcomer), ADMIN) }
 
-                    tenant.acting { signIn(sp, newcomer) }!!.nameId shouldNotBe old
+                    tenant.acting { signIn(sp, newcomer) }.subject.nameId shouldNotBe old
                     tenant.count("subject_identifiers") shouldBe 1
                 }
             }
@@ -169,12 +170,38 @@ class SignInTest :
                     val user = activeUser(tenant)
                     val sp = assigned(tenant, user, settings = SpSettings(nameIdFormat = NameIdFormat.EMAIL))
 
-                    val subject = tenant.acting { signIn(sp, user) }.shouldNotBeNull()
+                    val subject = tenant.acting { signIn(sp, user) }.subject
 
                     subject.nameIdFormat shouldBe NameIdFormat.EMAIL
                     subject.nameId shouldBe EMAIL
                     subject.attributes shouldBe emptyMap()
                     tenant.count("subject_identifiers") shouldBe 0
+                }
+            }
+        }
+
+        context("a user without an email") {
+            test("gets no further where the SP knows its users by it, with the reason in the journal") {
+                Federation().run {
+                    val tenant = tenant()
+                    val user = TenantContext.with(tenant) { identity.invite(null, UserRole.USER, ADMIN, username = "ada") }
+                    val sp = assigned(tenant, user, settings = SpSettings(nameIdFormat = NameIdFormat.EMAIL))
+
+                    tenant.acting { signIn(sp, user, IP, "ABCD-2345") } shouldBe SignIn.Denied(needsEmail = true)
+
+                    audit.denials.single().run { action to details } shouldBe
+                        ("sp.login_denied" to mapOf("sp_id" to "$sp", "reason" to "email_missing", "reference" to "ABCD-2345"))
+                    audit.of("sp.login").shouldBeEmpty()
+                }
+            }
+
+            test("gets in elsewhere, and the attribute is left out") {
+                Federation().run {
+                    val tenant = tenant()
+                    val user = TenantContext.with(tenant) { identity.invite(null, UserRole.USER, ADMIN, username = "ada") }
+                    val sp = assigned(tenant, user, settings = SpSettings(attributes = setOf(SamlAttribute.EMAIL)))
+
+                    tenant.acting { signIn(sp, user) }.subject.attributes shouldBe emptyMap()
                 }
             }
         }
@@ -186,7 +213,7 @@ class SignInTest :
                     val user = activeUser(tenant)
                     val sp = assigned(tenant, user)
 
-                    tenant.acting { signIn(sp, user) }!!.attributes shouldBe emptyMap()
+                    tenant.acting { signIn(sp, user) }.subject.attributes shouldBe emptyMap()
                 }
             }
 
@@ -197,7 +224,7 @@ class SignInTest :
                     val settings = SpSettings(attributes = setOf(SamlAttribute.EMAIL, SamlAttribute.DISPLAY_NAME))
                     val sp = assigned(tenant, user, settings = settings)
 
-                    tenant.acting { signIn(sp, user) }!!.attributes shouldBe
+                    tenant.acting { signIn(sp, user) }.subject.attributes shouldBe
                         mapOf(SamlAttribute.EMAIL to EMAIL, SamlAttribute.DISPLAY_NAME to NAME)
                     tenant.acting { serviceProvider(sp) }!!.settings shouldBe settings
                     audit.of("sp.settings_changed").single().details["attributes"] shouldBe "DISPLAY_NAME,EMAIL"
@@ -211,7 +238,7 @@ class SignInTest :
                     val sp = assigned(tenant, user, settings = SpSettings(attributes = setOf(SamlAttribute.DISPLAY_NAME)))
                     sql.update("UPDATE ${tenant.table("user_profiles")} SET phone_ciphertext = '\\x00'::bytea WHERE user_id = ?", user)
 
-                    tenant.acting { signIn(sp, user) }!!.attributes shouldBe mapOf(SamlAttribute.DISPLAY_NAME to NAME)
+                    tenant.acting { signIn(sp, user) }.subject.attributes shouldBe mapOf(SamlAttribute.DISPLAY_NAME to NAME)
                 }
             }
 
@@ -222,7 +249,10 @@ class SignInTest :
                     sql.update("UPDATE ${tenant.table("user_profiles")} SET phone_ciphertext = NULL WHERE user_id = ?", user)
                     val sp = assigned(tenant, user, settings = SpSettings(attributes = SamlAttribute.entries.toSet()))
 
-                    tenant.acting { signIn(sp, user) }!!.attributes.keys shouldBe setOf(SamlAttribute.EMAIL, SamlAttribute.DISPLAY_NAME)
+                    tenant
+                        .acting { signIn(sp, user) }
+                        .subject.attributes.keys shouldBe
+                        setOf(SamlAttribute.EMAIL, SamlAttribute.DISPLAY_NAME)
                 }
             }
 
@@ -232,10 +262,13 @@ class SignInTest :
                     val user = activeUser(tenant)
                     val sp = assigned(tenant, user, settings = SpSettings(attributes = setOf(SamlAttribute.EMAIL)))
 
-                    val printed = tenant.acting { signIn(sp, user) }.toString()
+                    val printed = tenant.acting { signIn(sp, user) }.subject.toString()
 
                     printed shouldNotContain EMAIL
-                    tenant.acting { signIn(sp, user) }!!.nameId.let { printed shouldNotContain it }
+                    tenant
+                        .acting { signIn(sp, user) }
+                        .subject.nameId
+                        .let { printed shouldNotContain it }
                 }
             }
         }

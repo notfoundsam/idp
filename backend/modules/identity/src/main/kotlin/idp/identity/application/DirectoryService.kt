@@ -9,6 +9,8 @@ import idp.identity.adapters.persistence.PasswordResets
 import idp.identity.adapters.persistence.UserProfiles
 import idp.identity.adapters.persistence.Users
 import idp.identity.domain.Email
+import idp.identity.domain.Logins
+import idp.identity.domain.SealedLogin
 import idp.identity.domain.User
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
@@ -98,13 +100,13 @@ class DirectoryService(
         val address = Email.of(email)
         return transaction.execute { dsl ->
             val index = identity.emailIndex(address.value)
-            users.lockEmail(dsl, index)
+            users.lockLogin(dsl, index)
             val existing = users.findByEmailIndex(dsl, index)
             if (existing != null && existing.directoryState != DirectoryState.RELEASED) throw DirectoryUserExists()
             val id =
                 existing?.id ?: run {
                     identity.ensureRoomForUser(dsl)
-                    identity.create(dsl, address, UserRole.USER, change.name?.let(identity::checkedName), actor, ip)
+                    identity.create(dsl, Logins(address), UserRole.USER, change.name?.let(identity::checkedName), actor, ip)
                 }
             apply(dsl, id, DirectoryChange(null, change.name, change.externalId, change.active ?: true), actor, ip)
         }
@@ -153,8 +155,7 @@ class DirectoryService(
 
     fun managedCounts(): Pair<Int, Int> = transaction.execute { dsl -> users.countManaged(dsl) to groups.countManaged(dsl) }
 
-    fun find(id: UUID): DirectoryUser? =
-        transaction.execute { dsl -> users.find(dsl, id)?.takeIf { it.directoryState != DirectoryState.RELEASED }?.let { view(dsl, it) } }
+    fun find(id: UUID): DirectoryUser? = transaction.execute { dsl -> users.find(dsl, id)?.takeIf(::isVisible)?.let { view(dsl, it) } }
 
     fun findByEmail(email: String): DirectoryUser? =
         transaction.execute { dsl -> users.findByEmailIndex(dsl, identity.emailIndex(email))?.let { find(it.id) } }
@@ -212,6 +213,7 @@ class DirectoryService(
         ip: String?,
     ) {
         invitations.delete(dsl, user.id)
+        passwordResets.delete(dsl, user.id)
         audit.recordChange(AuditRecord(actor, BLOCKED, AuditTarget.user(user.id), ip))
     }
 
@@ -241,12 +243,14 @@ class DirectoryService(
         address: Email,
     ): Boolean {
         val index = identity.emailIndex(address.value)
-        if (index.contentEquals(user.emailIndex)) return false
+        if (index.contentEquals(user.email?.index)) return false
         if (user.role == UserRole.TENANT_ADMIN) throw AdminAddressFixed(user.id)
-        users.lockEmail(dsl, index)
+        users.lockLogin(dsl, index)
         if (users.findByEmailIndex(dsl, index) != null) throw DirectoryUserExists()
-        if (user.accepted) emailNotices.add(dsl, user.id, user.emailCiphertext, clock.instant().plus(EMAIL_NOTICE_TTL))
-        user.changeEmail(index, keys.userCipher(user.id).encrypt(address.value.toByteArray(), FieldContext(EMAIL_FIELD, user.id)))
+        val before = user.email
+        if (user.accepted && before != null) emailNotices.add(dsl, user.id, before.ciphertext, clock.instant().plus(EMAIL_NOTICE_TTL))
+        val ciphertext = keys.userCipher(user.id).encrypt(address.value.toByteArray(), FieldContext(EMAIL_FIELD, user.id))
+        user.changeEmail(SealedLogin(index, ciphertext))
         passwordResets.delete(dsl, user.id)
         emailChanges.delete(dsl, user.id)
         return true
@@ -272,7 +276,10 @@ class DirectoryService(
     private fun visible(
         dsl: DSLContext,
         id: UUID,
-    ): User = users.find(dsl, id)?.takeIf { it.directoryState != DirectoryState.RELEASED } ?: throw UserNotFound(id)
+    ): User = users.find(dsl, id)?.takeIf(::isVisible) ?: throw UserNotFound(id)
+
+    /** A directory knows people by their email, so one without is none of its business. */
+    private fun isVisible(user: User): Boolean = user.directoryState != DirectoryState.RELEASED && user.email != null
 
     private fun view(
         dsl: DSLContext,
@@ -290,7 +297,7 @@ class DirectoryService(
             val cipher = ciphers.getValue(user.id)
             DirectoryUser(
                 user.id,
-                checkNotNull(cipher.read(user.emailCiphertext, EMAIL_FIELD, user.id)),
+                checkNotNull(cipher.read(user.email?.ciphertext, EMAIL_FIELD, user.id)),
                 cipher.read(profiles.find(dsl, user.id)?.nameCiphertext, NAME_FIELD, user.id),
                 cipher.read(externalIds[user.id], EXTERNAL_ID_FIELD, user.id),
                 user.status != UserStatus.BLOCKED,

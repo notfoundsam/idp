@@ -145,13 +145,13 @@ describe('users', () => {
     ])
   })
 
-  test('a search sends the whole address in the body, not the URL, and answers the hits', async () => {
+  test('a search sends the whole login in the body, not the URL, and answers the hits', async () => {
     const hit = { id: 'a1', role: 'USER', status: 'ACTIVE' }
     const { client, sent } = recording(() => json({ users: [hit] }))
     await expect(client.searchUsers('alice@acme.test')).resolves.toEqual([hit])
     expect(sent[0]?.path).toBe('/api/admin/users/search')
     expect(sent[0]?.init.method).toBe('POST')
-    expect(sent[0]?.init.body).toBe('{"email":"alice@acme.test"}')
+    expect(sent[0]?.init.body).toBe('{"login":"alice@acme.test"}')
   })
 
   test('an invitation answers the id of the new user', async () => {

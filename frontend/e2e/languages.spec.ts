@@ -8,7 +8,7 @@ const LANGUAGES = [
     locale: 'ru',
     user: ALICE,
     title: 'Вход',
-    email: 'Почта',
+    login: 'Почта или логин',
     next: 'Далее',
     password: 'Пароль',
     signIn: 'Войти',
@@ -22,7 +22,7 @@ const LANGUAGES = [
     locale: 'ja',
     user: BOB,
     title: 'サインイン',
-    email: 'メールアドレス',
+    login: 'メールアドレスまたはユーザー名',
     next: '次へ',
     password: 'パスワード',
     signIn: 'サインイン',
@@ -50,7 +50,7 @@ test.describe('a language picked on the sign-in page', () => {
       await expect(page.locator('html')).toHaveAttribute('lang', language.locale)
       expectLocalStorage(await storage(page), language.locale)
       await fitsWidth(page)
-      await page.getByLabel(language.email).fill(language.user.login)
+      await page.getByLabel(language.login).fill(language.user.login)
       await page.getByRole('button', { name: language.next, exact: true }).click()
       await page.getByLabel(language.password, { exact: true }).fill(language.user.password)
       await page.getByRole('button', { name: language.signIn, exact: true }).click()

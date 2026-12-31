@@ -35,7 +35,19 @@ fun inviteBody(
     return if (groups.isEmpty()) """{"email":"$email","role":"$role"}""" else """{"email":"$email","role":"$role","groupIds":[$ids]}"""
 }
 
-fun searchBody(email: String) = """{"email":"$email"}"""
+/** A user who signs in with [username], alone or beside [email]. */
+fun usernameInviteBody(
+    username: String,
+    email: String? = null,
+    name: String? = null,
+    role: UserRole = UserRole.USER,
+) = """{"username":"$username","email":${quoted(email)},"name":${quoted(name)},"role":"$role"}"""
+
+fun usernameBody(username: String?) = """{"username":${quoted(username)}}"""
+
+private fun quoted(value: String?) = value?.let { "\"$it\"" }
+
+fun searchBody(login: String) = """{"login":"$login"}"""
 
 fun groupsBody(vararg ids: Any?) = """{"groupIds":[${ids.joinToString(",") { if (it == null) "null" else "\"$it\"" }}]}"""
 
@@ -157,4 +169,12 @@ fun LoginEnvironment.age(
         Timestamp.from(Instant.now().minus(AGED)),
         user,
     )
+}
+
+/** As the directory of the tenant leaves a user it provisioned. */
+fun LoginEnvironment.manage(
+    user: UUID,
+    tenant: TestTenant = acme,
+) {
+    sql.update("UPDATE ${tenant.table("users")} SET directory_state = 'ACTIVE' WHERE id = ?", user)
 }

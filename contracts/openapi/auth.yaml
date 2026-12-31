@@ -7,7 +7,7 @@ info:
     is unknown, expired or began in another browser reads the same. The server decides the next step: a client follows `step` and
     calls `complete` when it says `COMPLETE`. A browser with a live session echoes the `__Host-csrf` cookie in `X-CSRF-Token` on every
     call that changes something, and gets 403 without it. A client states its version in `X-Client-Version`, every response states
-    the backend's in `X-App-Version`, and a client older than the minimum gets 426. A link in a mail keeps its token in the URL
+    the backend's in `X-App-Version`, and a client older than the minimum gets 426. A one-time link keeps its token in the URL
     fragment, and the page sends it here in the body, so a token never appears in a URL that reaches a server.
 paths:
   /api/flows:
@@ -476,7 +476,7 @@ paths:
     post:
       operationId: finishDevicePasskey
       summary: Register the passkey of a new device and spend the code
-      description: It opens no session, the device signs in with the passkey afterwards. The user gets a mail about it.
+      description: It opens no session, the device signs in with the passkey afterwards. A user with an email gets a mail about it.
       requestBody:
         required: true
         content:
@@ -514,7 +514,7 @@ paths:
               $ref: "#/components/schemas/LoginRequest"
       responses:
         "202":
-          description: Accepted, and a mail goes out if the login belongs to an active user
+          description: Accepted, and a mail goes out if the login belongs to an active user who has an email
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
@@ -528,7 +528,7 @@ paths:
   /api/password-reset/confirmation:
     post:
       operationId: confirmPasswordReset
-      summary: Set a new password with the token from the mail
+      summary: Set a new password with the token of the link
       description: >-
         Revokes every session of the user and ends the logins in progress. It opens no session, and the next login still asks for every
         factor. A refused password keeps the token.
@@ -683,7 +683,7 @@ components:
     RefusedLogin:
       type: object
       additionalProperties: false
-      required: [application, applicationUrl, email]
+      required: [application, applicationUrl, login]
       properties:
         application:
           type: string
@@ -692,9 +692,9 @@ components:
           type: string
           format: uri
           description: The host the service takes logins at, as the way back to it
-        email:
+        login:
           type: string
-          description: Who is signed in
+          description: Who is signed in, by their email or else their username
     StartFlowRequest:
       type: object
       additionalProperties: false
@@ -709,6 +709,7 @@ components:
       properties:
         login:
           type: string
+          description: An email or a username
     PasswordRequest:
       type: object
       additionalProperties: false
@@ -876,7 +877,7 @@ components:
     DeviceProof:
       type: object
       additionalProperties: false
-      description: Either the token of the link, or the login and the code
+      description: Either the token of the link, or the login, an email or a username, and the code
       properties:
         token:
           type: string
@@ -896,11 +897,11 @@ components:
     DevicePasskeyOptions:
       type: object
       additionalProperties: false
-      required: [email, options]
+      required: [login, options]
       properties:
-        email:
+        login:
           type: string
-          description: Names the passkey on the device
+          description: The email of the user, or else the username. Names the passkey on the device
         options:
           $ref: "#/components/schemas/PasskeyEnrollmentOptions"
     DeviceAdded:

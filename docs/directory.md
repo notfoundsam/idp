@@ -20,6 +20,7 @@ It never makes an admin, never changes the address of one, and never blocks the 
 ## Before you start
 
 - **The user name has to be the mailbox.** Users sign in with it, and the invitation goes there. Entra ID sends the user principal name by default, which is not always a mailbox: map `userName` to `mail`. Other addresses are ignored.
+- **Users without an email stay with you.** The directory knows people by their mailbox, so it neither finds nor changes them, and a user it brings in for the same person is a second one.
 - **Groups with a name that exists here** are refused. Rename one of the two, or delete the group in the IdP after noting its services.
 - **Create the token** in the console under Directory, for at most a year, and enter it at once: it is shown only once. Every admin gets a mail 14 days before it ends.
 
@@ -47,7 +48,7 @@ The directory shows the answer in its log. A refused token says nothing more tha
 | `403` | The plan does not include a directory, or it holds no more users |
 | `409` | The address, the external ID or the group name is there already |
 | `400` with `mutability` | The change would touch the address of an admin, who changes it in the IdP |
-| `400` with `invalidValue` | The user name is no address, a member is no user, or the last admin would be blocked |
+| `400` with `invalidValue` | The user name is no address, a member is no user or has no email, or the last admin would be blocked |
 | `413`, `429` | A body over 1 MiB, or more than 3,000 calls of one kind a minute |
 
 ## Without a directory

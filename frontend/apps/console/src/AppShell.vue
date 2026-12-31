@@ -9,7 +9,7 @@ import { CONSOLE_TEXTS } from './i18n'
 const props = defineProps<{
   host: string
   /** Null until the account is read, and when it cannot be. */
-  email: string | null
+  login: string | null
   admin: boolean
   signingOut: boolean
 }>()
@@ -49,8 +49,8 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
       </div>
       <div class="app-bar__end">
         <slot name="plan" />
-        <span v-if="email" class="app-bar__email" data-testid="account-email">{{ email }}</span>
-        <UserMenu :label="t('shell.accountMenu')" :account="email" :items="userItems" />
+        <span v-if="login" class="app-bar__login" data-testid="account-email">{{ login }}</span>
+        <UserMenu :label="t('shell.accountMenu')" :account="login" :items="userItems" />
       </div>
     </header>
     <aside v-if="wide" class="app-sidebar">
@@ -143,7 +143,7 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
   min-width: 0;
 }
 
-.app-bar__email {
+.app-bar__login {
   display: none;
   overflow: hidden;
   color: var(--color-text-muted);
@@ -180,7 +180,7 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
     padding: var(--space-1) var(--space-4);
   }
 
-  .app-bar__email {
+  .app-bar__login {
     display: inline;
   }
 

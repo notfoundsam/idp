@@ -26,7 +26,7 @@ const versioned = (version: string, overrides: Partial<Group> = {}): VersionedGr
 })
 
 const service = (id: string, name: string) => ({ id, name, entityId: `https://${name}.example/saml`, product: false, enabled: true })
-const member = (id: string) => ({ id, email: `${id}@acme.test`, name: null, role: 'USER', status: 'ACTIVE' })
+const member = (id: string) => ({ id, email: `${id}@acme.test`, username: null, name: null, role: 'USER', status: 'ACTIVE' })
 const notice = (wrapper: VueWrapper) => wrapper.get('[data-testid="admin-notice"]').text()
 const has = (wrapper: VueWrapper, selector: string) => wrapper.find(selector).exists()
 const linked = (wrapper: VueWrapper) => wrapper.findAll('[data-testid="linked"] a').map((it) => it.text())

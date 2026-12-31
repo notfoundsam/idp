@@ -26,6 +26,7 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Duration
 import java.time.ZoneOffset
@@ -115,7 +116,7 @@ private class Imports(
     fun TenantContext.events(type: String): Int =
         sql.queryForObject("SELECT count(*) FROM platform.outbox WHERE tenant_id = ? AND event_type = ?", Int::class.java, tenantId, type)!!
 
-    fun TenantContext.user(email: String): UserView = acting { identity.findByEmail(email) }.shouldNotBeNull()
+    fun TenantContext.user(email: String): UserView = acting { identity.findByLogin(email) }.shouldNotBeNull()
 
     fun TenantContext.nameOf(email: String): String? = acting { identity.profile(user(email).id)?.name }
 
@@ -225,6 +226,18 @@ class UserImportServiceTest :
                 tenant.nameOf(ADA) shouldBe "Ada"
                 tenant.groupsOf(ADA) shouldBe listOf("Sales")
                 tenant.acting { identity.user(blocked) }?.status shouldBe UserStatus.BLOCKED
+            }
+        }
+
+        test("a user without an email is no user of the file") {
+            Imports().run {
+                val tenant = tenant()
+                val user = tenant.acting { identity.invite(null, UserRole.USER, ADMIN, name = "Ada", username = "ada") }
+
+                tenant.applied(HEADER + "$ADA,Ada Lovelace,\n").newUsers shouldBe 1
+
+                tenant.user(ADA).id shouldNotBe user
+                tenant.acting { identity.profile(user) }?.name shouldBe "Ada"
             }
         }
 
