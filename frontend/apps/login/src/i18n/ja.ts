@@ -49,7 +49,7 @@ export const ja: Messages<typeof en> = {
   'notices.passwordReset': '管理者からの QR コードまたはリンクで、新しいパスワードが設定されました',
   'notices.mfaReset': '管理者がパスキーと認証アプリをリセットしました',
   'notices.emailAdded': 'アカウントにメールアドレスが追加されました',
-  'notices.question': 'これらはすべて、ご自身で行ったか、管理者に依頼した変更ですか？',
+  'notices.question': '以上の変更は、すべてご自身で行ったか、管理者に依頼したものですか？',
   'notices.confirm': 'はい、心当たりがあります',
   'notices.disown': 'いいえ、心当たりがありません',
   'notices.adviceTitle': 'ほかの人がアカウントを使える状態になっている可能性があります',

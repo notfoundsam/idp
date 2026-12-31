@@ -38,7 +38,7 @@ async function disown() {
 </script>
 
 <template>
-  <section ref="step" data-step="NOTICES" class="auth-stack" tabindex="-1" :aria-label="t('title.notices')">
+  <section ref="step" data-step="NOTICES" class="auth-stack notices-step" tabindex="-1" :aria-label="t('title.notices')">
     <p>{{ t('notices.intro') }}</p>
     <ul class="notices" data-testid="notices">
       <li v-for="notice in login.state.notices" :key="notice.id">
@@ -67,6 +67,11 @@ async function disown() {
 </template>
 
 <style scoped>
+/* It takes the focus only to be read out, so a ring around the whole step would mark nothing to press. */
+.notices-step:focus {
+  box-shadow: none;
+}
+
 .notices {
   display: flex;
   flex-direction: column;
