@@ -62,7 +62,7 @@ export const en = {
   'newDevice.add': 'Add another device',
   'newDevice.scan': 'Scan this QR code with the new device.',
   'newDevice.qrCode': 'QR code of the link for the new device',
-  'newDevice.type': 'Or open {address} on it and enter your email and this code:',
+  'newDevice.type': 'Or open {address} on it and enter your email or username and this code:',
   'newDevice.code': 'The code works once, until {date}. Enter it only on a device of yours: whoever has it can sign in as you.',
   'newDevice.done': 'Done',
   'recovery.title': 'Recovery codes',

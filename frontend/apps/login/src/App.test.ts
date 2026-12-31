@@ -279,7 +279,7 @@ describe('forgotten passwords', () => {
     await wrapper.get('#login').setValue(' alice@acme.test ')
     await submitted(wrapper)
     expect(setup.calls).toEqual([{ operation: 'requestPasswordReset', args: ['alice@acme.test'] }])
-    expect(wrapper.get('[data-testid="reset-requested"]').text()).toContain('If an account uses this address')
+    expect(wrapper.get('[data-testid="reset-requested"]').text()).toBe(loginEn['forgot.sent'])
     expect(wrapper.find('form').exists()).toBe(false)
   })
 
@@ -405,6 +405,18 @@ describe.each<[Locale, string]>([
   })
 })
 
+describe('the field of the login', () => {
+  const pages: Page[] = ['login', 'forgot-password', 'add-device']
+
+  test.each(pages)('takes an email or a username on the page %s', async (page) => {
+    const setup = loginWith()
+    if (page === 'login') setup.answer('startFlow', flowAt('IDENTIFY'))
+    const { wrapper } = await mounted(setup, {} as CredentialsContainer, page)
+    expect(wrapper.get('label[for="login"]').text()).toBe('Email or username')
+    expect(wrapper.get('#login').attributes('type')).toBe('text')
+  })
+})
+
 describe('a new device', () => {
   const OPTIONS = {
     login: 'grace@acme.test',
@@ -453,7 +465,7 @@ describe('a new device', () => {
     expect(wrapper.get('a.button--primary').attributes('href')).toBe('/login/')
   })
 
-  test('without a link takes the email and the code, and shows the first recovery codes', async () => {
+  test('without a link takes the login and the code, and shows the first recovery codes', async () => {
     const setup = loginWith()
     setup.answer('beginDevicePasskey', OPTIONS)
     setup.answer('finishDevicePasskey', { recoveryCodes: ['one', 'two'] })

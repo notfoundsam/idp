@@ -14,7 +14,7 @@ Passwords are stored as Argon2id hashes in `password_credentials`, one row per u
 - **Attempts:** an attempt is claimed by a conditional `UPDATE` before the hash and cleared on success. The first three failures are free, then the delay doubles from one second up to 15 minutes. `failed_attempts` and `next_attempt_at` sit outside `version`, and a failure leaves the `User` aggregate alone.
 - **Uniform answer:** `PasswordService.verify` returns `false` for a wrong password, a running delay, a user without a password and an unknown login, each at the cost of one hash.
 - **Rules:** 8 to 128 characters counted as code points, and the interface recommends 15. There are no composition or expiry rules. The password is hashed exactly as received, without trimming, case folding or Unicode normalization.
-- **Refused passwords:** a password is compared in lowercase against a list in the build, and it may not contain a context word: the product name, the subdomain and name of the tenant, or the part of the email before `@`. Words under three characters are ignored. Nothing calls an outside service.
+- **Refused passwords:** a password is compared in lowercase against a list in the build, and it may not contain a context word: the product name, the subdomain and name of the tenant, the part of the email before `@`, or the username. Words under three characters are ignored. Nothing calls an outside service.
 - **The list:** `banned-passwords.txt` merges the NCSC top 100k, taken from Have I Been Pwned, and the Xato top 100k, both from [SecLists](https://github.com/danielmiessler/SecLists) under the MIT license. It keeps the printable ASCII entries that the length rule would accept, 65 thousand in all.
 
 ### Measurements

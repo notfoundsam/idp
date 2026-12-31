@@ -57,7 +57,7 @@ function add(credentials: CredentialsContainer) {
       <Field
         id="login"
         v-model="login"
-        :label="t('email.label')"
+        :label="t('login.label')"
         name="username"
         type="text"
         inputmode="email"

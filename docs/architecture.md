@@ -86,6 +86,10 @@ The backend of a product calls the audience `product`, whose handlers find its S
 
 [ADR-017](adr/017-product-catalog.md) gives the rules and the reasons.
 
+## Logins of a user
+
+A user of `identity` has an email, a username or both. `IdentityService.findByLogin` finds them by either for the login, the password reset and a new device, and `LoginsView.shown` is what lists, the card and the journal call them by. For a user with an email the tokens of an invitation and a reset are issued by the mail handlers in `worker`. For one without, `AccessLinkService` issues them in `app`, and the admin hands the link over. [ADR-026](adr/026-users-without-an-email.md) gives the rules and the reasons.
+
 ## Groups of users
 
 `GroupService` of `identity` owns the groups and their members, and knows nothing of services. `federation` owns `sp_group_assignments` and lets a user into a Service Provider who is assigned to it directly or belongs to a group that is, asking `GroupService.groupsOf` in the same transaction. The check runs at every login, so a change counts from the next one. A Service Provider lists its direct users and its groups, and `FederationService.accessOf` tells for one user how they get into each.
@@ -110,7 +114,7 @@ The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` f
 1. **Change:** `identity` publishes `user.changed`, `user.email_changed`, `user.erased` and `group.members_changed`, `federation` `service_provider.access_changed`. None says what changed.
 2. **Request:** `OutboundRequestHandler` marks each connection that is on and publishes one `outbound.sync_due`, unless one is on its way.
 3. **Turn:** `OutboundSync.turn` compares everybody with access against the rows of `scim_accounts` and takes up to 50 accounts or a minute, those who leave first. It decides again for each user right before the call, and each call stands between two transactions. Then it publishes the next turn, or ends.
-4. **Failure:** a fault of the service stops the turn, and the next one waits from a minute up to an hour. A fault of one account is noted and holds up nobody. Neither fails the event.
+4. **Failure:** a fault of the service stops the turn, and the next one waits from a minute up to an hour. A fault of one account is noted and holds up nobody, and so is a user without an email, for whom the service is not called. Neither fails the event.
 5. **Night:** `OutboundJob` requests a sync of every connection and tries again what was refused.
 6. **Mail:** a service that failed for a day publishes `outbound.broken` once, and `ProvisioningMailHandler` tells the admins.
 7. **Outage of a product:** every 15 minutes `ProductOutageJob` gathers what our own products fail with across the tenants. `ProductOutages` of `catalog` publishes `catalog.product_outage` for one that failed for an hour or answered single accounts with a `5xx` for as long while no other call worked, and `ProductOutageMailHandler` tells the operators.
@@ -149,7 +153,7 @@ A `Principal` pairs an `Actor` with a role. Service methods that write audit rec
 
 ## Other documents
 
-- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n, 012 operator requests and approvals, 013 operator accounts, 014 hardened operator approvals, 015 trusted devices and login budgets, 016 TLS behind the load balancers, 017 product catalog, 018 groups and directories
+- `docs/adr/`: 001 baseline, 002 audiences and bus, 003 password hashing, 004 SAML library and keys, 005 database roles and connections, 006 state and consistency, 007 release compatibility, 008 versions over HTTP, 009 AWS infrastructure, 010 tenant plans and entitlements, 011 design system and i18n, 012 operator requests and approvals, 013 operator accounts, 014 hardened operator approvals, 015 trusted devices and login budgets, 016 TLS behind the load balancers, 017 product catalog, 018 groups and directories, 019 outbound SCIM, 020 Vue, 021 own IdP core, 022 Java and its image, 023 list of users, 024 another device, 025 overview of an admin, 026 users without an email
 - `docs/security/`: ASVS map, authorization, authentication, sessions, limits, input validation, data protection, crypto inventory, logging, communications, dependencies and runbooks
 - `docs/testing.md`: test layers, tools and fixtures
 - `docs/release.md`: releases and rollbacks of an environment

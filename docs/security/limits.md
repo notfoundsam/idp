@@ -22,11 +22,13 @@ Valkey counts these in `app`, one bucket per message, and every key holds the te
 | Messages | Per address, per device for a known one | Per tenant, known devices | Per tenant, unknown devices |
 |---|---|---|---|
 | Starting a flow, entering a login, asking for a challenge or an enrollment | 30 a minute | 6,000 a minute | ⌈6,000 × f⌉ a minute, at least 120 |
-| Password, TOTP, recovery code, passkey, confirming an enrollment, using a token from a mail | 10 a minute | 1,000 a minute | ⌈1,000 × f⌉ a minute, at least 20 |
+| Password, TOTP, recovery code, passkey, confirming an enrollment, using the token of a link | 10 a minute | 1,000 a minute | ⌈1,000 × f⌉ a minute, at least 20 |
 | Asking for a password reset or an email change | 5 an hour | 500 an hour | ⌈500 × f⌉ an hour, at least 10 |
 | In the account: the current password, confirming a TOTP or a passkey | 10 a minute, per user | None, only a session gets here |
 | In the admin area: inviting a user | 100 an hour, per admin | None, only an admin session gets here |
 | In the admin area: resending an invitation | 10 an hour, per admin | None, only an admin session gets here |
+| In the admin area: issuing links that let users without an email in, at most 100 users a call | 60 an hour, per admin | None, only an admin session gets here |
+| In the admin area: issuing a link for a new password | 30 an hour, per admin | None, only an admin session gets here |
 | In the admin area: uploading a file of users | 20 an hour, per admin | None, only an admin session gets here |
 | In the admin area: starting an import of users | 5 an hour, per admin | None, only an admin session gets here |
 | In the admin area: setting the address of a service, or trying it again | 30 an hour each, per admin | None, only an admin session gets here |
@@ -95,6 +97,7 @@ After a downgrade or a lowered override a tenant may hold more users than its li
 | Upload of SP metadata, `POST /api/admin/service-providers` | 160 KiB for the form, kept in memory. The importer refuses a file over 128 KiB | `413`, then `422` |
 | Upload of a file of users, `POST /api/admin/user-imports` | 2 MiB and 16 KiB for the form, kept in memory, and 2 MiB for the file with at most 10,000 rows | `413`, `422`, then a refused import |
 | Users or groups in one assignment or revocation, users added to or taken out of a group | 500 | `400` |
+| Users in one call that issues links, `POST /api/admin/users/activation-links` | 100 | `400` |
 | Members in one page of `GET /api/admin/groups/{id}/members` | 100 | The next page after the last one shown |
 | Records in one page of the journal, `GET /api/admin/audit` | 100, 50 when not asked | `400` |
 | Operator changes in one answer of `GET /api/operator-changes`, changes in one of `GET /api/catalog-changes` | 100, newest first, besides every pending or scheduled operator change, which stay listed while they can be decided or vetoed | Older ones are not listed |

@@ -64,7 +64,7 @@ export const ja: Messages<typeof en> = {
   'newDevice.add': '別のデバイスを追加',
   'newDevice.scan': '新しいデバイスでこの QR コードを読み取ってください。',
   'newDevice.qrCode': '新しいデバイス用リンクの QR コード',
-  'newDevice.type': 'または、そのデバイスで {address} を開き、メールアドレスと次のコードを入力してください。',
+  'newDevice.type': 'または、そのデバイスで {address} を開き、メールアドレスまたはユーザー名と次のコードを入力してください。',
   'newDevice.code': 'コードは {date} まで 1 回だけ使えます。ご自身のデバイス以外では入力しないでください。コードを知っている人は、あなたとしてサインインできます。',
   'newDevice.done': '完了',
   'recovery.title': 'リカバリーコード',

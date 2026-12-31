@@ -15,9 +15,10 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Input | Where | Rule | Otherwise |
 |---|---|---|---|
 | Email | Invitation, `PUT /api/product/users`, `userName` of SCIM, change of the own email, contact of a tenant request or a re-invite request | At most 254 characters, one `@` with no whitespace. Trimmed for a user (`Email`), not for the contact of a request (`SealedContact`) | `422` |
-| Login, searched email | Login flow, user search | Any string, looked up by its blind index, so it matches a whole address or nobody | An unknown login walks the same steps as a real one, see [authentication.md](authentication.md). A search finds nobody |
+| Username | Invitation, `PUT /api/admin/users/{id}/username` | 1 to 64 letters of ASCII, digits, `.`, `_` and `-`, the first a letter or a digit, after NFKC and trimming, so full-width characters count as the plain ones (`Username`). Unique in the tenant whatever its case. `null` takes it away | `422`, `409` for a managed user, `400` when the body leaves it out |
+| Login, searched login | Login flow, password reset, code for a new device, user search | Any string, looked up by its blind index, as an email with `@` and as a username without, so it matches a whole login or nobody | An unknown login walks the same steps as a real one, see [authentication.md](authentication.md). A search finds nobody |
 | Password | Invitation, reset, change | 8 to 128 code points, not on the banned list, no word of the user's context or the product (`PasswordPolicy`) | `422`. A login with a longer one is a wrong password and is never hashed |
-| TOTP code, recovery code, mail token | Login, account, recovery | Any string, compared with what is stored | A wrong credential, `422`, or `410` for an expired token |
+| TOTP code, recovery code, token of a link | Login, account, recovery | Any string, compared with what is stored | A wrong credential, `422`, or `410` for an expired token |
 | Device cookie | `__Host-device` on `/api/*` and `/saml/*` | 43 base64url characters (`DeviceToken.parse`) | An unknown device, the request goes on |
 | Page to lead back to after a login | `return` of `/login/`, read by the page alone | A path under `/console/` of the same host once the browser has resolved it (`returnAddressOf`, `pages.test.ts`) | The first page of the console |
 | Count of passkey offers | `__Host-passkey-offers` on `/api/flows/{id}/complete` | `1` or `2`, a dot and at most 10 digits (`PasskeyOfferCookie`) | No offer so far, the login goes on |
@@ -28,10 +29,11 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Page of the journal or of the users | `GET /api/admin/audit`, `GET /api/admin/users` | `limit` 1 to 100, 50 when left out | `400` |
 | `If-Match` | Policy, its reset (`POST /api/admin/policy/reset`), SP settings, a group | A quoted version of at most 18 digits | `428` without it, `412` for another version or another form |
 | Users of an assignment or a group | `POST .../users`, `.../members` and their `/removal` | 1 to 500 UUIDs, none null | `400` |
+| Users who get a link | `POST /api/admin/users/activation-links` | 1 to 100 different UUIDs, none null, each an invited user without an email | `400`, `404` for an unknown user, `422` for one who may not have a link. One bad user refuses all |
 | Name of an SP | Upload | 1 to 200 characters after trimming | `422` |
 | Name and description of a group | `POST`, `PUT /api/admin/groups` | A name of 1 to 200 characters after trimming, unique in the tenant whatever its case. A description of at most 500. No control characters (`Group`) | `422`, `409` for a taken name |
 | Groups of an assignment | `POST .../groups`, `.../groups/removal` | 1 to 500 UUIDs, none null | `400` |
-| Name of a user | `PUT /api/product/users`, SCIM | 1 to 200 characters after trimming, no control characters (`IdentityService.ensureUser`) | `422` |
+| Name of a user | Invitation, `PUT /api/product/users`, SCIM | 1 to 200 characters after trimming, no control characters (`IdentityService.checkedName`) | `422` |
 | Token of a product | `Authorization` on `/api/product/*` | At most 4,096 characters, a JWT with `ES256`, a `kid` of its issuer, the origin of the tenant as the only audience, `iat` and `exp` at most 5 minutes apart (`ProductTokens`) | `401` without a reason |
 | Token of a directory | `Authorization` on `/api/scim/*` | Any string, its SHA-256 compared with the stored ones | `401` without a reason |
 | SCIM body | `/api/scim/v2` | JSON of any shape: attributes the IdP keeps are read by name in any case, and the others are ignored, so binding refuses no unknown field here (`ScimInput`) | `400` with `scimType` |
@@ -79,6 +81,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | ACS endpoints of metadata | At least one for HTTP-POST, each index once | `422` |
 | SP settings | NameID format, signed part, algorithm and attributes are independent, every combination of listed values is valid | |
 | MFA of the policy | No field switches it off for `TENANT_ADMIN`, and a body that names one is refused as an unknown field | `400` |
+| Email, username and role of a user | At least one of the two logins, and an email for a `TENANT_ADMIN`, checked by `Logins` and `User` and by the constraints of `users` | `422` |
 | Email and display name of an operator | Each unique in lower case among operators not removed and pending or scheduled additions, checked again at the last approval and when `worker` applies it (`Operators.add`, the partial unique indexes of `operator_changes`) | `409`. An addition that went stale before its last approval stays pending, one that goes stale before `worker` applies it ends `FAILED` |
 | Target of an operator change | One pending or scheduled change per operator, never a removed one, and one pending or scheduled `GRANT_APPROVER` at a time (`operator_changes_pending_target`, `operator_changes_pending_grant`) | `409`, `422` for a removed operator |
 

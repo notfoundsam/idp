@@ -69,7 +69,7 @@ test.describe('a release while a page is open', () => {
     )
     await page.goto(`${ACME}/login/`)
 
-    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByLabel('Email or username')).toBeVisible()
     expect(loads()).toBe(2)
     expect(await navigationType(page)).toBe('reload')
     await expect(page).toHaveURL(FLOW_URL)
@@ -82,14 +82,14 @@ test.describe('a release while a page is open', () => {
     await enterLogin(page, ALICE.login)
 
     await expect(page.getByRole('alert')).toContainText('out of date')
-    await expect(page.getByLabel('Email')).toHaveValue(ALICE.login)
+    await expect(page.getByLabel('Email or username')).toHaveValue(ALICE.login)
     const banner = page.getByTestId('update-banner')
     await expect(banner).toContainText('Reload it to go on')
     expect(loads()).toBe(1)
 
     await banner.getByRole('button', { name: 'Reload' }).click()
     await expect.poll(loads).toBe(2)
-    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByLabel('Email or username')).toBeVisible()
     await expect(banner).toBeHidden()
     await enterLogin(page, ALICE.login)
     await expect(page.getByLabel('Password')).toBeVisible()
