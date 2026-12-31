@@ -206,7 +206,7 @@ onMounted(load)
       Once it takes effect, after the last approval and the delay, the passkeys of the operator go, their sessions end, and a new
       enrolment link goes to {{ target?.operator.email }}.
     </template>
-    <template #error="{ error }"><p role="alert">{{ problemOf(error, 'submit') }}</p></template>
+    <template #error="{ error }"><Banner variant="danger">{{ problemOf(error, 'submit') }}</Banner></template>
   </ConfirmDialog>
 </template>
 

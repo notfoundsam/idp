@@ -99,18 +99,18 @@ onMounted(load)
         <ConfirmDialog v-if="status === 'ACTIVE'" title="Suspend this tenant?" confirm-label="Suspend" :action="() => act(ops.client.suspendTenant)" danger>
           <template #trigger><Button variant="danger" data-testid="suspend">Suspend</Button></template>
           Its users can no longer log in, and its apps get no assertions, until an operator resumes it.
-          <template #error="{ error }"><p role="alert">{{ problemOf(error, 'tenant') }}</p></template>
+          <template #error="{ error }"><Banner variant="danger">{{ problemOf(error, 'tenant') }}</Banner></template>
         </ConfirmDialog>
         <ConfirmDialog v-if="status === 'SUSPENDED'" title="Resume this tenant?" confirm-label="Resume" :action="() => act(ops.client.resumeTenant)">
           <template #trigger><Button variant="primary" data-testid="resume">Resume</Button></template>
           Its users can log in again.
-          <template #error="{ error }"><p role="alert">{{ problemOf(error, 'tenant') }}</p></template>
+          <template #error="{ error }"><Banner variant="danger">{{ problemOf(error, 'tenant') }}</Banner></template>
         </ConfirmDialog>
         <ConfirmDialog v-if="status === 'SUSPENDED'" title="Offboard this tenant?" confirm-label="Start offboarding" :action="() => act(ops.client.offboardTenant)" danger>
           <template #trigger><Button variant="danger" data-testid="offboard">Offboard</Button></template>
           After the waiting period its key is destroyed, which makes every copy of its data unreadable, backups included. Until then
           offboarding can be cancelled. The subdomain stays taken.
-          <template #error="{ error }"><p role="alert">{{ problemOf(error, 'tenant') }}</p></template>
+          <template #error="{ error }"><Banner variant="danger">{{ problemOf(error, 'tenant') }}</Banner></template>
         </ConfirmDialog>
         <ConfirmDialog
           v-if="status === 'OFFBOARDING'"
@@ -120,7 +120,7 @@ onMounted(load)
         >
           <template #trigger><Button variant="primary" data-testid="cancel-offboarding">Cancel offboarding</Button></template>
           The tenant stays suspended. Resuming it is a separate action.
-          <template #error="{ error }"><p role="alert">{{ problemOf(error, 'tenant') }}</p></template>
+          <template #error="{ error }"><Banner variant="danger">{{ problemOf(error, 'tenant') }}</Banner></template>
         </ConfirmDialog>
         <p v-if="status !== 'ACTIVE' && status !== 'SUSPENDED' && status !== 'OFFBOARDING'" class="muted" data-testid="no-lifecycle">
           Nothing to do in this state.

@@ -107,7 +107,7 @@ onMounted(load)
       If you are an approver, every approval you gave to a change or request that waits or is scheduled stops counting: approve
       the waiting ones again, or a scheduled one may fail at its time.
     </p>
-    <template #error="{ error }"><p role="alert">{{ problemOf(error, 'passkey') }}</p></template>
+    <template #error="{ error }"><Banner variant="danger">{{ problemOf(error, 'passkey') }}</Banner></template>
   </ConfirmDialog>
 </template>
 

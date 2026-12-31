@@ -107,7 +107,7 @@ async function decide(action: () => Promise<unknown>) {
         </template>
         Nothing of it applies, and it cannot be submitted again from here.
         <template #error="{ error }">
-          <p role="alert">{{ problemOf(error, 'decide') }}</p>
+          <Banner variant="danger">{{ problemOf(error, 'decide') }}</Banner>
         </template>
       </ConfirmDialog>
     </template>
@@ -132,7 +132,7 @@ async function decide(action: () => Promise<unknown>) {
           </template>
           <template v-else>The approval that reaches the number ops asks for applies the {{ noun }} at once.</template>
           <template #error="{ error }">
-            <p role="alert">{{ problemOf(error, 'decide') }}</p>
+            <Banner variant="danger">{{ problemOf(error, 'decide') }}</Banner>
           </template>
         </ConfirmDialog>
       </template>
