@@ -86,7 +86,7 @@ export const en = {
   'failed.text': 'This sign-in could not be completed. It may have taken too long, or the page was opened a second time. Go back to the application and sign in from there.',
   'failed.again': 'If it happens again, give your administrator this reference:',
   'failed.account': 'Open my account',
-  'problem.brokenLink': 'This link is incomplete. Open it again from the mail, scan the QR code again, or copy the whole address into the browser. If that does not help, ask your administrator for a new one.',
+  'problem.brokenLink': 'This link is incomplete. Open it again from the mail, scan the QR code again, or copy the whole address into the browser. If that does not help, ask for a new link where you asked for this one, or ask your administrator if they gave it to you.',
   'problem.linkRefused': 'The link has expired or was already used, or this address cannot be used for your account. Ask for a new link in your account, under “Sign-in methods”, or ask your administrator for help.',
   'problem.invitationRefused': 'The link has expired or was already used, or the password was refused. Check the password against the rules above, or ask your administrator for a new invitation.',
   'problem.newDeviceLimited': {

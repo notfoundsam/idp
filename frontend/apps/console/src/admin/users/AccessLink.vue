@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AccessLink, UserCard } from '@idp/api-client'
-import { Banner, Button, ConfirmDialog, Dialog, QrCode, Section, useI18n } from '@idp/ui'
+import { Button, ConfirmDialog, Section, useI18n } from '@idp/ui'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
@@ -8,18 +8,17 @@ import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { useChange } from '../../queries'
 import { USERS } from '../admin'
-import { useAdminStore } from '../store'
+import AccessLinkDialog from './AccessLinkDialog.vue'
 
-type Kind = 'activation' | 'reset'
-
-const props = defineProps<{ user: UserCard }>()
-const emit = defineEmits<{ started: [] }>()
+/** [fresh] is a user created just now, whose link is made at once. */
+const props = defineProps<{ user: UserCard; fresh: boolean }>()
+/** [gone] says that the button which had the focus is no longer there. */
+const emit = defineEmits<{ started: []; gone: [] }>()
 const { t, d } = useI18n(CONSOLE_TEXTS)
-const { admin, browser } = useConsole()
-const store = useAdminStore()
+const { admin } = useConsole()
 
 /** Everybody with an email gets the mail instead. */
-const kind = computed<Kind | null>(() => {
+const kind = computed(() => {
   if (props.user.email !== null) return null
   if (props.user.status === 'INVITED') return 'activation'
   return props.user.status === 'ACTIVE' ? 'reset' : null
@@ -30,88 +29,77 @@ const label = computed(() => {
 })
 
 /** Keeps its kind, since the user may activate the account while the QR code is still on the screen. */
-const issued = ref<{ kind: Kind; link: AccessLink } | null>(null)
-const recipient = computed(() => {
-  const { name, username } = issued.value?.link ?? { name: null, username: '' }
-  return name === null ? username : `${name} (${username})`
-})
-const address = computed(() => {
-  if (issued.value === null) return ''
-  const { token, username } = issued.value.link
-  const page = issued.value.kind === 'activation' ? 'invite' : 'reset-password'
-  return `https://${browser.host}/${page}#${new URLSearchParams({ token, login: username }).toString()}`
-})
-
-const confirming = ref(false)
-const copied = ref<boolean | null>(null)
+const issued = ref<{ kind: 'activation' | 'reset'; link: AccessLink } | null>(null)
+const waiting = ref(false)
 const held = ref(false)
+const confirming = ref(false)
 
 /** Answers nothing, because the cache of the changes would keep the token. */
-const issue = useChange(
-  async (wanted: Kind) => {
+const issue = useChange(async () => {
+  const wanted = kind.value
+  if (wanted === null) throw new Error('No link for this user')
+  held.value = false
+  waiting.value = true
+  try {
     const link = wanted === 'activation' ? (await admin.issueActivationLinks([props.user.id]))[0] : await admin.issueResetLink(props.user.id)
     if (link === undefined) throw new Error('The API answered no link')
-    copied.value = null
-    held.value = false
     confirming.value = false
     issued.value = { kind: wanted, link }
-  },
-  [USERS],
-)
+  } finally {
+    waiting.value = false
+  }
+}, [USERS])
 
 function start() {
   emit('started')
-  if (kind.value !== null) issue.mutate(kind.value)
+  issue.mutate(undefined)
 }
 
 function confirmed() {
   emit('started')
-  return kind.value === null ? Promise.resolve() : issue.mutateAsync(kind.value)
+  return issue.mutateAsync(undefined)
 }
+
+onMounted(() => {
+  if (props.fresh && kind.value === 'activation' && props.user.linkUntil === null) issue.mutate(undefined)
+})
 
 const button = useTemplateRef<{ $el: HTMLElement }>('button')
 async function focusButton() {
   await nextTick()
-  button.value?.$el.focus()
+  if (button.value === null) emit('gone')
+  else button.value.$el.focus()
 }
 
 /** A card that opened for a new user shows its top, so the focus also scrolls to what went wrong. */
-watch(
-  issue.isError,
-  (failed) => {
-    if (failed && !confirming.value) button.value?.$el.focus()
-  },
-  { flush: 'post' },
-)
-
-onMounted(() => {
-  if (store.takeHandOver(props.user.id) && kind.value !== null) issue.mutate(kind.value)
+watch(issue.isError, (failed) => {
+  if (failed && !confirming.value) void focusButton()
 })
 
-async function copy() {
-  try {
-    await window.navigator.clipboard.writeText(address.value)
-    copied.value = true
-  } catch {
-    copied.value = false
-  }
-}
+/** The section goes with its question once the user has an email or is blocked. */
+watch(kind, (now) => {
+  if (now !== null || !confirming.value) return
+  confirming.value = false
+  void focusButton()
+})
 
 function close() {
   issued.value = null
   return focusButton()
 }
 
+/** From the request on, since the server ends the link before when it answers, and nobody would see the new one. */
+const holding = computed(() => waiting.value || issued.value !== null)
 function stay() {
-  held.value = issued.value !== null
-  return issued.value === null
+  held.value = holding.value
+  return !holding.value
 }
 onBeforeRouteLeave(stay)
 onBeforeRouteUpdate(stay)
 
 const ask = (event: BeforeUnloadEvent) => event.preventDefault()
-watch(issued, (shown, _, onCleanup) => {
-  if (shown === null) return
+watch(holding, (now, _, onCleanup) => {
+  if (!now) return
   window.addEventListener('beforeunload', ask)
   onCleanup(() => window.removeEventListener('beforeunload', ask))
 })
@@ -145,51 +133,5 @@ watch(issued, (shown, _, onCleanup) => {
       <Button v-else ref="button" :loading="issue.isPending.value" @click="start">{{ label }}</Button>
     </div>
   </Section>
-  <Dialog :open="issued !== null" :title="t('link.title', { user: recipient })" persistent>
-    <template v-if="issued">
-      <p>{{ issued.kind === 'activation' ? t('link.scanActivation') : t('link.scanReset') }}</p>
-      <QrCode class="access-link__qr" :value="address" :label="t('link.qrCode', { user: recipient })" />
-      <p data-testid="link-expires">{{ t('link.expires', { date: d(issued.link.expiresAt) }) }}</p>
-      <div class="access-link__copy">
-        <Button @click="copy">{{ t('link.copy') }}</Button>
-        <p role="status" class="access-link__result">
-          <template v-if="copied !== null">{{ copied ? t('link.copied') : t('link.notCopied') }}</template>
-        </p>
-      </div>
-      <code v-if="copied === false" class="access-link__address" data-testid="link-address">{{ address }}</code>
-      <Banner v-if="held" variant="warning" data-testid="link-held">{{ t('link.once') }}</Banner>
-      <p v-else class="console-muted">{{ t('link.once') }}</p>
-    </template>
-    <template #actions>
-      <Button variant="primary" @click="close">{{ t('link.done') }}</Button>
-    </template>
-  </Dialog>
+  <AccessLinkDialog v-if="issued" :kind="issued.kind" :link="issued.link" :held="held" @done="close" />
 </template>
-
-<style scoped>
-.access-link__qr {
-  align-self: center;
-  width: 100%;
-  max-width: 16rem;
-  height: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-}
-
-.access-link__copy {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-
-.access-link__result {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.access-link__address {
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-</style>

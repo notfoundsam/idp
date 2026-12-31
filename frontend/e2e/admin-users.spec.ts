@@ -118,7 +118,7 @@ test.describe.serial('an admin of the tenant', () => {
     await page.getByLabel(`Select ${invitee}`).check()
     await page.getByLabel('A service or a group').selectOption({ label: 'SimpleSAMLphp' })
     await page.getByRole('button', { name: 'Give access to 1 user' }).click()
-    await expect(page.getByTestId('given')).toHaveText('1 user can sign in to SimpleSAMLphp now.')
+    await expect(page.getByTestId('given')).toHaveText('1 user is assigned to SimpleSAMLphp now.')
     await page.goto(invited)
     await expect(service).toHaveCount(1)
 

@@ -5,10 +5,11 @@ import { createI18n, passkeysSupported } from '@idp/ui'
 import { createApp, reactive } from 'vue'
 import App from './App.vue'
 import { browserNavigation, createLogin } from './login'
-import { pageAt, takeLink } from './pages'
+import { pageAt, reloadOnNewLink, takeLink } from './pages'
 import { createPasskeyOffer, platformVerifiesUser } from './passkeyOffer'
 
 const { token, username } = takeLink(window)
+reloadOnNewLink(window)
 const release = reactive(new Release(__APP_VERSION__))
 const reload = createReloader(browserPage(window))
 reloadOnChunkError(window, reload)

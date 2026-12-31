@@ -72,6 +72,22 @@ export interface Link {
   username: string | null
 }
 
+/** The part of the window that [reloadOnNewLink] uses. */
+export interface LinkWindow {
+  location: { hash: string; reload(): void }
+  addEventListener(type: 'hashchange', listener: () => void): void
+}
+
+/**
+ * A link that is pasted into a tab on the same path changes only the fragment and loads nothing, so the page would go on with the token of
+ * the link before and leave the new one in the address. The reload takes the new one with [takeLink].
+ */
+export function reloadOnNewLink(window: LinkWindow): void {
+  window.addEventListener('hashchange', () => {
+    if (window.location.hash !== '') window.location.reload()
+  })
+}
+
 /**
  * A mail or a QR code keeps its token in the fragment, which no request carries. The page drops the fragment before it calls the API, so the
  * token is not left in the address bar, the history or a bookmark.

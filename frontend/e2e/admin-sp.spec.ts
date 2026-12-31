@@ -203,7 +203,7 @@ test.describe.serial('an admin of the tenant', () => {
     ])
     expect(assigned.status()).toBe(204)
     expect((JSON.parse(assigned.request().postData() ?? '{}') as { userIds: string[] }).userIds).toHaveLength(2)
-    await expect(page.getByTestId('admin-notice')).toHaveText('2 users can sign in to it now.')
+    await expect(page.getByTestId('admin-notice')).toHaveText('2 users are assigned to it now.')
     await expect(page.getByTestId('assigned-user')).toHaveCount(2)
 
     await page.goto(`${CONSOLE}admin/users`)
@@ -253,7 +253,7 @@ test.describe.serial('an admin of the tenant', () => {
     await page.getByLabel('Email or username').fill(SP_ADMIN)
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByRole('button', { name: 'Assign selected' }).click()
-    await expect(page.getByTestId('admin-notice')).toHaveText('1 user can sign in to it now.')
+    await expect(page.getByTestId('admin-notice')).toHaveText('1 user is assigned to it now.')
 
     await serveAcs(page, product)
     const xml = await responseTo(page, ACME, product)
@@ -352,7 +352,7 @@ test.describe.serial('an admin of the tenant', () => {
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(page.getByTestId('picked-user')).toContainText(invitee)
     await page.getByRole('button', { name: 'Assign selected' }).click()
-    await expect(page.getByTestId('admin-notice')).toHaveText('1 user can sign in to it now.')
+    await expect(page.getByTestId('admin-notice')).toHaveText('1 user is assigned to it now.')
     assigned = true
     await expect(page.getByTestId('assigned-user').filter({ hasText: invitee })).toHaveCount(1)
 

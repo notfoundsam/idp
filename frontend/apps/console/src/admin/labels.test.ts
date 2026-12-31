@@ -27,7 +27,7 @@ describe('the labels of the admin pages', () => {
       'Blocked',
     ])
     expect([statusOf(ru, 'INVITED'), statusOf(ru, 'ACTIVE'), statusOf(ru, 'BLOCKED')]).toEqual([
-      'Приглашён, ещё не вошёл',
+      'Приглашение не принято',
       'Активен',
       'Заблокирован',
     ])
@@ -90,13 +90,13 @@ describe('the notices of the admin pages', () => {
 
   test('name a count with the plural of each language', () => {
     expect([1, 2].map((count) => noticeText(en, { key: 'notice.assigned', count }))).toEqual([
-      '1 user can sign in to it now.',
-      '2 users can sign in to it now.',
+      '1 user is assigned to it now.',
+      '2 users are assigned to it now.',
     ])
     expect([1, 3, 5].map((count) => noticeText(ru, { key: 'notice.assigned', count }))).toEqual([
-      '1 пользователь теперь может в него входить.',
-      '3 пользователя теперь могут в него входить.',
-      '5 пользователей теперь могут в него входить.',
+      '1 пользователь теперь назначен на этот сервис.',
+      '3 пользователя теперь назначены на этот сервис.',
+      '5 пользователей теперь назначены на этот сервис.',
     ])
     expect(noticeText(en, { key: 'notice.revoked', count: 1 })).toContain('1 user can no longer sign in to it.')
   })

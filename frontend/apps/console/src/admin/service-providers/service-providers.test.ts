@@ -553,7 +553,7 @@ describe('the card of a service', () => {
 
     await click(wrapper, 'Assign selected')
     expect(page.called('assignUsers')[0]?.args).toEqual([SP, [CAROL, DAVE]])
-    expect(notice(wrapper)).toBe('2 users can sign in to it now.')
+    expect(notice(wrapper)).toBe('2 users are assigned to it now.')
     expect(wrapper.findAll('[data-testid="picked-user"]')).toHaveLength(0)
     expect(wrapper.findAll('[data-testid="assigned-user"]').map((it) => it.get('a').attributes('href'))).toEqual([
       `/console/admin/users/${CAROL}`,
@@ -579,7 +579,7 @@ describe('the card of a service', () => {
     await wrapper.findAll('[data-testid="picked-user"]')[0]?.get('button').trigger('click')
     await click(wrapper, 'Assign selected')
     expect(page.called('assignUsers')[0]?.args).toEqual([SP, [DAVE]])
-    expect(notice(wrapper)).toBe('1 user can sign in to it now.')
+    expect(notice(wrapper)).toBe('1 user is assigned to it now.')
   })
 
   test('assigns by a username too, and marks who cannot sign in without an email', async () => {
@@ -601,6 +601,7 @@ describe('the card of a service', () => {
     await submit(wrapper, 'pick-form')
     expect(wrapper.get('[data-testid="picked-user"]').text()).toContain('00123')
     await click(wrapper, 'Assign selected')
+    expect(notice(wrapper)).toBe('1 user is assigned to it now.')
     const marked = wrapper.findAll('[data-testid="assigned-user"]').map((it) => [it.get('label').text(), it.find('[data-testid="lacks-email"]').exists()])
     expect(marked).toEqual([
       [`${CAROL}@acme.test`, false],

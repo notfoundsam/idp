@@ -5,7 +5,7 @@ import { computed, ref } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
-import { GROUPS, hasStatus, MAX_USERS_PER_CALL, SERVICE_PROVIDERS, useGroups, USERS, useServiceProviders } from '../admin'
+import { hasStatus, MAX_USERS_PER_CALL, SHOWING_USERS, useGroups, useServiceProviders } from '../admin'
 import { useEntitlements, useFeature } from '../entitlements'
 import HubAction from '../hub/HubAction.vue'
 
@@ -47,7 +47,7 @@ const giving = useMutation({
     given.value = { target, count: users.length }
     picked.value = ''
     emit('given')
-    await Promise.all([USERS, GROUPS, SERVICE_PROVIDERS].map((queryKey) => queries.invalidateQueries({ queryKey })))
+    await Promise.all(SHOWING_USERS.map((queryKey) => queries.invalidateQueries({ queryKey })))
   },
 })
 

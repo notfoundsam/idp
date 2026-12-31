@@ -108,6 +108,12 @@ async function open(page: Page, link: string) {
   await page.goto(link)
 }
 
+/** Into the tab that already shows the page of the link. The page takes the token out of the address once it has the new one. */
+async function paste(page: Page, link: string) {
+  await page.goto(link)
+  await expect(page).toHaveURL(link.split('#')[0] ?? '')
+}
+
 /** Waits for [shown], which tells that the page has read what it shows, and checks the page with [dialog] open on it. */
 async function checked(page: Page, shown: Locator, dialog?: Locator) {
   await expect(shown).toBeVisible()
@@ -177,9 +183,10 @@ test.describe('a user without an email', () => {
     await expect(admin.getByTestId('profile-username')).toHaveText(username)
     await expect(admin.getByRole('button', { name: 'Send the invitation again' })).toHaveCount(0)
 
-    await open(phone, invitation)
+    await phone.goto(`${ACME}/invite`)
+    await expect(phone.getByRole('alert')).toContainText('This link is incomplete.')
+    await paste(phone, invitation)
     await expect(phone.getByRole('heading', { name: ENGLISH.invitation })).toBeVisible()
-    expect(phone.url()).toBe(`${ACME}/invite`)
     await expect(phone.getByLabel('Username')).toHaveValue(username)
     password = newPassword()
     await phone.getByLabel('New password').fill(password)
@@ -222,8 +229,9 @@ test.describe('a user without an email', () => {
     await phone.getByLabel('New password').fill(password)
     await phone.getByRole('button', { name: 'Set password' }).tap()
     await expect(phone.getByRole('alert')).toContainText('ask your administrator for a new QR code')
-    await open(phone, reset)
+    await paste(phone, reset)
     await expect(phone.getByRole('heading', { name: ENGLISH.reset })).toBeVisible()
+    await expect(phone.getByRole('alert')).toHaveCount(0)
     await expect(phone.getByLabel('Username')).toHaveValue(username)
     await phone.getByLabel('New password').fill(password)
     await phone.getByRole('button', { name: 'Set password' }).tap()
@@ -246,6 +254,8 @@ test.describe('a user without an email', () => {
     await admin.getByLabel('Service', { exact: true }).selectOption({ label: serviceName })
     await admin.getByRole('button', { name: 'Let them in' }).click()
     await expect(admin.getByTestId('service-provider').filter({ hasText: serviceName }).getByTestId('lacks-email')).toBeVisible()
+    await admin.goto(`${CONSOLE}admin/users?service=${service}`)
+    await expect(admin.getByTestId('listed-user').filter({ hasText: username }).getByTestId('lacks-email')).toBeVisible()
 
     await phone.goto(authnRequest(ACME, sp).url)
     await expect(phone).toHaveURL(NO_ACCESS)
@@ -281,6 +291,8 @@ test.describe('a user without an email', () => {
       const reissued = desk.getByRole('dialog', { name: texts.title(username), exact: true })
       await checked(desk, reissued.getByTestId('qr-code'), reissued)
       const reset = await handedOver(desk, username, texts)
+      await checked(desk, desk.getByTestId('lacks-email'))
+      await desk.goto(`${CONSOLE}admin/users?service=${service}`)
       await checked(desk, desk.getByTestId('lacks-email'))
       await desk.context().close()
 

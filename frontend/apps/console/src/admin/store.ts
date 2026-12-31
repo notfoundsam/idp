@@ -10,6 +10,7 @@ type PlainNotice =
   | 'notice.userSessionsEnded'
   | 'notice.mfaReset'
   | 'notice.usernameSaved'
+  | 'notice.usernameSavedLinkOut'
   | 'notice.usernameRemoved'
   | 'notice.directoryDisconnected'
   | 'notice.rotationStarted'
@@ -39,7 +40,7 @@ export const useAdminStore = defineStore('admin', {
   state: () => ({
     notice: null as AdminNotice | null,
     refusal: null as Explanation | null,
-    /** A new user without an email, whose card makes the QR code at once. */
+    /** A new user without an email, whose card makes the QR code at once. The next card takes it, whoever it is about. */
     handOver: null as string | null,
   }),
   actions: {
@@ -48,10 +49,10 @@ export const useAdminStore = defineStore('admin', {
       this.notice = null
       return notice
     },
-    takeHandOver(user: string): boolean {
-      const wanted = this.handOver === user
+    takeHandOver(): string | null {
+      const user = this.handOver
       this.handOver = null
-      return wanted
+      return user
     },
   },
 })

@@ -32,6 +32,9 @@ export const USER_IMPORT = ['admin', 'user-import'] as const
 export const SIGNING_KEYS = ['admin', 'signing-keys'] as const
 export const AUDIT = ['admin', 'audit'] as const
 
+/** Where a change of a user shows: who is in what stands on all of these pages, under the login of the user. */
+export const SHOWING_USERS = [USERS, GROUPS, SERVICE_PROVIDERS] as const
+
 /** The API takes at most this many users in one assignment or revocation. */
 export const MAX_USERS_PER_CALL = 500
 
@@ -259,12 +262,13 @@ export function useServiceProviders() {
   return useQuery({ queryKey: SERVICE_PROVIDERS, queryFn: () => admin.listServiceProviders() })
 }
 
-/** Read once per visit, like the policy: the settings form keeps the version it was read with. */
+/** Read once per visit, like the policy: the settings form keeps the version it was read with. No service has the empty ID. */
 export function useServiceProvider(id: Ref<string>) {
   const { admin } = useConsole()
   return useQuery({
     queryKey: [...SERVICE_PROVIDERS, id] as const,
     queryFn: () => admin.getServiceProvider(id.value),
+    enabled: () => id.value !== '',
     refetchOnWindowFocus: false,
   })
 }

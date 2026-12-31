@@ -238,6 +238,27 @@ describe('users', () => {
     expect(wrapper.find('[data-testid="pager-range"]').exists()).toBe(false)
   })
 
+  test('without an email are marked where the list shows who gets into a service that needs one', async () => {
+    const users = [{ ...listedUser(ID), email: null, username: '00123' }, listedUser('u2')]
+    const marks = async (nameIdFormat: string) => {
+      const page = await adminAt('/admin/users?service=s1')
+      page.answer('listUsers', { users, total: 2 })
+      page.answer('getServiceProvider', { version: '"1"', serviceProvider: { id: 's1', settings: { nameIdFormat } } })
+      const wrapper = await start(page)
+      expect(page.called('getServiceProvider').map((it) => it.args)).toEqual([['s1']])
+      const marked = wrapper.findAll('[data-testid="listed-user"]').map((it) => it.find('[data-testid="lacks-email"]').exists())
+      wrapper.unmount()
+      return marked
+    }
+    expect(await marks('EMAIL')).toEqual([true, false])
+    expect(await marks('PERSISTENT')).toEqual([false, false])
+
+    const page = await adminAt('/admin/users')
+    page.answer('listUsers', { users, total: 2 })
+    expect((await start(page)).find('[data-testid="lacks-email"]').exists()).toBe(false)
+    expect(page.called('getServiceProvider')).toEqual([])
+  })
+
   test('without an email go by their username, in the list, on the card and once erased', async () => {
     const page = await adminAt('/admin/users')
     page.answer('listUsers', { users: [{ ...listedUser(ID), email: null, username: '00123' }], total: 1 })
@@ -355,7 +376,7 @@ describe('users', () => {
       expect(giving(wrapper).text()).toBe('Give access to 1 user')
       await submit(wrapper, 'give-form')
       expect(page.called('assignUsers')[0]?.args).toEqual(['s1', [DAVE]])
-      expect(wrapper.get('[data-testid="given"]').text()).toBe('1 user can sign in to Wiki now.')
+      expect(wrapper.get('[data-testid="given"]').text()).toBe('1 user is assigned to Wiki now.')
       expect(wrapper.find('[data-testid="give-form"]').exists()).toBe(false)
 
       await wrapper.get('[name="select-all"]').setValue(true)
@@ -465,6 +486,22 @@ describe('users', () => {
     await submitInvitation()
     expect(page.called('inviteUser')[0]?.args).toEqual([{ email: 'carol@acme.test', username: 'carol.7', role: 'USER' }])
     expect(notice(wrapper)).toBe(en('notice.invited', { name: 'carol@acme.test' }))
+  })
+
+  test('one press after another creates one user', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('inviteUser', new Promise(() => undefined))
+    const wrapper = await start(page)
+    await click(wrapper, 'Invite a user')
+    await bodyGet('#invite-username').setValue('00123')
+    const press = async () => {
+      bodyGet<HTMLButtonElement>('[data-testid="invite-form"] button[type="submit"]').element.click()
+      await settle()
+    }
+    await press()
+    await press()
+    expect(page.called('inviteUser')).toHaveLength(1)
+    expect(bodyGet<HTMLButtonElement>('[data-testid="invite-form"] button[type="submit"]').element.disabled).toBe(true)
   })
 
   test('nobody is created without a login, and the page says so at the field', async () => {
@@ -858,7 +895,7 @@ describe('the card of a user', () => {
 
       const other = await adminAt(`/admin/users/${ID}`)
       other.answer('getUser', cardWith({ email: null, username: '00123' }))
-      expect((await start(other)).get('[data-testid="profile-email"]').text()).toBe(en('user.noName'))
+      expect((await start(other)).get('[data-testid="profile-email"]').text()).toBe(en('user.notGiven'))
     })
 
     test('is added, changed and removed, and the card is read anew after each', async () => {
@@ -894,6 +931,20 @@ describe('the card of a user', () => {
       expect(dialog()).toBeNull()
     })
 
+    test.each([
+      ['INVITED', '2026-11-06T09:00:00Z', 'notice.usernameSavedLinkOut'],
+      ['ACTIVE', '2026-11-06T09:00:00Z', 'notice.usernameSavedLinkOut'],
+      ['INVITED', null, 'notice.usernameSaved'],
+    ] as const)('of a user %s with a QR code until %s is changed, and the page tells when the code still names the old one', async (status, linkUntil, told) => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith({ email: null, username: '00132', status, linkUntil }))
+      page.answer('changeUsername', undefined)
+      const wrapper = await start(page)
+      await wrapper.get('#user-username').setValue('00123')
+      await submit(wrapper, 'username-form')
+      expect(notice(wrapper)).toBe(en(told))
+    })
+
     test('that is the only login can be changed but not removed', async () => {
       const page = await adminAt(`/admin/users/${ID}`)
       page.answer('getUser', cardWith({ email: null, username: '00123' }))
@@ -915,15 +966,18 @@ describe('the card of a user', () => {
       expect(wrapper.find('[data-testid="admin-notice"]').exists()).toBe(false)
     })
 
-    test('is not removed when the email went meanwhile', async () => {
+    test.each([
+      ['the email went', refused(422), en('refused.onlyLogin')],
+      ['a directory took the user over', refused(409), en('user.usernameManaged')],
+    ])('is not removed when %s meanwhile', async (_, failure, told) => {
       const page = await adminAt(`/admin/users/${ID}`)
       page.answer('getUser', cardWith({ username: '00123' }))
-      page.answer('changeUsername', refused(422))
+      page.answer('changeUsername', failure)
       const wrapper = await start(page)
       await click(wrapper, 'Remove username')
       inBody<HTMLButtonElement>('[role="alertdialog"] button').find((it) => it.textContent?.trim() === 'Remove username')?.click()
       await settle()
-      expect(dialog()?.querySelector('[role="alert"]')?.textContent?.trim()).toBe(en('refused.onlyLogin'))
+      expect(inBody('[role="alertdialog"] [role="alert"]').map((it) => it.textContent?.trim())).toEqual([told])
     })
 
     test('needs a fresh login, which leads back to the section', async () => {
@@ -934,6 +988,17 @@ describe('the card of a user', () => {
       await wrapper.get('#user-username').setValue('00123')
       await submit(wrapper, 'username-form')
       expect(wrapper.get('[data-testid="username-form"] [role="alert"] a').attributes('href')).toBe(freshLoginTo(`/admin/users/${ID}#username`))
+    })
+
+    test('needs a fresh login to be removed too, and the question stays open with the link to it', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith({ username: '00123' }))
+      page.answer('changeUsername', refused(403, 'reauthentication_required'))
+      const wrapper = await start(page)
+      await click(wrapper, 'Remove username')
+      inBody<HTMLButtonElement>('[role="alertdialog"] button').find((it) => it.textContent?.trim() === 'Remove username')?.click()
+      await settle()
+      expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe(freshLoginTo(`/admin/users/${ID}#username`))
     })
 
     test('of a managed user is left alone, and a directory that took over meanwhile is named', async () => {

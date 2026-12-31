@@ -69,12 +69,15 @@ export const routes = [
   { path: '/:rest(.*)*', redirect: '/' },
 ]
 
+const LEAVING_MS = 5_000
+
 export function createConsole({ client, admin, release, browser, history, strictTexts }: ConsoleDependencies) {
-  // The page sends several requests at once; a second navigation to the login would abort the first.
-  let leaving = false
+  // The page sends several requests at once; a second navigation to the login would abort the first. One the user refused, to keep what the
+  // page shows once, is no longer under way after a while, and the next request leads to the login again.
+  let leftAt = -Infinity
   const signIn = (error: unknown) => {
-    if (leaving || !(error instanceof ApiError && error.status === 401)) return
-    leaving = true
+    if (Date.now() - leftAt < LEAVING_MS || !(error instanceof ApiError && error.status === 401)) return
+    leftAt = Date.now()
     browser.assign(loginPath(router.resolve(router.currentRoute.value.fullPath).href))
   }
   const pinia = createPinia()

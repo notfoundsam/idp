@@ -2,7 +2,7 @@
 import { loginOf, type Role, type UserCard } from '@idp/api-client'
 import { Badge, Banner, Button, ConfirmDialog, DescriptionList, PageHeader, Section, useI18n } from '@idp/ui'
 import { useQueryClient } from '@tanstack/vue-query'
-import { computed, ref, toRef } from 'vue'
+import { computed, ref, toRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import DangerRow from '../../components/DangerRow.vue'
@@ -13,12 +13,11 @@ import { type QueryKeys, useChange } from '../../queries'
 import {
   actionOf,
   actorOf,
-  GROUPS,
   hasStatus,
   isFull,
   journalOf,
   roleOf,
-  SERVICE_PROVIDERS,
+  SHOWING_USERS,
   statusBadgeOf,
   statusOf,
   useGroups,
@@ -47,6 +46,8 @@ const card = useUserCard(toRef(props, 'id'))
 const login = computed(() => (card.data.value ? loginOf(card.data.value) : props.id))
 const lacksEmail = computed(() => card.data.value?.email === null)
 const notice = ref(store.take())
+const handOver = store.takeHandOver()
+const header = useTemplateRef<{ focus: () => void }>('header')
 
 /** Two roles: an admin can only be made a user, and a user an admin, which only a plan with `CONSOLE_USERS` does. */
 const otherRole = computed<Role>(() => (card.data.value?.role === 'TENANT_ADMIN' ? 'USER' : 'TENANT_ADMIN'))
@@ -80,7 +81,7 @@ const ownGroups = computed(() => (groups.data.value ?? []).filter((it) => !it.ma
 async function changing(run: Promise<unknown>) {
   await run
   notice.value = null
-  await Promise.all([USERS, GROUPS, SERVICE_PROVIDERS].map((queryKey) => queries.invalidateQueries({ queryKey })))
+  await Promise.all(SHOWING_USERS.map((queryKey) => queries.invalidateQueries({ queryKey })))
 }
 
 function wayIn({ direct, groups }: UserCard['serviceProviders'][number]) {
@@ -106,7 +107,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
   <Banner v-if="hasStatus(card.error.value, 404)" variant="danger" data-testid="no-such-user">{{ t('user.missing') }}</Banner>
   <ProblemMessage v-else :error="card.error.value" />
   <template v-if="card.data.value">
-    <PageHeader :title="login" data-testid="user-email">
+    <PageHeader ref="header" :title="login" data-testid="user-email">
       <template v-if="card.data.value.directory" #meta>
         <Badge data-testid="managed-badge">{{ t('directory.badge') }}</Badge>
       </template>
@@ -118,15 +119,15 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         <DescriptionList>
           <div>
             <dt>{{ t('user.name') }}</dt>
-            <dd>{{ card.data.value.name ?? t('user.noName') }}</dd>
+            <dd>{{ card.data.value.name ?? t('user.notGiven') }}</dd>
           </div>
           <div>
             <dt>{{ t('user.email') }}</dt>
-            <dd data-testid="profile-email">{{ card.data.value.email ?? t('user.noName') }}</dd>
+            <dd data-testid="profile-email">{{ card.data.value.email ?? t('user.notGiven') }}</dd>
           </div>
           <div>
             <dt>{{ t('user.username') }}</dt>
-            <dd data-testid="profile-username">{{ card.data.value.username ?? t('user.noName') }}</dd>
+            <dd data-testid="profile-username">{{ card.data.value.username ?? t('user.notGiven') }}</dd>
           </div>
           <div>
             <dt>{{ t('user.role') }}</dt>
@@ -178,7 +179,7 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
         </div>
       </Section>
 
-      <AccessLink :user="card.data.value" @started="notice = null" />
+      <AccessLink :user="card.data.value" :fresh="handOver === card.data.value.id" @started="notice = null" @gone="header?.focus()" />
 
       <Section anchor="sessions" :title="t('nav.sessions')" :description="t('user.sessionsDescription')">
         <ProblemMessage :error="endSessions.error.value" />

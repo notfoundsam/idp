@@ -51,19 +51,16 @@ const groups = useGroups()
 /** The directory alone decides who is in a group it manages. */
 const offered = computed(() => (joins.value ? (groups.data.value ?? []).filter((it) => !it.managed) : []))
 const joining = ref<string[]>([])
-function invitationOf(): InvitationRequest {
-  const [name, email, username] = [invitee.name.trim(), invitee.email.trim(), invitee.username.trim()]
-  return {
-    ...(name !== '' ? { name } : {}),
-    ...(email !== '' ? { email } : {}),
-    ...(username !== '' ? { username } : {}),
-    role: role.value,
-    ...(joining.value.length > 0 ? { groupIds: joining.value } : {}),
-  }
-}
+const invitation = computed<InvitationRequest>(() => ({
+  name: invitee.name.trim() || undefined,
+  email: invitee.email.trim() || undefined,
+  username: invitee.username.trim() || undefined,
+  role: role.value,
+  groupIds: joining.value.length > 0 ? joining.value : undefined,
+}))
 
 const invite = useMutation({
-  mutationFn: (invitation: InvitationRequest) => admin.inviteUser(invitation),
+  mutationFn: (wanted: InvitationRequest) => admin.inviteUser(wanted),
   onSuccess: async (invited, { email, username }) => {
     store.notice = email ? { key: 'notice.invited', name: email } : { key: 'notice.added', name: username ?? '' }
     store.handOver = email ? null : invited.id
@@ -75,14 +72,14 @@ const invite = useMutation({
 const form = useTemplateRef<HTMLFormElement>('form')
 const submitted = ref(false)
 const lacksLogin = computed(() => {
-  if (invitee.email.trim() !== '') return null
+  if (invitation.value.email !== undefined) return null
   if (role.value === 'TENANT_ADMIN') return t('users.adminNeedsEmail')
-  return invitee.username.trim() === '' ? t('users.loginMissing') : null
+  return invitation.value.username === undefined ? t('users.loginMissing') : null
 })
 
 function submitInvitation() {
   submitted.value = true
-  if (lacksLogin.value === null) invite.mutate(invitationOf())
+  if (lacksLogin.value === null) invite.mutate(invitation.value)
   else form.value?.querySelector<HTMLInputElement>('#invite-email')?.focus()
 }
 

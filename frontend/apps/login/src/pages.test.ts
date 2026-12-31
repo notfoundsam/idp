@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { pageAt, refusalOf, returnAddressOf, takeLink } from './pages'
+import { pageAt, refusalOf, reloadOnNewLink, returnAddressOf, takeLink } from './pages'
 
 function address(hash: string, pathname = '/invite', search = '') {
   const replaced: string[] = []
@@ -95,6 +95,26 @@ describe('links from mails and QR codes', () => {
     const at = address('#token=abc-DEF_123', '/invite', '?lang=en')
     expect(takeLink(at)).toEqual({ token: 'abc-DEF_123', username: null })
     expect(at.replaced).toEqual(['/invite?lang=en'])
+  })
+
+  test('a link pasted into the open page loads it anew, which takes the new token out of the address', () => {
+    let changed = () => {}
+    let reloads = 0
+    const at = { ...address('#token=old'), addEventListener: (_: 'hashchange', listener: () => void) => void (changed = listener) }
+    const window = { ...at, location: { ...at.location, reload: () => void reloads++ } }
+    expect(takeLink(window).token).toBe('old')
+    reloadOnNewLink(window)
+    expect(reloads).toBe(0)
+
+    window.location.hash = '#token=new&login=0042'
+    changed()
+    expect(reloads).toBe(1)
+    expect(takeLink(window)).toEqual({ token: 'new', username: '0042' })
+    expect(at.replaced).toEqual(['/invite', '/invite'])
+
+    window.location.hash = ''
+    changed()
+    expect(reloads).toBe(1)
   })
 
   test('a fragment without a token is dropped all the same', () => {

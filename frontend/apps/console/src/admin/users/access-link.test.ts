@@ -40,6 +40,7 @@ const ID = '5d2c8a90-7b1e-4f43-9c55-0e6a3b1f2d47'
 const TOKEN = 'k3Jq-Zr8_vXw2LmT5nB7cD9fG1hK4pS6tU8yA0eR2iO'
 const UNTIL = '2026-11-06T09:00:00Z'
 const INVITE_LINK = `https://acme.idp.test/invite#token=${TOKEN}&login=00123`
+const LOGIN = `/login/?return=${encodeURIComponent(`/console/admin/users/${ID}`)}`
 const RESET_LINK = `https://acme.idp.test/reset-password#token=${TOKEN}&login=00123`
 
 const cardWith = (overrides: Partial<UserCard> = {}): UserCard => ({
@@ -65,6 +66,21 @@ const linkWith = (overrides: Partial<AccessLink> = {}): AccessLink => ({
   expiresAt: UNTIL,
   ...overrides,
 })
+
+const OTHER = '9b1f6c34-2a7d-4e58-8f03-6d4c5e7a8b90'
+
+/** An answer that comes only when the test gives it. */
+function later<T>() {
+  let give: (value: T) => void = () => undefined
+  const answer = new Promise<T>((resolve) => (give = resolve))
+  return { answer, give }
+}
+
+const leaves = () => {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return !event.defaultPrevented
+}
 
 const cardPage = () => adminAt(`/admin/users/${ID}`)
 
@@ -104,6 +120,7 @@ describe('the QR code of a new user without an email', () => {
     expect(bodyGet('[data-testid="link-expires"]').text()).toContain('Nov 6, 2026')
     expect(bodyGet('[data-testid="link-expires"]').text()).toContain('in person')
     expect(wrapper.get('[data-testid="link-until"]').text()).toContain('Nov 6, 2026')
+    expect(dialog()?.contains(document.activeElement)).toBe(true)
 
     await clickInBody('Done')
     expect(dialog()).toBeNull()
@@ -169,6 +186,38 @@ describe('the QR code of a new user without an email', () => {
   })
 })
 
+describe('a card that could not be read right after the creation', () => {
+  test('makes no QR code when it is opened later, which might end one that somebody else handed out', async () => {
+    const page = await adminAt('/admin/users')
+    page.answer('inviteUser', { id: ID })
+    page.answer('getUser', refused(503), cardWith())
+    const wrapper = await start(page)
+    await createUser(wrapper)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+
+    await page.router.push('/admin/users')
+    await settle()
+    await page.router.push(`/admin/users/${ID}`)
+    await settle()
+    expect(hasButton(wrapper, 'Make a QR code')).toBe(true)
+    expect(page.called('issueActivationLinks')).toEqual([])
+  })
+
+  test.each([
+    ['has a QR code from another admin', cardWith({ linkUntil: UNTIL })],
+    ['set a password already', cardWith({ status: 'ACTIVE' })],
+  ])('makes none for a user who %s by the time it is read', async (_, card) => {
+    const page = await adminAt('/admin/users')
+    page.answer('inviteUser', { id: ID })
+    page.answer('getUser', card)
+    const wrapper = await start(page)
+    await createUser(wrapper)
+    expect(wrapper.find('#access-link').exists()).toBe(true)
+    expect(page.called('issueActivationLinks')).toEqual([])
+    expect(page.called('issueResetLink')).toEqual([])
+  })
+})
+
 describe('the QR code on the card', () => {
   test('of an active user leads to a new password, on FREE too', async () => {
     const page = await adminAt(`/admin/users/${ID}`, FREE)
@@ -181,6 +230,7 @@ describe('the QR code on the card', () => {
     expect(question()).toBeNull()
     expect(drawn()).toBe(qrModules(RESET_LINK).path)
     expect(dialog()?.textContent).toContain(en('link.scanReset'))
+    expect(bodyGet('[data-testid="link-expires"]').text()).toContain('sets the new password')
     await clickInBody('Done')
     await focused(wrapper, 'New password by QR code')
   })
@@ -216,8 +266,89 @@ describe('the QR code on the card', () => {
     expect(page.called(operation)).toHaveLength(1)
     expect(question()).toBeNull()
     expect(drawn()).toBe(qrModules(link).path)
+    expect(dialog()?.contains(document.activeElement)).toBe(true)
     await clickInBody('Done')
     await focused(wrapper, name)
+  })
+
+  test('is asked for once, however often the button is pressed', async () => {
+    const { answer, give } = later<AccessLink[]>()
+    const page = await cardPage()
+    page.answer('getUser', cardWith())
+    page.answer('issueActivationLinks', answer)
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a QR code')
+    expect(button(wrapper, 'Make a QR code').attributes('disabled')).toBeDefined()
+    button(wrapper, 'Make a QR code').element.click()
+    give([linkWith()])
+    await settle()
+    expect(page.called('issueActivationLinks')).toHaveLength(1)
+    expect(drawn()).toBe(qrModules(INVITE_LINK).path)
+  })
+
+  test('is asked for once from the question too', async () => {
+    const page = await cardPage()
+    page.answer('getUser', cardWith({ linkUntil: UNTIL }))
+    page.answer('issueActivationLinks', new Promise(() => undefined))
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a new QR code')
+    await clickInBody('Make a new one')
+    await clickInBody('Make a new one')
+    expect(bodyButton('Make a new one')?.disabled).toBe(true)
+    expect(page.called('issueActivationLinks')).toHaveLength(1)
+  })
+
+  test('holds the page from the request on, as the link before ends with it', async () => {
+    const { answer, give } = later<AccessLink[]>()
+    const page = await cardPage()
+    page.answer('getUser', cardWith())
+    page.answer('issueActivationLinks', answer)
+    const wrapper = await start(page)
+    expect(leaves()).toBe(true)
+    await click(wrapper, 'Make a QR code')
+    await page.router.push('/admin/users')
+    expect(page.router.currentRoute.value.name).toBe('user')
+    expect(leaves()).toBe(false)
+
+    give([linkWith()])
+    await settle()
+    expect(drawn()).toBe(qrModules(INVITE_LINK).path)
+    expect(inBody('[data-testid="link-held"]')).toHaveLength(1)
+  })
+
+  test('lets the page go when it was refused', async () => {
+    const page = await cardPage()
+    page.answer('getUser', cardWith())
+    page.answer('issueActivationLinks', refused(503))
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a QR code')
+    expect(leaves()).toBe(true)
+    await page.router.push('/admin/users')
+    await settle()
+    expect(page.router.currentRoute.value.name).toBe('users')
+  })
+
+  test('leads to the login without a question when the session is over', async () => {
+    const page = await cardPage()
+    page.answer('getUser', cardWith())
+    page.answer('issueActivationLinks', refused(401))
+    const asked: boolean[] = []
+    page.browser.assign = () => void asked.push(!leaves())
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a QR code')
+    expect(asked).toEqual([false])
+  })
+
+  test('is not made once the user got an email while the question was open, and the focus stays on the page', async () => {
+    const page = await cardPage()
+    page.answer('getUser', cardWith({ linkUntil: UNTIL }), cardWith({ email: 'dan@acme.test' }))
+    const wrapper = await start(page)
+    await click(wrapper, 'Make a new QR code')
+    expect(question()).not.toBeNull()
+    await page.queries.invalidateQueries()
+    await settle()
+    expect(question()).toBeNull()
+    expect(document.activeElement).toBe(wrapper.get('h1').element)
   })
 
   test('needs a fresh login, which leads back to the section, from the question too', async () => {
@@ -285,6 +416,9 @@ describe('the open QR code', () => {
     await settle()
     expect(page.router.currentRoute.value.name).toBe('user')
     expect(bodyGet('[data-testid="link-held"]').text()).toBe(en('link.once'))
+    await page.router.push(`/admin/users/${OTHER}`)
+    await settle()
+    expect(page.router.currentRoute.value.params.id).toBe(ID)
 
     await clickInBody('Done')
     await page.router.push('/admin/users')
@@ -294,14 +428,40 @@ describe('the open QR code', () => {
 
   test('has the browser ask before the page goes away, and no longer once it is closed', async () => {
     await open()
-    const leave = () => {
-      const event = new Event('beforeunload', { cancelable: true })
-      window.dispatchEvent(event)
-      return event.defaultPrevented
-    }
-    expect(leave()).toBe(true)
+    expect(leaves()).toBe(false)
     await clickInBody('Done')
-    expect(leave()).toBe(false)
+    expect(leaves()).toBe(true)
+  })
+
+  test('does not keep the admin from the login for good when they stayed with it after the session ended', async () => {
+    const { page } = await open()
+    page.answer('getUser', refused(401))
+    const read = async () => {
+      await page.queries.invalidateQueries()
+      await settle()
+    }
+    await read()
+    await read()
+    expect(page.browser.assigned).toEqual([LOGIN])
+    await clickInBody('Done')
+
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => now + 60_000)
+    await read()
+    expect(page.browser.assigned).toEqual([LOGIN, LOGIN])
+  })
+
+  test.each([
+    ['confirms an email', { status: 'ACTIVE' as const, email: 'dan@acme.test' }],
+    ['is blocked', { status: 'BLOCKED' as const }],
+  ])('stays when the user %s meanwhile, and gives the focus to the page once closed', async (_, card) => {
+    const { page, wrapper } = await open(cardWith(card))
+    await page.queries.invalidateQueries()
+    await settle()
+    expect(wrapper.find('#access-link').exists()).toBe(false)
+    expect(drawn()).toBe(qrModules(INVITE_LINK).path)
+    await clickInBody('Done')
+    expect(document.activeElement).toBe(wrapper.get('h1').element)
   })
 
   test('stays when the user activates the account in front of the admin', async () => {

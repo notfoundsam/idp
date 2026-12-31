@@ -253,6 +253,21 @@ describe('the email of a user without one', () => {
     expect(wrapper.find('[data-testid="email-requested"]').exists()).toBe(false)
   })
 
+  test('is sent once, however often the button is pressed', async () => {
+    const page = await withoutEmail()
+    page.answer('requestEmailChange', new Promise(() => undefined))
+    const wrapper = await start(page)
+    await wrapper.get('#new-email').setValue(NEW)
+    const press = async () => {
+      wrapper.get<HTMLButtonElement>('[data-testid="email-form"] button').element.click()
+      await settle()
+    }
+    await press()
+    await press()
+    expect(page.called('requestEmailChange')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="email-form"] button').attributes('disabled')).toBeDefined()
+  })
+
   test('is not asked for any more once it is confirmed and the account is read anew', async () => {
     const page = await consoleAt('/security')
     page.answer('getFactors', factorsWith())
