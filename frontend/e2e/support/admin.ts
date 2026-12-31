@@ -88,3 +88,25 @@ export async function userIdOf(page: Page, email: string): Promise<string | unde
   expect(answer.status).toBe(200)
   return (JSON.parse(answer.body) as { users: { id: string }[] }).users[0]?.id
 }
+
+/** What an admin hands to a user without an email. */
+export interface AccessLink {
+  username: string
+  token: string
+}
+
+/** The links that the page draws once [press] asked for them. It shows them only as QR codes, so their tokens come from the answer. */
+export async function issuedLinks(page: Page, press: () => Promise<void>): Promise<AccessLink[]> {
+  const [response] = await Promise.all([page.waitForResponse((it) => it.url().endsWith('/activation-links')), press()])
+  expect(response.status()).toBe(200)
+  return ((await response.json()) as { links: AccessLink[] }).links
+}
+
+/** Opens [link] as a phone does that scanned its QR code, and sets [password]. From an empty page, since the path alone would load nothing. */
+export async function setFirstPassword(page: Page, link: AccessLink | undefined, password: string) {
+  await page.goto('about:blank')
+  await page.goto(`${ACME}/invite#${new URLSearchParams({ token: link?.token ?? '', login: link?.username ?? '' })}`)
+  await expect(page.getByLabel('Username')).toHaveValue(link?.username ?? '')
+  await page.getByLabel('New password').fill(password)
+  await page.getByRole('button', { name: 'Set password' }).click()
+}

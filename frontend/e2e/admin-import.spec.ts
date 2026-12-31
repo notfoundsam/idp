@@ -1,12 +1,26 @@
 import { randomBytes } from 'node:crypto'
-import { api, contextApi } from './support/admin'
-import { acceptInvitation, atConsole, CONSOLE, enrollTotp, IMPORT_ADMIN, newBrowser } from './support/login'
+import { api, contextApi, issuedLinks, setFirstPassword } from './support/admin'
+import {
+  acceptInvitation,
+  ACME,
+  atConsole,
+  CONSOLE,
+  enrollTotp,
+  enterLogin,
+  enterPassword,
+  enterRecoveryCode,
+  IMPORT_ADMIN,
+  newBrowser,
+  newPassword,
+  sentToLogin,
+  signOut,
+} from './support/login'
 import { expect, test } from './support/test'
 
 const idOf = (body: string) => (JSON.parse(body) as { users: { id: string }[] }).users[0]?.id ?? ''
 
-test('a file with bad rows brings in the others, who get their mail or wait for a QR code, and are in their groups', async ({ page, request, browser, context }) => {
-  test.setTimeout(120_000)
+test('a file with bad rows brings in the others, who get in by their mail or a printed QR code, and are in their groups', async ({ page, request, browser, context }) => {
+  test.setTimeout(180_000)
   await acceptInvitation(page, request, IMPORT_ADMIN)
   await enrollTotp(page)
   await atConsole(page, IMPORT_ADMIN)
@@ -45,6 +59,13 @@ test('a file with bad rows brings in the others, who get their mail or wait for 
     await expect(page.getByTestId('import-without-email')).toContainText('1 user without an email was added')
     await page.getByTestId('import-without-email').getByRole('link', { name: 'Make and print QR codes' }).click()
     await expect(page.getByTestId('link-user').filter({ hasText: username })).toContainText('Fay Factory')
+    worker = idOf((await api(page, 'POST', '/api/admin/users/search', { login: username })).body)
+
+    const links = await issuedLinks(page, () => page.getByRole('button', { name: /^Make \d+ QR codes?$/ }).click())
+    await expect(page.getByTestId('access-sheet').filter({ hasText: username })).toContainText('Fay Factory')
+    await page.getByRole('button', { name: 'Print', exact: true }).click()
+    await page.getByRole('button', { name: 'All sheets are printed' }).click()
+    await expect(page.getByTestId('access-sheet')).toHaveCount(0)
 
     const imported = await newBrowser(browser)
     await acceptInvitation(imported.page, request, email)
@@ -58,11 +79,41 @@ test('a file with bad rows brings in the others, who get their mail or wait for 
     await expect(page.getByRole('link', { name: group })).toBeVisible()
     expect((await api(page, 'GET', `/api/admin/audit?targetType=USER&targetId=${user}`)).body).toContain('user.created')
 
-    worker = idOf((await api(page, 'POST', '/api/admin/users/search', { login: username })).body)
+    const { page: phone, context: phoneContext } = await newBrowser(browser)
+    const password = newPassword()
+    await setFirstPassword(
+      phone,
+      links.find((it) => it.username === username),
+      password,
+    )
+    const { codes } = await enrollTotp(phone)
+    await atConsole(phone, username)
+    await signOut(phone)
+    await phone.goto(`${ACME}/login/`)
+    await enterLogin(phone, username)
+    await enterPassword(phone, password)
+    await enterRecoveryCode(phone, codes[0] ?? '')
+    await phone.getByRole('button', { name: 'Yes, I know about this' }).click()
+    await atConsole(phone, username)
+
     await page.goto(`${CONSOLE}admin/users/${worker}`)
     await expect(page.getByTestId('user-login')).toHaveText(username)
+    await expect(page.getByTestId('user-status')).toHaveText('Active')
     await expect(page.getByRole('link', { name: group })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Make a QR code' })).toBeVisible()
+    await page.getByRole('button', { name: 'Reset MFA' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove their factors' }).click()
+    await expect(page.getByTestId('admin-notice')).toBeVisible()
+
+    await sentToLogin(phone)
+    await enterLogin(phone, username)
+    await enterPassword(phone, password)
+    await enrollTotp(phone)
+    const told = phone.getByTestId('notices').getByRole('listitem')
+    await expect(told).toHaveCount(1)
+    await expect(told).toContainText('An administrator reset your passkeys and authenticator app')
+    await phone.getByRole('button', { name: 'Yes, I know about this' }).click()
+    await atConsole(phone, username)
+    await phoneContext.close()
   } finally {
     // Asserting here would hide the failure of the test behind one of the cleanup.
     for (const id of [user, worker].filter((it) => it !== '')) await contextApi(context, 'DELETE', `/api/admin/users/${id}`).catch(() => undefined)

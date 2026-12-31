@@ -1,6 +1,6 @@
 import type { Browser, BrowserContextOptions, Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
-import { api, contextApi } from './support/admin'
+import { api, contextApi, issuedLinks, setFirstPassword } from './support/admin'
 import { expectAccessible } from './support/axe'
 import { acceptInvitation, ACME, atConsole, CONSOLE, enrollTotp, fitsWidth, NARROW, newPassword, PRINTING_ADMIN, signOut } from './support/login'
 import { expect, test } from './support/test'
@@ -17,11 +17,6 @@ const LANGUAGES = [
   { locale: 'ru-RU', make: /^Создать \d+ QR-код/, print: 'Печать', done: 'Все листы напечатаны', leave: 'Уйти без этих QR-кодов?', cancel: 'Отмена' },
   { locale: 'ja-JP', make: /人分の QR コードを作成$/, print: '印刷', done: '全員分を印刷しました', leave: 'QR コードを残さずにページを離れますか？', cancel: 'キャンセル' },
 ]
-
-interface Link {
-  username: string
-  token: string
-}
 
 const pagesOf = (pdf: Buffer) => pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)?.length ?? 0
 
@@ -42,13 +37,6 @@ test.describe('the sheets of users without an email', () => {
       usernames.push(username)
     }
     return usernames
-  }
-
-  /** Presses [name], whose answer alone tells the links, since the page only draws them. */
-  async function linksOf(page: Page, press: () => Promise<void>): Promise<Link[]> {
-    const [response] = await Promise.all([page.waitForResponse((it) => it.url().endsWith('/activation-links')), press()])
-    expect(response.status()).toBe(200)
-    return ((await response.json()) as { links: Link[] }).links
   }
 
   const sheetOf = (page: Page, username: string) => page.getByTestId('access-sheet').filter({ hasText: username })
@@ -80,7 +68,7 @@ test.describe('the sheets of users without an email', () => {
     await expect(admin).toHaveURL(LINKS)
     for (const username of [ada, bob, eve, dan]) await expect(admin.getByTestId('link-user').filter({ hasText: username })).toBeVisible()
 
-    const links = await linksOf(admin, () => admin.getByRole('button', { name: /^Make \d+ QR codes$/ }).click())
+    const links = await issuedLinks(admin, () => admin.getByRole('button', { name: /^Make \d+ QR codes$/ }).click())
     await expect(admin.getByTestId('access-sheet')).toHaveCount(links.length)
     await expect(sheetOf(admin, ada)).toContainText('Ada Lovelace')
     await expect(sheetOf(admin, ada).getByTestId('sheet-address')).toHaveText(ACME)
@@ -115,20 +103,17 @@ test.describe('the sheets of users without an email', () => {
     await admin.getByRole('checkbox', { name: `Select ${bob}` }).check()
     await admin.getByRole('button', { name: 'Make new QR codes' }).click()
     const again = admin.getByRole('alertdialog', { name: 'Make a new QR code for 1 user?' })
-    const [renewed] = await linksOf(admin, () => again.getByRole('button', { name: 'Make them' }).click())
+    const [renewed] = await issuedLinks(admin, () => again.getByRole('button', { name: 'Make them' }).click())
     await expect(admin.getByTestId('access-sheet')).toHaveCount(1)
 
     const phone = await onPhone(browser)
-    const opened = async (link: Link | undefined) => {
-      await phone.goto('about:blank')
-      await phone.goto(`${ACME}/invite#${new URLSearchParams({ token: link?.token ?? '', login: link?.username ?? '' })}`)
-      await expect(phone.getByLabel('Username')).toHaveValue(link?.username ?? '')
-      await phone.getByLabel('New password').fill(newPassword())
-      await phone.getByRole('button', { name: 'Set password' }).tap()
-    }
-    await opened(links.find((it) => it.username === bob))
+    await setFirstPassword(
+      phone,
+      links.find((it) => it.username === bob),
+      newPassword(),
+    )
     await expect(phone.getByRole('alert')).toContainText('ask your administrator for a new invitation')
-    await opened(renewed)
+    await setFirstPassword(phone, renewed, newPassword())
     await enrollTotp(phone)
     await atConsole(phone, bob)
     await signOut(phone)
