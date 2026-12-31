@@ -7,6 +7,7 @@ import { useConsole } from '../context'
 import { CONSOLE_TEXTS } from '../i18n'
 import { FACTORS, useChange } from '../queries'
 import { useAccountStore } from '../store'
+import EndSessionsOffer from './EndSessionsOffer.vue'
 import ProblemMessage from './ProblemMessage.vue'
 
 defineProps<{
@@ -26,9 +27,9 @@ const begin = useChange(() => client.beginTotp(), [], (setup) => {
 })
 const confirm = useChange((entered: string) => client.confirmTotp(entered), [FACTORS], (result) => {
   secret.value = null
-  store.factorChanged(result.recoveryCodes)
+  store.factorChanged('totp', result.recoveryCodes)
 })
-const remove = useChange(() => client.removeTotp(), [FACTORS], () => store.factorChanged())
+const remove = useChange(() => client.removeTotp(), [FACTORS], () => store.factorChanged('totp'))
 
 function cancel() {
   secret.value = null
@@ -74,6 +75,7 @@ function cancel() {
         <Button variant="primary" :loading="begin.isPending.value" @click="begin.mutate(undefined)">{{ t('totp.setUp') }}</Button>
       </div>
     </template>
+    <EndSessionsOffer factor="totp" />
   </Section>
 </template>
 

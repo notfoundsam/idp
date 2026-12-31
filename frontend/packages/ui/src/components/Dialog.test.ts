@@ -9,11 +9,11 @@ const global = { plugins: [createI18n({ languages: ['en'], storage: () => ({ get
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
 const focused = (element: () => Element | null) => vi.waitFor(() => expect(document.activeElement).toBe(element()))
 
-function mountDialog(description?: string) {
+function mountDialog(description?: string, persistent?: boolean) {
   const Host = defineComponent(() => () =>
     h(
       Dialog,
-      { title: 'Signing certificate', description },
+      { title: 'Signing certificate', description, persistent },
       {
         trigger: () => h('button', { type: 'button', id: 'trigger' }, 'Show'),
         default: () => h('pre', 'MIIB…'),
@@ -77,6 +77,26 @@ describe('the dialog', () => {
     await flushPromises()
     expect(dialog()).toBeNull()
     await focused(() => document.getElementById('trigger'))
+    wrapper.unmount()
+  })
+
+  test.each([
+    [undefined, false],
+    [true, true],
+  ])('persistent: %s, a press beside it and Escape leave it open: %s', async (persistent, stays) => {
+    const wrapper = mountDialog(undefined, persistent)
+    const outside = [
+      () => document.querySelector('.overlay')?.dispatchEvent(new Event('pointerdown', { bubbles: true })),
+      () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })),
+    ]
+    for (const press of outside) {
+      if (dialog() === null) await open()
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(dialog()?.querySelector('[aria-label="Close"]') === null).toBe(stays)
+      press()
+      await flushPromises()
+      expect(dialog() !== null).toBe(stays)
+    }
     wrapper.unmount()
   })
 })

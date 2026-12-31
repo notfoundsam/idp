@@ -2,22 +2,23 @@ import { defineStore, type Pinia } from 'pinia'
 
 export type SignedOut = 'done' | 'unconfirmed'
 
-/** What the user is told after a change, kept as a key so that it shows in the language of the page. */
-export type AccountNotice = 'notice.sessionsEnded'
+/** The kinds of factor a user adds and removes, each in a section of its own. */
+export type ChangedFactor = 'totp' | 'passkeys'
 
 /** What the console keeps between pages: codes shown once, and what the user is offered after a change. */
 export const useAccountStore = defineStore('account', {
   state: () => ({
     recoveryCodes: [] as string[],
-    offerToEndSessions: false,
-    notice: null as AccountNotice | null,
+    /** The section where a factor changed last: it offers to end the other sessions, beside the change. */
+    changedFactor: null as ChangedFactor | null,
+    sessionsEnded: false,
     signedOut: null as SignedOut | null,
   }),
   actions: {
-    factorChanged(recoveryCodes: string[] = []) {
+    factorChanged(factor: ChangedFactor, recoveryCodes: string[] = []) {
       if (recoveryCodes.length > 0) this.recoveryCodes = recoveryCodes
-      this.offerToEndSessions = true
-      this.notice = null
+      this.changedFactor = factor
+      this.sessionsEnded = false
     },
   },
 })

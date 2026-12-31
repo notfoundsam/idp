@@ -6,6 +6,7 @@ import { useConsole } from '../context'
 import { CONSOLE_TEXTS } from '../i18n'
 import { FACTORS, useChange } from '../queries'
 import { useAccountStore } from '../store'
+import EndSessionsOffer from './EndSessionsOffer.vue'
 import ProblemMessage from './ProblemMessage.vue'
 
 const props = defineProps<{
@@ -24,9 +25,9 @@ const add = useChange(
     return client.addPasskey(await registerPasskey(credentials, options, props.email ?? browser.host))
   },
   [FACTORS],
-  (result) => store.factorChanged(result.recoveryCodes),
+  (result) => store.factorChanged('passkeys', result.recoveryCodes),
 )
-const remove = useChange((id: string) => client.removePasskey(id), [FACTORS], () => store.factorChanged())
+const remove = useChange((id: string) => client.removePasskey(id), [FACTORS], () => store.factorChanged('passkeys'))
 </script>
 
 <template>
@@ -58,6 +59,7 @@ const remove = useChange((id: string) => client.removePasskey(id), [FACTORS], ()
       <Button variant="primary" :loading="add.isPending.value" @click="add.mutate(browser.credentials)">{{ t('passkeys.add') }}</Button>
     </div>
     <p v-else class="console-muted">{{ t('passkeys.unsupported') }}</p>
+    <EndSessionsOffer factor="passkeys" />
   </Section>
 </template>
 

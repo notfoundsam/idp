@@ -1,6 +1,6 @@
 import { Release } from '@idp/api-client'
-import { mount } from '@vue/test-utils'
-import { describe, expect, test } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import CardPage from './components/CardPage.vue'
 import LanguageSwitcher from './components/LanguageSwitcher.vue'
@@ -19,10 +19,26 @@ const global = () => ({
 })
 
 describe('the recovery codes', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
   test('are listed in their order, each as code, with the advice to save them', () => {
     const wrapper = mount(RecoveryCodeList, { props: { codes: ['code-2', 'code-1'] }, global: global() })
     expect(wrapper.text()).toContain(en['recoveryCodes.advice'])
     expect(wrapper.get('[data-testid="recovery-codes"]').findAll('li code').map((it) => it.text())).toEqual(['code-2', 'code-1'])
+  })
+
+  test('are copied one to a line, and the page says whether the browser allowed it', async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'))
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const wrapper = mount(RecoveryCodeList, { props: { codes: ['code-2', 'code-1'] }, global: global() })
+    expect(wrapper.get('[role="status"]').text()).toBe('')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('code-2\ncode-1')
+    expect(wrapper.get('[role="status"]').text()).toBe(en['recoveryCodes.copied'])
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toBe(en['recoveryCodes.notCopied'])
   })
 })
 

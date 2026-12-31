@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { PageHeader, useI18n } from '@idp/ui'
 import { computed } from 'vue'
-import EndSessionsOffer from '../components/EndSessionsOffer.vue'
 import NewRecoveryCodes from '../components/NewRecoveryCodes.vue'
 import NewDeviceSection from '../components/NewDeviceSection.vue'
 import PasskeysSection from '../components/PasskeysSection.vue'
@@ -20,9 +19,8 @@ const email = computed(() => sessions.data.value?.email ?? null)
 
 <template>
   <PageHeader :title="t('nav.security')" :description="t('security.description')" />
+  <NewRecoveryCodes />
   <div class="console-stack">
-    <NewRecoveryCodes />
-    <EndSessionsOffer />
     <PasswordSection />
     <ProblemMessage :error="factors.error.value" />
     <p v-if="factors.isPending.value && !factors.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
