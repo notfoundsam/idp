@@ -72,7 +72,7 @@ sealed interface MemberEdit {
     ) : MemberEdit
 }
 
-class UnknownMember : DomainRuleViolation("A member is no user of the tenant, or has no email a directory could know them by")
+class UnknownMember : DomainRuleViolation("A member is no user of the tenant")
 
 class TooManyMembers : DomainRuleViolation("A directory sets at most $MAX_MEMBERS members in one call")
 
@@ -293,7 +293,7 @@ class GroupService(
             }
         val joining = after - before
         if (joining.size > MAX_MEMBERS) throw TooManyMembers()
-        if (users.presentWithEmail(dsl, joining).size != joining.size) throw UnknownMember()
+        if (users.present(dsl, joining).size != joining.size) throw UnknownMember()
         joining.forEach { if (members.add(dsl, id, it, clock.instant())) recordMember(MEMBER_ADDED, id, it, actor, ip) }
         (before - after).forEach { if (members.delete(dsl, id, it)) recordMember(MEMBER_REMOVED, id, it, actor, ip) }
         if (after != before) announceMembers(dsl, id)

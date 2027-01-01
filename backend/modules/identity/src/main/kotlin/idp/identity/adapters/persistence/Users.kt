@@ -6,6 +6,7 @@ import idp.db.jooq.tenant.tables.Users.USERS
 import idp.db.jooq.tenant.tables.records.UsersRecord
 import idp.identity.application.ActivationLinkState
 import idp.identity.application.DirectoryState
+import idp.identity.application.LoginKind
 import idp.identity.application.PeopleFilter
 import idp.identity.application.UserStanding
 import idp.identity.domain.SealedLogin
@@ -126,15 +127,15 @@ internal class Users {
         index: ByteArray,
     ): User? = dsl.selectFrom(USERS).where(USERS.EXTERNAL_ID_INDEX.eq(index)).fetchOne(::toUser)
 
-    /** Those of [ids] a directory may name: it knows people by their email. */
-    fun presentWithEmail(
+    /** Those of [ids] the tenant has. */
+    fun present(
         dsl: DSLContext,
         ids: Collection<UUID>,
     ): Set<UUID> =
         dsl
             .select(USERS.ID)
             .from(USERS)
-            .where(USERS.ID.`in`(ids), USERS.EMAIL_INDEX.isNotNull)
+            .where(USERS.ID.`in`(ids))
             .fetch { it.value1()!! }
             .toSet()
 
@@ -244,6 +245,7 @@ internal class Users {
         dsl
             .update(USERS)
             .setNull(USERS.DIRECTORY_STATE)
+            .setNull(USERS.DIRECTORY_LOGIN)
             .set(USERS.BLOCKED_BY_DIRECTORY, false)
             .set(USERS.VERSION, USERS.VERSION.plus(1))
             .where(USERS.DIRECTORY_STATE.isNotNull)
@@ -317,6 +319,7 @@ internal class Users {
                 USERS.STATUS to user.status.name,
                 USERS.ACCEPTED to user.accepted,
                 USERS.DIRECTORY_STATE to user.directoryState?.name,
+                USERS.DIRECTORY_LOGIN to user.directoryLogin?.name,
                 USERS.BLOCKED_BY_DIRECTORY to user.blockedByDirectory,
             ),
         )
@@ -340,5 +343,6 @@ internal class Users {
             row.directoryState?.let(DirectoryState::valueOf),
             row.blockedByDirectory!!,
             row.emailAdded!!,
+            row.directoryLogin?.let(LoginKind::valueOf),
         )
 }

@@ -516,7 +516,7 @@ class OutboundSyncTest :
                             .path("id")
                             .asString()
                     server.answer = { if (it.method == "PATCH") ScimAnswer(400) else null }
-                    acting { directory.change(ada, DirectoryChange(email = "countess@acme.test"), ADMIN) }
+                    acting { directory.change(ada, DirectoryChange(login = "countess@acme.test"), ADMIN) }
                     assign(sp, user(ADA, "Another Ada"))
                     changed()
 

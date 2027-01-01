@@ -183,6 +183,7 @@ export const FREE: Entitlements = { plan: 'FREE', features: [], limits: { MAX_US
 /** An organisation at work that needs nothing. */
 export const overviewWith = (overrides: Partial<Overview> = {}): Overview => ({
   users: { INVITED: 0, ACTIVE: 12, BLOCKED: 1 },
+  awaitingLink: 0,
   activeAdmins: 2,
   groups: 3,
   serviceProviders: 4,

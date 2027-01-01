@@ -16,7 +16,8 @@ paths:
       summary: Find a user by `userName`, `emails.value` or `externalId`, or list those the directory manages
       description: >-
         With a filter it also finds a user nobody manages yet, so a directory can take over people who are there. One the directory
-        deleted is not found.
+        deleted is not found. `userName` finds a managed user by the login the directory gave them alone, and another one by the email or
+        the username.
       parameters:
         - $ref: "#/components/parameters/Filter"
         - $ref: "#/components/parameters/StartIndex"
@@ -368,7 +369,9 @@ components:
           schema:
             type: object
             description: >-
-              `userName` is the address the user logs in with and gets mails at. The name is `displayName`, else `name.formatted`, else the
+              `userName` is what the user logs in with: with an `@` the address they get mails at, without one a username of 1 to 64 letters
+              of ASCII, digits, `.`, `_` and `-`. An admin of the tenant hands a user without an address a link. A username in place of an
+              address takes the address away, and an address in place of a username is added to it. `emails` is not read. The name is `displayName`, else `name.formatted`, else the
               given and the family name together
             properties:
               userName:
@@ -436,7 +439,7 @@ components:
     User:
       type: object
       additionalProperties: false
-      required: [schemas, id, userName, emails, active, meta]
+      required: [schemas, id, userName, active, meta]
       properties:
         schemas:
           $ref: "#/components/schemas/Schemas"
@@ -446,6 +449,7 @@ components:
           type: string
         userName:
           type: string
+          description: The email or the username, whichever the directory gave last
         displayName:
           type: string
         name:
@@ -457,6 +461,7 @@ components:
               type: string
         emails:
           type: array
+          description: Left out for a user without an email
           items:
             type: object
             additionalProperties: false

@@ -1,3 +1,3 @@
-An administrator removed this address from your {{tenant}} account. It no longer signs in, and no more mail about the account comes here.
+Your organization removed this address from your {{tenant}} account. It no longer signs in, and no more mail about the account comes here.
 
 If this account is not yours, there is nothing to do. If it is and you did not ask for this, contact your administrator.

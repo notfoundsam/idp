@@ -24,6 +24,7 @@ data class FailingServiceResponse(
 /** Not a data class: `toString` must not print the emails in [names]. */
 class OverviewResponse(
     val users: Map<UserStatus, Long>,
+    val awaitingLink: Int,
     val activeAdmins: Int,
     val groups: Int,
     val serviceProviders: Int,
@@ -38,6 +39,7 @@ class OverviewResponse(
 private fun Overview.response() =
     OverviewResponse(
         users,
+        awaitingLink,
         activeAdmins,
         groups,
         services,

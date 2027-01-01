@@ -125,6 +125,23 @@ class GroupServiceTest :
             }
         }
 
+        test("a directory puts anybody of the tenant into its group, and nobody else") {
+            Grouping().run {
+                val tenant = tenant()
+                val members =
+                    setOf(
+                        tenant.user("ada"),
+                        TenantContext.with(tenant) { identity.invite(null, UserRole.USER, ADMIN, username = "00123") },
+                    )
+                val floor = tenant.acting { createManaged("Floor", null, members, ADMIN) }
+
+                floor.members shouldBe members
+                shouldThrow<UnknownMember> {
+                    tenant.acting { changeManaged(floor.id, null, null, listOf(MemberEdit.Add(setOf(UUID.randomUUID()))), ADMIN) }
+                }
+            }
+        }
+
         test("a change needs the version read, and one that changes nothing writes nothing") {
             Grouping().run {
                 val tenant = tenant()

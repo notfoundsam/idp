@@ -6,11 +6,13 @@ import idp.app.login.TestTenant
 import idp.app.login.text
 import idp.federation.TestSp
 import idp.federation.application.FederationService
+import idp.identity.application.AccessLinkService
 import idp.identity.application.DirectoryTokenService
 import idp.identity.application.GroupService
 import idp.outbound.application.OutboundService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.UserRole
+import idp.sharedkernel.tenant.Plan
 import idp.sharedkernel.testing.OpenApiContract
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
@@ -63,7 +65,7 @@ class AdminOverviewApiTest :
 
             overview.get("users").run { listOf("INVITED", "ACTIVE", "BLOCKED").map { get(it).asLong() } } shouldBe listOf(0L, 1L, 0L)
             overview.get("activeAdmins").asInt() shouldBe 1
-            listOf("groups", "serviceProviders").map { overview.get(it).asInt() } shouldBe listOf(0, 0)
+            listOf("awaitingLink", "groups", "serviceProviders").map { overview.get(it).asInt() } shouldBe listOf(0, 0, 0)
             overview.get("accessGiven").asBoolean() shouldBe false
             overview.get("rotationStarted").asBoolean() shouldBe false
             listOf("expiringTokens", "failingServices").map { overview.get(it).size() } shouldBe listOf(0, 0)
@@ -89,6 +91,25 @@ class AdminOverviewApiTest :
             after.get("groups").asInt() shouldBe before.get("groups").asInt() + 1
             after.get("serviceProviders").asInt() shouldBe before.get("serviceProviders").asInt() + 1
             after.get("accessGiven").asBoolean() shouldBe true
+        }
+
+        test("counts who waits for a link of an admin until they hold one that works, on either plan") {
+            val browser = admin("linker")
+            val waiting =
+                List(
+                    2,
+                ) { with(environment) { application.user(email = null, password = null, status = "INVITED", username = "waiting-$it") } }
+            member("mailed", "INVITED")
+
+            fun awaiting() = browser.overview().get("awaitingLink").asInt()
+
+            awaiting() shouldBe 2
+            acme.acting { application.getBean(AccessLinkService::class.java).issueActivations(setOf(waiting.first()), Actor.System) }
+            awaiting() shouldBe 1
+            environment.sql.update("UPDATE ${acme.table("invitations")} SET expires_at = now() - interval '1 day'")
+            environment.entitle(acme, Plan.FREE)
+            awaiting() shouldBe 2
+            environment.entitle(acme, Plan.HUB)
         }
 
         test("names a token that ends soon, a service that fails and a rotation left open") {

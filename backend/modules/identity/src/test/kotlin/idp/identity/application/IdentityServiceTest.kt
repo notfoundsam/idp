@@ -858,6 +858,9 @@ class IdentityServiceTest :
                         "email_index = decode('01', 'hex')" to "users_email_whole",
                         "username_index = NULL, username_ciphertext = NULL" to "users_has_login",
                         "role = 'TENANT_ADMIN'" to "users_admin_has_email",
+                        "directory_login = 'USERNAME'" to "users_directory_login_managed",
+                        "directory_login = 'USERNAME', directory_state = 'RELEASED'" to "users_directory_login_managed",
+                        "directory_login = 'EMAIL', directory_state = 'ACTIVE'" to "users_directory_login_held",
                     ).forEach { (change, check) ->
                         shouldThrow<DataAccessException> {
                             sql.update("UPDATE ${tenant.table("users")} SET $change WHERE id = ?", user)

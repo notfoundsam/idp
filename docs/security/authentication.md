@@ -109,6 +109,8 @@ The notices make a takeover visible, and prevent none. Whoever holds the account
 
 An added email of somebody else outlasts a changed password. It is a login, the links for a new password and every later notice go there, and under a policy without a second factor such a link opens the account. The owner cannot undo it in the console, whose form only adds a first address. An admin removes it with a login at most 10 minutes old, and in the same transaction the password, every second factor, a waiting reset or change of the email, the sessions and the logins in progress go too. Nobody can sign in then until the admin hands over a reset link. The removed address gets a mail, and the journal `user.email_removed`. A service that got the address over SCIM keeps its account under it, which the console shows as the problem that the user has no email. The API refuses it for an account that began with its email (`users.email_added`): an admin who removed that one could issue a link and open an account whose links went to a mailbox alone.
 
+The directory that manages a user decides on both logins. An email it adds leaves the same notice, and one it takes away ends the waiting links and gets the same mail. There the password, the factors and the sessions stay, because the person is the same and only lost a mailbox. A directory changes no login of an admin.
+
 ## Limits and lockout
 
 An attacker who only wants to lock a user out can keep the delay of an account running by guessing once in every window. The delay stops at 15 minutes, so the owner can still log in between guesses, and it applies to passwords and TOTP but not to passkeys or recovery codes. No account is ever locked outright, because a lock would hand this attack a guaranteed result.

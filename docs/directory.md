@@ -6,8 +6,8 @@ For the admin of a tenant whose organisation keeps its people in Microsoft Entra
 
 | In the directory | In the IdP |
 |---|---|
-| A user is assigned to the app | The user is created and gets a mail with an invitation. One who is there already is taken over |
-| Name or mailbox changes | The same here. The old mailbox gets a notice |
+| A user is assigned to the app | The user is created and gets a mail with an invitation, or without a mailbox waits for a QR code from you. One who is there already is taken over |
+| Name, mailbox or username changes | The same here, see [Who has no mailbox](#who-has-no-mailbox). The old mailbox gets a notice |
 | The user is disabled or no longer assigned | The user is blocked, and their sessions end |
 | The user is active again | The block by the directory ends. One by an admin of the tenant stays |
 | The user is deleted | The user is blocked and no longer managed. Only an admin erases |
@@ -15,27 +15,35 @@ For the admin of a tenant whose organisation keeps its people in Microsoft Entra
 
 Users still sign in to the IdP itself, with their password and second factor. The directory only says who is there.
 
-It never makes an admin, never changes the address of one, and never blocks the last one.
+It never makes an admin, never changes the email or username of one, and never blocks the last one.
 
 ## Before you start
 
-- **The user name has to be the mailbox.** Users sign in with it, and the invitation goes there. Entra ID sends the user principal name by default, which is not always a mailbox: map `userName` to `mail`. Other addresses are ignored.
-- **Users without an email stay with you.** The directory knows people by their mailbox, so it neither finds nor changes them, and a user it brings in for the same person is a second one.
+- **The user name is what people sign in with:** their mailbox, where the invitation goes, or a username for somebody who has none. Entra ID sends the user principal name by default, which is not always a mailbox: map `userName` to `mail`. Other addresses are ignored.
 - **Groups with a name that exists here** are refused. Rename one of the two, or delete the group in the IdP after noting its services.
 - **Create the token** in the console under Directory, for at most a year, and enter it at once: it is shown only once. Every admin gets a mail 14 days before it ends.
+
+## Who has no mailbox
+
+With an `@` the user name is an email, and without one a username, such as a staff number: up to 64 letters A to Z, digits, dots, hyphens and underscores, with a letter or a digit first. Upper and lower case do not matter, leading zeros do.
+
+- **You hand over a QR code.** No mail reaches such a user, so the overview of the console tells who waits for one and leads to the page that makes them.
+- **Somebody who is there already** is found by either login and keeps both. From then on the directory finds them only by the one it gave.
+- **A username in place of the mailbox** takes the email away, and the old mailbox gets a notice. Links sent there stop working. The password and the second factor stay.
+- **A mailbox in place of the username** is added, and the username works on. The user reads of it at a later login.
 
 ## Entra ID
 
 1. Under Enterprise applications create an application of your own, one that is not in the gallery.
 2. Under Provisioning choose Automatic, enter the SCIM address of the console as the tenant URL and the token as the secret token, and test the connection.
-3. In the mapping of users set the source of `userName` to `mail`.
+3. In the mapping of users set the source of `userName` to `mail`. With people who have no mailbox use an expression that falls back to their number, `Coalesce([mail],[employeeId])`.
 4. Assign users and groups to the application and start provisioning. Entra ID syncs about every 40 minutes.
 
 ## Okta
 
 1. Create an app integration and enable SCIM provisioning in its settings.
 2. Enter the SCIM address of the console as the base URL, `userName` as the unique identifier and HTTP Header with the token as the authentication.
-3. Allow it to create, update and deactivate users.
+3. Allow it to create, update and deactivate users. With people who have no mailbox map the user name to an expression that falls back to their number, `user.email != "" AND user.email != null ? user.email : user.employeeNumber`.
 4. Assign people under Assignments and push groups under Push Groups.
 
 ## When something is refused
@@ -46,9 +54,9 @@ The directory shows the answer in its log. A refused token says nothing more tha
 |---|---|
 | `401` | The token is wrong, revoked or ended |
 | `403` | The plan does not include a directory, or it holds no more users |
-| `409` | The address, the external ID or the group name is there already |
-| `400` with `mutability` | The change would touch the address of an admin, who changes it in the IdP |
-| `400` with `invalidValue` | The user name is no address, a member is no user or has no email, or the last admin would be blocked |
+| `409` | The email, the username, the external ID or the group name is there already |
+| `400` with `mutability` | The change would touch the email or username of an admin |
+| `400` with `invalidValue` | The user name is neither an address nor a username, a member is no user, or the last admin would be blocked |
 | `413`, `429` | A body over 1 MiB, or more than 3,000 calls of one kind a minute |
 
 ## Without a directory

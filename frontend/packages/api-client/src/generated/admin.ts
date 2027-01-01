@@ -1298,6 +1298,11 @@ export interface components {
                 /** Format: int64 */
                 BLOCKED: number;
             };
+            /**
+             * Format: int32
+             * @description The invited users without an email who hold no link that works, and wait for an admin to hand them one
+             */
+            awaitingLink: number;
             /** Format: int32 */
             activeAdmins: number;
             /** Format: int32 */

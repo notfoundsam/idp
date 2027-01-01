@@ -34,6 +34,7 @@ export const PROVISIONING_ADMIN = 'provisioning@acme.test'
 export const EXPENSES_ADMIN = 'expenses@acme.test'
 export const HANDOVER_ADMIN = 'handover@acme.test'
 export const PRINTING_ADMIN = 'printing@acme.test'
+export const FLOOR_ADMIN = 'floor@acme.test'
 
 /**
  * The pages keep the language a user picked in local storage, `en`, `ru` or `ja`, see V14.3.3. Detecting the language writes nothing, so

@@ -68,6 +68,19 @@ describe('the overview', () => {
     expect(wrapper.find('[data-testid="no-attention"]').exists()).toBe(false)
   })
 
+  test.each([HUB, FREE])('tells who waits for a QR code apart from who was sent an invitation', async (plan) => {
+    const { wrapper } = await overviewOf(overviewWith({ users: { INVITED: 3, ACTIVE: 12, BLOCKED: 0 }, awaitingLink: 2 }), plan)
+    expect(linksOf(wrapper, 'attention')).toEqual([
+      ['2 users without an email need a QR code to sign in', '/console/admin/users/links'],
+      ['1 invitation is not accepted yet', '/console/admin/users?status=INVITED'],
+    ])
+  })
+
+  test('counts nobody who waits for a QR code among the invitations', async () => {
+    const { wrapper } = await overviewOf(overviewWith({ users: { INVITED: 1, ACTIVE: 12, BLOCKED: 0 }, awaitingLink: 1 }))
+    expect(wrapper.findAll('[data-testid="attention"]').map((it) => it.text())).toEqual(['1 user without an email needs a QR code to sign in'])
+  })
+
   test.each([
     [89, []],
     [90, ['The user limit is nearly reached: 90 of 100']],

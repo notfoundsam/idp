@@ -41,10 +41,10 @@ internal fun DirectoryUser.resource(host: String): ScimBody =
         "schemas" to listOf(USER_SCHEMA),
         "id" to id.toString(),
         "externalId" to externalId,
-        "userName" to email,
+        "userName" to login,
         "displayName" to name,
         "name" to name?.let { body("formatted" to it) },
-        "emails" to listOf(body("value" to email, "type" to "work", "primary" to true)),
+        "emails" to email?.let { listOf(body("value" to it, "type" to "work", "primary" to true)) },
         "active" to active,
         "meta" to meta(host, "User", id, version),
     )

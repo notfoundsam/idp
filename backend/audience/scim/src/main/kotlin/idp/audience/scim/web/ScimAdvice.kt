@@ -1,6 +1,6 @@
 package idp.audience.scim.web
 
-import idp.identity.application.AdminAddressFixed
+import idp.identity.application.AdminLoginFixed
 import idp.sharedkernel.domain.Conflict
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.domain.NotFound
@@ -53,14 +53,14 @@ class ScimAdvice {
     fun meanwhile(failure: VersionConflictException) = refusal(HttpStatus.CONFLICT, "The resource changed meanwhile, repeat the call")
 
     @ExceptionHandler
-    fun adminAddress(failure: AdminAddressFixed) =
-        refusal(HttpStatus.BAD_REQUEST, "The user is an admin of the tenant, whose address only they change", "mutability")
+    fun adminLogin(failure: AdminLoginFixed) =
+        refusal(HttpStatus.BAD_REQUEST, "The user is an admin of the tenant, whose userName stays as it is", "mutability")
 
     @ExceptionHandler
     fun domainRule(failure: DomainRuleViolation) =
         refusal(
             HttpStatus.BAD_REQUEST,
-            "A value breaks a rule: userName has to be an email address, members have to be users, and the last admin of the tenant stays",
+            "A value breaks a rule: userName has to be an email address or a username of letters, digits, dots, hyphens and underscores, members have to be users, and the last admin of the tenant stays",
             ScimProblem.Type.INVALID_VALUE.wire,
         )
 
