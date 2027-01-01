@@ -65,6 +65,17 @@ const block = change((id) => admin.blockUser(id), { key: 'notice.blocked' }, [US
 const unblock = change((id) => admin.unblockUser(id), { key: 'notice.unblocked' }, [USERS, ENTITLEMENTS])
 const endSessions = change((id) => admin.endUserSessions(id), { key: 'notice.userSessionsEnded' })
 const resetMfa = change((id) => admin.resetMfa(id), { key: 'notice.mfaReset' })
+const removeEmail = useChange(() => admin.removeUserEmail(props.id), SHOWING_USERS, () => {
+  notice.value = { key: card.data.value?.status === 'BLOCKED' ? 'notice.emailRemovedBlocked' : 'notice.emailRemoved' }
+})
+/** The API refuses it otherwise. */
+const keepsEmail = computed(() => {
+  const user = card.data.value
+  if (!user) return null
+  if (user.directory !== null) return t('user.emailManaged')
+  if (user.role === 'TENANT_ADMIN') return t('user.emailOfAdmin')
+  return user.username === null ? t('user.emailOnly') : null
+})
 const erased = ref(false)
 /** Nothing holds the card of a user who is gone. It leaves the cache, so going back to it shows that the user is gone rather than what they were. */
 const erase = useChange(() => admin.eraseUser(props.id), [ENTITLEMENTS], async () => {
@@ -101,6 +112,13 @@ function act(action: { mutate: (variables: undefined) => void }) {
 function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unknown> }) {
   notice.value = null
   return action.mutateAsync(undefined)
+}
+
+/** The section goes with the email, and its button with it, so a keyboard or a screen reader goes on from the top. */
+async function emailRemoved() {
+  await confirmed(removeEmail)
+  await nextTick()
+  header.value?.focus()
 }
 </script>
 
@@ -146,6 +164,26 @@ function confirmed(action: { mutateAsync: (variables: undefined) => Promise<unkn
       </Section>
 
       <UsernameSection :user="card.data.value" @started="notice = null" @done="(told) => (notice = told)" />
+
+      <Section v-if="card.data.value.emailAdded" anchor="email" :title="t('user.email')" :description="t('user.emailAdded')">
+        <p v-if="keepsEmail" class="console-muted" data-testid="email-stays">{{ keepsEmail }}</p>
+        <div v-else class="console-actions">
+          <ConfirmDialog
+            :title="t('user.removeEmailTitle', { email: card.data.value.email ?? '' })"
+            :confirm-label="t('user.removeEmail')"
+            :action="emailRemoved"
+            danger
+          >
+            <template #trigger>
+              <Button>{{ t('user.removeEmail') }}</Button>
+            </template>
+            <p>{{ t('user.removeEmailConsequence', { username: card.data.value.username ?? '' }) }}</p>
+            <template #error="{ error }">
+              <ProblemMessage :error="error" :rejected="t('refused.removeEmail')" :conflict="t('user.emailManaged')" />
+            </template>
+          </ConfirmDialog>
+        </div>
+      </Section>
 
       <Section anchor="role" :title="t('user.role')" :description="t('user.roleDescription')">
         <p v-if="card.data.value.role === 'USER' && lacksEmail" class="console-muted" data-testid="admin-needs-email">

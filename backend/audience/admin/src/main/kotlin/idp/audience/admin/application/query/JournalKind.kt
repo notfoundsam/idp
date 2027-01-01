@@ -47,6 +47,7 @@ enum class JournalKind(
         "user.email_change_requested",
         "user.email_change_issued",
         "user.email_changed",
+        "user.email_removed",
         "user.profile_updated",
         "user.role_changed",
         "user.username_changed",

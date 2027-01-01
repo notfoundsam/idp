@@ -43,6 +43,7 @@ import idp.tenancy.application.TenancyEvents
 import idp.tenancy.application.TenancyService
 import idp.worker.crypto.KekMoveJob
 import idp.worker.crypto.PreviousKekJob
+import idp.worker.handlers.AccountResetMailHandler
 import idp.worker.handlers.CatalogChangeDueHandler
 import idp.worker.handlers.DirectoryTokenMailHandler
 import idp.worker.handlers.EmailChangeMailHandler
@@ -277,6 +278,18 @@ class WorkerConfiguration(
         tenancy: TenancyService,
         mail: MailDispatcher,
     ) = FactorAddedMailHandler.totp(tenancy, mail)
+
+    @Bean
+    fun passwordChangedMailHandler(
+        tenancy: TenancyService,
+        mail: MailDispatcher,
+    ) = AccountResetMailHandler.password(tenancy, mail)
+
+    @Bean
+    fun mfaResetMailHandler(
+        tenancy: TenancyService,
+        mail: MailDispatcher,
+    ) = AccountResetMailHandler.mfa(tenancy, mail)
 
     @Bean
     fun directoryTokenService(

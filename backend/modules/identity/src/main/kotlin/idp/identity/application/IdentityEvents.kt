@@ -11,6 +11,10 @@ object IdentityEvents {
     const val PASSKEY_REGISTERED = "user.passkey_registered"
     const val TOTP_ENROLLED = "user.totp_enrolled"
 
+    /** Told to their owner by mail as well: whoever reads the mailbox or administers the tenant may have done it. */
+    const val PASSWORD_RESET = "user.password_reset"
+    const val MFA_RESET = "user.mfa_reset"
+
     /** What a service knows of the user changed: the name, the address of one who was only invited, or whether they are blocked. */
     const val CHANGED = "user.changed"
 

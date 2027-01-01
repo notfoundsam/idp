@@ -110,3 +110,24 @@ class ResetMfaHandler(
         authentication.revokeUserSessions(message.userId, admin, ip)
     }
 }
+
+/** Hands the account from a mailbox to whoever gets the next link of an admin, so a stolen session alone must not be enough. */
+class RemoveEmail(
+    val userId: UUID,
+) : Command<Unit>,
+    RequiresFreshAuthentication
+
+/** Whoever added the email may be signed in, so their sessions end in the same transaction. */
+class RemoveEmailHandler(
+    private val identity: IdentityService,
+    private val authentication: AuthenticationService,
+) : MessageHandler<RemoveEmail, Unit> {
+    override val messageType = RemoveEmail::class
+
+    override fun handle(message: RemoveEmail) {
+        val admin = currentAdmin()
+        val ip = clientIp()
+        identity.removeEmail(message.userId, admin, ip)
+        authentication.revokeUserSessions(message.userId, admin, ip)
+    }
+}

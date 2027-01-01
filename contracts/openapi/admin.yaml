@@ -270,6 +270,37 @@ paths:
           $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/admin/users/{id}/email:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      operationId: removeUserEmail
+      summary: >-
+        Take the email away that came to an account without one, such as an address somebody else added. The password and every factor
+        go too, and the sessions and logins in progress end in the same step. The user comes back by a reset link of an admin. The
+        address gets a mail about it
+      responses:
+        "204":
+          description: The user has no email and signs in with the username
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "409":
+          description: The directory of the tenant manages the user
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "422":
+          description: >-
+            The account began with its email or has none, the user has no username to sign in with, or is an admin
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/admin/users/{id}/invitation:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -1905,7 +1936,7 @@ components:
     UserCard:
       type: object
       additionalProperties: false
-      required: [id, email, username, linkUntil, name, role, status, serviceProviders, groups, directory, events]
+      required: [id, email, username, emailAdded, linkUntil, name, role, status, serviceProviders, groups, directory, events]
       description: The user has an email, a username or both
       properties:
         id:
@@ -1915,6 +1946,9 @@ components:
           type: [string, "null"]
         username:
           type: [string, "null"]
+        emailAdded:
+          type: boolean
+          description: Whether the email came to an account that began without one. Only such an email can be removed
         linkUntil:
           type: [string, "null"]
           format: date-time
@@ -2761,6 +2795,7 @@ components:
         - user.email_change_requested
         - user.email_change_issued
         - user.email_changed
+        - user.email_removed
         - user.profile_updated
         - user.role_changed
         - user.username_changed

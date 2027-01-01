@@ -221,6 +221,35 @@ class RecoveryMailTest :
             }
         }
 
+        context("what somebody else may have reset") {
+            test("tells the user of a password set by the link, and where to get another one") {
+                val tenant = environment.tenant(context)
+                tenant.active()
+                TenantContext.with(tenant) { identity.requestPasswordReset(EMAIL) }
+                val token = tokenOf(mails(1).single())
+                mailpit.clear()
+
+                TenantContext.with(tenant) { identity.completePasswordReset(token) }
+
+                val mail = mails(1).single()
+                mail.to.shouldContainExactly(EMAIL)
+                mail.subject shouldBe "Your Acme password was changed"
+                mail.text shouldContain "https://${tenant.host()}/login/forgot-password"
+            }
+
+            test("tells the user that an admin reset the factors, and where to look at them") {
+                val tenant = environment.tenant(context)
+                val user = tenant.active()
+
+                TenantContext.with(tenant) { identity.resetMfa(user, Actor.System) }
+
+                val mail = mails(1).single()
+                mail.to.shouldContainExactly(EMAIL)
+                mail.subject shouldBe "The second factors of your Acme account were reset"
+                mail.text shouldContain "https://${tenant.host()}/console/security"
+            }
+        }
+
         context("a user without an email") {
             val links = AccessLinkService(transaction, identity, context.getBean(AuditLog::class.java))
 
@@ -269,9 +298,13 @@ class RecoveryMailTest :
                 TenantContext.with(tenant) { identity.completePasswordReset(link.token) } shouldBe user
             }
 
-            test("gets no mail about a new factor, and the events finish") {
+            test("gets no mail about a factor or a reset, and the events finish") {
                 val tenant = environment.tenant(context)
                 val user = tenant.accepted()
+                TenantContext.with(tenant) {
+                    identity.completePasswordReset(links.issueReset(user, Actor.System).token)
+                    identity.resetMfa(user, Actor.System)
+                }
 
                 listOf(IdentityEvents.PASSKEY_REGISTERED, IdentityEvents.TOTP_ENROLLED).forEach { tenant.publish(user, it) }
 
@@ -293,6 +326,34 @@ class RecoveryMailTest :
                 mailpit.messages().shouldBeEmpty()
                 TenantContext.with(tenant) { identity.requestPasswordReset("ada") }
                 mails(1).single().to.shouldContainExactly(EMAIL)
+            }
+        }
+
+        context("an email that an admin removed") {
+            test("is told at the address it was, and gets nothing after that") {
+                val links = AccessLinkService(transaction, identity, context.getBean(AuditLog::class.java))
+                val tenant = environment.tenant(context)
+                val user =
+                    TenantContext.with(tenant) {
+                        val invited = identity.invite(null, UserRole.USER, Actor.System, username = "ada")
+                        identity.acceptInvitation(links.issueActivations(setOf(invited), Actor.System).single().token, Actor.Anonymous)
+                        identity.requestEmailChange(invited, EMAIL, Actor.User(invited))
+                        invited
+                    }
+                val token = tokenOf(mails(1).single())
+                TenantContext.with(tenant) { identity.confirmEmailChange(token) }
+                tenant.drained()
+                mailpit.clear()
+
+                TenantContext.with(tenant) { identity.removeEmail(user, Actor.System) }
+
+                val mail = mails(1).single()
+                mail.to.shouldContainExactly(EMAIL)
+                mail.subject shouldBe "Your email was removed from your Acme account"
+                mailpit.clear()
+                TenantContext.with(tenant) { identity.requestPasswordReset("ada") }
+                tenant.drained()
+                mailpit.messages().shouldBeEmpty()
             }
         }
 

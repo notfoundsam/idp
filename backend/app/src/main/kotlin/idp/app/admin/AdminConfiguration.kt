@@ -28,6 +28,7 @@ import idp.audience.admin.application.command.IssueResetLinkHandler
 import idp.audience.admin.application.command.PauseProvisioningHandler
 import idp.audience.admin.application.command.PromoteToAdminHandler
 import idp.audience.admin.application.command.RegisterServiceProviderHandler
+import idp.audience.admin.application.command.RemoveEmailHandler
 import idp.audience.admin.application.command.RemoveGroupMembersHandler
 import idp.audience.admin.application.command.RemoveProvisioningHandler
 import idp.audience.admin.application.command.RemoveServiceProviderHandler
@@ -150,6 +151,12 @@ class AdminConfiguration {
         identity: IdentityService,
         authentication: AuthenticationService,
     ) = ResetMfaHandler(identity, authentication)
+
+    @Bean
+    fun removeEmailHandler(
+        identity: IdentityService,
+        authentication: AuthenticationService,
+    ) = RemoveEmailHandler(identity, authentication)
 
     @Bean
     fun endUserSessionsHandler(

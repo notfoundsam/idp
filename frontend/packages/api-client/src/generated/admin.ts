@@ -97,6 +97,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/{id}/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take the email away that came to an account without one, such as an address somebody else added. The password and every factor go too, and the sessions and logins in progress end in the same step. The user comes back by a reset link of an admin. The address gets a mail about it */
+        delete: operations["removeUserEmail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{id}/invitation": {
         parameters: {
             query?: never;
@@ -888,6 +907,8 @@ export interface components {
             id: string;
             email: string | null;
             username: string | null;
+            /** @description Whether the email came to an account that began without one. Only such an email can be removed */
+            emailAdded: boolean;
             /**
              * Format: date-time
              * @description Until when the link works that an admin issued last for a user without an email. Null without one that works
@@ -1327,7 +1348,7 @@ export interface components {
         /** @enum {string} */
         JournalKind: "SIGN_INS" | "SIGN_IN_METHODS" | "USERS" | "GROUPS" | "SERVICES" | "DIRECTORY" | "ORGANISATION" | "REFUSALS";
         /** @enum {string} */
-        AuditAction: "login.succeeded" | "login.failed" | "login.pressure" | "session.opened" | "session.logged_out" | "session.revoked" | "session.revoked_for_user" | "session.revoked_for_tenant" | "device.revoked" | "sp.login" | "sp.login_denied" | "user.password_set" | "user.password_reset_requested" | "user.password_reset_issued" | "user.password_reset" | "user.totp_enrolled" | "user.totp_removed" | "user.recovery_codes_issued" | "user.recovery_code_used" | "user.passkey_registered" | "user.passkey_removed" | "user.passkey_counter_regressed" | "user.device_code_issued" | "user.mfa_reset" | "user.notices_confirmed" | "account.credential_refused" | "recovery.token_refused" | "user.created" | "user.reinvited" | "user.invitation_issued" | "user.invitation_resent" | "user.invitation_accepted" | "user.email_change_requested" | "user.email_change_issued" | "user.email_changed" | "user.profile_updated" | "user.role_changed" | "user.username_changed" | "user.blocked" | "user.unblocked" | "user.erased" | "users.listed" | "user_import.uploaded" | "user_import.started" | "user_import.finished" | "user_import.stopped" | "user_import.cancelled" | "group.created" | "group.changed" | "group.deleted" | "group.member_added" | "group.member_removed" | "sp.registered" | "sp.settings_changed" | "sp.removed" | "sp.product_changed" | "sp.product_disabled" | "sp.user_assigned" | "sp.user_unassigned" | "sp.group_assigned" | "sp.group_unassigned" | "provisioning.connected" | "provisioning.enabled" | "provisioning.paused" | "provisioning.removed" | "provisioning.sync_requested" | "provisioning.account_created" | "provisioning.account_linked" | "provisioning.account_activated" | "provisioning.account_deactivated" | "provisioning.account_deleted" | "saml.signing_key_created" | "saml.key_rotation_started" | "saml.key_rotation_completed" | "directory.token_created" | "directory.token_revoked" | "directory.disconnected" | "user.directory_managed" | "user.directory_changed" | "user.directory_released" | "policy.changed" | "tenant.kek_replaced" | "tenant.previous_kek_destroyed" | "access.denied" | "access.feature_required" | "access.reauthentication_required" | "access.csrf_rejected";
+        AuditAction: "login.succeeded" | "login.failed" | "login.pressure" | "session.opened" | "session.logged_out" | "session.revoked" | "session.revoked_for_user" | "session.revoked_for_tenant" | "device.revoked" | "sp.login" | "sp.login_denied" | "user.password_set" | "user.password_reset_requested" | "user.password_reset_issued" | "user.password_reset" | "user.totp_enrolled" | "user.totp_removed" | "user.recovery_codes_issued" | "user.recovery_code_used" | "user.passkey_registered" | "user.passkey_removed" | "user.passkey_counter_regressed" | "user.device_code_issued" | "user.mfa_reset" | "user.notices_confirmed" | "account.credential_refused" | "recovery.token_refused" | "user.created" | "user.reinvited" | "user.invitation_issued" | "user.invitation_resent" | "user.invitation_accepted" | "user.email_change_requested" | "user.email_change_issued" | "user.email_changed" | "user.email_removed" | "user.profile_updated" | "user.role_changed" | "user.username_changed" | "user.blocked" | "user.unblocked" | "user.erased" | "users.listed" | "user_import.uploaded" | "user_import.started" | "user_import.finished" | "user_import.stopped" | "user_import.cancelled" | "group.created" | "group.changed" | "group.deleted" | "group.member_added" | "group.member_removed" | "sp.registered" | "sp.settings_changed" | "sp.removed" | "sp.product_changed" | "sp.product_disabled" | "sp.user_assigned" | "sp.user_unassigned" | "sp.group_assigned" | "sp.group_unassigned" | "provisioning.connected" | "provisioning.enabled" | "provisioning.paused" | "provisioning.removed" | "provisioning.sync_requested" | "provisioning.account_created" | "provisioning.account_linked" | "provisioning.account_activated" | "provisioning.account_deactivated" | "provisioning.account_deleted" | "saml.signing_key_created" | "saml.key_rotation_started" | "saml.key_rotation_completed" | "directory.token_created" | "directory.token_revoked" | "directory.disconnected" | "user.directory_managed" | "user.directory_changed" | "user.directory_released" | "policy.changed" | "tenant.kek_replaced" | "tenant.previous_kek_destroyed" | "access.denied" | "access.feature_required" | "access.reauthentication_required" | "access.csrf_rejected";
         AuditEntry: {
             /** Format: uuid */
             id: string;
@@ -1755,6 +1776,47 @@ export interface operations {
             };
             413: components["responses"]["TooLarge"];
             /** @description The username is not valid, the tenant already has a user with it, or it is the only login of the user and cannot go. The answer does not say which */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    removeUserEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user has no email and signs in with the username */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["UserNotFound"];
+            /** @description The directory of the tenant manages the user */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            413: components["responses"]["TooLarge"];
+            /** @description The account began with its email or has none, the user has no username to sign in with, or is an admin */
             422: {
                 headers: {
                     [name: string]: unknown;

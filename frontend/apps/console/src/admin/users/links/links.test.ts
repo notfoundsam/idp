@@ -648,7 +648,7 @@ describe('the way to the page', () => {
   })
 
   test('is on the card of a user whose QR code still works, for when more were lost', async () => {
-    const card = (linkUntil: string | null): UserCard => ({ ...person('1'), linkUntil, serviceProviders: [], groups: [], directory: null, events: [] })
+    const card = (linkUntil: string | null): UserCard => ({ ...person('1'), emailAdded: false, linkUntil, serviceProviders: [], groups: [], directory: null, events: [] })
     const prepare = (linkUntil: string | null) => (it: Page) => {
       it.answer('getUser', card(linkUntil))
       it.answer('listServiceProviders', [])

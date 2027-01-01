@@ -12,6 +12,8 @@ type PlainNotice =
   | 'notice.usernameSaved'
   | 'notice.usernameSavedLinkOut'
   | 'notice.usernameRemoved'
+  | 'notice.emailRemoved'
+  | 'notice.emailRemovedBlocked'
   | 'notice.directoryDisconnected'
   | 'notice.rotationStarted'
   | 'notice.rotationCompleted'

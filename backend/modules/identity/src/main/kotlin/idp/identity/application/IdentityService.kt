@@ -8,6 +8,7 @@ import idp.identity.adapters.persistence.Invitations
 import idp.identity.adapters.persistence.PasskeyChallengeCleanup
 import idp.identity.adapters.persistence.Passkeys
 import idp.identity.adapters.persistence.PasswordResets
+import idp.identity.adapters.persistence.Passwords
 import idp.identity.adapters.persistence.RecoveryCleanup
 import idp.identity.adapters.persistence.RecoveryCodes
 import idp.identity.adapters.persistence.Totps
@@ -65,11 +66,10 @@ internal const val INVITATION_ISSUED = "user.invitation_issued"
 private const val INVITATION_ACCEPTED = "user.invitation_accepted"
 private const val INVITATION_RESENT = "user.invitation_resent"
 private const val REINVITED = "user.reinvited"
-private const val PASSWORD_RESET_ACTION = "user.password_reset"
 internal const val PASSWORD_RESET_ISSUED = "user.password_reset_issued"
-private const val MFA_RESET = "user.mfa_reset"
 internal const val EXTERNAL_ID_FIELD = "users.external_id_ciphertext"
 private const val EMAIL_CHANGE_ISSUED = "user.email_change_issued"
+private const val EMAIL_REMOVED = "user.email_removed"
 
 internal const val EMAIL_FIELD = "users.email_ciphertext"
 internal const val USERNAME_FIELD = "users.username_ciphertext"
@@ -127,6 +127,7 @@ data class UserView(
     val status: UserStatus,
     val version: Long,
     val directory: DirectoryState? = null,
+    val emailAdded: Boolean = false,
 )
 
 /** Not a data class: `toString` must not print the name or the phone. */
@@ -196,6 +197,7 @@ class IdentityService(
     private val users = Users()
     private val profiles = UserProfiles()
     private val invitations = Invitations()
+    private val passwords = Passwords()
     private val passwordResets = PasswordResets()
     private val emailChanges = EmailChanges()
     private val emailNotices = EmailChangeNotices()
@@ -457,7 +459,8 @@ class IdentityService(
             val user = users.find(dsl, userId)?.takeIf { it.status == UserStatus.ACTIVE } ?: throw PasswordResetNotValid()
             emailChanges.delete(dsl, userId)
             notices.addWithoutEmail(dsl, user, UserNoticeKind.PASSWORD_RESET, now)
-            audit.recordChange(AuditRecord(Actor.User(userId), PASSWORD_RESET_ACTION, AuditTarget.user(userId), ip))
+            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, user.version, IdentityEvents.PASSWORD_RESET))
+            audit.recordChange(AuditRecord(Actor.User(userId), IdentityEvents.PASSWORD_RESET, AuditTarget.user(userId), ip))
             userId
         }
 
@@ -471,7 +474,8 @@ class IdentityService(
             val user = load(dsl, userId)
             removeFactors(dsl, userId)
             notices.addWithoutEmail(dsl, user, UserNoticeKind.MFA_RESET, clock.instant())
-            audit.recordChange(AuditRecord(actor, MFA_RESET, AuditTarget.user(userId), ip))
+            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, user.version, IdentityEvents.MFA_RESET))
+            audit.recordChange(AuditRecord(actor, IdentityEvents.MFA_RESET, AuditTarget.user(userId), ip))
         }
     }
 
@@ -540,6 +544,32 @@ class IdentityService(
             audit.recordChange(AuditRecord(Actor.User(user.id), IdentityEvents.EMAIL_CHANGED, AuditTarget.user(user.id), ip))
             user.id
         }
+
+    /**
+     * For an address that somebody else added. They may know the password and hold a factor too, so both go, and the user comes back by
+     * a link of an admin. The caller revokes the sessions in the same transaction. A waiting change goes first, in the order in which
+     * its confirmation takes the rows.
+     */
+    fun removeEmail(
+        userId: UUID,
+        actor: Actor,
+        ip: String? = null,
+    ) {
+        transaction.execute { dsl ->
+            emailChanges.delete(dsl, userId)
+            users.lock(dsl, userId)
+            val user = load(dsl, userId)
+            val address = user.email
+            user.removeEmail()
+            address?.let { emailNotices.add(dsl, userId, it.ciphertext, clock.instant().plus(EMAIL_NOTICE_TTL)) }
+            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, users.save(dsl, user), IdentityEvents.EMAIL_CHANGED))
+            passwordResets.delete(dsl, userId)
+            passwords.delete(dsl, userId)
+            removeFactors(dsl, userId)
+            notices.deleteOfKind(dsl, userId, UserNoticeKind.EMAIL_ADDED)
+            audit.recordChange(AuditRecord(actor, EMAIL_REMOVED, AuditTarget.user(userId), ip))
+        }
+    }
 
     /** The address the last change left behind, kept until its owner is told. */
     fun previousEmailOf(userId: UUID): String? =
@@ -879,5 +909,5 @@ class IdentityService(
         userId: UUID,
     ): Int = (users.lockActiveAdmins(dsl) - userId).size
 
-    private fun User.view() = UserView(id, role, status, version, directoryState)
+    private fun User.view() = UserView(id, role, status, version, directoryState, emailAdded)
 }

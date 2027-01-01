@@ -30,6 +30,7 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldBeEmpty
 import io.kotest.matchers.string.shouldContain
 import java.util.UUID
@@ -49,6 +50,8 @@ private fun invitation(id: UUID) = "$USERS/$id/invitation"
 private fun resetLink(id: UUID) = "$USERS/$id/reset-link"
 
 private fun username(id: UUID) = "$USERS/$id/username"
+
+private fun emailOf(id: UUID) = "$USERS/$id/email"
 
 private fun role(id: UUID) = "$USERS/$id/role"
 
@@ -148,6 +151,7 @@ class AdminUsersApiTest :
                 post(ACTIVATION_LINKS, usersBody(target)),
                 post(resetLink(target)),
                 put(username(target), usernameBody("taken-over")),
+                delete(emailOf(target)),
                 put(role(target), roleBody(UserRole.TENANT_ADMIN)),
                 post(block(target)),
                 post(unblock(target)),
@@ -190,7 +194,7 @@ class AdminUsersApiTest :
                 stored(target).shouldNotBeNull().role shouldBe UserRole.USER
                 liveSessions(target) shouldBe 1
                 mfaForUsers() shouldBe false
-                audit(user).filter { it.action == ACCESS_DENIED } shouldHaveSize 17
+                audit(user).filter { it.action == ACCESS_DENIED } shouldHaveSize 18
             }
 
             test("an admin of another tenant has no session here") {
@@ -215,6 +219,7 @@ class AdminUsersApiTest :
                 browser.put(role(target), roleBody(UserRole.TENANT_ADMIN)).status shouldBe 404
                 browser.delete(sessions(target)).status shouldBe 404
                 browser.put(username(target), usernameBody("reached")).status shouldBe 404
+                browser.delete(emailOf(target)).status shouldBe 404
 
                 stored(target, globex).shouldNotBeNull().status shouldBe UserStatus.ACTIVE
                 stored(target, globex).shouldNotBeNull().role shouldBe UserRole.USER
@@ -743,6 +748,68 @@ class AdminUsersApiTest :
                 val (browser, _) = admin("vague-resetter")
 
                 browser.post(mfaReset(UUID.randomUUID())).status shouldBe 404
+            }
+        }
+
+        context("removing an added email") {
+            /** Somebody who began with a username, whose [name] gets an address later. */
+            fun withAddedEmail(name: String): Pair<Browser, UUID> {
+                val user = with(environment) { application.user(email = null, username = name) }
+                acme.acting {
+                    val identity = application.getBean(IdentityService::class.java)
+                    identity.requestEmailChange(user, email(name), Actor.User(user))
+                    identity.confirmEmailChange(checkNotNull(identity.issueEmailChange(user, Actor.System)))
+                }
+                return Browser(application).loggedIn(name) to user
+            }
+
+            test("takes the account from whoever added it, until an admin hands over a link") {
+                val (browser, admin) = admin("email-remover")
+                val (target, user) = withAddedEmail("hijacked-7")
+                val card = browser.get(userPath(user)).json()
+                (card.text("email") to card.get("emailAdded").booleanValue()) shouldBe (email("hijacked-7") to true)
+
+                browser.delete(emailOf(user)).status shouldBe 204
+
+                target.isSignedIn() shouldBe false
+                val after = browser.get(userPath(user)).json()
+                after.get("email").isNull shouldBe true
+                after.get("emailAdded").booleanValue() shouldBe false
+                val intruder = Browser(application)
+                intruder.password(intruder.identified("hijacked-7")).status shouldNotBe 200
+                val actions = audit(admin).filter { it.target == AuditTarget.user(user) }.map { it.action }
+                actions shouldContainAll listOf("user.email_removed", SESSIONS_REVOKED)
+                browser.post(resetLink(user)).status shouldBe 200
+            }
+
+            test("is refused for an account that began with its email, which a link of an admin must not open") {
+                val (browser, _) = admin("email-poacher")
+                val (target, user) = member("keeps-mailbox")
+                browser.put(username(user), usernameBody("keeps-mailbox")).status shouldBe 204
+
+                browser
+                    .get(userPath(user))
+                    .json()
+                    .get("emailAdded")
+                    .booleanValue() shouldBe false
+                browser.delete(emailOf(user)).status shouldBe 422
+
+                target.isSignedIn() shouldBe true
+                browser.post(resetLink(user)).status shouldBe 422
+            }
+
+            test("needs a fresh login, and one whose sessions could not end rolls back") {
+                val (browser, admin) = admin("aged-email-remover")
+                val (target, user) = withAddedEmail("waits-7")
+
+                revokingFails(user) { browser.delete(emailOf(user)).status } shouldBe 500
+                environment.age(admin)
+                val reply = browser.delete(emailOf(user))
+
+                reply.status shouldBe 403
+                reply.json().text("error") shouldBe "reauthentication_required"
+                target.isSignedIn() shouldBe true
+                audit(admin).map { it.action } shouldNotContain "user.email_removed"
             }
         }
 

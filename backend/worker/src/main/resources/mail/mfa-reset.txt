@@ -1,0 +1,5 @@
+An administrator removed the passkeys, the authenticator app and the recovery codes of your {{tenant}} account, and all its sessions ended.
+
+If you asked for this, there is nothing to do.
+
+If you did not, tell another administrator of your company. Then sign in, change your password and check your ways to sign in here: {{link}}

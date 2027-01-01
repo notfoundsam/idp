@@ -64,6 +64,14 @@ internal class UserNotices {
             .orderBy(USER_NOTICES.OCCURRED_AT.desc(), USER_NOTICES.ID)
             .fetch { StoredNotice(it.value1()!!, UserNoticeKind.valueOf(it.value2()!!), it.value3()!!.toInstant()) }
 
+    fun deleteOfKind(
+        dsl: DSLContext,
+        userId: UUID,
+        kind: UserNoticeKind,
+    ) {
+        dsl.deleteFrom(USER_NOTICES).where(USER_NOTICES.USER_ID.eq(userId), USER_NOTICES.KIND.eq(kind.name)).execute()
+    }
+
     /** The kinds of those of [ids] that were there and belong to [userId]. */
     fun delete(
         dsl: DSLContext,

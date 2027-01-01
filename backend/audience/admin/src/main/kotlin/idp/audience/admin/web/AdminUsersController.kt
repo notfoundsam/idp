@@ -11,6 +11,7 @@ import idp.audience.admin.application.command.InviteUser
 import idp.audience.admin.application.command.IssueActivationLinks
 import idp.audience.admin.application.command.IssueResetLink
 import idp.audience.admin.application.command.PromoteToAdmin
+import idp.audience.admin.application.command.RemoveEmail
 import idp.audience.admin.application.command.ResendInvitation
 import idp.audience.admin.application.command.ResetMfa
 import idp.audience.admin.application.command.UnblockUser
@@ -158,13 +159,14 @@ private fun UserView.directoryStatus(): DirectoryStatus? =
     }
 
 /**
- * [linkUntil] is how long a link an admin handed over works, null for a user with an email. Not a data class: `toString` must not print the
- * logins or the name.
+ * [emailAdded] tells of an email that came to an account without one, which an admin may remove. [linkUntil] is how long a link an admin
+ * handed over works, null for a user with an email. Not a data class: `toString` must not print the logins or the name.
  */
 class UserCardResponse(
     val id: UUID,
     val email: String?,
     val username: String?,
+    val emailAdded: Boolean,
     val linkUntil: Instant?,
     val name: String?,
     val role: UserRole,
@@ -185,6 +187,7 @@ private fun UserCard.response() =
         user.id,
         logins.email,
         logins.username,
+        user.emailAdded,
         linkUntil,
         name,
         user.role,
@@ -285,6 +288,12 @@ class AdminUsersController(
         @PathVariable id: UUID,
         @RequestBody request: UsernameRequest,
     ) = commands.dispatch(ChangeUsername(id, request.username))
+
+    @DeleteMapping("/users/{id}/email")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun removeEmail(
+        @PathVariable id: UUID,
+    ) = commands.dispatch(RemoveEmail(id))
 
     @PostMapping("/users/{id}/invitation")
     @ResponseStatus(HttpStatus.NO_CONTENT)
