@@ -145,6 +145,18 @@ describe('users', () => {
     ])
   })
 
+  test('who waits for a link and who holds one come a hundred at a time, and the count reads one alone', async () => {
+    const { client, sent } = recording(() => json({ users: [], total: 243 }))
+    await client.listLinkUsers('MISSING')
+    await client.listLinkUsers('LIVE', 100)
+    await expect(client.countAwaitingLink()).resolves.toBe(243)
+    expect(sent.map((it) => it.path)).toEqual([
+      '/api/admin/users?activationLink=MISSING&limit=100',
+      '/api/admin/users?activationLink=LIVE&limit=100&offset=100',
+      '/api/admin/users?activationLink=MISSING&limit=1',
+    ])
+  })
+
   test('a search sends the whole login in the body, not the URL, and answers the hits', async () => {
     const hit = { id: 'a1', role: 'USER', status: 'ACTIVE' }
     const { client, sent } = recording(() => json({ users: [hit] }))

@@ -12,6 +12,8 @@ import idp.identity.adapters.persistence.RecoveryCleanup
 import idp.identity.adapters.persistence.RecoveryCodes
 import idp.identity.adapters.persistence.Totps
 import idp.identity.adapters.persistence.UserImports
+import idp.identity.adapters.persistence.UserNoticeCleanup
+import idp.identity.adapters.persistence.UserNotices
 import idp.identity.adapters.persistence.UserProfiles
 import idp.identity.adapters.persistence.Users
 import idp.identity.domain.DirectoryDecides
@@ -152,15 +154,21 @@ class PersonView(
     val createdAt: Instant,
 )
 
+/** Whether an invited user without an email holds an activation link that works. */
+enum class ActivationLinkState {
+    MISSING,
+    LIVE,
+}
+
 /**
- * Null leaves a field open. [among] keeps those alone, so a caller narrows by what another context knows. [awaitingLink] keeps invited
- * users without an email who hold no link that works.
+ * Null leaves a field open. [among] keeps those alone, so a caller narrows by what another context knows. [activationLink] keeps invited
+ * users without an email.
  */
 class PeopleFilter(
     val role: UserRole? = null,
     val status: UserStatus? = null,
     val among: Set<UUID>? = null,
-    val awaitingLink: Boolean = false,
+    val activationLink: ActivationLinkState? = null,
 )
 
 /** What a user lets other systems know of them. Each one is a field of its own, decrypted only when asked for. */
@@ -196,6 +204,7 @@ class IdentityService(
     private val passkeys = Passkeys()
     private val deviceCodes = DeviceCodes()
     private val userImports = UserImports()
+    private val notices = UserNotices()
     private val random = SecureRandom()
 
     val invitationCleanup: TenantCleanup = InvitationCleanup()
@@ -204,6 +213,8 @@ class IdentityService(
 
     /** Lives here because `worker` has no use for `PasskeyService` of its own. */
     val passkeyChallengeCleanup: TenantCleanup = PasskeyChallengeCleanup()
+
+    val noticeCleanup: TenantCleanup = UserNoticeCleanup()
 
     /**
      * The one way to create a user that the user limit counts. The event carries no token: its handler issues one and sends it in the
@@ -234,16 +245,24 @@ class IdentityService(
         ip: String? = null,
     ) {
         val wanted = username?.let(Username::of)
-        transaction.execute { dsl ->
-            val user = load(dsl, userId)
-            val cipher = keys.userCipher(userId)
-            if (cipher.read(user.username?.ciphertext, USERNAME_FIELD, userId) == wanted?.value) return@execute
-            val sealed = wanted?.let { SealedLogin(usernameIndex(it.value), cipher.seal(it.value, USERNAME_FIELD, userId)) }
-            ensureFree(dsl, email = null, sealed?.index, holder = userId)
-            user.changeUsername(sealed)
-            users.save(dsl, user)
-            audit.recordChange(AuditRecord(actor, USERNAME_CHANGED, AuditTarget.user(userId), ip))
-        }
+        transaction.execute { dsl -> changeUsername(dsl, load(dsl, userId), wanted, actor, ip) }
+    }
+
+    /** Fails when somebody changed [user] since it was read, so it never overwrites a username the caller did not see. */
+    internal fun changeUsername(
+        dsl: DSLContext,
+        user: User,
+        username: Username?,
+        actor: Actor,
+        ip: String?,
+    ) {
+        val cipher = keys.userCipher(user.id)
+        if (cipher.read(user.username?.ciphertext, USERNAME_FIELD, user.id) == username?.value) return
+        val sealed = username?.let { SealedLogin(usernameIndex(it.value), cipher.seal(it.value, USERNAME_FIELD, user.id)) }
+        ensureFree(dsl, email = null, sealed?.index, holder = user.id)
+        user.changeUsername(sealed)
+        users.save(dsl, user)
+        audit.recordChange(AuditRecord(actor, USERNAME_CHANGED, AuditTarget.user(user.id), ip))
     }
 
     /**
@@ -433,9 +452,11 @@ class IdentityService(
         ip: String? = null,
     ): UUID =
         transaction.execute { dsl ->
-            val userId = passwordResets.consume(dsl, OneTimeToken(token).hash(), clock.instant()) ?: throw PasswordResetNotValid()
-            if (!isActive(dsl, userId)) throw PasswordResetNotValid()
+            val now = clock.instant()
+            val userId = passwordResets.consume(dsl, OneTimeToken(token).hash(), now) ?: throw PasswordResetNotValid()
+            val user = users.find(dsl, userId)?.takeIf { it.status == UserStatus.ACTIVE } ?: throw PasswordResetNotValid()
             emailChanges.delete(dsl, userId)
+            notices.addWithoutEmail(dsl, user, UserNoticeKind.PASSWORD_RESET, now)
             audit.recordChange(AuditRecord(Actor.User(userId), PASSWORD_RESET_ACTION, AuditTarget.user(userId), ip))
             userId
         }
@@ -447,8 +468,9 @@ class IdentityService(
         ip: String? = null,
     ) {
         transaction.execute { dsl ->
-            load(dsl, userId)
+            val user = load(dsl, userId)
             removeFactors(dsl, userId)
+            notices.addWithoutEmail(dsl, user, UserNoticeKind.MFA_RESET, clock.instant())
             audit.recordChange(AuditRecord(actor, MFA_RESET, AuditTarget.user(userId), ip))
         }
     }
@@ -510,6 +532,7 @@ class IdentityService(
             users.lock(dsl, change.userId)
             val user = load(dsl, change.userId).takeIf { it.status == UserStatus.ACTIVE } ?: throw EmailChangeNotValid()
             if (users.findByEmailIndex(dsl, index) != null) throw EmailChangeNotValid()
+            notices.addWithoutEmail(dsl, user, UserNoticeKind.EMAIL_ADDED, now)
             user.email?.let { emailNotices.add(dsl, user.id, it.ciphertext, now.plus(EMAIL_NOTICE_TTL)) }
             user.changeEmail(SealedLogin(index, cipher.encrypt(address, FieldContext(EMAIL_FIELD, user.id))))
             passwordResets.delete(dsl, user.id)

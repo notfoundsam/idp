@@ -4,6 +4,7 @@ import idp.db.jooq.tenant.tables.Invitations.INVITATIONS
 import idp.db.jooq.tenant.tables.UserProfiles.USER_PROFILES
 import idp.db.jooq.tenant.tables.Users.USERS
 import idp.db.jooq.tenant.tables.records.UsersRecord
+import idp.identity.application.ActivationLinkState
 import idp.identity.application.DirectoryState
 import idp.identity.application.PeopleFilter
 import idp.identity.application.UserStanding
@@ -25,6 +26,7 @@ private const val USER_LIMIT_LOCK = 1_746_220_115
 private const val LOGIN_LOCK = 1_746_220_116
 
 private val MANAGED = USERS.DIRECTORY_STATE.`in`(DirectoryState.ACTIVE.name, DirectoryState.INACTIVE.name)
+private val INVITED_WITHOUT_EMAIL = USERS.EMAIL_INDEX.isNull.and(USERS.STATUS.eq(UserStatus.INVITED.name))
 
 internal class Users {
     private val versioned = VersionedUpdate(USERS, USERS.ID, USERS.VERSION)
@@ -65,10 +67,16 @@ internal class Users {
             .forNoKeyUpdate()
             .fetchOne() != null
 
-    fun findByEmailIndexes(
+    /** Whoever holds one of these logins, once. */
+    fun findByIndexes(
         dsl: DSLContext,
-        indexes: Collection<ByteArray>,
-    ): List<User> = dsl.selectFrom(USERS).where(USERS.EMAIL_INDEX.`in`(indexes)).fetch(::toUser)
+        emails: Collection<ByteArray>,
+        usernames: Collection<ByteArray>,
+    ): List<User> =
+        dsl
+            .selectFrom(USERS)
+            .where(USERS.EMAIL_INDEX.`in`(emails).or(USERS.USERNAME_INDEX.`in`(usernames)))
+            .fetch(::toUser)
 
     fun findByEmailIndex(
         dsl: DSLContext,
@@ -202,18 +210,18 @@ internal class Users {
             filter.role?.let { USERS.ROLE.eq(it.name) },
             filter.status?.let { USERS.STATUS.eq(it.name) },
             filter.among?.let { USERS.ID.eq(DSL.any(*it.toTypedArray())) },
-            if (filter.awaitingLink) awaitsLink(now) else null,
+            when (filter.activationLink) {
+                ActivationLinkState.MISSING -> INVITED_WITHOUT_EMAIL.andNotExists(liveInvitation(now))
+                ActivationLinkState.LIVE -> INVITED_WITHOUT_EMAIL.andExists(liveInvitation(now))
+                null -> null
+            },
         )
 
-    private fun awaitsLink(now: Instant): Condition =
-        USERS.EMAIL_INDEX.isNull
-            .and(USERS.STATUS.eq(UserStatus.INVITED.name))
-            .andNotExists(
-                DSL
-                    .selectOne()
-                    .from(INVITATIONS)
-                    .where(INVITATIONS.USER_ID.eq(USERS.ID), INVITATIONS.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC))),
-            )
+    private fun liveInvitation(now: Instant) =
+        DSL
+            .selectOne()
+            .from(INVITATIONS)
+            .where(INVITATIONS.USER_ID.eq(USERS.ID), INVITATIONS.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC)))
 
     /** The users a directory manages, the oldest first, so a page stays the same while others are added. */
     fun managed(

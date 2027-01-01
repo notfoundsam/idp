@@ -40,6 +40,7 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import org.springframework.jdbc.core.JdbcTemplate
@@ -1170,6 +1171,30 @@ class SessionsTest :
                     val second = tenant.completed(flow)
 
                     tenant.sessionRow(second)["authenticated_at"].asInstant() shouldBe started
+                }
+
+                test("names the start of a new login, and none when the flow went on from a session") {
+                    val tenant = tenant()
+                    val user = tenant.user()
+                    val before = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+                    val flow = tenant.acting { startFlow() }
+                    val after = clock.instant()
+                    advance(Duration.ofMinutes(5))
+                    tenant.acting {
+                        identify(flow, EMAIL)
+                        onFlow(flow) { current, now -> current.passwordPassed(now) }
+                    }
+                    advance(Duration.ofMinutes(5))
+
+                    val login = tenant.acting { completeFlow(flow, IP, USER_AGENT) }
+
+                    login.loginStartedAt.shouldNotBeNull() shouldBeIn before..after
+                    tenant.confirmTotp(user)
+                    val steppedUp = tenant.steppedUp(login.session.shouldNotBeNull().token)
+                    tenant.acting { completeFlow(steppedUp, IP, USER_AGENT) }.run {
+                        session.shouldNotBeNull()
+                        loginStartedAt.shouldBeNull()
+                    }
                 }
 
                 test("leaves the session alone when it proves nothing new") {

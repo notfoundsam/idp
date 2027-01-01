@@ -78,6 +78,7 @@ object ArchitectureRules {
             "PasswordResets" to listOf("identity"),
             "EmailChanges" to listOf("identity"),
             "EmailChangeNotices" to listOf("identity"),
+            "UserNotices" to listOf("identity"),
             "PasswordCredentials" to listOf("identity"),
             "TotpCredentials" to listOf("identity"),
             "RecoveryCodes" to listOf("identity"),

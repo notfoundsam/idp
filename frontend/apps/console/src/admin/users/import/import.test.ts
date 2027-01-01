@@ -20,6 +20,7 @@ const reportWith = (overrides: Partial<UserImportReport> = {}): UserImportReport
   rows: 3,
   done: 0,
   newUsers: 2,
+  newWithoutEmail: 0,
   knownUsers: 1,
   refused: 0,
   overLimit: 0,
@@ -105,6 +106,7 @@ describe('an import of users', () => {
 
   test('shows what the file would do, row by row where something is wrong, and starts once confirmed', async () => {
     const report = reportWith({
+      newUsers: 4,
       refused: 1,
       overLimit: 2,
       newGroups: 3,
@@ -118,7 +120,7 @@ describe('an import of users', () => {
     const { page, wrapper } = await open([importWith('READY', { report }), importWith('APPLYING', { report: reportWith({ done: 1, newUsers: 1, knownUsers: 0 }) })])
     page.answer('startUserImport', undefined)
 
-    expect(['import-new', 'import-known', 'import-refused'].map((id) => text(wrapper, id))).toEqual(['2', '1', '1'])
+    expect(['import-new', 'import-known', 'import-refused'].map((id) => text(wrapper, id))).toEqual(['4', '1', '1'])
     expect(text(wrapper, 'import-groups')).toBe('Sales, Staff and 1 more')
     expect(text(wrapper, 'import-over-limit')).toBe(en('import.overLimit', { count: 2 }))
     expect(wrapper.text()).toContain(en('import.firstIssues', { shown: '2', all: '7' }))
@@ -128,10 +130,104 @@ describe('an import of users', () => {
 
     await click(wrapper, en('import.start'))
     expect(document.body.textContent).toContain(en('import.startConsequence', { count: 2 }))
+    expect(document.body.textContent).toContain(en('import.startKnown'))
+    expect(document.body.textContent).not.toContain('QR code on')
     await clickInBody(en('import.startConfirm'))
     expect(page.called('startUserImport')[0]?.args).toEqual([ID])
     expect(text(wrapper, 'import-progress')).toBe(en('import.progress', { done: '1', rows: '3' }))
     expect(wrapper.text()).toContain(en('import.created'))
+  })
+
+  test('promises a mail only to those with an email, and sends the admin to the QR codes of the others', async () => {
+    const { page, wrapper } = await open([
+      importWith('READY', { report: reportWith({ newUsers: 5, newWithoutEmail: 2, overLimit: 2 }) }),
+      importWith('APPLYING', { report: reportWith({ done: 1, newUsers: 1, newWithoutEmail: 1 }) }),
+    ])
+    page.answer('startUserImport', undefined)
+    expect(text(wrapper, 'import-without-email')).toBe(en('import.withoutEmail', { count: 2 }))
+
+    await click(wrapper, en('import.start'))
+    const question = document.querySelector('[role="alertdialog"]')?.textContent
+    expect(question).toContain(en('import.startConsequence', { count: 1 }))
+    expect(question).toContain(en('import.withoutEmail', { count: 2 }))
+    await clickInBody(en('import.startConfirm'))
+    expect(has(wrapper, 'import-without-email')).toBe(false)
+  })
+
+  test('mentions no mail when nobody new has an email', async () => {
+    const { wrapper } = await open([importWith('READY', { report: reportWith({ newWithoutEmail: 2 }) })])
+    await click(wrapper, en('import.start'))
+    const question = document.querySelector('[role="alertdialog"]')?.textContent
+    expect(question).not.toContain('by email')
+    expect(question).toContain(en('import.withoutEmail', { count: 2 }))
+  })
+
+  test.each(['DONE', 'CANCELLED'] as const)('says after its end (%s) who got no mail, and nothing when everybody did', async (status) => {
+    const { wrapper } = await open([importWith(status, { report: reportWith({ done: 3, newWithoutEmail: 1 }) })])
+    expect(text(wrapper, 'import-without-email')).toBe(en('import.addedWithoutEmail', { count: 1 }))
+    mounted?.unmount()
+    const mailed = await open([importWith(status, { report: reportWith({ done: 3 }) })])
+    expect(has(mailed.wrapper, 'import-without-email')).toBe(false)
+  })
+
+  test.each([
+    ['an admin stopped it', null],
+    ['nobody started it in time', 'EXPIRED'],
+    ['the plan lost the feature', 'UNAVAILABLE'],
+  ] as const)('says nothing of added users when it ended before its start because %s', async (_, reason) => {
+    const page = await adminAt('/admin/users/import')
+    page.answer('countAwaitingLink', 2)
+    page.answer('getLatestUserImport', importWith('CANCELLED', { reason, report: reportWith({ done: 0, newUsers: 5, newWithoutEmail: 2, overLimit: 1 }) }))
+    mounted = await page.start()
+    expect(has(mounted, 'import-status')).toBe(true)
+    for (const id of ['import-without-email', 'import-over-limit', 'import-counts', 'to-links']) expect(has(mounted, id)).toBe(false)
+    expect(page.called('countAwaitingLink')).toEqual([])
+  })
+
+  test('leads to the QR codes once it has ended, while somebody waits for one', async () => {
+    const links = async (status: UserImport['status'], waiting: number | Error, newWithoutEmail = 1) => {
+      mounted?.unmount()
+      const page = await adminAt('/admin/users/import')
+      page.answer('countAwaitingLink', waiting)
+      page.answer('getLatestUserImport', importWith(status, { report: reportWith({ done: 3, newWithoutEmail }) }))
+      mounted = await page.start()
+      return { page, to: mounted.findAll('[data-testid="to-links"]').map((it) => it.attributes('href')) }
+    }
+    expect((await links('DONE', 2)).to).toEqual(['/console/admin/users/links'])
+    expect((await links('CANCELLED', 2)).to).toEqual(['/console/admin/users/links'])
+    expect((await links('DONE', 0)).to).toEqual([])
+    const ready = await links('READY', 2)
+    expect(ready.to).toEqual([])
+    expect(ready.page.called('countAwaitingLink')).toEqual([])
+    expect((await links('DONE', refused(503))).to).toEqual([])
+  })
+
+  test.each(['DONE', 'CANCELLED'] as const)('that brought in nobody new without an email (%s) still tells who waits since an earlier one', async (status) => {
+    const page = await adminAt('/admin/users/import')
+    page.answer('countAwaitingLink', 2, 0)
+    page.answer('getLatestUserImport', importWith(status, { report: reportWith({ done: 3, newUsers: 0, knownUsers: 3 }) }))
+    mounted = await page.start()
+    expect(text(mounted, 'import-without-email')).toContain(en('users.awaitLink', { count: 2 }))
+    expect(mounted.get('[data-testid="to-links"]').attributes('href')).toBe('/console/admin/users/links')
+    await page.queries.invalidateQueries()
+    await settle()
+    expect(has(mounted, 'import-without-email')).toBe(false)
+  })
+
+  test('shows a file with usernames, and warns of the zeros a spreadsheet drops', async () => {
+    const { wrapper } = await open([null])
+    const rows = wrapper.get('pre').text().split('\n')
+    expect(rows[0]).toBe('email,username,name,groups')
+    expect(rows).toContain(',00123,Grace Hopper,Factory')
+    expect(wrapper.text()).toContain(en('import.ruleZeros'))
+  })
+
+  test('says of a bad username and of logins that do not fit what to do', async () => {
+    const issues = (['USERNAME', 'LOGIN_CONFLICT', 'REPEATED'] as const).map((problem, at) => ({ row: at + 2, problem, group: null }))
+    const { wrapper } = await open([importWith('READY', { report: reportWith({ refused: 3, issueCount: 3, issues }) })])
+    const shown = wrapper.findAll('[data-testid="import-issue"]').map((it) => it.text())
+    expect(shown).toHaveLength(3)
+    issues.forEach(({ problem }, at) => expect(shown[at]).toContain(en(`import.problem.${problem}`)))
   })
 
   test('is read again while something happens, and no more once it is done', async () => {

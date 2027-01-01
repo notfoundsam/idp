@@ -1,4 +1,4 @@
-import { ApiError, type Client, type EnrolledFlow, type Flow, type Release, type Step } from '@idp/api-client'
+import { ApiError, type AccountClient, type Client, type EnrolledFlow, type Flow, type Notice, type Release, type Step } from '@idp/api-client'
 import { answerWithPasskey } from '@idp/ui'
 import { reactive } from 'vue'
 import { LOGIN_PATH, returnAddressOf } from './pages'
@@ -9,10 +9,13 @@ export const DIRECT_LOGIN_TARGET = '/console/'
 
 const KNOWN_STEPS: ReadonlySet<string> = new Set<Step>(['IDENTIFY', 'PASSWORD', 'SECOND_FACTOR', 'ENROLL_MFA', 'COMPLETE'])
 
-export type Phase = 'loading' | 'invitation' | 'step' | 'recovery-codes' | 'passkey-offer' | 'leaving' | 'expired' | 'failed'
+export type Phase = 'loading' | 'invitation' | 'step' | 'recovery-codes' | 'notices' | 'passkey-offer' | 'leaving' | 'expired' | 'failed'
 
 /** The phases with a form of their own, which stays on screen beside a problem. */
 const KEPT_PHASES: ReadonlySet<Phase> = new Set<Phase>(['step', 'recovery-codes', 'invitation', 'passkey-offer'])
+
+/** How long the login waits for the answer to a confirmation before it goes on without one. */
+const CONFIRMATION_MS = 5_000
 
 export type Problem = 'rejected' | 'throttled' | 'new-device-limited' | 'outdated' | 'unreachable' | 'broken-link' | 'unexpected'
 
@@ -28,12 +31,16 @@ export interface LoginDependencies {
   reload: () => boolean
   navigation: Navigation
   offer: PasskeyOffer
+  account: Pick<AccountClient, 'confirmNotices'>
 }
 
 export interface LoginState {
   phase: Phase
   flow: Flow | null
   recoveryCodes: string[]
+  notices: Notice[]
+  /** A service waits for this login, and not for long. */
+  serviceWaits: boolean
   problem: Problem | null
   retryAfter: number | null
   busy: boolean
@@ -60,11 +67,13 @@ export function browserNavigation(window: Window): Navigation {
  * Walks a flow the way the server leads it. A new release is loaded with a full reload when the page moves to another step, so a
  * form being filled in is never lost: the flow is in the URL and the reload goes on from where it stands.
  */
-export function createLogin({ client, release, reload, navigation, offer }: LoginDependencies) {
+export function createLogin({ client, release, reload, navigation, offer, account }: LoginDependencies) {
   const state = reactive<LoginState>({
     phase: 'loading',
     flow: null,
     recoveryCodes: [],
+    notices: [],
+    serviceWaits: false,
     problem: null,
     retryAfter: null,
     busy: false,
@@ -74,6 +83,7 @@ export function createLogin({ client, release, reload, navigation, offer }: Logi
   let passwordProved = false
   let passkeyUsed: 'none' | 'here' | 'elsewhere' = 'none'
   let destination = DIRECT_LOGIN_TARGET
+  let offersPasskey = false
   let invitation: string | null = null
   let invitationFlow: string | null = null
   const returnTo = returnAddressOf(navigation.search)
@@ -142,16 +152,45 @@ export function createLogin({ client, release, reload, navigation, offer }: Logi
     return passkeyUsed === 'none' && from === 'SECOND_FACTOR' && passwordProved
   }
 
-  /** The flow is spent by the time of the offer, so the address becomes the destination, and a reload goes on there. */
+  /** The flow is spent by the time the page shows more, so the address becomes the destination, and a reload goes on there. */
   async function complete(id: string, lacksPasskey: boolean): Promise<void> {
     state.phase = 'leaving'
     const mayOfferPasskey = lacksPasskey && (await offer.possible())
     const completed = await client.completeFlow(id, { mayOfferPasskey })
     destination = completed.returnUrl ?? returnTo ?? DIRECT_LOGIN_TARGET
-    if (!completed.offerPasskey) return leave()
+    offersPasskey = completed.offerPasskey
+    state.notices = completed.notices
+    state.serviceWaits = completed.returnUrl !== null
+    if (state.notices.length === 0 && !offersPasskey) return leave()
     navigation.replace(destination)
     clearProblem()
     state.flow = null
+    if (state.notices.length === 0) offerPasskey()
+    else state.phase = 'notices'
+  }
+
+  /** Also the way on for somebody who confirms nothing: the notices come again with the next login. */
+  function passNotices(): void {
+    if (offersPasskey) offerPasskey()
+    else leave()
+  }
+
+  /** The user is signed in already, so a refused or a slow confirmation keeps nobody here. */
+  async function confirmNotices(): Promise<void> {
+    if (state.busy) return
+    state.busy = true
+    const patience = new Promise<void>((resolve) => setTimeout(resolve, CONFIRMATION_MS))
+    try {
+      await Promise.race([account.confirmNotices(state.notices.map((it) => it.id)), patience])
+    } catch {
+      // They come again with the next login.
+    } finally {
+      state.busy = false
+    }
+    passNotices()
+  }
+
+  function offerPasskey(): void {
     state.phase = 'passkey-offer'
   }
 
@@ -304,6 +343,8 @@ export function createLogin({ client, release, reload, navigation, offer }: Logi
     enroll,
     fetchFor,
     codesSaved,
+    confirmNotices,
+    passNotices,
     acceptPasskey,
     declinePasskey,
     remember,

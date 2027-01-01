@@ -29,7 +29,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 
 - Stored only in a form that cannot log anyone in: Argon2id for passwords, SHA-256 for tokens and recovery codes, the TOTP secret encrypted with the user key. Passkeys keep only the public key.
 - Tokens are single use and short lived: invitations and operator enrolments 72 hours, reset and email change 1 hour, a reset that an admin hands over 24 hours, flows 15 minutes, sessions at most the absolute timeout of the policy. A device token is the exception: its browser keeps presenting it, and it stays for 90 days after the last full login with MFA or a passkey, at most 20 per user. Cleanup jobs delete what has expired. An expired enrolment token of an operator stays, refused, until the operator enrols, is re-enrolled or is removed.
-- A token travels in a URL fragment or a request body, never in a query string. The answer to an admin holds it once, for a user without an email, and is `no-store`.
+- A token travels in a URL fragment or a request body, never in a query string. The answer to an admin holds it once, for a user without an email, and is `no-store`. From there it goes to a screen or on paper as a QR code, next to the name and the username. Such a sheet opens the account of its user alone, until somebody uses it, an admin makes another or 72 hours pass.
 - Never logged, never in a trace and never in an audit record, not even as a hash.
 
 ### Personal data
@@ -39,6 +39,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 - An admin sees the logins and names of the whole tenant in lists, and the logins in the audit log. How fast is limited, and the journal keeps that a list was read, see [ADR-023](../adr/023-the-list-of-users.md).
 - An audit record keeps the IP and details under the key of the actor, so erasing a user also erases what they left in the journal, but not what others did to them.
 - Erasing a user deletes the row and the user key at once. Copies in backups become unreadable with the key and expire with the backups after 30 days. The erasure journal brings the erasure back after a restore, see [restore-runbook.md](restore-runbook.md).
+- What changed in how a user without an email signs in is kept in `user_notices` with its kind and time, under the ID of the user and in clear: it names nobody. It goes when the user confirms it, after 90 days, or with the user.
 - An address is never made up for a user without an email, so a service that needs one gets nothing about them.
 - A service an admin connected gets the address and the name of everybody with access to it, and the persistent NameID it knows them by. The ID it answers with may be the address, so it is sealed under a key derived from the tenant key. The key of the user will not do: it goes with an erasure, and the call that deletes the account needs the ID after that. The row goes once the service deleted the account, after 30 days at the latest.
 - The file of a user import names many people who have no key yet, so it is sealed under a key derived from the tenant key. It goes when the import ends, or a day after its last step. Its report holds rows, counts and names of groups, and goes after 30 days. A user erased while an import is open stays in its file until then.

@@ -18,6 +18,7 @@ export interface Browser extends LocaleWindow {
   matchMedia: MatchMedia
   assign(url: string): void
   reload(): void
+  print(): void
 }
 
 export interface Console {

@@ -9,7 +9,6 @@ import idp.identity.domain.Group
 import idp.identity.domain.ImportFile
 import idp.identity.domain.ImportRefused
 import idp.identity.domain.ImportRow
-import idp.identity.domain.Logins
 import idp.identity.domain.User
 import idp.identity.domain.UserImport
 import idp.sharedkernel.audit.Actor
@@ -50,7 +49,7 @@ private const val MAX_BYTES = 2 * 1024 * 1024
 private const val MAX_ISSUES = 1_000
 private const val MAX_GROUP_NAMES = 100
 
-/** Users read by their address in one query. */
+/** Rows whose users are read in one query. */
 private const val LOOKUP = 1_000
 
 /** How long an import waits for its next step, whoever has to take it. */
@@ -85,9 +84,18 @@ enum class UserImportReason {
 enum class ImportProblem {
     COLUMNS,
     EMAIL,
+    USERNAME,
     NAME,
     GROUPS,
+
+    /** A row above names the same login, or the same user by the other one. */
     REPEATED,
+
+    /**
+     * The two logins of the row are not those of one user, or it brings an email for a user who has none. That would hand the account to
+     * a mailbox, so only the user adds one.
+     */
+    LOGIN_CONFLICT,
     MANAGED_USER,
     USER_LIMIT,
 
@@ -106,13 +114,16 @@ class UserImportIssue(
 )
 
 /**
- * What an import would do while it waits for an admin, and what it did from its start on. [refused] rows change nothing. [overLimit],
- * [newGroups] and [groupNames] come from the check alone, and [groupNames] and [issues] hold the first ones only.
+ * What an import would do until an admin starts it, and what it did from then on. One that ends before its start keeps what it would have
+ * done, with [done] at 0. [refused] rows change nothing. [overLimit], [newGroups] and [groupNames] come from the check alone, and
+ * [groupNames] and [issues] hold the first ones only. [newWithoutEmail] are those of the new users under the limit whom no invitation
+ * reaches.
  */
 data class UserImportReport(
     val rows: Int,
     val done: Int = 0,
     val newUsers: Int = 0,
+    val newWithoutEmail: Int = 0,
     val knownUsers: Int = 0,
     val refused: Int = 0,
     val overLimit: Int = 0,
@@ -239,7 +250,7 @@ class UserImportService(
     }
 
     /**
-     * Applies the next rows and announces the batch after them. Every address of the batch is locked before the user limit, in the order
+     * Applies the next rows and announces the batch after them. Every login of the batch is locked before the user limit, in the order
      * all who create users keep. A row nobody can apply is reported, never thrown: that would take the whole batch back.
      */
     fun applyNext(
@@ -250,8 +261,7 @@ class UserImportService(
             val import = current(dsl, id, version, UserImportStatus.APPLYING) ?: return@execute
             val admin = Actor.User(checkNotNull(import.startedBy))
             val before = checkNotNull(reportOf(dsl, id))
-            val batch = rowsOf(dsl, id).drop(before.done).take(batchSize)
-            val after = Batch(dsl, admin, before).apply(batch)
+            val after = Batch(dsl, admin, before).apply(rowsOf(dsl, id))
             if (after.done < after.rows) {
                 announce(dsl, id, save(dsl, import, after), UserImportEvents.BATCH_DUE, clock.instant().plus(pause))
             } else {
@@ -260,6 +270,45 @@ class UserImportService(
                 audit.recordChange(AuditRecord(admin, FINISHED, AuditTarget.userImport(id), details = after.counts()))
             }
         }
+    }
+
+    /** The users that [rows] of [file] are about, as the tenant has them now. */
+    private inner class Matches(
+        dsl: DSLContext,
+        file: List<ImportRow>,
+        rows: List<ImportRow>,
+    ) {
+        private val rowOf: Map<String, Int> = file.flatMap { row -> row.indexes.map { it.toHexString() to row.number } }.toMap()
+        private val known: Map<String, User> =
+            rows
+                .chunked(LOOKUP)
+                .flatMap { chunk ->
+                    users.findByIndexes(dsl, chunk.mapNotNull(ImportRow::emailIndex), chunk.mapNotNull(ImportRow::usernameIndex))
+                }.flatMap { user -> user.indexes().map { it.toHexString() to user } }
+                .toMap()
+
+        /** Null for a row that brings somebody new, and for one that has a problem by itself. */
+        fun userOf(row: ImportRow): User? = by(row.emailIndex) ?: by(row.usernameIndex)
+
+        /** What keeps [row] from changing [user], whom [userOf] found for it. */
+        fun problemOf(
+            row: ImportRow,
+            user: User,
+        ): ImportProblem? {
+            val holders = row.indexes.mapNotNull { by(it)?.id }.distinct()
+            return when {
+                holders.size > 1 -> ImportProblem.LOGIN_CONFLICT
+                user.managed -> ImportProblem.MANAGED_USER
+                row.emailIndex != null && by(row.emailIndex) == null -> ImportProblem.LOGIN_CONFLICT
+                row.usernameIndex != null && user.username != null && by(row.usernameIndex) == null -> ImportProblem.LOGIN_CONFLICT
+                user.indexes().any { (rowOf[it.toHexString()] ?: row.number) < row.number } -> ImportProblem.REPEATED
+                else -> null
+            }
+        }
+
+        private fun by(index: ByteArray?): User? = index?.let { known[it.toHexString()] }
+
+        private fun User.indexes() = listOfNotNull(email?.index, username?.index)
     }
 
     private inner class Batch(
@@ -271,17 +320,18 @@ class UserImportService(
         private val groupsByName = HashMap<String, Group?>()
         private val joinedGroups = mutableSetOf<UUID>()
         private var newUsers = 0
+        private var newWithoutEmail = 0
         private var refused = 0
 
-        fun apply(rows: List<ImportRow>): UserImportReport {
-            val indexes = rows.filter { it.problem == null }.associateWith { indexOf(it) }
-            users.lockLogins(dsl, indexes.values)
-            val known = users.findByEmailIndexes(dsl, indexes.values).associateBy { checkNotNull(it.email).index.toHexString() }
-            val users = indexes.mapValues { (_, index) -> known[index.toHexString()] }
-            var room = if (users.values.any { it == null }) identity.roomForUsers(dsl) else null
+        fun apply(file: List<ImportRow>): UserImportReport {
+            val rows = file.drop(before.done).take(batchSize)
+            users.lockLogins(dsl, rows.flatMap(ImportRow::indexes))
+            val matches = Matches(dsl, file, rows)
+            var room = if (rows.any { it.problem == null && matches.userOf(it) == null }) identity.roomForUsers(dsl) else null
             rows.forEach { row ->
-                val user = users[row]
-                val problem = row.problem ?: if (user == null) ImportProblem.USER_LIMIT.takeIf { room == 0L } else problemOf(user)
+                val user = matches.userOf(row)
+                val problem =
+                    row.problem ?: if (user == null) ImportProblem.USER_LIMIT.takeIf { room == 0L } else matches.problemOf(row, user)
                 if (problem != null) {
                     issues += UserImportIssue(row.number, problem)
                     refused++
@@ -294,6 +344,7 @@ class UserImportService(
             return before.copy(
                 done = before.done + rows.size,
                 newUsers = before.newUsers + newUsers,
+                newWithoutEmail = before.newWithoutEmail + newWithoutEmail,
                 knownUsers = before.knownUsers + rows.size - newUsers - refused,
                 refused = before.refused + refused,
                 issueCount = before.issueCount + issues.size,
@@ -303,9 +354,11 @@ class UserImportService(
 
         private fun create(row: ImportRow): UUID {
             newUsers++
-            return identity.create(dsl, Logins(checkNotNull(row.email)), UserRole.USER, row.name, admin, ip = null)
+            if (row.emailIndex == null) newWithoutEmail++
+            return identity.create(dsl, checkNotNull(row.logins), UserRole.USER, row.name, admin, ip = null)
         }
 
+        /** The username goes last: it makes a new version of the user, and the events before it name the one they are about. */
         private fun update(
             user: User,
             row: ImportRow,
@@ -315,6 +368,8 @@ class UserImportService(
                 audit.recordChange(AuditRecord(admin, PROFILE_UPDATED, AuditTarget.user(user.id)))
             }
             identity.inviteAgainIfExpired(dsl, user, admin, ip = null)
+            val username = row.logins?.username
+            if (username != null && user.username == null) identity.changeUsername(dsl, user, username, admin, ip = null)
         }
 
         private fun join(
@@ -335,25 +390,20 @@ class UserImportService(
         dsl: DSLContext,
         rows: List<ImportRow>,
     ): UserImportReport {
-        val known =
-            rows
-                .filter { it.problem == null }
-                .chunked(LOOKUP)
-                .flatMap { chunk -> users.findByEmailIndexes(dsl, chunk.map(::indexOf)) }
-                .associateBy { checkNotNull(it.email).index.toHexString() }
+        val matches = Matches(dsl, rows, rows)
         val managed = groups.all(dsl).associate { (group, _) -> group.name.lowercase() to group.managed }
         val newGroups = LinkedHashMap<String, String>()
         val issues = mutableListOf<UserImportIssue>()
-        var newUsers = 0
+        val added = mutableListOf<ImportRow>()
         var refused = 0
         rows.forEach { row ->
-            val user = if (row.problem == null) known[indexOf(row).toHexString()] else null
-            val problem = row.problem ?: user?.let(::problemOf)
+            val user = matches.userOf(row)
+            val problem = row.problem ?: user?.let { matches.problemOf(row, it) }
             if (problem != null) {
                 issues += UserImportIssue(row.number, problem)
                 refused++
             } else {
-                if (user == null) newUsers++
+                if (user == null) added += row
                 row.groups.forEach { name ->
                     when (managed[name.lowercase()]) {
                         null -> newGroups.putIfAbsent(name.lowercase(), name)
@@ -363,13 +413,14 @@ class UserImportService(
                 }
             }
         }
-        val room = identity.roomForUsers(dsl)
+        val overLimit = identity.roomForUsers(dsl)?.let { room -> (added.size - room).coerceAtLeast(0).toInt() } ?: 0
         return UserImportReport(
             rows = rows.size,
-            newUsers = newUsers,
-            knownUsers = rows.size - newUsers - refused,
+            newUsers = added.size,
+            newWithoutEmail = added.dropLast(overLimit).count { it.emailIndex == null },
+            knownUsers = rows.size - added.size - refused,
             refused = refused,
-            overLimit = if (room == null) 0 else (newUsers - room).coerceAtLeast(0).toInt(),
+            overLimit = overLimit,
             newGroups = newGroups.size,
             groupNames = newGroups.values.sorted().take(MAX_GROUP_NAMES),
             issueCount = issues.size,
@@ -377,17 +428,18 @@ class UserImportService(
         )
     }
 
-    private fun problemOf(user: User): ImportProblem? = ImportProblem.MANAGED_USER.takeIf { user.managed }
-
-    private fun indexOf(row: ImportRow): ByteArray = identity.emailIndex(checkNotNull(row.email).value)
-
     /** Read and judged again for each batch: 10,000 rows take a fraction of what writing 100 users does. */
     private fun rowsOf(
         dsl: DSLContext,
         id: UUID,
     ): List<ImportRow> {
         val content = cipher().decrypt(checkNotNull(imports.contentOf(dsl, id)), FieldContext(CONTENT_FIELD, id))
-        return ImportFile.rows(content, identity::checkedName) { identity.emailIndex(it.value) }
+        return ImportFile.rows(
+            content,
+            identity::checkedName,
+            emailIndex = { identity.emailIndex(it.value) },
+            usernameIndex = { identity.usernameIndex(it.value) },
+        )
     }
 
     /** Null for an event the import has moved on from, such as one of an import an admin cancelled. */

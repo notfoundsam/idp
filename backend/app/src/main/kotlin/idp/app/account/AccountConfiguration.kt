@@ -5,6 +5,7 @@ import idp.audience.account.AccountThrottleConfig
 import idp.audience.account.application.command.BeginPasskeySetupHandler
 import idp.audience.account.application.command.BeginTotpSetupHandler
 import idp.audience.account.application.command.ChangePasswordHandler
+import idp.audience.account.application.command.ConfirmNoticesHandler
 import idp.audience.account.application.command.ConfirmTotpSetupHandler
 import idp.audience.account.application.command.EndOtherSessionsHandler
 import idp.audience.account.application.command.EndSessionHandler
@@ -24,6 +25,7 @@ import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.PasswordService
 import idp.identity.application.TotpService
+import idp.identity.application.UserNoticeService
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
@@ -114,6 +116,9 @@ class AccountConfiguration {
         totp: TotpService,
         passkeys: PasskeyService,
     ) = RenewRecoveryCodesHandler(totp, passkeys)
+
+    @Bean
+    fun confirmNoticesHandler(notices: UserNoticeService) = ConfirmNoticesHandler(notices)
 
     @Bean
     fun accountController(

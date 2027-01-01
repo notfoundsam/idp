@@ -729,7 +729,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply an import that was checked. Users are invited in the background, up to 100 every 10 seconds */
+        /** Apply an import that was checked. Up to 100 rows are applied every 10 seconds in the background. New users with an email are invited by mail, those without one wait for an activation link */
         post: operations["startUserImport"];
         delete?: never;
         options?: never;
@@ -880,6 +880,8 @@ export interface components {
         };
         /** @enum {string} */
         UserStatus: "INVITED" | "ACTIVE" | "BLOCKED";
+        /** @enum {string} */
+        ActivationLinkState: "MISSING" | "LIVE";
         /** @description The user has an email, a username or both */
         UserCard: {
             /** Format: uuid */
@@ -959,7 +961,7 @@ export interface components {
         UserImportUpload: {
             /**
              * Format: binary
-             * @description CSV in UTF-8, at most 2 MiB and 10,000 rows. The header names the columns: `email`, and if wanted `name` and `groups`, which holds names separated by `;`
+             * @description CSV in UTF-8, at most 2 MiB and 10,000 rows. The header names the columns: `email`, `username` or both, and if wanted `name` and `groups`, which holds names separated by `;`. Each row has an email, a username or both
              */
             file: string;
         };
@@ -1041,13 +1043,15 @@ export interface components {
             /** @description Null until the file is checked, and for a refused one */
             report: components["schemas"]["UserImportReport"] | null;
         };
-        /** @description What the import would do while it is `READY`, and what it did from then on */
+        /** @description What the import would do while it is `READY`, and what it did once it was started. One that ended before its start keeps what it would have done, and its `done` is 0: nobody was added or changed */
         UserImportReport: {
             rows: number;
             /** @description The rows applied or refused so far */
             done: number;
             newUsers: number;
-            /** @description Rows about users the tenant has, who get the name and join the groups */
+            /** @description How many of the new users have no email, so no invitation is mailed to them. Those the user limit leaves out are not counted */
+            newWithoutEmail: number;
+            /** @description Rows about users the tenant has, who get the name, a username when they had none, and join the groups */
             knownUsers: number;
             /** @description Rows that change nothing */
             refused: number;
@@ -1065,10 +1069,10 @@ export interface components {
             /** @description The row in a spreadsheet, the header being the first */
             row: number;
             /**
-             * @description Why the row changes nothing. With `MANAGED_GROUP` and `GROUP_LIMIT` only the group is left out and the rest of the row counts
+             * @description Why the row changes nothing. With `MANAGED_GROUP` and `GROUP_LIMIT` only the group is left out and the rest of the row counts. `REPEATED` when a row above names the same login or the same user, `LOGIN_CONFLICT` when the email and the username are not those of one user, or the row brings an email for a user who has none
              * @enum {string}
              */
-            problem: "COLUMNS" | "EMAIL" | "NAME" | "GROUPS" | "REPEATED" | "MANAGED_USER" | "USER_LIMIT" | "MANAGED_GROUP" | "GROUP_LIMIT";
+            problem: "COLUMNS" | "EMAIL" | "USERNAME" | "NAME" | "GROUPS" | "REPEATED" | "LOGIN_CONFLICT" | "MANAGED_USER" | "USER_LIMIT" | "MANAGED_GROUP" | "GROUP_LIMIT";
             group: string | null;
         };
         DirectoryToken: {
@@ -1323,7 +1327,7 @@ export interface components {
         /** @enum {string} */
         JournalKind: "SIGN_INS" | "SIGN_IN_METHODS" | "USERS" | "GROUPS" | "SERVICES" | "DIRECTORY" | "ORGANISATION" | "REFUSALS";
         /** @enum {string} */
-        AuditAction: "login.succeeded" | "login.failed" | "login.pressure" | "session.opened" | "session.logged_out" | "session.revoked" | "session.revoked_for_user" | "session.revoked_for_tenant" | "device.revoked" | "sp.login" | "sp.login_denied" | "user.password_set" | "user.password_reset_requested" | "user.password_reset_issued" | "user.password_reset" | "user.totp_enrolled" | "user.totp_removed" | "user.recovery_codes_issued" | "user.recovery_code_used" | "user.passkey_registered" | "user.passkey_removed" | "user.passkey_counter_regressed" | "user.device_code_issued" | "user.mfa_reset" | "account.credential_refused" | "recovery.token_refused" | "user.created" | "user.reinvited" | "user.invitation_issued" | "user.invitation_resent" | "user.invitation_accepted" | "user.email_change_requested" | "user.email_change_issued" | "user.email_changed" | "user.profile_updated" | "user.role_changed" | "user.username_changed" | "user.blocked" | "user.unblocked" | "user.erased" | "users.listed" | "user_import.uploaded" | "user_import.started" | "user_import.finished" | "user_import.stopped" | "user_import.cancelled" | "group.created" | "group.changed" | "group.deleted" | "group.member_added" | "group.member_removed" | "sp.registered" | "sp.settings_changed" | "sp.removed" | "sp.product_changed" | "sp.product_disabled" | "sp.user_assigned" | "sp.user_unassigned" | "sp.group_assigned" | "sp.group_unassigned" | "provisioning.connected" | "provisioning.enabled" | "provisioning.paused" | "provisioning.removed" | "provisioning.sync_requested" | "provisioning.account_created" | "provisioning.account_linked" | "provisioning.account_activated" | "provisioning.account_deactivated" | "provisioning.account_deleted" | "saml.signing_key_created" | "saml.key_rotation_started" | "saml.key_rotation_completed" | "directory.token_created" | "directory.token_revoked" | "directory.disconnected" | "user.directory_managed" | "user.directory_changed" | "user.directory_released" | "policy.changed" | "tenant.kek_replaced" | "tenant.previous_kek_destroyed" | "access.denied" | "access.feature_required" | "access.reauthentication_required" | "access.csrf_rejected";
+        AuditAction: "login.succeeded" | "login.failed" | "login.pressure" | "session.opened" | "session.logged_out" | "session.revoked" | "session.revoked_for_user" | "session.revoked_for_tenant" | "device.revoked" | "sp.login" | "sp.login_denied" | "user.password_set" | "user.password_reset_requested" | "user.password_reset_issued" | "user.password_reset" | "user.totp_enrolled" | "user.totp_removed" | "user.recovery_codes_issued" | "user.recovery_code_used" | "user.passkey_registered" | "user.passkey_removed" | "user.passkey_counter_regressed" | "user.device_code_issued" | "user.mfa_reset" | "user.notices_confirmed" | "account.credential_refused" | "recovery.token_refused" | "user.created" | "user.reinvited" | "user.invitation_issued" | "user.invitation_resent" | "user.invitation_accepted" | "user.email_change_requested" | "user.email_change_issued" | "user.email_changed" | "user.profile_updated" | "user.role_changed" | "user.username_changed" | "user.blocked" | "user.unblocked" | "user.erased" | "users.listed" | "user_import.uploaded" | "user_import.started" | "user_import.finished" | "user_import.stopped" | "user_import.cancelled" | "group.created" | "group.changed" | "group.deleted" | "group.member_added" | "group.member_removed" | "sp.registered" | "sp.settings_changed" | "sp.removed" | "sp.product_changed" | "sp.product_disabled" | "sp.user_assigned" | "sp.user_unassigned" | "sp.group_assigned" | "sp.group_unassigned" | "provisioning.connected" | "provisioning.enabled" | "provisioning.paused" | "provisioning.removed" | "provisioning.sync_requested" | "provisioning.account_created" | "provisioning.account_linked" | "provisioning.account_activated" | "provisioning.account_deactivated" | "provisioning.account_deleted" | "saml.signing_key_created" | "saml.key_rotation_started" | "saml.key_rotation_completed" | "directory.token_created" | "directory.token_revoked" | "directory.disconnected" | "user.directory_managed" | "user.directory_changed" | "user.directory_released" | "policy.changed" | "tenant.kek_replaced" | "tenant.previous_kek_destroyed" | "access.denied" | "access.feature_required" | "access.reauthentication_required" | "access.csrf_rejected";
         AuditEntry: {
             /** Format: uuid */
             id: string;
@@ -1515,8 +1519,8 @@ export interface operations {
                 groupId?: string;
                 /** @description Only who gets into the Service Provider, directly or through a group */
                 serviceProviderId?: string;
-                /** @description With `true` only the invited without an email who hold no activation link that works */
-                awaitingLink?: boolean;
+                /** @description Only the invited without an email: with `MISSING` who holds no activation link that works, with `LIVE` who holds one, such as one that was lost and needs another */
+                activationLink?: components["schemas"]["ActivationLinkState"];
             };
             header?: never;
             path?: never;

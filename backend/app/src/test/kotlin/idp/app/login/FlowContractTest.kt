@@ -4,6 +4,8 @@ import idp.federation.application.FederationService
 import idp.federation.application.ProductSp
 import idp.federation.application.SpSettings
 import idp.identity.application.IdentityService
+import idp.identity.application.UserNoticeKind
+import idp.identity.application.UserNoticeService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.testing.OpenApiContract
@@ -12,9 +14,13 @@ import idp.sharedkernel.testing.asMap
 import idp.sharedkernel.testing.mappedOperations
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import java.io.File
+import java.sql.Timestamp
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 private const val FLOWS = "/api/flows"
@@ -231,6 +237,29 @@ class FlowContractTest :
             browser.post(DEVICE_PASSKEY, "{}").conforms(POST, DEVICE_PASSKEY).status shouldBe 400
             browser.post(DEVICE_PASSKEY, devicePasskeyBody(proof, passkey)).conforms(POST, DEVICE_PASSKEY).status shouldBe 200
             browser.post(DEVICE_PASSKEY, devicePasskeyBody(proof, passkey)).conforms(POST, DEVICE_PASSKEY).status shouldBe 422
+        }
+
+        test("a login that shows notices of every kind conforms") {
+            val user = with(environment) { application.user(email = null, username = "contract-7") }
+            val kinds = UserNoticeKind.entries.map { it.name }
+            kinds.forEach { kind ->
+                environment.sql.update(
+                    "INSERT INTO ${environment.acme.table("user_notices")} (id, user_id, kind, occurred_at) VALUES (?, ?, ?, ?)",
+                    UUID.randomUUID(),
+                    user,
+                    kind,
+                    Timestamp.from(Instant.now().minus(Duration.ofHours(1))),
+                )
+            }
+            val browser = Browser(application)
+            val flow = browser.identified("contract-7")
+            browser.password(flow)
+
+            val completed = browser.complete(flow).conforms(POST, COMPLETE).json()
+
+            completed.get("notices").values().map { it.text("kind") } shouldContainExactlyInAnyOrder kinds
+            contract.schema("Notice")["properties"].asMap()["kind"].asMap()["enum"] shouldBe kinds
+            contract.schema("Completed")["properties"].asMap()["notices"].asMap()["maxItems"] shouldBe UserNoticeService.MOST
         }
 
         test("a recovery code conforms, also when refused") {

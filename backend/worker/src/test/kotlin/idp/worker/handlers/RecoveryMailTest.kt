@@ -300,5 +300,9 @@ class RecoveryMailTest :
             test("are cleaned up by a job of worker") {
                 context.getBeansOfType(TenantCleanup::class.java).values.map { it.name } shouldContain "recovery-tokens"
             }
+
+            test("so are the notices of users without an email") {
+                context.getBeansOfType(TenantCleanup::class.java).values.map { it.name } shouldContain "user-notices"
+            }
         }
     })

@@ -26,7 +26,7 @@ function explained(open: boolean) {
     <template v-else-if="isAdmin">
       <p v-if="entitlements.isPending.value && !entitlements.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
       <template v-else>
-        <div v-if="!entitlements.data.value" class="console-stack" data-testid="entitlements-failed">
+        <div v-if="!entitlements.data.value" class="console-stack console-screen-only" data-testid="entitlements-failed">
           <ProblemMessage :error="entitlements.error.value" />
           <Banner variant="warning">
             {{ t('admin.planUnread') }}
@@ -50,5 +50,11 @@ function explained(open: boolean) {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+@media print {
+  .admin-page {
+    display: block;
+  }
 }
 </style>

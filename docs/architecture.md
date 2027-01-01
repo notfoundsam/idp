@@ -88,7 +88,7 @@ The backend of a product calls the audience `product`, whose handlers find its S
 
 ## Logins of a user
 
-A user of `identity` has an email, a username or both. `IdentityService.findByLogin` finds them by either for the login, the password reset and a new device, and `LoginsView.shown` is what the journal, the refusal page and the passkey of a new device call them by. The lists, the card and the sessions carry both apart, and the pages pick with `loginOf` of `@idp/api-client`. For a user with an email the tokens of an invitation and a reset are issued by the mail handlers in `worker`. For one without, `AccessLinkService` issues them in `app`, and the admin hands the link over: `AccessLink.vue` of the console draws it as a QR code, and the login app opens it on the pages of the mailed links. [ADR-026](adr/026-users-without-an-email.md) gives the rules and the reasons.
+A user of `identity` has an email, a username or both. `IdentityService.findByLogin` finds them by either for the login, the password reset and a new device, and `LoginsView.shown` is what the journal, the refusal page and the passkey of a new device call them by. The lists, the card and the sessions carry both apart, and the pages pick with `loginOf` of `@idp/api-client`. For a user with an email the tokens of an invitation and a reset are issued by the mail handlers in `worker`. For one without, `AccessLinkService` issues them in `app`, and the admin hands the link over: `AccessLink.vue` of the console draws it as a QR code, `LinksView.vue` prints those of many, and the login app opens it on the pages of the mailed links. What changes in how such a user signs in goes to `user_notices` in the transaction of the change. `CompleteFlow` answers what `UserNoticeService` finds due, `NoticesStep.vue` of the login shows it, and `ConfirmNotices` of `account` deletes what the user knows of. [ADR-026](adr/026-users-without-an-email.md) gives the rules and the reasons.
 
 ## Groups of users
 
@@ -104,7 +104,7 @@ The audience `scim` turns what Entra ID and Okta send into a `DirectoryChange` f
 
 1. **Check:** `CHECKING` becomes `READY` with a report of what the file would do, or `REFUSED`. Nobody is touched.
 2. **Start:** an admin confirms, which makes it `APPLYING`.
-3. **Batches:** 100 rows in one transaction with the position and the event of the next batch, due 10 seconds later. An event at an older version does nothing, so a repeat or a batch cut off by an admin changes nobody.
+3. **Batches:** the check and each batch find the user of a row by its email or its username and judge it by the same rules (`Matches`), since a user may change in between. 100 rows in one transaction with the position and the event of the next batch, due 10 seconds later. An event at an older version does nothing, so a repeat or a batch cut off by an admin changes nobody.
 4. **End:** `DONE`, or `CANCELLED` by an admin, by a plan that no longer includes it, or a day without a step. The file goes with it.
 
 ## Accounts in the services of a tenant

@@ -160,6 +160,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/notices/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm notices that the login showed, which deletes them
+         * @description The ids come from `completeFlow` of the login API. One that belongs to no notice of the user is left out, and the answer does not say so.
+         */
+        post: operations["confirmNotices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/sessions": {
         parameters: {
             query?: never;
@@ -233,6 +253,9 @@ export interface components {
         PasskeyRegistrationRequest: {
             attestationObject: string;
             clientDataJson: string;
+        };
+        NoticeConfirmationRequest: {
+            ids: string[];
         };
         DeviceCode: {
             /** @description For the link in the QR code */
@@ -677,6 +700,34 @@ export interface operations {
                 };
                 content?: never;
             };
+            426: components["responses"]["UpgradeRequired"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    confirmNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoticeConfirmationRequest"];
+            };
+        };
+        responses: {
+            /** @description The notices are gone */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Refused"];
+            413: components["responses"]["TooLarge"];
             426: components["responses"]["UpgradeRequired"];
             429: components["responses"]["TooManyRequests"];
         };

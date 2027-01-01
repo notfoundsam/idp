@@ -1,5 +1,5 @@
 import { ApiError, NEW_DEVICE_LIMITED, UPGRADE_REQUIRED } from '@idp/api-client'
-import { sharedMessage, throttled, type UiTranslate } from '@idp/ui'
+import { longWait, sharedMessage, throttled, type UiTranslate } from '@idp/ui'
 import type { LoginTranslate } from './i18n'
 import type { Problem } from './login'
 
@@ -28,7 +28,7 @@ export function messageOf(t: LoginTranslate, ui: UiTranslate, problem: Problem, 
     case 'throttled':
       return throttled(ui, retryAfter)
     case 'new-device-limited':
-      return retryAfter === null ? t('problem.newDeviceLimitedWithoutWait') : t('problem.newDeviceLimited', { count: retryAfter })
+      return newDeviceLimited(t, retryAfter)
     case 'rejected':
     case 'outdated':
     case 'unreachable':
@@ -37,4 +37,10 @@ export function messageOf(t: LoginTranslate, ui: UiTranslate, problem: Problem, 
     case 'broken-link':
       return t('problem.brokenLink')
   }
+}
+
+function newDeviceLimited(t: LoginTranslate, retryAfter: number | null): string {
+  if (retryAfter === null) return t('problem.newDeviceLimitedWithoutWait')
+  const minutes = longWait(retryAfter)
+  return minutes === null ? t('problem.newDeviceLimited', { count: retryAfter }) : t('problem.newDeviceLimitedLong', { count: minutes })
 }

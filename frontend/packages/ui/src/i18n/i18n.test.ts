@@ -233,6 +233,9 @@ describe('the shared answers', () => {
     const ru = translator(createI18n(windowWith(['ru'])), UI_TEXTS).t
     expect(throttled(en, 12)).toBe('Too many attempts. Try again in 12 seconds.')
     expect(throttled(en, 1)).toBe('Too many attempts. Try again in 1 second.')
+    expect(throttled(en, 120)).toBe('Too many attempts. Try again in 120 seconds.')
+    expect(throttled(en, 121)).toBe('Too many attempts. Try again in 3 minutes.')
+    expect(throttled(ru, 3541)).toBe('Слишком много попыток. Попробуйте снова через 60 минут.')
     expect(throttled(en, null)).toBe('Too many attempts. Wait a moment and try again.')
     expect(throttled(ru, 21)).toBe('Слишком много попыток. Попробуйте снова через 21 секунду.')
     expect(throttled(ru, 3)).toBe('Слишком много попыток. Попробуйте снова через 3 секунды.')

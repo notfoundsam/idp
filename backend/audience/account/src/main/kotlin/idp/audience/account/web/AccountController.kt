@@ -3,6 +3,7 @@ package idp.audience.account.web
 import idp.audience.account.application.command.BeginPasskeySetup
 import idp.audience.account.application.command.BeginTotpSetup
 import idp.audience.account.application.command.ChangePassword
+import idp.audience.account.application.command.ConfirmNotices
 import idp.audience.account.application.command.ConfirmTotpSetup
 import idp.audience.account.application.command.EndOtherSessions
 import idp.audience.account.application.command.EndSession
@@ -19,6 +20,7 @@ import idp.authentication.application.CsrfCookie
 import idp.authentication.application.SessionCookie
 import idp.identity.application.PasskeyAttestation
 import idp.identity.application.PasskeyCeremony
+import idp.identity.application.UserNoticeService
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
 import idp.sharedkernel.security.UserRole
@@ -104,6 +106,11 @@ class DeviceCodeResponse(
     val token: String,
     val code: String,
     val expiresAt: Instant,
+)
+
+/** The type of the elements lets `null` through, as a JSON array may name one. */
+data class NoticeConfirmationRequest(
+    val ids: List<UUID?>,
 )
 
 data class PasskeySetupOptionsResponse(
@@ -202,6 +209,17 @@ class AccountController(
 
     @PostMapping("/recovery-codes")
     fun renewRecoveryCodes(): RecoveryCodesResponse = commands.dispatch(RenewRecoveryCodes()).response()
+
+    /** Ids of nobody's or somebody else's notices answer the same, so the answer tells nothing about them. */
+    @PostMapping("/notices/confirmation")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun confirmNotices(
+        @RequestBody request: NoticeConfirmationRequest,
+    ) {
+        val ids = request.ids.filterNotNull().toSet()
+        if (ids.size != request.ids.size || ids.size !in 1..UserNoticeService.MOST) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        commands.dispatch(ConfirmNotices(ids))
+    }
 
     @GetMapping("/sessions")
     fun sessions(): SessionsResponse {

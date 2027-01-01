@@ -6,7 +6,7 @@ info:
     The account area of a signed-in user. Every call needs a live session and acts on its user, so no path names a user. A call that
     changes something echoes the `__Host-csrf` cookie in `X-CSRF-Token` and gets 403 without it. Adding, removing or renewing a factor
     needs a session whose full login is at most 10 minutes old: otherwise the answer is 403 with `reauthentication_required`, and the
-    client walks a flow of the login API started with `reauthenticate`, then repeats the call. Ending sessions needs the same. A
+    client walks a flow of the login API started with `reauthenticate`, then repeats the call. Ending sessions and confirming notices need the same. A
     password change asks for the current password instead, and can end the other sessions in the same call. After any other change of
     a factor the login is still fresh, so the client offers to end the other sessions right away. A client states its version in `X-Client-Version`, every response states the backend's in `X-App-Version`, and
     a client older than the minimum gets 426.
@@ -243,6 +243,34 @@ paths:
           $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/account/notices/confirmation:
+    post:
+      operationId: confirmNotices
+      summary: Confirm notices that the login showed, which deletes them
+      description: >-
+        The ids come from `completeFlow` of the login API. One that belongs to no notice of the user is left out, and the answer does not
+        say so.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoticeConfirmationRequest"
+      responses:
+        "204":
+          description: The notices are gone
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/NoSession"
+        "403":
+          $ref: "#/components/responses/Refused"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/account/sessions:
     get:
       operationId: getSessions
@@ -401,6 +429,19 @@ components:
           type: string
         clientDataJson:
           type: string
+    NoticeConfirmationRequest:
+      type: object
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 25
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
     DeviceCode:
       type: object
       additionalProperties: false

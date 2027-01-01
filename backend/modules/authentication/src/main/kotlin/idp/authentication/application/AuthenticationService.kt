@@ -112,7 +112,7 @@ data class PolicyChange(
 
 /**
  * [session] is null when the browser keeps the session it has: nothing new was proved, so there is nothing to rotate. [device] is null
- * when the login gave its browser no trust.
+ * when the login gave its browser no trust. [loginStartedAt] is null when the flow only went on from a session, which is no new login.
  */
 class CompletedFlow(
     val userId: UUID,
@@ -120,6 +120,7 @@ class CompletedFlow(
     val returnUrl: String?,
     val session: IssuedSession?,
     val device: IssuedDevice? = null,
+    val loginStartedAt: Instant? = null,
 )
 
 /** Rotation issues a new token after every authentication, and a session never outlives its first login by continuing in a flow. */
@@ -331,7 +332,8 @@ class AuthenticationService(
             val trust = if (flow.trustsDevice()) devices.trust(dsl, userId, presented, now) else null
             val deviceHash = trust?.tokenHash ?: presented?.hash()
             val session = open(dsl, userId, flow.proved, authenticatedAt, ip, userAgent, now, deviceHash)
-            CompletedFlow(userId, factors, flow.returnUrl, session, trust)
+            val loginStartedAt = if (flow.continuesSession) null else flow.expiresAt.minus(flowTtl)
+            CompletedFlow(userId, factors, flow.returnUrl, session, trust, loginStartedAt)
         }
 
     /** The role and the status are read on every request, so a change reaches a live session on its next request. */

@@ -5,6 +5,7 @@ import idp.identity.adapters.persistence.PasskeyChallenges
 import idp.identity.adapters.persistence.Passkeys
 import idp.identity.adapters.persistence.RecoveryCodes
 import idp.identity.adapters.persistence.Totps
+import idp.identity.adapters.persistence.UserNotices
 import idp.identity.adapters.persistence.Users
 import idp.identity.domain.credential.PasskeyCredential
 import idp.sharedkernel.audit.Actor
@@ -91,6 +92,7 @@ class PasskeyService(
     private val passkeys = Passkeys()
     private val recoveryCodes = RecoveryCodes()
     private val challenges = PasskeyChallenges()
+    private val notices = UserNotices()
     private val floor = FactorFloor(users, Totps(), passkeys)
     private val verifier = PasskeyVerifier()
     private val random = SecureRandom()
@@ -144,8 +146,9 @@ class PasskeyService(
         transaction.execute { dsl ->
             permit(dsl)
             if (!passkeys.add(dsl, credential)) throw PasskeyNotValid()
-            val version = users.find(dsl, userId)?.version ?: throw UserNotFound(userId)
-            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, version, IdentityEvents.PASSKEY_REGISTERED))
+            val user = users.find(dsl, userId) ?: throw UserNotFound(userId)
+            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, userId, user.version, IdentityEvents.PASSKEY_REGISTERED))
+            notices.addWithoutEmail(dsl, user, UserNoticeKind.PASSKEY_ADDED, now)
             audit.recordChange(record)
         }
         return credential.id

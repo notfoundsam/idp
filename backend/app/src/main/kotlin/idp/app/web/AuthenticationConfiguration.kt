@@ -10,6 +10,7 @@ import idp.identity.application.IdentityService
 import idp.identity.application.PasskeyService
 import idp.identity.application.PasswordService
 import idp.identity.application.TotpService
+import idp.identity.application.UserNoticeService
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.outbox.OutboxPublisher
@@ -18,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import java.time.Duration
 
 @Configuration(proxyBeanMethods = false)
 class AuthenticationConfiguration {
@@ -68,6 +70,13 @@ class AuthenticationConfiguration {
         identity: IdentityService,
         audit: AuditLog,
     ) = PasswordService(transaction, identity, audit)
+
+    @Bean
+    fun userNoticeService(
+        transaction: TenantTransaction,
+        audit: AuditLog,
+        @Value("\${idp.login.notice-hold}") hold: Duration,
+    ) = UserNoticeService(transaction, audit, hold)
 
     @Bean
     fun authenticationService(

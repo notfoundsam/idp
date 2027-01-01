@@ -9,7 +9,7 @@ import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { useLogout } from '../../logout'
-import { GROUPS, hasStatus, isFull, ROLES, roleOf, TYPED_LOGIN, useGroups, USERS } from '../admin'
+import { GROUPS, hasStatus, isFull, ROLES, roleOf, TYPED_LOGIN, useAwaitingLink, useGroups, USERS } from '../admin'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../entitlements'
 import HubAction from '../hub/HubAction.vue'
 import { noticeText, useAdminStore } from '../store'
@@ -24,6 +24,7 @@ const queries = useQueryClient()
 const entitlements = useEntitlements()
 const managesUsers = useFeature('CONSOLE_USERS')
 const full = computed(() => entitlements.data.value !== undefined && isFull(entitlements.data.value))
+const awaiting = useAwaitingLink()
 const limitText = computed(() => (entitlements.data.value ? t(`users.limit.${entitlements.data.value.plan}` as const) : ''))
 const { logout } = useLogout()
 const notice = ref(store.take())
@@ -186,6 +187,12 @@ const endAll = useMutation({ mutationFn: () => admin.endAllSessions(), onSuccess
     <Banner v-if="notice" variant="success" data-testid="admin-notice">{{ noticeText(t, notice) }}</Banner>
     <Banner v-if="full" variant="warning" data-testid="user-limit">{{ limitText }}</Banner>
     <ProblemMessage v-if="!inviting" :error="refused" />
+    <Banner v-if="awaiting.data.value" data-testid="awaiting-link">
+      {{ t('users.awaitLink', { count: awaiting.data.value }) }}
+      <template #actions>
+        <RouterLink :to="{ name: 'links' }" data-testid="to-links">{{ t('links.open') }}</RouterLink>
+      </template>
+    </Banner>
 
     <Section>
       <form class="users-search" data-testid="search-form" @submit.prevent="find">

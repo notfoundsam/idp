@@ -27,6 +27,8 @@ import idp.identity.application.PasskeyAssertion
 import idp.identity.application.PasskeyAttestation
 import idp.identity.application.PasskeyCeremony
 import idp.identity.application.PasskeyRegistrationOptions
+import idp.identity.application.UserNoticeKind
+import idp.identity.application.UserNoticeView
 import idp.sharedkernel.bus.CommandBus
 import idp.sharedkernel.bus.QueryBus
 import jakarta.servlet.http.HttpServletRequest
@@ -43,6 +45,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 import java.time.Clock
+import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
@@ -136,10 +139,38 @@ class CompleteFlowRequest(
     val mayOfferPasskey: Boolean = false,
 )
 
+enum class NoticeKind {
+    PASSKEY_ADDED,
+    TOTP_ADDED,
+    PASSWORD_RESET,
+    MFA_RESET,
+    EMAIL_ADDED,
+}
+
+data class NoticeResponse(
+    val id: UUID,
+    val kind: NoticeKind,
+    val occurredAt: Instant,
+)
+
 class CompletedResponse(
     val returnUrl: String?,
     val offerPasskey: Boolean,
+    val notices: List<NoticeResponse>,
 )
+
+private fun UserNoticeView.response() =
+    NoticeResponse(
+        id,
+        when (kind) {
+            UserNoticeKind.PASSKEY_ADDED -> NoticeKind.PASSKEY_ADDED
+            UserNoticeKind.TOTP_ADDED -> NoticeKind.TOTP_ADDED
+            UserNoticeKind.PASSWORD_RESET -> NoticeKind.PASSWORD_RESET
+            UserNoticeKind.MFA_RESET -> NoticeKind.MFA_RESET
+            UserNoticeKind.EMAIL_ADDED -> NoticeKind.EMAIL_ADDED
+        },
+        occurredAt,
+    )
 
 class TotpEnrollmentResponse(
     val secret: String,
@@ -322,14 +353,15 @@ class FlowController(
         @RequestHeader(HttpHeaders.USER_AGENT, required = false) userAgent: String?,
         @RequestBody(required = false) request: CompleteFlowRequest?,
     ): ResponseEntity<CompletedResponse> {
-        val completed = commands.dispatch(CompleteFlow(access(id, browser), userAgent))
+        val login = commands.dispatch(CompleteFlow(access(id, browser), userAgent))
+        val completed = login.flow
         val response = ResponseEntity.ok()
         completed.session?.let { response.header(HttpHeaders.SET_COOKIE, SessionCookie.issue(it.token), CsrfCookie.issue(it.token)) }
         completed.device?.let { response.header(HttpHeaders.SET_COOKIE, DeviceCookie.issue(it.token)) }
         val mayOffer = completed.session != null && request?.mayOfferPasskey == true
         val offer = if (mayOffer) PasskeyOfferCookie.next(offers, clock.instant()) else null
         offer?.let { response.header(HttpHeaders.SET_COOKIE, it.cookie) }
-        return response.body(CompletedResponse(completed.returnUrl, offer?.due == true))
+        return response.body(CompletedResponse(completed.returnUrl, offer?.due == true, login.notices.map { it.response() }))
     }
 
     private fun access(

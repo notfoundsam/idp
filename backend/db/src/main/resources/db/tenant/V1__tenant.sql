@@ -312,6 +312,17 @@ CREATE TABLE email_change_notices (
 
 CREATE INDEX email_change_notices_expires_at ON email_change_notices (expires_at);
 
+-- What changed in how a user signs in while no mail reached them, so a later login shows it. Gone once the user confirms it.
+CREATE TABLE user_notices (
+    id          uuid PRIMARY KEY,
+    user_id     uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    kind        text        NOT NULL CHECK (kind IN ('PASSKEY_ADDED', 'TOTP_ADDED', 'PASSWORD_RESET', 'MFA_RESET', 'EMAIL_ADDED')),
+    occurred_at timestamptz NOT NULL
+);
+
+CREATE INDEX user_notices_user_id ON user_notices (user_id);
+CREATE INDEX user_notices_occurred_at ON user_notices (occurred_at);
+
 -- One row: the EntityID is fixed at provisioning, so a later change of domains does not break the trust of every SP.
 CREATE TABLE saml_identity (
     singleton  boolean PRIMARY KEY DEFAULT true CHECK (singleton),

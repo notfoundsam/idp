@@ -4,6 +4,7 @@ import idp.audience.admin.application.command.currentAdmin
 import idp.audit.application.AuditService
 import idp.federation.application.FederationService
 import idp.federation.application.ServiceProviderNotFound
+import idp.identity.application.ActivationLinkState
 import idp.identity.application.GroupNotFound
 import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
@@ -24,8 +25,8 @@ private const val USERS_LISTED = "users.listed"
 private val ONCE_IN: Duration = Duration.ofHours(1)
 
 /**
- * [groupId] keeps its members, [spId] everybody who gets into the Service Provider, also through a group, and [awaitingLink] the invited
- * without an email who hold no link that works.
+ * [groupId] keeps its members, [spId] everybody who gets into the Service Provider, also through a group, and [activationLink]
+ * the invited without an email whose link is in that state.
  */
 class ListUsers(
     val limit: Int,
@@ -34,7 +35,7 @@ class ListUsers(
     val status: UserStatus? = null,
     val groupId: UUID? = null,
     val spId: UUID? = null,
-    val awaitingLink: Boolean = false,
+    val activationLink: ActivationLinkState? = null,
 ) : Query<UsersPage>
 
 /** [total] counts everybody the filters keep, on whatever page. */
@@ -65,7 +66,7 @@ class ListUsersHandler(
             }
         val among = if (members != null && admitted != null) members intersect admitted else members ?: admitted
         listed.record()
-        val filter = PeopleFilter(message.role, message.status, among, message.awaitingLink)
+        val filter = PeopleFilter(message.role, message.status, among, message.activationLink)
         return UsersPage(identity.people(filter, message.limit, message.offset), identity.countPeople(filter))
     }
 }

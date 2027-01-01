@@ -34,6 +34,8 @@ afterEach(async () => {
 
 const ADMIN_OPERATIONS: Operation[] = [
   'listUsers',
+  'listLinkUsers',
+  'countAwaitingLink',
   'searchUsers',
   'inviteUser',
   'getUser',

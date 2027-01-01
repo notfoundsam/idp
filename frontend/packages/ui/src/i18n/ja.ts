@@ -21,6 +21,7 @@ export const ja: Messages<typeof en> = {
   'problem.unreachable': 'サーバーに接続できませんでした。接続を確認して、もう一度お試しください。',
   'problem.unexpected': '問題が発生しました。もう一度お試しください。',
   'problem.throttled': { other: '試行回数が多すぎます。{count}秒後にもう一度お試しください。' },
+  'problem.throttledLong': { other: '試行回数が多すぎます。{count}分後にもう一度お試しください。' },
   'problem.throttledWithoutWait': '試行回数が多すぎます。しばらく待ってから、もう一度お試しください。',
   'qrCode.label': '認証アプリ用のキーの QR コード',
   'recoveryCodes.advice': 'これらのリカバリーコードを安全な場所に保管してください。2 要素目の認証手段を失ったときに、各コードで 1 回サインインできます。コードが表示されるのは今回だけです。',

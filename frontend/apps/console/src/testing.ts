@@ -139,11 +139,18 @@ export async function consoleAt(
     matchMedia: screen.matchMedia,
     assigned: [] as string[],
     reloads: 0,
+    prints: 0,
     assign(url: string) {
       browser.assigned.push(url)
     },
     reload() {
       browser.reloads++
+    },
+    /** As a browser, which tells a page that it prints also when the user cancels. */
+    print() {
+      browser.prints++
+      window.dispatchEvent(new Event('beforeprint'))
+      window.dispatchEvent(new Event('afterprint'))
     },
   }
   const history = createMemoryHistory('/console/')
@@ -195,6 +202,7 @@ export async function adminAt(path: string, ...entitlements: Entitlements[]) {
   page.answer('getFactors', factorsWith())
   page.answer('getEntitlements', ...(entitlements.length > 0 ? entitlements : [HUB]))
   page.fallback('listUsers', { users: [], total: 0 })
+  page.fallback('countAwaitingLink', 0)
   page.fallback('getOverview', overviewWith())
   if (path.split('?')[0] === '/admin/users') {
     page.fallback('listGroups', [])

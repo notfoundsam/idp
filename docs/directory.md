@@ -56,17 +56,23 @@ The directory shows the answer in its log. A refused token says nothing more tha
 Bring many users in once from a file, in the console under Users. It has to be CSV in UTF-8, at most 2 MiB and 10,000 rows, with commas or semicolons between the columns:
 
 ```csv
-email,name,groups
-ada@example.com,Ada Lovelace,Sales;Staff
-grace@example.com,Grace Hopper,
+email,username,name,groups
+ada@example.com,,Ada Lovelace,Sales;Staff
+,00123,Grace Hopper,Factory
 ```
 
-- Only `email` is required. Groups are separated by `;`, so put them in quotes when the columns are separated by `;` too. Spreadsheets do that by themselves.
-- The file is checked first, and you see what it would do. Nobody is invited before you start it, and an import nobody starts is given up after a day.
-- Whoever is new gets an invitation by mail. Who is there gets the name and joins the groups of the file. An empty name changes nothing.
+- The header names `email`, `username` or both, and each row holds at least one of the two. `name` and `groups` are optional.
+- Somebody without an email signs in with a username, such as a staff number: up to 64 letters A to Z, digits, dots, hyphens and underscores, with a letter or a digit first. Upper and lower case do not matter.
+- Spreadsheets drop leading zeros and turn `00123` into `123`, which is another username. Format the column as text before you fill it in, and import a CSV file with this column as text instead of opening it.
+- Groups are separated by `;`, so put them in quotes when the columns are separated by `;` too. Spreadsheets do that by themselves.
+- The file is checked first, and you see what it would do. Nobody is added before you start it, and an import nobody starts is given up after a day.
+- Whoever is new and has an email gets an invitation by mail. For those without one, the finished import leads to the page that makes QR codes for up to a hundred at a time and prints a sheet for each, to hand over in person.
+- Who is there is found by the email or the username. They get the name, join the groups of the file, and get the username if they have none. An empty field changes nothing.
+- A row is left out when its email and its username belong to different users, when the user has another username or email than the file says, or when it brings an email for a user who has none. Change a username in the console. Only the user adds or changes an email, so that a file never hands an account to a mailbox.
+- Each user has one row. A second row with the same email or username, or about the same user, is left out.
 - A group that does not exist is created. It opens no service until you say so, but an existing group opens its services to everybody the file adds.
 - It never blocks or erases anybody, makes no admin and takes nobody out of a group. The same file can be imported again.
-- Up to 100 users are invited every 10 seconds. You can close the page and stop the import at any time.
+- Up to 100 rows are applied every 10 seconds. You can close the page and stop the import at any time.
 
 ## Leaving a directory
 

@@ -20,6 +20,7 @@ import idp.audience.admin.application.query.ListUsers
 import idp.audience.admin.application.query.UserCard
 import idp.audit.application.AuditEntryView
 import idp.identity.application.AccessLink
+import idp.identity.application.ActivationLinkState
 import idp.identity.application.DirectoryState
 import idp.identity.application.UserView
 import idp.sharedkernel.bus.CommandBus
@@ -203,6 +204,12 @@ private fun UserCard.response() =
         events.map { it.response(names) },
     )
 
+/** Whether an invited user without an email holds an activation link that works. */
+enum class LinkState {
+    MISSING,
+    LIVE,
+}
+
 @RestController
 @RequestMapping("/api/admin")
 class AdminUsersController(
@@ -218,12 +225,13 @@ class AdminUsersController(
         @RequestParam("status", required = false) status: UserStatus?,
         @RequestParam("groupId", required = false) groupId: UUID?,
         @RequestParam("serviceProviderId", required = false) serviceProviderId: UUID?,
-        @RequestParam("awaitingLink", required = false) awaitingLink: Boolean?,
+        @RequestParam("activationLink", required = false) activationLink: LinkState?,
     ): UsersResponse {
         val size = limit ?: DEFAULT_PAGE
         val from = offset ?: 0
         if (size !in 1..MAX_PAGE || from < 0) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
-        val page = queries.ask(ListUsers(size, from, role, status, groupId, serviceProviderId, awaitingLink ?: false))
+        val link = activationLink?.let { ActivationLinkState.valueOf(it.name) }
+        val page = queries.ask(ListUsers(size, from, role, status, groupId, serviceProviderId, link))
         return UsersResponse(page.users.map { it.response() }, page.total)
     }
 

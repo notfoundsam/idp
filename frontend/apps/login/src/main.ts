@@ -23,14 +23,15 @@ const options = {
 const credentials = passkeysSupported(window) ? window.navigator.credentials : null
 const storage = () => window.localStorage
 
+const account = createAccountClient(options)
 const offer = createPasskeyOffer({
-  account: createAccountClient(options),
+  account,
   credentials,
   verifiesUser: () => platformVerifiesUser(window),
 })
 
 createApp(App, {
-  login: createLogin({ client: createClient(options), release, reload, navigation: browserNavigation(window), offer }),
+  login: createLogin({ client: createClient(options), release, reload, navigation: browserNavigation(window), offer, account }),
   release,
   credentials,
   host: window.location.hostname,

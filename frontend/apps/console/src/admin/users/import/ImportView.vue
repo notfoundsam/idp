@@ -8,11 +8,11 @@ import ProblemMessage from '../../../components/ProblemMessage.vue'
 import { useConsole } from '../../../context'
 import { CONSOLE_TEXTS } from '../../../i18n'
 import { useChange } from '../../../queries'
-import { GROUPS, hasStatus, journalOf, MAX_IMPORT_BYTES, USER_IMPORT, USERS, useUserImport } from '../../admin'
+import { GROUPS, hasStatus, journalOf, MAX_IMPORT_BYTES, USER_IMPORT, USERS, useAwaitingLink, useUserImport } from '../../admin'
 import { ENTITLEMENTS, useEntitlements, useFeature } from '../../entitlements'
 import HubAction from '../../hub/HubAction.vue'
 
-const EXAMPLE = 'email,name,groups\nada@example.com,Ada Lovelace,Sales;Staff\ngrace@example.com,Grace Hopper,'
+const EXAMPLE = 'email,username,name,groups\nada@example.com,,Ada Lovelace,Sales;Staff\n,00123,Grace Hopper,Factory'
 
 const { admin } = useConsole()
 const { t, d, n } = useI18n(CONSOLE_TEXTS)
@@ -25,6 +25,19 @@ const report = computed(() => latest.value?.report ?? null)
 const open = computed(() => latest.value !== null && ['CHECKING', 'READY', 'APPLYING'].includes(latest.value.status))
 /** Rows were applied, or are being applied, so the counts tell what happened and not what would. */
 const applied = computed(() => latest.value !== null && ['APPLYING', 'DONE', 'CANCELLED'].includes(latest.value.status) && (report.value?.done ?? 0) > 0)
+const mailed = computed(() => (report.value === null ? 0 : report.value.newUsers - report.value.overLimit - report.value.newWithoutEmail))
+
+/** Also an import that brought in nobody new leads to the QR codes: those of an earlier one may still wait. */
+const ended = computed(() => applied.value && !open.value)
+const awaiting = useAwaitingLink(() => ended.value)
+const waiting = computed(() => (ended.value ? (awaiting.data.value ?? 0) : 0))
+const withoutEmail = computed(() => {
+  const count = report.value?.newWithoutEmail ?? 0
+  if (latest.value?.status === 'READY') return count > 0 ? t('import.withoutEmail', { count }) : null
+  if (!ended.value) return null
+  if (count > 0) return t('import.addedWithoutEmail', { count })
+  return waiting.value > 0 ? t('users.awaitLink', { count: waiting.value }) : null
+})
 
 const file = ref<File | null>(null)
 const tooLarge = ref(false)
@@ -143,8 +156,14 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
         </div>
       </DescriptionList>
 
-      <Banner v-if="report && report.overLimit > 0" variant="warning" data-testid="import-over-limit">
+      <Banner v-if="latest.status === 'READY' && report && report.overLimit > 0" variant="warning" data-testid="import-over-limit">
         {{ t('import.overLimit', { count: report.overLimit }) }}
+      </Banner>
+      <Banner v-if="withoutEmail" data-testid="import-without-email">
+        {{ withoutEmail }}
+        <template v-if="waiting > 0" #actions>
+          <RouterLink :to="{ name: 'links' }" data-testid="to-links">{{ t('links.open') }}</RouterLink>
+        </template>
       </Banner>
 
       <div v-if="open" class="console-actions">
@@ -153,7 +172,9 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
             <template #trigger>
               <Button variant="primary">{{ t('import.start') }}</Button>
             </template>
-            <p>{{ t('import.startConsequence', { count: report?.newUsers ?? 0 }) }}</p>
+            <p v-if="mailed > 0">{{ t('import.startConsequence', { count: mailed }) }}</p>
+            <p v-if="report && report.newWithoutEmail > 0">{{ t('import.withoutEmail', { count: report.newWithoutEmail }) }}</p>
+            <p>{{ t('import.startKnown') }}</p>
             <template #error="{ error }">
               <ProblemMessage :error="error" :conflict="t('import.movedOn')" />
             </template>
@@ -195,6 +216,8 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
       <pre class="import-example" :aria-label="t('import.example')" tabindex="0">{{ EXAMPLE }}</pre>
       <ul class="import-rules">
         <li>{{ t('import.ruleColumns') }}</li>
+        <li>{{ t('import.ruleUsername') }}</li>
+        <li>{{ t('import.ruleZeros') }}</li>
         <li>{{ t('import.ruleKnown') }}</li>
         <li>{{ t('import.ruleGroups') }}</li>
         <li>{{ t('import.ruleNobody') }}</li>

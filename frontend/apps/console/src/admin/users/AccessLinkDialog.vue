@@ -4,18 +4,16 @@ import { Banner, Button, Dialog, QrCode, useI18n } from '@idp/ui'
 import { computed, ref } from 'vue'
 import { useConsole } from '../../context'
 import { CONSOLE_TEXTS } from '../../i18n'
+import { addressOf, holderOf, type LinkKind } from './access-link'
 
 /** Shows a link once. [held] tells that the admin tried to leave before closing it. */
-const props = defineProps<{ kind: 'activation' | 'reset'; link: AccessLink; held: boolean }>()
+const props = defineProps<{ kind: LinkKind; link: AccessLink; held: boolean }>()
 const emit = defineEmits<{ done: [] }>()
 const { t, d } = useI18n(CONSOLE_TEXTS)
 const { browser } = useConsole()
 
-const user = computed(() => (props.link.name === null ? props.link.username : `${props.link.name} (${props.link.username})`))
-const address = computed(() => {
-  const page = props.kind === 'activation' ? 'invite' : 'reset-password'
-  return `https://${browser.host}/${page}#${new URLSearchParams({ token: props.link.token, login: props.link.username }).toString()}`
-})
+const user = computed(() => holderOf(props.link))
+const address = computed(() => addressOf(browser.host, props.kind, props.link))
 
 const copied = ref<boolean | null>(null)
 async function copy() {

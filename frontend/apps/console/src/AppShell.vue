@@ -194,4 +194,24 @@ const userItems = computed<MenuItem[]>(() => [{ label: t('shell.signOut'), selec
     padding: var(--space-8) var(--space-10) var(--space-12);
   }
 }
+
+@media print {
+  .app-shell {
+    display: block;
+    min-height: 0;
+  }
+
+  .app-bar,
+  .app-sidebar {
+    display: none;
+  }
+
+  .app-main {
+    padding: 0;
+  }
+
+  .app-main__content {
+    max-width: none;
+  }
+}
 </style>

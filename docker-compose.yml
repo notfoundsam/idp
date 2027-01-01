@@ -252,6 +252,8 @@ services:
       THROTTLE_IP_HMAC_KEY: local-throttle-key
       # Every local request comes from the one address below, the e2e tests included. THROTTLE_MULTIPLIER=1 restores the real limits.
       THROTTLE_MULTIPLIER: ${THROTTLE_MULTIPLIER:-100}
+      # The next login tells a user without an email of a change at once, and not only of one 15 minutes old.
+      LOGIN_NOTICE_HOLD: PT0S
       CLIENT_IP_HEADER: CloudFront-Viewer-Address
       KMS_NEW_KEYS: hcvault
       SIGNING_KEY_URIS: hcvault://transit/platform-signing

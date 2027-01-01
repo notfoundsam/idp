@@ -13,6 +13,6 @@ watchEffect(() => {
 </script>
 
 <template>
-  <UpdateBanner :release="release" :reload-page="browser.reload" next="page" />
+  <UpdateBanner class="console-screen-only" :release="release" :reload-page="browser.reload" next="page" />
   <RouterView />
 </template>

@@ -1,4 +1,5 @@
 import {
+  type ActivationLinkState,
   ApiError,
   type AuditAction,
   type AuditCursor,
@@ -7,6 +8,7 @@ import {
   type AuditTargetType,
   type Entitlements,
   type JournalKind,
+  LINKS_PER_CALL,
   type Role,
   type SamlAttribute,
   type SpSettings,
@@ -183,6 +185,31 @@ export function useUsers(filter: Ref<UserFilter>, page: Ref<number>) {
     queryFn: () => admin.listUsers(filter.value, (page.value - 1) * USERS_ON_PAGE),
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
+  })
+}
+
+/** Invited users without an email whom no link lets in yet. */
+export function useAwaitingLink(enabled: () => boolean = () => true) {
+  const { admin } = useConsole()
+  return useQuery({
+    queryKey: [...USERS, 'awaiting-link'] as const,
+    queryFn: () => admin.countAwaitingLink(),
+    enabled,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/**
+ * Who holds no link that works, or who holds one. [settled] is false while it is open whether the server made links for the
+ * users on the page: read anew then, the list would lack them before anybody saw their links.
+ */
+export function useLinkUsers(state: Ref<ActivationLinkState>, page: Ref<number>, settled: () => boolean) {
+  const { admin } = useConsole()
+  return useQuery({
+    queryKey: computed(() => [...USERS, 'links', state.value, page.value] as const),
+    queryFn: () => admin.listLinkUsers(state.value, (page.value - 1) * LINKS_PER_CALL),
+    refetchOnWindowFocus: settled,
+    refetchOnReconnect: settled,
   })
 }
 

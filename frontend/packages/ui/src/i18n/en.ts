@@ -19,6 +19,7 @@ export const en = {
   'problem.unreachable': 'The server could not be reached. Check your connection and try again.',
   'problem.unexpected': 'Something went wrong. Try again.',
   'problem.throttled': { one: 'Too many attempts. Try again in {count} second.', other: 'Too many attempts. Try again in {count} seconds.' },
+  'problem.throttledLong': { one: 'Too many attempts. Try again in {count} minute.', other: 'Too many attempts. Try again in {count} minutes.' },
   'problem.throttledWithoutWait': 'Too many attempts. Wait a moment and try again.',
   'qrCode.label': 'QR code of the key for your authenticator app',
   'recoveryCodes.advice': 'Save these recovery codes somewhere safe. Each one signs you in once if you lose your second factor. They are shown only now.',

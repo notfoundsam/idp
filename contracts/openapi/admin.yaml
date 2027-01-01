@@ -62,12 +62,13 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: awaitingLink
+        - name: activationLink
           in: query
-          description: With `true` only the invited without an email who hold no activation link that works
+          description: >-
+            Only the invited without an email: with `MISSING` who holds no activation link that works, with `LIVE` who holds one, such as
+            one that was lost and needs another
           schema:
-            type: boolean
-            default: false
+            $ref: "#/components/schemas/ActivationLinkState"
       responses:
         "200":
           description: A page of users
@@ -1519,7 +1520,9 @@ paths:
       - $ref: "#/components/parameters/Id"
     post:
       operationId: startUserImport
-      summary: Apply an import that was checked. Users are invited in the background, up to 100 every 10 seconds
+      summary: >-
+        Apply an import that was checked. Up to 100 rows are applied every 10 seconds in the background. New users with an email are
+        invited by mail, those without one wait for an activation link
       responses:
         "204":
           description: The import runs
@@ -1896,6 +1899,9 @@ components:
     UserStatus:
       type: string
       enum: [INVITED, ACTIVE, BLOCKED]
+    ActivationLinkState:
+      type: string
+      enum: [MISSING, LIVE]
     UserCard:
       type: object
       additionalProperties: false
@@ -2042,8 +2048,8 @@ components:
           type: string
           format: binary
           description: >-
-            CSV in UTF-8, at most 2 MiB and 10,000 rows. The header names the columns: `email`, and if wanted `name` and `groups`, which
-            holds names separated by `;`
+            CSV in UTF-8, at most 2 MiB and 10,000 rows. The header names the columns: `email`, `username` or both, and if wanted `name`
+            and `groups`, which holds names separated by `;`. Each row has an email, a username or both
     ProvisioningConnection:
       type: object
       additionalProperties: false
@@ -2173,8 +2179,10 @@ components:
     UserImportReport:
       type: object
       additionalProperties: false
-      description: What the import would do while it is `READY`, and what it did from then on
-      required: [rows, done, newUsers, knownUsers, refused, overLimit, newGroups, groupNames, issueCount, issues]
+      description: >-
+        What the import would do while it is `READY`, and what it did once it was started. One that ended before its start keeps what it
+        would have done, and its `done` is 0: nobody was added or changed
+      required: [rows, done, newUsers, newWithoutEmail, knownUsers, refused, overLimit, newGroups, groupNames, issueCount, issues]
       properties:
         rows:
           type: integer
@@ -2183,9 +2191,13 @@ components:
           description: The rows applied or refused so far
         newUsers:
           type: integer
+        newWithoutEmail:
+          type: integer
+          description: >-
+            How many of the new users have no email, so no invitation is mailed to them. Those the user limit leaves out are not counted
         knownUsers:
           type: integer
-          description: Rows about users the tenant has, who get the name and join the groups
+          description: Rows about users the tenant has, who get the name, a username when they had none, and join the groups
         refused:
           type: integer
           description: Rows that change nothing
@@ -2218,8 +2230,10 @@ components:
         problem:
           type: string
           description: >-
-            Why the row changes nothing. With `MANAGED_GROUP` and `GROUP_LIMIT` only the group is left out and the rest of the row counts
-          enum: [COLUMNS, EMAIL, NAME, GROUPS, REPEATED, MANAGED_USER, USER_LIMIT, MANAGED_GROUP, GROUP_LIMIT]
+            Why the row changes nothing. With `MANAGED_GROUP` and `GROUP_LIMIT` only the group is left out and the rest of the row counts.
+            `REPEATED` when a row above names the same login or the same user, `LOGIN_CONFLICT` when the email and the username are not
+            those of one user, or the row brings an email for a user who has none
+          enum: [COLUMNS, EMAIL, USERNAME, NAME, GROUPS, REPEATED, LOGIN_CONFLICT, MANAGED_USER, USER_LIMIT, MANAGED_GROUP, GROUP_LIMIT]
         group:
           type: [string, "null"]
     DirectoryToken:
@@ -2736,6 +2750,7 @@ components:
         - user.passkey_counter_regressed
         - user.device_code_issued
         - user.mfa_reset
+        - user.notices_confirmed
         - account.credential_refused
         - recovery.token_refused
         - user.created
