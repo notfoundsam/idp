@@ -147,7 +147,7 @@ class AdminContractTest :
                 setOf("limit", "before", "beforeId", "targetType", "targetId", "personId", "kind", "from", "until")
             listOf(MEMBERS, SP_USERS).forEach { contract.queryParameters(GET, it) shouldBe setOf("after") }
             contract.queryParameters(GET, USERS) shouldBe
-                setOf("limit", "offset", "role", "status", "groupId", "serviceProviderId", "awaitingLink", "holdingLink")
+                setOf("limit", "offset", "role", "status", "groupId", "serviceProviderId", "activationLink")
         }
 
         test("the list of users conforms with everybody inside, also when refused") {
@@ -691,7 +691,7 @@ class AdminContractTest :
             ordinary.post(ACTIVATION_LINKS, body).conforms(POST, ACTIVATION_LINKS).status shouldBe 403
             Browser(application).post(ACTIVATION_LINKS, body).conforms(POST, ACTIVATION_LINKS).status shouldBe 401
             browser.get(USER.of(id)).conforms(GET, USER).status shouldBe 200
-            listOf("awaitingLink", "holdingLink").forEach { browser.get("$USERS?$it=true").conforms(GET, USERS).status shouldBe 200 }
+            listOf("MISSING", "LIVE").forEach { browser.get("$USERS?activationLink=$it").conforms(GET, USERS).status shouldBe 200 }
             browser.post(INVITATION.of(id)).conforms(POST, INVITATION).status shouldBe 422
 
             val active = with(environment) { application.user(email = null, username = "contract-8") }

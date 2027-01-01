@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { LINKS_PER_CALL, type AccessLink, type ListedUser } from '@idp/api-client'
 import { Banner, Button, ConfirmDialog, DataList, ListPager, PageHeader, Section, useI18n, type DataColumn } from '@idp/ui'
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
 import BackLink from '../../../components/BackLink.vue'
 import ProblemMessage from '../../../components/ProblemMessage.vue'
@@ -10,12 +10,10 @@ import { CONSOLE_TEXTS } from '../../../i18n'
 import { useChange } from '../../../queries'
 import { hasStatus, useLinkUsers, USERS } from '../../admin'
 import { useLinkHold } from '../access-link'
-import AccessSheet from './AccessSheet.vue'
+import LinkWait from '../LinkWait.vue'
+import AccessSheets from './AccessSheets.vue'
 
-/** Sheets drawn before the browser gets a turn, so a hundred QR codes do not freeze a phone. */
-const DRAWN_AT_ONCE = 2
-
-const { admin, browser } = useConsole()
+const { admin } = useConsole()
 const { t } = useI18n(CONSOLE_TEXTS)
 const route = useRoute()
 const router = useRouter()
@@ -24,7 +22,11 @@ const router = useRouter()
 const holding = computed(() => route.query.again !== undefined)
 const page = ref(1)
 /** Who waits comes from the top each time, since whoever got a link has left that list. */
-const list = useLinkUsers(holding, computed(() => (holding.value ? page.value : 1)), () => issue.isIdle.value || issue.isSuccess.value)
+const list = useLinkUsers(
+  computed(() => (holding.value ? 'LIVE' : 'MISSING')),
+  computed(() => (holding.value ? page.value : 1)),
+  () => issue.isIdle.value || issue.isSuccess.value,
+)
 const users = computed(() => list.data.value?.users ?? [])
 const total = computed(() => list.data.value?.total ?? 0)
 
@@ -51,30 +53,17 @@ watch(list.data, (read) => {
 
 /** The tokens stand here and on the sheets alone. */
 const issued = ref<AccessLink[] | null>(null)
-const drawn = ref(0)
-/** A browser tells that it prints, and never whether anything came out. So the page keeps the sheets until the admin has looked. */
-const printed = ref(false)
-const waits = ref(false)
 const leavingTo = ref<RouteLocationNormalized | null>(null)
-
-const wait = useTemplateRef<{ $el: HTMLElement }>('wait')
-const { pending, requesting } = useLinkHold(
+const { held, pending, requesting } = useLinkHold(
   () => issued.value !== null,
-  async (to) => {
-    if (issued.value !== null) {
-      leavingTo.value = to
-      return
-    }
-    waits.value = true
-    await nextTick()
-    wait.value?.$el.scrollIntoView({ block: 'nearest' })
+  (to) => {
+    if (issued.value !== null) leavingTo.value = to
   },
 )
 
 /** Answers nothing, because the cache of the changes would keep the tokens. */
 const issue = useChange(async () => {
   const ids = wanted.value.map((it) => it.id)
-  waits.value = false
   try {
     await requesting(async () => {
       const links = await admin.issueActivationLinks(ids)
@@ -89,7 +78,6 @@ const issue = useChange(async () => {
 const changedMeanwhile = (error: unknown) => hasStatus(error, 422) || hasStatus(error, 404)
 
 const make = useTemplateRef<{ $el: HTMLElement }>('make')
-const sheets = useTemplateRef<HTMLElement>('sheets')
 const header = useTemplateRef<InstanceType<typeof PageHeader>>('header')
 
 /** Why it failed stands beside the button, so the question closes either way. */
@@ -98,28 +86,6 @@ async function start() {
   await nextTick()
   if (issued.value === null) make.value?.$el.focus()
 }
-
-watch(issued, async (links) => {
-  drawn.value = 0
-  printed.value = false
-  if (links === null) return
-  await nextTick()
-  sheets.value?.focus()
-  while (issued.value === links && drawn.value < links.length) {
-    drawn.value += DRAWN_AT_ONCE
-    await new Promise((resolve) => setTimeout(resolve))
-  }
-})
-const ready = computed(() => issued.value !== null && drawn.value >= issued.value.length)
-
-const prints = () => {
-  printed.value = true
-}
-watch(ready, (now, _, onCleanup) => {
-  if (!now) return
-  window.addEventListener('beforeprint', prints)
-  onCleanup(() => window.removeEventListener('beforeprint', prints))
-})
 
 async function done() {
   issued.value = null
@@ -141,10 +107,6 @@ async function leave() {
   if (to !== null) await router.push(to.fullPath)
 }
 
-onBeforeUnmount(() => {
-  issued.value = null
-})
-
 const columns = computed<DataColumn<ListedUser>[]>(() => [
   ...(holding.value ? [{ key: 'selected', label: t('users.select') }] : []),
   { key: 'username', label: t('user.username') },
@@ -157,26 +119,12 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
     <BackLink :to="{ name: 'users' }">{{ t('user.back') }}</BackLink>
     <PageHeader ref="header" :title="t('links.title')" :description="t('links.description')" />
 
-    <div v-if="issued" ref="sheets" class="links-ready" tabindex="-1" role="group" :aria-label="t('links.ready', { count: issued.length })">
-      <Section :title="t('links.ready', { count: issued.length })" :description="t('links.once')">
-        <p v-if="!ready" class="console-muted" data-testid="links-drawing">{{ t('links.drawing', { done: drawn, all: issued.length }) }}</p>
-        <Banner v-if="printed" data-testid="links-check">{{ t('links.check') }}</Banner>
-        <p v-else class="console-muted">{{ t('links.cut') }}</p>
-        <div class="console-actions">
-          <Button v-if="printed" variant="primary" @click="done">{{ t('links.done') }}</Button>
-          <Button :variant="printed ? 'secondary' : 'primary'" :loading="!ready" @click="browser.print()">
-            {{ printed ? t('links.printAgain') : t('links.print') }}
-          </Button>
-        </div>
-      </Section>
-    </div>
-
-    <Section v-else :title="holding ? t('links.holding') : t('links.waiting')" :description="holding ? t('links.holdingDescription') : t('links.waitingDescription')">
+    <Section v-if="!issued" :title="holding ? t('links.holding') : t('links.waiting')" :description="holding ? t('links.holdingDescription') : t('links.waitingDescription')">
       <ProblemMessage :error="list.error.value" />
       <p v-if="list.isPending.value && !list.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
       <Banner v-if="changedMeanwhile(issue.error.value)" variant="danger">{{ t('links.refused') }}</Banner>
       <ProblemMessage v-else :error="issue.error.value" />
-      <Banner v-if="waits && pending" ref="wait" data-testid="links-wait">{{ t('links.wait') }}</Banner>
+      <LinkWait v-if="held && pending" data-testid="links-wait">{{ t('links.wait') }}</LinkWait>
       <template v-if="list.data.value && !list.error.value">
         <p v-if="!holding && total > users.length" data-testid="links-first">{{ t('links.first', { shown: users.length, all: total }) }}</p>
         <div v-if="users.length > 0" class="links-tools">
@@ -217,9 +165,7 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
     </Section>
   </div>
 
-  <ul v-if="issued" class="links-sheets" :aria-label="t('links.sheets')">
-    <AccessSheet v-for="link in issued.slice(0, drawn)" :key="link.userId" :link="link" />
-  </ul>
+  <AccessSheets v-if="issued" :links="issued" @done="done" />
 
   <ConfirmDialog v-model:open="asksToLeave" :title="t('links.leaveTitle')" :confirm-label="t('links.leaveConfirm')" :action="leave" danger>
     <p>{{ t('links.leaveConsequence') }}</p>
@@ -227,11 +173,6 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
 </template>
 
 <style scoped>
-.links-ready:focus {
-  outline: none;
-  box-shadow: none;
-}
-
 .links-tools {
   display: flex;
   flex-wrap: wrap;
@@ -253,19 +194,5 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
 
 .links-user {
   overflow-wrap: anywhere;
-}
-
-.links-sheets {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: 0;
-  list-style: none;
-}
-
-@media print {
-  .links-sheets {
-    display: block;
-  }
 }
 </style>

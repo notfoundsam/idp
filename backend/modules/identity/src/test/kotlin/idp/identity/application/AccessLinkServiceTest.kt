@@ -99,9 +99,9 @@ private class Links {
             }
         }.outcome()
 
-    fun awaiting() = found(PeopleFilter(awaitingLink = true))
+    fun awaiting() = found(PeopleFilter(activationLink = ActivationLinkState.MISSING))
 
-    fun holding() = found(PeopleFilter(holdingLink = true))
+    fun holding() = found(PeopleFilter(activationLink = ActivationLinkState.LIVE))
 
     private fun found(filter: PeopleFilter): Set<UUID> =
         acting { identity.people(filter, 10) }.map { it.user.id }.toSet().also {

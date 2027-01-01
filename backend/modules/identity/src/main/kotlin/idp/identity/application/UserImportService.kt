@@ -114,9 +114,10 @@ class UserImportIssue(
 )
 
 /**
- * What an import would do while it waits for an admin, and what it did from its start on. [refused] rows change nothing. [overLimit],
- * [newGroups] and [groupNames] come from the check alone, and [groupNames] and [issues] hold the first ones only. [newWithoutEmail] are
- * those of the new users under the limit whom no invitation reaches.
+ * What an import would do until an admin starts it, and what it did from then on. One that ends before its start keeps what it would have
+ * done, with [done] at 0. [refused] rows change nothing. [overLimit], [newGroups] and [groupNames] come from the check alone, and
+ * [groupNames] and [issues] hold the first ones only. [newWithoutEmail] are those of the new users under the limit whom no invitation
+ * reaches.
  */
 data class UserImportReport(
     val rows: Int,

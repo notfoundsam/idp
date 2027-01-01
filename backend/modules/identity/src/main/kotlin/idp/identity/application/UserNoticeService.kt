@@ -36,7 +36,7 @@ data class UserNoticeView(
 class UserNoticeService(
     private val transaction: TenantTransaction,
     private val audit: AuditLog,
-    private val hold: Duration = Duration.ofMinutes(15),
+    private val hold: Duration,
 ) {
     private val notices = UserNotices()
 

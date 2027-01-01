@@ -1,5 +1,5 @@
 import { qrModules, UI_TEXTS, uiEn, type Locale } from '@idp/ui'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import App from './App.vue'
 import { LOGIN_TEXTS, loginEn, type LoginTexts } from './i18n'
@@ -129,15 +129,17 @@ describe('steps on screen', () => {
     expect(setup.navigation.assigned).toEqual(['/console/'])
   })
 
-  /** A login that ends with [notices] on screen, in the language of the page. */
-  async function noticed(languages = ['en-US']) {
+  const EVERY_NOTICE = ['PASSKEY_ADDED', 'TOTP_ADDED', 'PASSWORD_RESET', 'MFA_RESET', 'EMAIL_ADDED']
+  const steps = (wrapper: VueWrapper) => wrapper.findAll('ol li').map((it) => it.text())
+
+  /** A login that ends with notices of [kinds] on screen, in the language of the page. */
+  async function noticed(languages = ['en-US'], { kinds = EVERY_NOTICE, returnUrl = null as string | null } = {}) {
     const setup = loginWith()
     setup.answer('startFlow', flowAt('IDENTIFY'))
     setup.answer('submitLogin', flowAt('PASSWORD'))
     setup.answer('submitPassword', flowAt('COMPLETE'))
-    const kinds = ['PASSKEY_ADDED', 'TOTP_ADDED', 'PASSWORD_RESET', 'MFA_RESET', 'EMAIL_ADDED']
     const notices = kinds.map((kind, index) => ({ id: `n${index}`, kind, occurredAt: `2027-01-0${index + 1}T09:30:00Z` }))
-    setup.answer('completeFlow', { returnUrl: null, offerPasskey: false, notices })
+    setup.answer('completeFlow', { returnUrl, offerPasskey: false, notices })
     const { wrapper } = await mounted(setup, null, 'login', null, testI18n(languages))
     document.body.append(wrapper.element)
     await wrapper.get('#login').setValue('0042')
@@ -182,7 +184,8 @@ describe('steps on screen', () => {
     const advice = wrapper.get('h2')
     expect(advice.text()).toBe(ru['notices.adviceTitle'])
     expect(document.activeElement).toBe(advice.element)
-    expect(wrapper.findAll('ol li').map((it) => it.text())).toEqual([ru['notices.advicePassword'], ru['notices.adviceFactors'], ru['notices.adviceAdmin']])
+    expect(steps(wrapper)).toEqual([ru['notices.adviceEmail'], ru['notices.advicePassword'], ru['notices.adviceFactors'], ru['notices.adviceAdmin']])
+    expect(wrapper.find('[data-testid="notices-late"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="notices"]').exists()).toBe(true)
     const link = wrapper.get('.button--primary')
     expect(link.text()).toBe(ru['notices.openMethods'])
@@ -191,6 +194,24 @@ describe('steps on screen', () => {
     await press(ru['notices.goOn'])
     expect(account.confirmed).toEqual([])
     expect(navigation.assigned).toEqual(['/console/'])
+    wrapper.unmount()
+  })
+
+  test('the advice speaks of an email only when one was added', async () => {
+    const { wrapper, press } = await noticed(['en-US'], { kinds: ['PASSKEY_ADDED'] })
+    await press(loginEn['notices.disown'])
+    expect(steps(wrapper)).toEqual([loginEn['notices.advicePassword'], loginEn['notices.adviceFactors'], loginEn['notices.adviceAdmin']])
+    wrapper.unmount()
+  })
+
+  test('somebody on the way to a service reads beside the advice that it does not wait for long', async () => {
+    const { wrapper, press, navigation } = await noticed(['en-US'], { returnUrl: '/saml/resume/1' })
+    const late = () => wrapper.find('[data-testid="notices-late"]')
+    expect(late().exists()).toBe(false)
+    await press(loginEn['notices.disown'])
+    expect(late().text()).toBe(loginEn['notices.late'])
+    await press(loginEn['notices.goOn'])
+    expect(navigation.assigned).toEqual(['/saml/resume/1'])
     wrapper.unmount()
   })
 

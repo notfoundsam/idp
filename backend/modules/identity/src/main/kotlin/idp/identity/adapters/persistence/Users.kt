@@ -4,6 +4,7 @@ import idp.db.jooq.tenant.tables.Invitations.INVITATIONS
 import idp.db.jooq.tenant.tables.UserProfiles.USER_PROFILES
 import idp.db.jooq.tenant.tables.Users.USERS
 import idp.db.jooq.tenant.tables.records.UsersRecord
+import idp.identity.application.ActivationLinkState
 import idp.identity.application.DirectoryState
 import idp.identity.application.PeopleFilter
 import idp.identity.application.UserStanding
@@ -209,8 +210,11 @@ internal class Users {
             filter.role?.let { USERS.ROLE.eq(it.name) },
             filter.status?.let { USERS.STATUS.eq(it.name) },
             filter.among?.let { USERS.ID.eq(DSL.any(*it.toTypedArray())) },
-            if (filter.awaitingLink) INVITED_WITHOUT_EMAIL.andNotExists(liveInvitation(now)) else null,
-            if (filter.holdingLink) INVITED_WITHOUT_EMAIL.andExists(liveInvitation(now)) else null,
+            when (filter.activationLink) {
+                ActivationLinkState.MISSING -> INVITED_WITHOUT_EMAIL.andNotExists(liveInvitation(now))
+                ActivationLinkState.LIVE -> INVITED_WITHOUT_EMAIL.andExists(liveInvitation(now))
+                null -> null
+            },
         )
 
     private fun liveInvitation(now: Instant) =

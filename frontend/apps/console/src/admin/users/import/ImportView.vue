@@ -27,8 +27,17 @@ const open = computed(() => latest.value !== null && ['CHECKING', 'READY', 'APPL
 const applied = computed(() => latest.value !== null && ['APPLYING', 'DONE', 'CANCELLED'].includes(latest.value.status) && (report.value?.done ?? 0) > 0)
 const mailed = computed(() => (report.value === null ? 0 : report.value.newUsers - report.value.overLimit - report.value.newWithoutEmail))
 
-const cameWithoutEmail = computed(() => !open.value && (report.value?.newWithoutEmail ?? 0) > 0)
-const awaiting = useAwaitingLink(() => cameWithoutEmail.value)
+/** Also an import that brought in nobody new leads to the QR codes: those of an earlier one may still wait. */
+const ended = computed(() => applied.value && !open.value)
+const awaiting = useAwaitingLink(() => ended.value)
+const waiting = computed(() => (ended.value ? (awaiting.data.value ?? 0) : 0))
+const withoutEmail = computed(() => {
+  const count = report.value?.newWithoutEmail ?? 0
+  if (latest.value?.status === 'READY') return count > 0 ? t('import.withoutEmail', { count }) : null
+  if (!ended.value) return null
+  if (count > 0) return t('import.addedWithoutEmail', { count })
+  return waiting.value > 0 ? t('users.awaitLink', { count: waiting.value }) : null
+})
 
 const file = ref<File | null>(null)
 const tooLarge = ref(false)
@@ -147,12 +156,12 @@ const columns = computed<DataColumn<UserImportIssue>[]>(() => [
         </div>
       </DescriptionList>
 
-      <Banner v-if="report && report.overLimit > 0" variant="warning" data-testid="import-over-limit">
+      <Banner v-if="latest.status === 'READY' && report && report.overLimit > 0" variant="warning" data-testid="import-over-limit">
         {{ t('import.overLimit', { count: report.overLimit }) }}
       </Banner>
-      <Banner v-if="report && report.newWithoutEmail > 0 && latest.status !== 'APPLYING'" data-testid="import-without-email">
-        {{ open ? t('import.withoutEmail', { count: report.newWithoutEmail }) : t('import.addedWithoutEmail', { count: report.newWithoutEmail }) }}
-        <template v-if="cameWithoutEmail && (awaiting.data.value ?? 0) > 0" #actions>
+      <Banner v-if="withoutEmail" data-testid="import-without-email">
+        {{ withoutEmail }}
+        <template v-if="waiting > 0" #actions>
           <RouterLink :to="{ name: 'links' }" data-testid="to-links">{{ t('links.open') }}</RouterLink>
         </template>
       </Banner>

@@ -8,6 +8,7 @@ import idp.sharedkernel.crypto.KeyHierarchy
 import idp.sharedkernel.crypto.adapter.OpenBaoKeyManagementService
 import idp.sharedkernel.migration.TenantSchema
 import idp.sharedkernel.outbox.OutboxPublisher
+import idp.sharedkernel.persistence.VersionConflictException
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserStatus
 import idp.sharedkernel.tenant.Entitlements
@@ -19,6 +20,8 @@ import idp.sharedkernel.tenant.TenantTransaction
 import idp.sharedkernel.testing.MovableClock
 import idp.sharedkernel.testing.TestDatabase
 import idp.sharedkernel.testing.TestOpenBao
+import idp.sharedkernel.testing.outcome
+import idp.sharedkernel.testing.startWaiting
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -28,6 +31,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import org.springframework.jdbc.core.JdbcTemplate
 import java.time.Duration
 import java.time.ZoneOffset
@@ -130,6 +134,20 @@ private class Imports(
         username: String?,
         name: String? = null,
     ): UUID = acting { identity.invite(email, UserRole.USER, ADMIN, name = name, username = username) }
+
+    fun TenantContext.awaitingLink(): Int = acting { identity.countPeople(PeopleFilter(activationLink = ActivationLinkState.MISSING)) }
+
+    /** Takes the next step of [id] while [change] of an admin is not committed yet, and tells how the step ended. */
+    fun TenantContext.stepMeeting(
+        id: UUID,
+        change: () -> Unit,
+    ): Result<Unit> =
+        acting {
+            transaction.execute {
+                change()
+                sql.startWaiting<Unit> { step(id) }
+            }
+        }.outcome()
 
     fun TenantContext.groupsOf(login: String): Collection<String> = acting { groups.groupsOf(user(login).id) }.values
 
@@ -268,7 +286,7 @@ class UserImportServiceTest :
                 tenant.nameOf("00123") shouldBe "Ada"
                 tenant.groupsOf("00123") shouldBe listOf("Sales")
                 tenant.events(IdentityEvents.INVITED) shouldBe 2
-                tenant.acting { identity.countPeople(PeopleFilter(awaitingLink = true)) } shouldBe 1
+                tenant.awaitingLink() shouldBe 1
             }
         }
 
@@ -350,6 +368,61 @@ class UserImportServiceTest :
             }
         }
 
+        test("a username an admin gives away while a batch runs takes no row of the batch back") {
+            Imports(batchSize = 10).run {
+                val tenant = tenant()
+                val id = tenant.started("$LOGINS$ADA,,Ada\n,00123,Grace\n$BOB,,Bob\n")
+
+                tenant.stepMeeting(id) { identity.invite(null, UserRole.USER, ADMIN, username = "00123") }.getOrThrow()
+
+                tenant.latest().status shouldBe UserImportStatus.DONE
+                tenant.report().run { counts() to issueCount } shouldBe (listOf(2, 1, 0) to 0)
+                tenant.users() shouldBe 3
+                listOf(ADA, "00123", BOB).map { tenant.nameOf(it) } shouldBe listOf("Ada", "Grace", "Bob")
+            }
+        }
+
+        test("a username an admin gives to a user whom the batch has read stays, and the batch comes again") {
+            Imports(batchSize = 10).run {
+                val tenant = tenant()
+                val ada = tenant.active(ADA)
+                val id = tenant.started("$LOGINS$CAROL,,Carol\n$ADA,001,\n$BOB,,Bob\n")
+
+                tenant
+                    .stepMeeting(id) { identity.changeUsername(ada, "ada", ADMIN) }
+                    .exceptionOrNull()
+                    .shouldBeInstanceOf<VersionConflictException>()
+
+                tenant.users() shouldBe 1
+                tenant.report().done shouldBe 0
+                tenant.step(id)
+                tenant.report().run { counts() to problems() } shouldBe
+                    (listOf(2, 0, 1) to listOf(Triple(3, ImportProblem.LOGIN_CONFLICT, null)))
+                tenant.loginsOf(ADA) shouldBe listOf(ADA, "ada")
+                listOf(CAROL, BOB).map { tenant.nameOf(it) } shouldBe listOf("Carol", "Bob")
+            }
+        }
+
+        listOf(10, 1).forEach { batchSize ->
+            test("a row about somebody whom a row above was refused for is left out too, in batches of $batchSize") {
+                Imports(batchSize).run {
+                    val tenant = tenant()
+                    tenant.invited(ADA, "ada")
+                    val file = "$LOGINS$ADA,lovelace,\n,ada,Ada\n$BOB,,Bob\n"
+                    val refused = listOf(Triple(2, ImportProblem.LOGIN_CONFLICT, null), Triple(3, ImportProblem.REPEATED, null))
+
+                    tenant.ready(file).also { id ->
+                        tenant.report().run { counts() to problems() } shouldBe (listOf(1, 0, 2) to refused)
+                        tenant.acting { service.cancel(id, ADMIN) }
+                    }
+                    tenant.applied(file).run { counts() to problems() } shouldBe (listOf(1, 0, 2) to refused)
+
+                    tenant.loginsOf(ADA) shouldBe listOf(ADA, "ada")
+                    listOf(ADA, BOB).map { tenant.nameOf(it) } shouldBe listOf(null, "Bob")
+                }
+            }
+        }
+
         test("one person in two rows counts once, by whatever login and in whatever batch") {
             Imports(batchSize = 2).run {
                 val tenant = tenant()
@@ -426,6 +499,21 @@ class UserImportServiceTest :
                 tenant.applied("email\n$ADA\n")
 
                 tenant.events(IdentityEvents.INVITED) shouldBe 2
+            }
+        }
+
+        test("a user without an email whose link ran out is told of no invitation, and still waits for a link") {
+            Imports().run {
+                val tenant = tenant()
+                tenant.applied("$LOGINS,00123,\n")
+                clock.offset = Duration.ofDays(4)
+                forget()
+
+                tenant.applied("$LOGINS,00123,\n").counts() shouldBe listOf(0, 1, 0)
+
+                tenant.events(IdentityEvents.INVITED) shouldBe 0
+                actions() shouldBe listOf("user_import.uploaded", "user_import.started", "user_import.finished")
+                tenant.awaitingLink() shouldBe 1
             }
         }
 

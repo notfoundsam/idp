@@ -170,8 +170,22 @@ describe('an import of users', () => {
     expect(has(mailed.wrapper, 'import-without-email')).toBe(false)
   })
 
+  test.each([
+    ['an admin stopped it', null],
+    ['nobody started it in time', 'EXPIRED'],
+    ['the plan lost the feature', 'UNAVAILABLE'],
+  ] as const)('says nothing of added users when it ended before its start because %s', async (_, reason) => {
+    const page = await adminAt('/admin/users/import')
+    page.answer('countAwaitingLink', 2)
+    page.answer('getLatestUserImport', importWith('CANCELLED', { reason, report: reportWith({ done: 0, newUsers: 5, newWithoutEmail: 2, overLimit: 1 }) }))
+    mounted = await page.start()
+    expect(has(mounted, 'import-status')).toBe(true)
+    for (const id of ['import-without-email', 'import-over-limit', 'import-counts', 'to-links']) expect(has(mounted, id)).toBe(false)
+    expect(page.called('countAwaitingLink')).toEqual([])
+  })
+
   test('leads to the QR codes once it has ended, while somebody waits for one', async () => {
-    const links = async (status: UserImport['status'], waiting: number, newWithoutEmail = 1) => {
+    const links = async (status: UserImport['status'], waiting: number | Error, newWithoutEmail = 1) => {
       mounted?.unmount()
       const page = await adminAt('/admin/users/import')
       page.answer('countAwaitingLink', waiting)
@@ -185,9 +199,19 @@ describe('an import of users', () => {
     const ready = await links('READY', 2)
     expect(ready.to).toEqual([])
     expect(ready.page.called('countAwaitingLink')).toEqual([])
-    const mailed = await links('DONE', 2, 0)
-    expect(mailed.to).toEqual([])
-    expect(mailed.page.called('countAwaitingLink')).toEqual([])
+    expect((await links('DONE', refused(503))).to).toEqual([])
+  })
+
+  test.each(['DONE', 'CANCELLED'] as const)('that brought in nobody new without an email (%s) still tells who waits since an earlier one', async (status) => {
+    const page = await adminAt('/admin/users/import')
+    page.answer('countAwaitingLink', 2, 0)
+    page.answer('getLatestUserImport', importWith(status, { report: reportWith({ done: 3, newUsers: 0, knownUsers: 3 }) }))
+    mounted = await page.start()
+    expect(text(mounted, 'import-without-email')).toContain(en('users.awaitLink', { count: 2 }))
+    expect(mounted.get('[data-testid="to-links"]').attributes('href')).toBe('/console/admin/users/links')
+    await page.queries.invalidateQueries()
+    await settle()
+    expect(has(mounted, 'import-without-email')).toBe(false)
   })
 
   test('shows a file with usernames, and warns of the zeros a spreadsheet drops', async () => {

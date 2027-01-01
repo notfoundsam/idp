@@ -880,6 +880,8 @@ export interface components {
         };
         /** @enum {string} */
         UserStatus: "INVITED" | "ACTIVE" | "BLOCKED";
+        /** @enum {string} */
+        ActivationLinkState: "MISSING" | "LIVE";
         /** @description The user has an email, a username or both */
         UserCard: {
             /** Format: uuid */
@@ -1041,7 +1043,7 @@ export interface components {
             /** @description Null until the file is checked, and for a refused one */
             report: components["schemas"]["UserImportReport"] | null;
         };
-        /** @description What the import would do while it is `READY`, and what it did from then on */
+        /** @description What the import would do while it is `READY`, and what it did once it was started. One that ended before its start keeps what it would have done, and its `done` is 0: nobody was added or changed */
         UserImportReport: {
             rows: number;
             /** @description The rows applied or refused so far */
@@ -1517,10 +1519,8 @@ export interface operations {
                 groupId?: string;
                 /** @description Only who gets into the Service Provider, directly or through a group */
                 serviceProviderId?: string;
-                /** @description With `true` only the invited without an email who hold no activation link that works */
-                awaitingLink?: boolean;
-                /** @description With `true` only the invited without an email who hold an activation link that works, such as one that was lost and needs another */
-                holdingLink?: boolean;
+                /** @description Only the invited without an email: with `MISSING` who holds no activation link that works, with `LIVE` who holds one, such as one that was lost and needs another */
+                activationLink?: components["schemas"]["ActivationLinkState"];
             };
             header?: never;
             path?: never;

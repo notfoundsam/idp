@@ -154,16 +154,21 @@ class PersonView(
     val createdAt: Instant,
 )
 
+/** Whether an invited user without an email holds an activation link that works. */
+enum class ActivationLinkState {
+    MISSING,
+    LIVE,
+}
+
 /**
- * Null leaves a field open. [among] keeps those alone, so a caller narrows by what another context knows. [awaitingLink] keeps invited
- * users without an email who hold no link that works, and [holdingLink] those who hold one.
+ * Null leaves a field open. [among] keeps those alone, so a caller narrows by what another context knows. [activationLink] keeps invited
+ * users without an email.
  */
 class PeopleFilter(
     val role: UserRole? = null,
     val status: UserStatus? = null,
     val among: Set<UUID>? = null,
-    val awaitingLink: Boolean = false,
-    val holdingLink: Boolean = false,
+    val activationLink: ActivationLinkState? = null,
 )
 
 /** What a user lets other systems know of them. Each one is a field of its own, decrypted only when asked for. */

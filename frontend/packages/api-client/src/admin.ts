@@ -5,6 +5,7 @@ type Schemas = components['schemas']
 
 export type Role = Schemas['Role']
 export type UserStatus = Schemas['UserStatus']
+export type ActivationLinkState = Schemas['ActivationLinkState']
 export type FoundUser = Schemas['FoundUser']
 export type UserCard = Schemas['UserCard']
 export type UserEvent = Schemas['UserEvent']
@@ -118,11 +119,14 @@ export interface UserFilter {
   status?: UserStatus
   groupId?: string
   serviceProviderId?: string
+  /** Keeps the invited without an email alone. */
+  activationLink?: ActivationLinkState
 }
 
-function usersUrl(filter: UserFilter, offset: number): string {
+function usersUrl(filter: UserFilter, offset: number, limit?: number): string {
   const query = new URLSearchParams()
   for (const [name, value] of Object.entries(filter)) if (value !== undefined) query.set(name, value)
+  if (limit !== undefined) query.set('limit', String(limit))
   if (offset > 0) query.set('offset', String(offset))
   const search = query.toString()
   return search === '' ? '/api/admin/users' : `/api/admin/users?${search}`
@@ -141,10 +145,10 @@ export function createAdminClient(options: ClientOptions) {
   return {
     /** [offset] skips the users of the pages before. */
     listUsers: (filter: UserFilter = {}, offset = 0) => call<Schemas['Users']>('GET', usersUrl(filter, offset)),
-    /** The invited without an email: who holds no link that works, or with [holding] who holds one. */
-    listLinkUsers: (holding: boolean, offset = 0) =>
-      call<Schemas['Users']>('GET', `/api/admin/users?${holding ? 'holdingLink' : 'awaitingLink'}=true&limit=${LINKS_PER_CALL}&offset=${offset}`),
-    countAwaitingLink: async () => (await call<Schemas['Users']>('GET', '/api/admin/users?awaitingLink=true&limit=1')).total,
+    /** As many users as one call makes links for. */
+    listLinkUsers: (activationLink: ActivationLinkState, offset = 0) =>
+      call<Schemas['Users']>('GET', usersUrl({ activationLink }, offset, LINKS_PER_CALL)),
+    countAwaitingLink: async () => (await call<Schemas['Users']>('GET', usersUrl({ activationLink: 'MISSING' }, 0, 1))).total,
     /** By the whole email or username. */
     searchUsers: async (login: string) => (await call<Schemas['UserSearch']>('POST', '/api/admin/users/search', { login })).users,
     inviteUser: (request: InvitationRequest) => call<InvitedUser>('POST', '/api/admin/users', request),

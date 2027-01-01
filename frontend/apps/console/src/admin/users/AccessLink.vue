@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AccessLink, UserCard } from '@idp/api-client'
-import { Banner, Button, ConfirmDialog, Section, useI18n } from '@idp/ui'
+import { Button, ConfirmDialog, Section, useI18n } from '@idp/ui'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { useConsole } from '../../context'
@@ -9,6 +9,7 @@ import { useChange } from '../../queries'
 import { USERS } from '../admin'
 import { useLinkHold, type LinkKind } from './access-link'
 import AccessLinkDialog from './AccessLinkDialog.vue'
+import LinkWait from './LinkWait.vue'
 
 /** [fresh] is a user created just now, whose link is made at once. */
 const props = defineProps<{ user: UserCard; fresh: boolean }>()
@@ -30,24 +31,13 @@ const label = computed(() => {
 
 /** Keeps its kind, since the user may activate the account while the QR code is still on the screen. */
 const issued = ref<{ kind: LinkKind; link: AccessLink } | null>(null)
-const held = ref(false)
 const confirming = ref(false)
-
-const wait = useTemplateRef<{ $el: HTMLElement }>('wait')
-const { pending, requesting } = useLinkHold(
-  () => issued.value !== null,
-  async () => {
-    held.value = true
-    await nextTick()
-    wait.value?.$el.scrollIntoView({ block: 'nearest' })
-  },
-)
+const { held, pending, requesting } = useLinkHold(() => issued.value !== null)
 
 /** Answers nothing, because the cache of the changes would keep the token. */
 const issue = useChange(async () => {
   const wanted = kind.value
   if (wanted === null) throw new Error('No link for this user')
-  held.value = false
   await requesting(async () => {
     const link = wanted === 'activation' ? (await admin.issueActivationLinks([props.user.id]))[0] : await admin.issueResetLink(props.user.id)
     if (link === undefined) throw new Error('The API answered no link')
@@ -104,7 +94,7 @@ function close() {
   >
     <p v-if="user.linkUntil !== null" class="console-muted" data-testid="link-until">{{ t('link.until', { date: d(user.linkUntil) }) }}</p>
     <ProblemMessage v-if="!confirming" :error="issue.error.value" :rejected="t('refused.link')" />
-    <Banner v-if="held && pending" ref="wait" data-testid="link-wait">{{ t('link.wait') }}</Banner>
+    <LinkWait v-if="held && pending" data-testid="link-wait">{{ t('link.wait') }}</LinkWait>
     <div class="console-actions">
       <ConfirmDialog
         v-if="user.linkUntil !== null"

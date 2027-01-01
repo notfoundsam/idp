@@ -39,6 +39,8 @@ export interface LoginState {
   flow: Flow | null
   recoveryCodes: string[]
   notices: Notice[]
+  /** A service waits for this login, and not for long. */
+  serviceWaits: boolean
   problem: Problem | null
   retryAfter: number | null
   busy: boolean
@@ -71,6 +73,7 @@ export function createLogin({ client, release, reload, navigation, offer, accoun
     flow: null,
     recoveryCodes: [],
     notices: [],
+    serviceWaits: false,
     problem: null,
     retryAfter: null,
     busy: false,
@@ -157,6 +160,7 @@ export function createLogin({ client, release, reload, navigation, offer, accoun
     destination = completed.returnUrl ?? returnTo ?? DIRECT_LOGIN_TARGET
     offersPasskey = completed.offerPasskey
     state.notices = completed.notices
+    state.serviceWaits = completed.returnUrl !== null
     if (state.notices.length === 0 && !offersPasskey) return leave()
     navigation.replace(destination)
     clearProblem()

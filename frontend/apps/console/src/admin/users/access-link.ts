@@ -17,20 +17,22 @@ const HOLD_MS = 10_000
 
 /**
  * Keeps the admin on a page that shows links nobody can read again. From the request on, since the server ends the links before when it
- * answers, and nobody would see the new ones. Only for a while, so an answer that never comes does not lock the page. [held] hears of
- * each navigation that was stopped, and the logout is never one of them.
+ * answers, and nobody would see the new ones. Only for a while, so an answer that never comes does not lock the page. The logout is
+ * never stopped. [stopped] hears of each navigation that was, and `held` tells it until the next request.
  */
-export function useLinkHold(shown: () => boolean, held: (to: RouteLocationNormalized) => unknown) {
+export function useLinkHold(shown: () => boolean, stopped: (to: RouteLocationNormalized) => void = () => undefined) {
   /** When the request that has no answer yet was sent. */
   const askedAt = ref<number | null>(null)
+  const held = ref(false)
   let signingOut = false
   const holds = () => !signingOut && (shown() || (askedAt.value !== null && Date.now() - askedAt.value < HOLD_MS))
 
-  async function stay(to: RouteLocationNormalized) {
+  function stay(to: RouteLocationNormalized) {
     // The session is over by then. After a new release the page of the logout loads with a full navigation, which must not ask either.
     if (to.name === 'signed-out') signingOut = true
     if (!holds()) return true
-    await held(to)
+    held.value = true
+    stopped(to)
     return false
   }
   onBeforeRouteLeave(stay)
@@ -47,6 +49,7 @@ export function useLinkHold(shown: () => boolean, held: (to: RouteLocationNormal
 
   /** [request] also keeps its answer, so that no moment passes between the end of the request and the links on the page. */
   async function requesting(request: () => Promise<void>) {
+    held.value = false
     askedAt.value = Date.now()
     try {
       await request()
@@ -55,5 +58,5 @@ export function useLinkHold(shown: () => boolean, held: (to: RouteLocationNormal
     }
   }
 
-  return { pending: computed(() => askedAt.value !== null), requesting }
+  return { held, pending: computed(() => askedAt.value !== null), requesting }
 }

@@ -143,7 +143,7 @@ describe('the audit log', () => {
     journal.answer('readAuditJournal', page([entryWith({ action: 'user.notices_confirmed', targetType: 'USER', targetId: CAROL, details })]))
     const wrapper = await start(journal)
 
-    expect(actions(wrapper)).toEqual(['Changes of the sign-in confirmed by the user'])
+    expect(actions(wrapper)).toEqual(['Changes to sign-in methods confirmed by the user'])
     expect(detailsOf(wrapper)).toEqual(['Changes: authenticator app added, second factors reset, NEWER_CHANGE'])
   })
 

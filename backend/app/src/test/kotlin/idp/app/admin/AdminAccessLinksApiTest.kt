@@ -245,25 +245,25 @@ class AdminAccessLinksApiTest :
                 val (first, second) = waiting("listed-1") to waiting("listed-2")
                 val others = listOf(active("listed-3"), mailed("listed-mailed", "INVITED"), waiting("listed-elsewhere", globex))
 
-                val waiting = browser.get("$USERS?awaitingLink=true&limit=100")
+                val waiting = browser.get("$USERS?activationLink=MISSING&limit=100")
                 waiting.found() shouldContainAll listOf(first, second)
                 waiting.found() shouldNotContainAnyOf others
                 val total = waiting.json().get("total").asInt()
-                val before = browser.get("$USERS?holdingLink=true&limit=1").json()
+                val before = browser.get("$USERS?activationLink=LIVE&limit=1").json()
                 browser.activation(first).status shouldBe 200
 
-                val left = browser.get("$USERS?awaitingLink=true&limit=100")
+                val left = browser.get("$USERS?activationLink=MISSING&limit=100")
                 left.found() shouldContain second
                 left.found() shouldNotContain first
                 left.json().get("total").asInt() shouldBe total - 1
-                browser.get("$USERS?awaitingLink=false&limit=100").found() shouldContain first
-                browser.get("$USERS?awaitingLink=perhaps").status shouldBe 400
+                browser.get("$USERS?limit=100").found() shouldContain first
+                browser.get("$USERS?activationLink=perhaps").status shouldBe 400
 
-                val holding = browser.get("$USERS?holdingLink=true&limit=100")
+                val holding = browser.get("$USERS?activationLink=LIVE&limit=100")
                 holding.found() shouldContain first
                 holding.found() shouldNotContainAnyOf others + second
                 holding.json().get("total").asInt() shouldBe before.get("total").asInt() + 1
-                Browser(application).get("$USERS?holdingLink=true").status shouldBe 401
+                Browser(application).get("$USERS?activationLink=LIVE").status shouldBe 401
             }
         }
 

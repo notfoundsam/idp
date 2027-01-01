@@ -1,4 +1,5 @@
 import {
+  type ActivationLinkState,
   ApiError,
   type AuditAction,
   type AuditCursor,
@@ -199,14 +200,14 @@ export function useAwaitingLink(enabled: () => boolean = () => true) {
 }
 
 /**
- * Who needs a link, or with [holding] who holds one that works. [settled] is false while it is open whether the server made links for the
+ * Who holds no link that works, or who holds one. [settled] is false while it is open whether the server made links for the
  * users on the page: read anew then, the list would lack them before anybody saw their links.
  */
-export function useLinkUsers(holding: Ref<boolean>, page: Ref<number>, settled: () => boolean) {
+export function useLinkUsers(state: Ref<ActivationLinkState>, page: Ref<number>, settled: () => boolean) {
   const { admin } = useConsole()
   return useQuery({
-    queryKey: computed(() => [...USERS, 'links', holding.value, page.value] as const),
-    queryFn: () => admin.listLinkUsers(holding.value, (page.value - 1) * LINKS_PER_CALL),
+    queryKey: computed(() => [...USERS, 'links', state.value, page.value] as const),
+    queryFn: () => admin.listLinkUsers(state.value, (page.value - 1) * LINKS_PER_CALL),
     refetchOnWindowFocus: settled,
     refetchOnReconnect: settled,
   })

@@ -49,12 +49,14 @@ async function disown() {
     <template v-if="disowned">
       <h2 ref="advice" class="notices__advice" tabindex="-1">{{ t('notices.adviceTitle') }}</h2>
       <ol class="notices__steps">
+        <li v-if="login.state.notices.some((it) => it.kind === 'EMAIL_ADDED')">{{ t('notices.adviceEmail') }}</li>
         <li>{{ t('notices.advicePassword') }}</li>
         <li>{{ t('notices.adviceFactors') }}</li>
         <li>{{ t('notices.adviceAdmin') }}</li>
       </ol>
       <Button :href="SIGN_IN_METHODS_PATH" target="_blank" rel="noopener" variant="primary" block>{{ t('notices.openMethods') }}</Button>
       <p class="notices__again">{{ t('notices.again') }}</p>
+      <p v-if="login.state.serviceWaits" class="notices__again" data-testid="notices-late">{{ t('notices.late') }}</p>
       <Button block :disabled="login.state.busy" @click="login.passNotices()">{{ t('notices.goOn') }}</Button>
       <Button variant="ghost" block :loading="login.state.busy" @click="login.confirmNotices()">{{ t('notices.confirm') }}</Button>
     </template>

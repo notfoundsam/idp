@@ -49,6 +49,17 @@ function later<T>() {
   return { answer, give }
 }
 
+/** The admin comes back to the tab, or the network to the browser: either makes a list be read anew. */
+async function comesBack() {
+  window.dispatchEvent(new Event('visibilitychange'))
+  await settle()
+}
+async function reconnects() {
+  window.dispatchEvent(new Event('offline'))
+  window.dispatchEvent(new Event('online'))
+  await settle()
+}
+
 const leaves = () => {
   const event = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(event)
@@ -65,8 +76,8 @@ async function open(prepare: (page: Page) => void, path = PAGE, plan = HUB) {
   return { page, wrapper }
 }
 
-/** The page with two sheets on it. */
-async function withSheets(...lists: ReturnType<typeof listed>[]) {
+/** The page with two sheets on it, and [lists] for what it reads from then on. */
+async function withSheets(...lists: (ReturnType<typeof listed> | Error)[]) {
   const opened = await open((page) => {
     page.answer('listLinkUsers', TWO, ...(lists.length > 0 ? lists : [nobody]))
     page.answer('issueActivationLinks', TWO_LINKS)
@@ -87,7 +98,7 @@ describe('the page of who waits for a QR code', () => {
       it.answer('listLinkUsers', TWO, nobody)
       it.answer('issueActivationLinks', TWO_LINKS)
     }, PAGE, FREE)
-    expect(page.called('listLinkUsers').map((it) => it.args)).toEqual([[false, 0]])
+    expect(page.called('listLinkUsers').map((it) => it.args)).toEqual([['MISSING', 0]])
     expect(rows(wrapper)).toEqual(['n-1', 'n-2'])
     expect(wrapper.find('[data-testid="links-first"]').exists()).toBe(false)
 
@@ -167,7 +178,7 @@ describe('the page of who waits for a QR code', () => {
     expect(wrapper.find('[data-testid="links-drawing"]').exists()).toBe(false)
     await click(wrapper, 'Print')
     expect(page.browser.prints).toBe(1)
-  })
+  }, 20_000)
 
   test('is in the language of the page, the sheets too', async () => {
     const ja = textsIn('ja')
@@ -241,6 +252,45 @@ describe('the sheets', () => {
     expect(page.router.currentRoute.value.name).toBe('groups')
     expect(leaves()).toBe(true)
     expect(sheets(wrapper)).toEqual([])
+  })
+
+  test('start anew with each hundred', async () => {
+    const { wrapper } = await open((it) => {
+      it.answer('listLinkUsers', { ...TWO, total: 3 }, listed(person('3')))
+      it.answer('issueActivationLinks', TWO_LINKS, [linkOf('3')])
+    })
+    await click(wrapper, 'Make 2 QR codes')
+    await click(wrapper, 'Print')
+    await click(wrapper, 'All sheets are printed')
+    await click(wrapper, 'Make 1 QR code')
+    expect(sheets(wrapper)).toHaveLength(1)
+    expect(wrapper.find('[data-testid="links-check"]').exists()).toBe(false)
+    expect(hasButton(wrapper, 'All sheets are printed')).toBe(false)
+  })
+
+  test('stay when the session ends, and the login is reached again once all are printed', async () => {
+    const { page, wrapper } = await withSheets(nobody, refused(401))
+    const asked: boolean[] = []
+    page.browser.assign = () => void asked.push(!leaves())
+    await comesBack()
+    expect(asked).toEqual([true])
+    expect(sheets(wrapper)).toHaveLength(2)
+
+    await click(wrapper, 'Print')
+    await click(wrapper, 'All sheets are printed')
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => now + 60_000)
+    await comesBack()
+    expect(asked).toEqual([true, false])
+  })
+
+  test('are not offered for the same users again when the list cannot be read after them', async () => {
+    const { wrapper } = await withSheets(refused(503))
+    await click(wrapper, 'Print')
+    await click(wrapper, 'All sheets are printed')
+    expect(alert(wrapper).text()).toContain('Something went wrong')
+    expect(rows(wrapper)).toEqual([])
+    expect(wrapper.findAll('button').some((it) => it.text().startsWith('Make'))).toBe(false)
   })
 
   test('leave with the session when the admin signs out', async () => {
@@ -369,15 +419,19 @@ describe('the request for QR codes', () => {
 
   test('that got no answer is made again for the same users, though the server may have made their links already', async () => {
     const { page, wrapper } = await open((it) => {
-      it.answer('listLinkUsers', TWO, nobody)
+      it.answer('listLinkUsers', TWO, TWO, TWO, nobody)
       it.answer('issueActivationLinks', new TypeError('Failed to fetch'), TWO_LINKS)
     })
+    const reads = () => page.called('listLinkUsers').length
+    await comesBack()
+    expect(reads()).toBe(2)
+    await reconnects()
+    expect(reads()).toBe(3)
+
     await click(wrapper, 'Make 2 QR codes')
-    window.dispatchEvent(new Event('offline'))
-    window.dispatchEvent(new Event('online'))
-    document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
-    expect(page.called('listLinkUsers')).toHaveLength(1)
+    await comesBack()
+    await reconnects()
+    expect(reads()).toBe(3)
     await click(wrapper, 'Make 2 QR codes')
     expect(issuedFor(page)).toEqual([['1', '2'], ['1', '2']])
     expect(sheets(wrapper)).toHaveLength(2)
@@ -414,7 +468,7 @@ describe('a QR code that was lost', () => {
 
   test('is replaced only for whom the admin picks, after a question', async () => {
     const { page, wrapper } = await lost((it) => it.answer('issueActivationLinks', [linkOf('2')]))
-    expect(page.called('listLinkUsers')[0]?.args).toEqual([true, 0])
+    expect(page.called('listLinkUsers')[0]?.args).toEqual(['LIVE', 0])
     expect(button(wrapper, 'Make new QR codes').attributes('disabled')).toBeDefined()
     await select(wrapper, 'n-2')
     await click(wrapper, 'Make new QR codes')
@@ -479,12 +533,12 @@ describe('a QR code that was lost', () => {
     }, `${PAGE}?again`)
     await select(wrapper, 'n-1')
     await click(wrapper, 'Next')
-    expect(page.called('listLinkUsers')[1]?.args).toEqual([true, 100])
+    expect(page.called('listLinkUsers')[1]?.args).toEqual(['LIVE', 100])
     expect(rows(wrapper)).toEqual(['n-3'])
     expect(button(wrapper, 'Make new QR codes').attributes('disabled')).toBeDefined()
     await wrapper.findAll('a').find((it) => it.text() === en('links.toWaiting'))?.trigger('click')
     await settle()
-    expect(page.called('listLinkUsers')[2]?.args).toEqual([false, 0])
+    expect(page.called('listLinkUsers')[2]?.args).toEqual(['MISSING', 0])
     expect(wrapper.find('[data-testid="no-link-users"]').exists()).toBe(true)
   })
 

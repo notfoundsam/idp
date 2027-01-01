@@ -96,7 +96,7 @@ class AdminUserImportsApiTest :
             apply(id)
 
             val factory = acme.acting { identity.findByLogin("import-0042") }.shouldNotBeNull().id
-            browser.get("/api/admin/users?awaitingLink=true").body shouldContain factory.toString()
+            browser.get("/api/admin/users?activationLink=MISSING").body shouldContain factory.toString()
             acme.acting { identity.findByLogin("import-0043") }?.id shouldBe known
             with(environment) { application.audit() }
                 .filter { it.actor == Actor.User(admin) && it.target == AuditTarget.user(known) }

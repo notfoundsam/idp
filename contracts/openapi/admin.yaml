@@ -62,20 +62,13 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: awaitingLink
-          in: query
-          description: With `true` only the invited without an email who hold no activation link that works
-          schema:
-            type: boolean
-            default: false
-        - name: holdingLink
+        - name: activationLink
           in: query
           description: >-
-            With `true` only the invited without an email who hold an activation link that works, such as one that was lost and needs
-            another
+            Only the invited without an email: with `MISSING` who holds no activation link that works, with `LIVE` who holds one, such as
+            one that was lost and needs another
           schema:
-            type: boolean
-            default: false
+            $ref: "#/components/schemas/ActivationLinkState"
       responses:
         "200":
           description: A page of users
@@ -1906,6 +1899,9 @@ components:
     UserStatus:
       type: string
       enum: [INVITED, ACTIVE, BLOCKED]
+    ActivationLinkState:
+      type: string
+      enum: [MISSING, LIVE]
     UserCard:
       type: object
       additionalProperties: false
@@ -2183,7 +2179,9 @@ components:
     UserImportReport:
       type: object
       additionalProperties: false
-      description: What the import would do while it is `READY`, and what it did from then on
+      description: >-
+        What the import would do while it is `READY`, and what it did once it was started. One that ended before its start keeps what it
+        would have done, and its `done` is 0: nobody was added or changed
       required: [rows, done, newUsers, newWithoutEmail, knownUsers, refused, overLimit, newGroups, groupNames, issueCount, issues]
       properties:
         rows:
