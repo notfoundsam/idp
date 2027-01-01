@@ -16,7 +16,7 @@ Audiences own the command and query bus. Bounded contexts expose services and kn
 - **Writes across contexts:** one audience handler calls several services inside the one transaction the decorator opened.
 - **Composite queries:** a screen that needs data from several contexts gets one query, and its handler calls the read methods of each service. A controller does not dispatch two messages for one response.
 - **System actions:** `worker` and `migrator` call services directly, without the bus. `IdempotentHandler`, `TenantJobRunner` or the process itself opens the transaction, and the database role and IAM set the boundary.
-- **Throttling:** only `app` throttles, because `ops` and its CLI sit behind VPN and IAM. Counters live in Valkey behind the `RateLimiter` port. When Valkey fails the limiter fails open behind a circuit breaker and counts the failure, and the protections in Postgres keep working.
+- **Throttling:** only `app` throttles, because `ops` and its CLI sit behind VPN and IAM. Counters live in Valkey behind the `RateLimiter` port, and one script takes a token there in a single step, so callers of one counter never have to try again and cannot pass for a failure. When Valkey fails the limiter fails open behind a circuit breaker and counts the failure, and the protections in Postgres keep working.
 
 ### Caching
 

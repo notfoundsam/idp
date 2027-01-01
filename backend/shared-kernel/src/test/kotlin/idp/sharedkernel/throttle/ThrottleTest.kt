@@ -45,6 +45,7 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.lettuce.core.RedisClient
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.jdbc.datasource.DelegatingDataSource
@@ -55,6 +56,8 @@ import java.time.Duration
 import java.util.Base64
 import java.util.HexFormat
 import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KClass
 import kotlin.time.Duration.Companion.seconds
@@ -665,6 +668,73 @@ class ThrottleTest :
                         first.decide(key, capacity = 3) shouldBe RateDecision.Allowed
                         second.decide(key, capacity = 3).shouldBeInstanceOf<RateDecision.Rejected>()
                     }
+                }
+            }
+
+            test("callers of one bucket at the same time get no more than it holds, and no limit goes off") {
+                val registry = SimpleMeterRegistry()
+                val key = uniqueKey()
+                val limit = ThrottleLimit(capacity = 100, HOUR)
+                val callers = Executors.newFixedThreadPool(32)
+
+                val decisions =
+                    limiter(TestValkey.shared.url, registry).use { first ->
+                        limiter(TestValkey.shared.url, registry).use { second ->
+                            // Until the first call has connected, the others are let through.
+                            listOf(first, second).forEach { it.decide(uniqueKey()) }
+                            try {
+                                callers
+                                    .invokeAll(List(2_000) { Callable { (if (it % 2 == 0) first else second).acquire(key, limit) } })
+                                    .map { it.get() }
+                            } finally {
+                                callers.shutdownNow()
+                            }
+                        }
+                    }
+
+                decisions.count { it == RateDecision.Allowed } shouldBe 100
+                registry.counter(MESSAGE_FAILURES).count() shouldBe 0.0
+            }
+
+            test("a spent bucket gets its tokens back evenly, and never more than it holds") {
+                limiter(TestValkey.shared.url).use { limiter ->
+                    val key = uniqueKey()
+                    val limit = ThrottleLimit(capacity = 3, Duration.ofSeconds(3))
+
+                    fun taken() = generateSequence { limiter.acquire(key, limit) }.takeWhile { it == RateDecision.Allowed }.count()
+
+                    taken() shouldBe 3
+                    val wait = limiter.acquire(key, limit).shouldBeInstanceOf<RateDecision.Rejected>().retryAfter
+                    wait shouldBeLessThanOrEqualTo Duration.ofSeconds(1)
+                    eventually(5.seconds) { limiter.acquire(key, limit) shouldBe RateDecision.Allowed }
+                    limiter.acquire(key, limit).shouldBeInstanceOf<RateDecision.Rejected>()
+                    Thread.sleep(Duration.ofSeconds(4))
+                    taken() shouldBe 3
+                }
+            }
+
+            test("a limit that divides its period unevenly still gives all of its tokens at once") {
+                limiter(TestValkey.shared.url).use { limiter ->
+                    listOf(7L, 97L, 1_000L).forEach { capacity ->
+                        val key = uniqueKey()
+                        val decisions = List(capacity.toInt() + 1) { limiter.acquire(key, ThrottleLimit(capacity, HOUR)) }
+
+                        decisions.count { it == RateDecision.Allowed } shouldBe capacity
+                    }
+                }
+            }
+
+            test("a Valkey that lost the script gets it again") {
+                TestValkey.start().use { server ->
+                    val registry = SimpleMeterRegistry()
+                    limiter(server.url, registry).use { limiter ->
+                        val key = uniqueKey()
+                        limiter.decide(key) shouldBe RateDecision.Allowed
+                        RedisClient.create(server.url).use { it.connect().sync().scriptFlush() }
+
+                        limiter.decide(key).shouldBeInstanceOf<RateDecision.Rejected>()
+                    }
+                    registry.counter(MESSAGE_FAILURES).count() shouldBe 0.0
                 }
             }
 
