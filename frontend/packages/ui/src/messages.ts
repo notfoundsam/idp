@@ -7,10 +7,11 @@ export function sharedMessage(t: UiTranslate, problem: SharedProblem): string {
   return t(`problem.${problem}` as const)
 }
 
-/** Beyond this many seconds a wait is told in minutes. */
-const LONG_WAIT = 120
+/** The minutes of a wait too long to be told in seconds, or null for one that is not. */
+export const longWait = (seconds: number) => (seconds > 120 ? Math.ceil(seconds / 60) : null)
 
 export function throttled(t: UiTranslate, retryAfter: number | null): string {
   if (retryAfter === null) return t('problem.throttledWithoutWait')
-  return retryAfter > LONG_WAIT ? t('problem.throttledLong', { count: Math.ceil(retryAfter / 60) }) : t('problem.throttled', { count: retryAfter })
+  const minutes = longWait(retryAfter)
+  return minutes === null ? t('problem.throttled', { count: retryAfter }) : t('problem.throttledLong', { count: minutes })
 }

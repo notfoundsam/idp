@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { loginOf, type ListedUser, type UserFilter } from '@idp/api-client'
 import { Badge, Banner, DataList, Field, FilterBar, ListPager, useI18n, type DataColumn } from '@idp/ui'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProblemMessage from '../../components/ProblemMessage.vue'
 import { CONSOLE_TEXTS } from '../../i18n'
 import { hasStatus, roleOf, ROLES, statusBadgeOf, STATUSES, statusOf, useGroups, USERS_ON_PAGE, useServiceProvider, useServiceProviders, useUsers } from '../admin'
 import GiveAccess from './GiveAccess.vue'
+import { useListPage, useSelection } from './list'
 
 /** Every user of the tenant, the newest first. What narrows the list is in the address of the page, so going back from a card keeps it. */
 const { t } = useI18n(CONSOLE_TEXTS)
@@ -37,41 +38,20 @@ const service = narrowBy('service')
 const narrowedTo = useServiceProvider(service)
 const needsEmail = computed(() => narrowedTo.data.value?.serviceProvider.settings.nameIdFormat === 'EMAIL')
 
-const page = computed(() => {
-  const wanted = Number(route.query.page ?? 1)
-  return Number.isSafeInteger(wanted) && wanted > 0 ? wanted : 1
-})
+const top = useTemplateRef<HTMLElement>('top')
+const { page, go, goToLast } = useListPage(() => top.value)
 const list = useUsers(filter, page)
 const users = computed(() => list.data.value?.users ?? [])
 const total = computed(() => list.data.value?.total ?? 0)
 
-const top = useTemplateRef<HTMLElement>('top')
-const pageOf = (to: number) => ({ query: { ...route.query, page: to === 1 ? undefined : String(to) } })
-
-/** The new page starts in sight, and a keyboard or a screen reader goes on from there. */
-async function go(to: number) {
-  await router.push(pageOf(to))
-  await nextTick()
-  top.value?.scrollIntoView()
-  top.value?.focus({ preventScroll: true })
-}
-
-/** Users were erased, or a link is old: the last page there is shows instead of an empty one. */
 watch([list.data, list.isPlaceholderData], ([read, stale]) => {
   if (read === undefined || stale || read.users.length > 0 || read.total === 0) return
-  void router.replace(pageOf(Math.ceil(read.total / USERS_ON_PAGE)))
+  void goToLast(read.total, USERS_ON_PAGE)
 })
 
-/** Only users the list shows can be selected, so nobody gets access unseen. */
-const selected = ref<string[]>([])
+const { selected, everybody } = useSelection(() => users.value)
 watch([filter, page], () => {
   selected.value = []
-})
-const everybody = computed({
-  get: () => users.value.length > 0 && selected.value.length === users.value.length,
-  set: (all) => {
-    selected.value = all ? users.value.map((it) => it.id) : []
-  },
 })
 
 const columns = computed<DataColumn<ListedUser>[]>(() => [
@@ -130,8 +110,8 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
     <p v-if="list.isPending.value && !list.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
 
     <template v-if="list.data.value && !list.error.value">
-      <div v-if="users.length > 0" class="user-tools">
-        <label class="user-all">
+      <div v-if="users.length > 0" class="console-list-tools">
+        <label class="console-select-all">
           <input v-model="everybody" type="checkbox" name="select-all" />
           {{ t('users.selectAll') }}
         </label>
@@ -148,7 +128,7 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
         empty-test-id="no-listed-users"
       >
         <template #cell-selected="{ row }">
-          <input v-model="selected" class="user-select" type="checkbox" name="select" :value="row.id" :aria-label="t('users.selectNamed', { login: loginOf(row) })" />
+          <input v-model="selected" class="console-select" type="checkbox" name="select" :value="row.id" :aria-label="t('users.selectNamed', { login: loginOf(row) })" />
         </template>
         <template #cell-login="{ row }">
           <RouterLink class="user-link" :to="{ name: 'user', params: { id: row.id } }">{{ loginOf(row) }}</RouterLink>
@@ -175,25 +155,6 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
 
 .user-list:focus {
   outline: none;
-}
-
-.user-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-6);
-}
-
-.user-all {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--target-min);
-}
-
-.user-select {
-  min-width: var(--space-6);
-  min-height: var(--space-6);
 }
 
 .user-states {

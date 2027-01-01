@@ -64,6 +64,18 @@ describe('the text of a problem', () => {
     expect(messageOf(t, ui, 'new-device-limited', 11)).toContain('через 11 секунд ')
   })
 
+  test.each([
+    ['en-US', '120 seconds,', '3 minutes,', '6 minutes,'],
+    ['ru-RU', 'через 120 секунд ', 'через 3 минуты ', 'через 6 минут '],
+    ['ja-JP', '120秒後', '3分後', '6分後'],
+  ])('a long wait of the limit on new devices is told in minutes in %s, as the other limits are', (language, seconds, soon, later) => {
+    const { t, ui } = translators([language])
+    expect(messageOf(t, ui, 'new-device-limited', 120)).toContain(seconds)
+    expect(messageOf(t, ui, 'new-device-limited', 121)).toContain(soon)
+    expect(messageOf(t, ui, 'new-device-limited', 360)).toContain(later)
+    expect(messageOf(t, ui, 'new-device-limited', 360)).not.toContain('{count}')
+  })
+
   test('a limit on new devices reads in Japanese', () => {
     const { t, ui } = translators(['ja-JP'])
     expect(messageOf(t, ui, 'new-device-limited', null)).toBe(LOGIN_TEXTS.ja['problem.newDeviceLimitedWithoutWait'])

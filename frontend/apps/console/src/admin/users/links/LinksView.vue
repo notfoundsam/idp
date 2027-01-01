@@ -11,6 +11,7 @@ import { useChange } from '../../../queries'
 import { hasStatus, useLinkUsers, USERS } from '../../admin'
 import { useLinkHold } from '../access-link'
 import LinkWait from '../LinkWait.vue'
+import { useListPage, useSelection } from '../list'
 import AccessSheets from './AccessSheets.vue'
 
 const { admin } = useConsole()
@@ -20,7 +21,8 @@ const router = useRouter()
 
 /** Whoever holds a link that works waits for none, but may have lost it. Then the admin picks who gets another. */
 const holding = computed(() => route.query.again !== undefined)
-const page = ref(1)
+const section = useTemplateRef<{ $el: HTMLElement }>('section')
+const { page, go, goToLast } = useListPage(() => section.value?.$el)
 /** Who waits comes from the top each time, since whoever got a link has left that list. */
 const list = useLinkUsers(
   computed(() => (holding.value ? 'LIVE' : 'MISSING')),
@@ -30,26 +32,12 @@ const list = useLinkUsers(
 const users = computed(() => list.data.value?.users ?? [])
 const total = computed(() => list.data.value?.total ?? 0)
 
-const selected = ref<string[]>([])
-const wanted = computed(() => (holding.value ? users.value.filter((it) => selected.value.includes(it.id)) : users.value))
-const everybody = computed({
-  get: () => users.value.length > 0 && wanted.value.length === users.value.length,
-  set: (all) => {
-    selected.value = all ? users.value.map((it) => it.id) : []
-  },
-})
-watch(page, () => {
+const { selected, everybody } = useSelection(() => users.value)
+const wanted = computed(() => (holding.value ? selected.value : users.value.map((it) => it.id)))
+watch([holding, page], () => {
   selected.value = []
 })
-watch(holding, () => {
-  page.value = 1
-  selected.value = []
-  issue.reset()
-})
-/** Some set their password meanwhile, so the last page there is shows instead of an empty one. */
-watch(list.data, (read) => {
-  if (read !== undefined && read.users.length === 0 && read.total > 0) page.value = Math.ceil(read.total / LINKS_PER_CALL)
-})
+watch(holding, () => issue.reset())
 
 /** The tokens stand here and on the sheets alone. */
 const issued = ref<AccessLink[] | null>(null)
@@ -61,9 +49,21 @@ const { held, pending, requesting } = useLinkHold(
   },
 )
 
+/**
+ * Some set their password meanwhile, so the last page there is shows instead of an empty one. Not while sheets are on the screen or a
+ * request runs, since the hold would take the move for the admin leaving.
+ */
+watch(
+  () => [list.data.value, issued.value !== null || pending.value] as const,
+  ([read, busy]) => {
+    if (read !== undefined && !busy && holding.value && read.users.length === 0 && read.total > 0) void goToLast(read.total, LINKS_PER_CALL)
+  },
+  { immediate: true },
+)
+
 /** Answers nothing, because the cache of the changes would keep the tokens. */
 const issue = useChange(async () => {
-  const ids = wanted.value.map((it) => it.id)
+  const ids = wanted.value
   try {
     await requesting(async () => {
       const links = await admin.issueActivationLinks(ids)
@@ -119,7 +119,14 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
     <BackLink :to="{ name: 'users' }">{{ t('user.back') }}</BackLink>
     <PageHeader ref="header" :title="t('links.title')" :description="t('links.description')" />
 
-    <Section v-if="!issued" :title="holding ? t('links.holding') : t('links.waiting')" :description="holding ? t('links.holdingDescription') : t('links.waitingDescription')">
+    <Section
+      v-if="!issued"
+      ref="section"
+      class="links-section"
+      tabindex="-1"
+      :title="holding ? t('links.holding') : t('links.waiting')"
+      :description="holding ? t('links.holdingDescription') : t('links.waitingDescription')"
+    >
       <ProblemMessage :error="list.error.value" />
       <p v-if="list.isPending.value && !list.error.value" role="status" class="console-muted">{{ t('page.loading') }}</p>
       <Banner v-if="changedMeanwhile(issue.error.value)" variant="danger">{{ t('links.refused') }}</Banner>
@@ -127,8 +134,8 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
       <LinkWait v-if="held && pending" data-testid="links-wait">{{ t('links.wait') }}</LinkWait>
       <template v-if="list.data.value && !list.error.value">
         <p v-if="!holding && total > users.length" data-testid="links-first">{{ t('links.first', { shown: users.length, all: total }) }}</p>
-        <div v-if="users.length > 0" class="links-tools">
-          <label v-if="holding" class="links-all">
+        <div v-if="users.length > 0" class="console-list-tools">
+          <label v-if="holding" class="console-select-all">
             <input v-model="everybody" type="checkbox" name="select-all" />
             {{ t('users.selectAll') }}
           </label>
@@ -150,13 +157,13 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
           empty-test-id="no-link-users"
         >
           <template #cell-selected="{ row }">
-            <input v-model="selected" class="links-select" type="checkbox" name="select" :value="row.id" :aria-label="t('users.selectNamed', { login: row.username ?? '' })" />
+            <input v-model="selected" class="console-select" type="checkbox" name="select" :value="row.id" :aria-label="t('users.selectNamed', { login: row.username ?? '' })" />
           </template>
           <template #cell-username="{ row }">
             <RouterLink class="links-user" :to="{ name: 'user', params: { id: row.id } }">{{ row.username }}</RouterLink>
           </template>
         </DataList>
-        <ListPager v-if="holding" :page="page" :size="LINKS_PER_CALL" :total="total" @go="(to) => (page = to)" />
+        <ListPager v-if="holding" :page="page" :size="LINKS_PER_CALL" :total="total" @go="go" />
       </template>
       <p>
         <RouterLink v-if="holding" :to="{ name: 'links' }">{{ t('links.toWaiting') }}</RouterLink>
@@ -173,23 +180,13 @@ const columns = computed<DataColumn<ListedUser>[]>(() => [
 </template>
 
 <style scoped>
-.links-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-6);
+/* It takes the focus only when a new page of the list starts there. */
+.links-section {
+  scroll-margin-top: calc(var(--app-bar-height) + var(--space-4));
 }
 
-.links-all {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--target-min);
-}
-
-.links-select {
-  min-width: var(--space-6);
-  min-height: var(--space-6);
+.links-section:focus {
+  box-shadow: var(--shadow-sm);
 }
 
 .links-user {

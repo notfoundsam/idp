@@ -57,7 +57,7 @@ export const en = {
   'notices.adviceAdmin': 'Tell an administrator of your company what you saw here. If that administrator made the change and you did not ask for it, tell your manager as well.',
   'notices.openMethods': 'Open “Sign-in methods” in a new tab',
   'notices.again': 'Until you confirm these changes, you see them again when you sign in, for 90 days at most.',
-  'notices.late': 'If this takes more than a few minutes, you may have to open the application again.',
+  'notices.late': 'If these steps take more than a few minutes, you may have to open the application again.',
   'notices.goOn': 'Continue without confirming',
   'offer.intro': 'You are signed in. With a passkey on this device you sign in here by fingerprint, face or screen lock next time, without a code.',
   'offer.later': 'You do not have to. You can add one later in your account, under “Sign-in methods”.',
@@ -111,6 +111,10 @@ export const en = {
   'problem.newDeviceLimited': {
     one: 'Too many login attempts from new devices. Try again in {count} second, or use a device you have logged in from before.',
     other: 'Too many login attempts from new devices. Try again in {count} seconds, or use a device you have logged in from before.',
+  },
+  'problem.newDeviceLimitedLong': {
+    one: 'Too many login attempts from new devices. Try again in {count} minute, or use a device you have logged in from before.',
+    other: 'Too many login attempts from new devices. Try again in {count} minutes, or use a device you have logged in from before.',
   },
   'problem.newDeviceLimitedWithoutWait': 'Too many login attempts from new devices. Try again later, or use a device you have logged in from before.',
   'problem.passwordLinkRefused': 'The link has expired or was already used, or the password was refused. Check the password against the rules above, or ask for a new link. If your account has no email address, ask your administrator for a new QR code.',

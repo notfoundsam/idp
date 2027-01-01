@@ -27,6 +27,26 @@ section[id] {
   color: var(--color-text-muted);
 }
 
+/* What stands above a list whose rows can be selected. */
+.console-list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+}
+
+.console-select-all {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+}
+
+.console-select {
+  min-width: var(--space-6);
+  min-height: var(--space-6);
+}
+
 @page {
   margin: 12mm;
 }

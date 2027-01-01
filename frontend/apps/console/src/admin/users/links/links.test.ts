@@ -534,6 +534,7 @@ describe('a QR code that was lost', () => {
     await select(wrapper, 'n-1')
     await click(wrapper, 'Next')
     expect(page.called('listLinkUsers')[1]?.args).toEqual(['LIVE', 100])
+    expect(page.router.currentRoute.value.query).toEqual({ again: null, page: '2' })
     expect(rows(wrapper)).toEqual(['n-3'])
     expect(button(wrapper, 'Make new QR codes').attributes('disabled')).toBeDefined()
     await wrapper.findAll('a').find((it) => it.text() === en('links.toWaiting'))?.trigger('click')
@@ -542,12 +543,88 @@ describe('a QR code that was lost', () => {
     expect(wrapper.find('[data-testid="no-link-users"]').exists()).toBe(true)
   })
 
+  test('is found on the page that the address names, to which a fresh login leads back', async () => {
+    const { page, wrapper } = await open((it) => {
+      it.answer('listLinkUsers', { ...TWO, total: 150 })
+      it.answer('issueActivationLinks', refused(403, 'reauthentication_required'))
+    }, `${PAGE}?again&page=2`)
+    expect(page.called('listLinkUsers').map((it) => it.args)).toEqual([['LIVE', 100]])
+    expect(wrapper.get('[data-testid="pager-range"]').text()).toBe('101–150 of 150')
+    await select(wrapper, 'n-1')
+    await click(wrapper, 'Make new QR codes')
+    await clickInBody('Make them')
+    expect(alert(wrapper).get('a').attributes('href')).toBe(freshLoginTo(`${PAGE}?again&page=2`))
+  })
+
+  test('is looked for from the top of the new page, and nobody of the page before can be picked meanwhile', async () => {
+    const { answer, give } = later<ReturnType<typeof listed>>()
+    const { wrapper } = await open((it) => it.answer('listLinkUsers', { ...TWO, total: 101 }, answer), `${PAGE}?again`)
+    await click(wrapper, 'Next')
+    const focused = document.activeElement
+    expect(focused?.tagName).toBe('SECTION')
+    expect(focused?.textContent).toContain(en('links.holding'))
+    expect(wrapper.find('input[name="select"]').exists()).toBe(false)
+    expect(hasButton(wrapper, 'Make new QR codes')).toBe(false)
+
+    give({ ...listed(person('3')), total: 101 })
+    await settle()
+    expect(rows(wrapper)).toEqual(['n-3'])
+    expect(document.activeElement).toBe(focused)
+  })
+
+  test('holds its page while the request for another runs and while the sheets are on the screen', async () => {
+    const { answer, give } = later<AccessLink[]>()
+    const { page, wrapper } = await open((it) => {
+      it.answer('listLinkUsers', { ...TWO, total: 102 })
+      it.answer('issueActivationLinks', answer)
+    }, `${PAGE}?again&page=2`)
+    const pageShown = () => page.router.currentRoute.value.query.page
+    await select(wrapper, 'n-2')
+    await click(wrapper, 'Make new QR codes')
+    await clickInBody('Make them')
+    await page.router.push(`${PAGE}?again`)
+    await settle()
+    expect(pageShown()).toBe('2')
+    expect(wrapper.find('[data-testid="links-wait"]').exists()).toBe(true)
+
+    give([linkOf('2')])
+    await settle()
+    await page.router.push(`${PAGE}?again`)
+    await settle()
+    expect(pageShown()).toBe('2')
+    expect(sheets(wrapper)).toHaveLength(1)
+    expect(question()?.textContent).toContain(en('links.leaveConsequence'))
+    await clickInBody('Leave the page')
+    expect(pageShown()).toBeUndefined()
+    expect(sheets(wrapper)).toEqual([])
+  })
+
+  test('asks nothing when its page becomes empty behind the sheets, and leads to the last page after them', async () => {
+    const { page, wrapper } = await open((it) => {
+      it.answer('listLinkUsers', { ...listed(person('3')), total: 101 }, { users: [], total: 100 }, { ...TWO, total: 100 })
+      it.answer('issueActivationLinks', [linkOf('3')])
+    }, `${PAGE}?again&page=2`)
+    await select(wrapper, 'n-3')
+    await click(wrapper, 'Make new QR codes')
+    await clickInBody('Make them')
+    expect(page.called('listLinkUsers')).toHaveLength(2)
+    expect(question()).toBeNull()
+    expect(sheets(wrapper)).toHaveLength(1)
+
+    await click(wrapper, 'Print')
+    await click(wrapper, 'All sheets are printed')
+    expect(page.router.currentRoute.value.query).toEqual({ again: null })
+    expect(rows(wrapper)).toEqual(['n-1', 'n-2'])
+    expect(question()).toBeNull()
+  })
+
   test('leads to the last page there is once the others used theirs', async () => {
     const { page, wrapper } = await open((it) => {
       it.answer('listLinkUsers', { ...TWO, total: 150 }, { users: [], total: 100 }, TWO)
     }, `${PAGE}?again`)
     await click(wrapper, 'Next')
     expect(page.called('listLinkUsers').map((it) => it.args[1])).toEqual([0, 100, 0])
+    expect(page.router.currentRoute.value.query).toEqual({ again: null })
     expect(rows(wrapper)).toEqual(['n-1', 'n-2'])
   })
 })
