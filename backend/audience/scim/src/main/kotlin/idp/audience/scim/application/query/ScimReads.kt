@@ -19,6 +19,10 @@ sealed interface Wanted {
         val value: String,
     ) : Wanted
 
+    data class ByEmail(
+        val value: String,
+    ) : Wanted
+
     data class ByExternalId(
         val value: String,
     ) : Wanted
@@ -42,7 +46,7 @@ class GetScimUserHandler(
     override fun handle(message: GetScimUser): DirectoryUser = directory.find(message.userId) ?: throw UserNotFound(message.userId)
 }
 
-/** Not a data class: `toString` must not print an address. */
+/** Not a data class: `toString` must not print a login. */
 @RequiresFeature(Feature.DIRECTORY_IMPORT)
 class FindScimUsers(
     val wanted: Wanted,
@@ -55,7 +59,8 @@ class FindScimUsersHandler(
 
     override fun handle(message: FindScimUsers): Listed<DirectoryUser> =
         when (val wanted = message.wanted) {
-            is Wanted.ByName -> one(directory.findByEmail(wanted.value))
+            is Wanted.ByName -> one(directory.findByLogin(wanted.value))
+            is Wanted.ByEmail -> one(directory.findByEmail(wanted.value))
             is Wanted.ByExternalId -> one(directory.findByExternalId(wanted.value))
             is Wanted.Page -> directory.managed(wanted.offset, wanted.limit).let { (users, total) -> Listed(users, total) }
         }
@@ -90,6 +95,7 @@ class FindScimGroupsHandler(
 
     override fun handle(message: FindScimGroups): Listed<DirectoryGroup> =
         when (val wanted = message.wanted) {
+            is Wanted.ByEmail -> Listed(emptyList(), 0)
             is Wanted.ByName -> groups.managedByName(wanted.value).let { Listed(it, it.size) }
             is Wanted.ByExternalId -> groups.managedByExternalId(wanted.value).let { Listed(it, it.size) }
             is Wanted.Page -> groups.managed(wanted.offset, wanted.limit).let { (found, total) -> Listed(found, total) }

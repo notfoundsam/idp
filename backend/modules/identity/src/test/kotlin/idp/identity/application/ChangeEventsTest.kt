@@ -103,7 +103,7 @@ class ChangeEventsTest :
                     email: String? = null,
                     name: String? = null,
                     active: Boolean? = null,
-                ) = publishedBy { directory.change(id, DirectoryChange(email = email, name = name, active = active), ADMIN) }
+                ) = publishedBy { directory.change(id, DirectoryChange(login = email, name = name, active = active), ADMIN) }
                 val ada = active()
                 val bob = acting { identity.invite("bob@acme.test", UserRole.USER, ADMIN) }
 

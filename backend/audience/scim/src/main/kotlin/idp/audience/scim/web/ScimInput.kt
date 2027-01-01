@@ -128,7 +128,7 @@ private fun editsOf(body: JsonNode): List<Edit> {
     }
 }
 
-/** Removing an attribute the IdP keeps is left aside: a user has an address, a name says who they are, and the link stays. */
+/** Removing an attribute the IdP keeps is left aside: a user has a login, a name says who they are, and the link stays. */
 internal fun userPatchOf(body: JsonNode): DirectoryChange =
     UserFields()
         .apply { editsOf(body).filter { it.op != Edit.Op.REMOVE }.forEach { put(it.path, it.value) } }

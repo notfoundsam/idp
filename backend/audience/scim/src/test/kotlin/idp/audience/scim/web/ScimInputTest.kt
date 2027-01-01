@@ -17,7 +17,7 @@ private fun json(text: String) = JsonMapper().readTree(text)
 
 private fun patch(vararg operations: String) = json("""{"schemas":["$PATCH"],"Operations":[${operations.joinToString(",")}]}""")
 
-private fun DirectoryChange.fields() = listOf(email, name, externalId, active)
+private fun DirectoryChange.fields() = listOf(login, name, externalId, active)
 
 private fun problem(block: () -> Unit) = shouldThrow<ScimProblem> { block() }.type
 

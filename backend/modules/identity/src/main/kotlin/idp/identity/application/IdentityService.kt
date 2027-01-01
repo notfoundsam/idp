@@ -60,7 +60,7 @@ private const val CREATED = "user.created"
 internal const val BLOCKED = "user.blocked"
 internal const val UNBLOCKED = "user.unblocked"
 private const val ROLE_CHANGED = "user.role_changed"
-private const val USERNAME_CHANGED = "user.username_changed"
+internal const val USERNAME_CHANGED = "user.username_changed"
 internal const val PROFILE_UPDATED = "user.profile_updated"
 internal const val INVITATION_ISSUED = "user.invitation_issued"
 private const val INVITATION_ACCEPTED = "user.invitation_accepted"
@@ -69,7 +69,7 @@ private const val REINVITED = "user.reinvited"
 internal const val PASSWORD_RESET_ISSUED = "user.password_reset_issued"
 internal const val EXTERNAL_ID_FIELD = "users.external_id_ciphertext"
 private const val EMAIL_CHANGE_ISSUED = "user.email_change_issued"
-private const val EMAIL_REMOVED = "user.email_removed"
+internal const val EMAIL_REMOVED = "user.email_removed"
 
 internal const val EMAIL_FIELD = "users.email_ciphertext"
 internal const val USERNAME_FIELD = "users.username_ciphertext"
@@ -113,6 +113,11 @@ enum class DirectoryState {
     ACTIVE,
     INACTIVE,
     RELEASED,
+}
+
+enum class LoginKind {
+    EMAIL,
+    USERNAME,
 }
 
 /** [revision] grows with every change of the user or the profile, so whoever kept an older one missed something. */
@@ -607,7 +612,7 @@ class IdentityService(
             ensureRoomForUser(dsl)
             announceChange(dsl, userId, users.save(dsl, user))
             audit.recordChange(AuditRecord(actor, UNBLOCKED, AuditTarget.user(userId), ip))
-            if (user.status == UserStatus.INVITED) resendInvitation(userId, actor, ip)
+            if (user.status == UserStatus.INVITED && user.email != null) resendInvitation(userId, actor, ip)
         }
     }
 

@@ -34,7 +34,8 @@ import java.net.URI
 import java.util.UUID
 
 private const val MAX_PAGE = 100
-private val NAMES_OF_A_USER = setOf("username", "emails.value", "emails[type eq \"work\"].value")
+private val LOGIN_OF_A_USER = setOf("username")
+private val EMAILS_OF_A_USER = setOf("emails.value", "emails[type eq \"work\"].value")
 
 /**
  * RFC 7644 as far as directories use it. Bodies are read as JSON rather than bound to a type, because each vendor adds attributes of its
@@ -53,7 +54,7 @@ class ScimController(
         @RequestParam("startIndex", required = false) startIndex: Int?,
         @RequestParam("count", required = false) count: Int?,
     ): ScimBody {
-        val wanted = filter?.let { wantedBy(ScimFilter.of(it), NAMES_OF_A_USER) } ?: page(startIndex, count)
+        val wanted = filter?.let { wantedBy(ScimFilter.of(it), LOGIN_OF_A_USER, EMAILS_OF_A_USER) } ?: page(startIndex, count)
         return queries.ask(FindScimUsers(wanted)).response(first(startIndex)) { it.resource(host) }
     }
 
@@ -69,8 +70,8 @@ class ScimController(
         @RequestBody body: JsonNode,
     ): ResponseEntity<ScimBody> {
         val change = userOf(body)
-        val email = change.email ?: throw ScimProblem(ScimProblem.Type.INVALID_VALUE)
-        return created(commands.dispatch(CreateScimUser(email, change)).resource(host), host, "Users")
+        val login = change.login ?: throw ScimProblem(ScimProblem.Type.INVALID_VALUE)
+        return created(commands.dispatch(CreateScimUser(login, change)).resource(host), host, "Users")
     }
 
     @PutMapping("/Users/{id}")
@@ -176,9 +177,11 @@ class ScimController(
     private fun wantedBy(
         filter: ScimFilter,
         names: Set<String>,
+        emails: Set<String> = emptySet(),
     ): Wanted =
         when (filter.attribute) {
             in names -> Wanted.ByName(filter.value)
+            in emails -> Wanted.ByEmail(filter.value)
             "externalid" -> Wanted.ByExternalId(filter.value)
             else -> throw ScimProblem(ScimProblem.Type.INVALID_FILTER)
         }

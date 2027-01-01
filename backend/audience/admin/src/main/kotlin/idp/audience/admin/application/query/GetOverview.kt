@@ -4,10 +4,12 @@ import idp.audit.application.AuditEntryView
 import idp.audit.application.AuditFilter
 import idp.audit.application.AuditService
 import idp.federation.application.FederationService
+import idp.identity.application.ActivationLinkState
 import idp.identity.application.DirectoryTokenService
 import idp.identity.application.DirectoryTokenView
 import idp.identity.application.GroupService
 import idp.identity.application.IdentityService
+import idp.identity.application.PeopleFilter
 import idp.outbound.application.OutboundService
 import idp.sharedkernel.bus.MessageHandler
 import idp.sharedkernel.bus.Query
@@ -36,9 +38,10 @@ private val NOTABLE: Set<String> =
         .flatMap { it.actions }
         .toSet() - ROUTINE + setOf("login.pressure", "session.revoked_for_tenant", "user.mfa_reset")
 
-/** Not a data class: [names] and [failingServices] name people and services. */
+/** [awaitingLink] are the invited users whom no mail reaches and who hold no link yet. Not a data class: [names] and [failingServices] name people and services. */
 class Overview(
     val users: Map<UserStatus, Long>,
+    val awaitingLink: Int,
     val activeAdmins: Int,
     val groups: Int,
     val services: Int,
@@ -70,6 +73,7 @@ class GetOverviewHandler(
         val events = audit.read(EVENTS, filter = AuditFilter(actions = NOTABLE))
         return Overview(
             identity.countByStatus(),
+            identity.countPeople(PeopleFilter(activationLink = ActivationLinkState.MISSING)),
             identity.activeAdmins().size,
             groups.count(),
             services.size,

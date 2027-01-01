@@ -23,18 +23,27 @@ internal class StoredNotice(
 )
 
 internal class UserNotices {
-    /** Does nothing for a user with an email, whom mails reach. The oldest of the same kind go beyond [NOTICES_PER_KIND]. */
+    /** Does nothing for a user with an email, whom mails reach. */
     fun addWithoutEmail(
         dsl: DSLContext,
         user: User,
         kind: UserNoticeKind,
         now: Instant,
     ) {
-        if (user.email != null) return
+        if (user.email == null) add(dsl, user.id, kind, now)
+    }
+
+    /** The oldest of the same kind go beyond [NOTICES_PER_KIND]. */
+    fun add(
+        dsl: DSLContext,
+        userId: UUID,
+        kind: UserNoticeKind,
+        now: Instant,
+    ) {
         dsl
             .insertInto(USER_NOTICES)
             .set(USER_NOTICES.ID, UUID.randomUUID())
-            .set(USER_NOTICES.USER_ID, user.id)
+            .set(USER_NOTICES.USER_ID, userId)
             .set(USER_NOTICES.KIND, kind.name)
             .set(USER_NOTICES.OCCURRED_AT, now.atOffset(ZoneOffset.UTC))
             .execute()
@@ -42,12 +51,12 @@ internal class UserNotices {
             dsl
                 .select(USER_NOTICES.ID)
                 .from(USER_NOTICES)
-                .where(USER_NOTICES.USER_ID.eq(user.id), USER_NOTICES.KIND.eq(kind.name))
+                .where(USER_NOTICES.USER_ID.eq(userId), USER_NOTICES.KIND.eq(kind.name))
                 .orderBy(USER_NOTICES.OCCURRED_AT.desc(), USER_NOTICES.ID)
                 .limit(NOTICES_PER_KIND)
         dsl
             .deleteFrom(USER_NOTICES)
-            .where(USER_NOTICES.USER_ID.eq(user.id), USER_NOTICES.KIND.eq(kind.name), USER_NOTICES.ID.notIn(kept))
+            .where(USER_NOTICES.USER_ID.eq(userId), USER_NOTICES.KIND.eq(kind.name), USER_NOTICES.ID.notIn(kept))
             .execute()
     }
 

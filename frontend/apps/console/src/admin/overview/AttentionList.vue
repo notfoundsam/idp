@@ -23,7 +23,7 @@ interface Item {
 }
 
 const items = computed<Item[]>(() => {
-  const { users, activeAdmins, expiringTokens, failingServices, rotationStarted } = props.overview
+  const { users, awaitingLink, activeAdmins, expiringTokens, failingServices, rotationStarted } = props.overview
   const plan = entitlements.data.value
   const found: Item[] = failingServices.map(({ id, name }) => ({
     key: `service-${id}`,
@@ -49,8 +49,10 @@ const items = computed<Item[]>(() => {
   if (activeAdmins === 1 && plan?.features.includes('CONSOLE_USERS') && firstSteps(props.overview, plan).length === 0) {
     found.push({ key: 'admin', text: t('overview.onlyAdmin'), to: { name: 'users' } })
   }
-  if (users.INVITED > 0) {
-    found.push({ key: 'invited', text: t('overview.invited', { count: users.INVITED }), to: { name: 'users', query: { status: 'INVITED' } } })
+  if (awaitingLink > 0) found.push({ key: 'awaiting-link', text: t('overview.awaitingLink', { count: awaitingLink }), to: { name: 'links' } })
+  const invited = users.INVITED - awaitingLink
+  if (invited > 0) {
+    found.push({ key: 'invited', text: t('overview.invited', { count: invited }), to: { name: 'users', query: { status: 'INVITED' } } })
   }
   return found
 })

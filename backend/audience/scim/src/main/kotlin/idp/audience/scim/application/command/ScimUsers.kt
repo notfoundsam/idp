@@ -12,10 +12,10 @@ import idp.sharedkernel.security.RequiresFeature
 import idp.sharedkernel.tenant.Feature
 import java.util.UUID
 
-/** Not a data class: `toString` must not print the address. */
+/** Not a data class: `toString` must not print the login. */
 @RequiresFeature(Feature.DIRECTORY_IMPORT)
 class CreateScimUser(
-    val email: String,
+    val login: String,
     val change: DirectoryChange,
 ) : Command<DirectoryUser>
 
@@ -25,7 +25,7 @@ class CreateScimUserHandler(
     override val messageType = CreateScimUser::class
 
     override fun handle(message: CreateScimUser): DirectoryUser =
-        directory.create(message.email, message.change, currentDirectory(), clientIp()).user
+        directory.create(message.login, message.change, currentDirectory(), clientIp()).user
 }
 
 @RequiresFeature(Feature.DIRECTORY_IMPORT)

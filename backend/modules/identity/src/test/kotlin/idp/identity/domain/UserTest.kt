@@ -1,6 +1,8 @@
 package idp.identity.domain
 
+import idp.identity.application.AdminLoginFixed
 import idp.identity.application.DirectoryState
+import idp.identity.application.LoginKind
 import idp.sharedkernel.security.UserRole
 import idp.sharedkernel.security.UserRole.TENANT_ADMIN
 import idp.sharedkernel.security.UserRole.USER
@@ -186,6 +188,72 @@ class UserTest :
                 val user = user(ACTIVE).apply { deactivateByDirectory(0) }.apply { reinvite() }
 
                 user.run { listOf(status, directoryState, blockedByDirectory, accepted) } shouldBe listOf(INVITED, null, false, false)
+            }
+        }
+
+        context("the login a directory names") {
+            val otherEmail = SealedLogin(byteArrayOf(3), byteArrayOf(4))
+            val otherUsername = SealedLogin(byteArrayOf(7), byteArrayOf(8))
+
+            fun both(role: UserRole = USER) = User(UUID.randomUUID(), EMAIL, USERNAME, role, ACTIVE, version = 0, accepted = true)
+
+            fun User.logins() = listOf(email, username, directoryLogin)
+
+            test("that the user has already changes neither") {
+                val user = both()
+
+                user.nameByDirectory(LoginKind.USERNAME, USERNAME) shouldBe false
+                user.logins() shouldBe listOf(EMAIL, USERNAME, LoginKind.USERNAME)
+                user.nameByDirectory(LoginKind.EMAIL, EMAIL) shouldBe false
+                user.logins() shouldBe listOf(EMAIL, USERNAME, LoginKind.EMAIL)
+            }
+
+            test("replaces the one of its kind, and is added to one of the other") {
+                both().apply { nameByDirectory(LoginKind.EMAIL, otherEmail) }.logins() shouldBe
+                    listOf(otherEmail, USERNAME, LoginKind.EMAIL)
+                both().apply { nameByDirectory(LoginKind.USERNAME, otherUsername) }.logins() shouldBe
+                    listOf(EMAIL, otherUsername, LoginKind.USERNAME)
+                user().apply { nameByDirectory(LoginKind.USERNAME, USERNAME) }.logins() shouldBe
+                    listOf(EMAIL, USERNAME, LoginKind.USERNAME)
+            }
+
+            test("takes the email along that it named before, be the username new or not") {
+                listOf(USERNAME, otherUsername).forEach { username ->
+                    val user = both().apply { nameByDirectory(LoginKind.EMAIL, EMAIL) }
+
+                    user.nameByDirectory(LoginKind.USERNAME, username) shouldBe true
+
+                    user.logins() shouldBe listOf(null, username, LoginKind.USERNAME)
+                    user.emailAdded shouldBe false
+                }
+            }
+
+            test("leaves a username beside an email it gives later") {
+                val user = User(UUID.randomUUID(), null, USERNAME, USER, ACTIVE, version = 0, accepted = true)
+                user.nameByDirectory(LoginKind.USERNAME, USERNAME)
+
+                user.nameByDirectory(LoginKind.EMAIL, EMAIL) shouldBe true
+
+                user.logins() shouldBe listOf(EMAIL, USERNAME, LoginKind.EMAIL)
+                user.emailAdded shouldBe true
+            }
+
+            test("changes no login of an admin, and may be one they have") {
+                val admin = both(TENANT_ADMIN).apply { nameByDirectory(LoginKind.USERNAME, USERNAME) }
+                admin.nameByDirectory(LoginKind.EMAIL, EMAIL) shouldBe false
+
+                shouldThrow<AdminLoginFixed> { admin.nameByDirectory(LoginKind.EMAIL, otherEmail) }
+                shouldThrow<AdminLoginFixed> { admin.nameByDirectory(LoginKind.USERNAME, otherUsername) }
+                shouldThrow<AdminLoginFixed> { admin.nameByDirectory(LoginKind.USERNAME, USERNAME) }
+
+                admin.logins() shouldBe listOf(EMAIL, USERNAME, LoginKind.EMAIL)
+            }
+
+            test("is forgotten once the directory lets go of the user or the operator invites them again") {
+                fun named() = both().apply { nameByDirectory(LoginKind.EMAIL, EMAIL) }
+
+                named().apply { releaseByDirectory(0) }.directoryLogin shouldBe null
+                named().apply { reinvite() }.directoryLogin shouldBe null
             }
         }
 

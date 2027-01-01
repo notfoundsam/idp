@@ -96,7 +96,8 @@ fi
 
 acme="$(tenant_of acme.$IDP_DOMAIN)"
 acme_admins=(invitee@acme.test passkey@acme.test account@acme.test admin@acme.test services@acme.test mobile@acme.test axe@acme.test
-  directory@acme.test import@acme.test provisioning@acme.test expenses@acme.test handover@acme.test printing@acme.test)
+  directory@acme.test import@acme.test provisioning@acme.test expenses@acme.test handover@acme.test printing@acme.test
+  floor@acme.test)
 globex_admins=(admin@globex.test deputy@globex.test mobile@globex.test)
 since="$(sql "select now()")"
 reinvite_local "$acme" "${acme_admins[@]}" "$globex" "${globex_admins[@]}"

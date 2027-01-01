@@ -6,12 +6,14 @@ import idp.identity.adapters.persistence.EmailChanges
 import idp.identity.adapters.persistence.Groups
 import idp.identity.adapters.persistence.Invitations
 import idp.identity.adapters.persistence.PasswordResets
+import idp.identity.adapters.persistence.UserNotices
 import idp.identity.adapters.persistence.UserProfiles
 import idp.identity.adapters.persistence.Users
 import idp.identity.domain.Email
 import idp.identity.domain.Logins
 import idp.identity.domain.SealedLogin
 import idp.identity.domain.User
+import idp.identity.domain.Username
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
 import idp.sharedkernel.audit.AuditRecord
@@ -36,27 +38,31 @@ private const val RELEASED = "user.directory_released"
 private const val DISCONNECTED = "directory.disconnected"
 private const val MAX_EXTERNAL_ID_LENGTH = 256
 
-class DirectoryUserExists : Conflict("The tenant already has a user with this address or external ID")
+class DirectoryUserExists : Conflict("The tenant already has a user with this login or external ID")
 
 /** A directory token is weaker than an admin: with the address of one it could take the account over by a password reset. */
-class AdminAddressFixed(
+class AdminLoginFixed(
     id: UUID,
-) : DomainRuleViolation("User $id is an admin, whose address a directory does not change")
+) : DomainRuleViolation("User $id is an admin, whose logins a directory does not change")
 
 class InvalidExternalId : DomainRuleViolation("An external ID has 1 to $MAX_EXTERNAL_ID_LENGTH characters and no control characters")
 
-/** A field left null stays as it is. Not a data class: `toString` must not print the address or the name. */
+/** A field left null stays as it is. [login] is an email or a username. Not a data class: `toString` must not print it or the name. */
 class DirectoryChange(
-    val email: String? = null,
+    val login: String? = null,
     val name: String? = null,
     val externalId: String? = null,
     val active: Boolean? = null,
 )
 
-/** [active] is false for a user an admin blocked too. Not a data class, for the same reason as [DirectoryChange]. */
+/**
+ * [login] is what the directory calls the user by. For one it has not named yet, it is the login it looked for, else the email, else the
+ * username. [active] is false for a user an admin blocked too. Not a data class, for the same reason as [DirectoryChange].
+ */
 class DirectoryUser(
     val id: UUID,
-    val email: String,
+    val login: String,
+    val email: String?,
     val name: String?,
     val externalId: String?,
     val active: Boolean,
@@ -69,8 +75,17 @@ class DirectoryOutcome(
     val stopped: Boolean,
 )
 
+/** What a directory calls a user by. Not a data class, for the same reason as [DirectoryChange]. */
+private class NamedLogin(
+    val logins: Logins,
+    val index: ByteArray,
+) {
+    val kind = if (logins.email != null) LoginKind.EMAIL else LoginKind.USERNAME
+    val value = checkNotNull(logins.email?.value ?: logins.username?.value)
+}
+
 /**
- * What the directory of the customer may do to users. It gives them their address and name and says who is still there. It decides no
+ * What the directory of the customer may do to users. It gives them their login and name and says who is still there. It decides no
  * role, and it undoes no block by an admin.
  */
 class DirectoryService(
@@ -87,30 +102,29 @@ class DirectoryService(
     private val passwordResets = PasswordResets()
     private val emailChanges = EmailChanges()
     private val emailNotices = EmailChangeNotices()
+    private val notices = UserNotices()
     private val groups = Groups()
     private val tokens = DirectoryTokens()
 
-    /** Refused for an address that is there, unless the directory deleted that user before: then they come back. */
+    /** Refused for a login that is there, unless the directory deleted that user before: then they come back. */
     fun create(
-        email: String,
+        login: String,
         change: DirectoryChange,
         actor: Actor,
         ip: String? = null,
-    ): DirectoryOutcome {
-        val address = Email.of(email)
-        return transaction.execute { dsl ->
-            val index = identity.emailIndex(address.value)
-            users.lockLogin(dsl, index)
-            val existing = users.findByEmailIndex(dsl, index)
+    ): DirectoryOutcome =
+        transaction.execute { dsl ->
+            val named = named(login)
+            users.lockLogin(dsl, named.index)
+            val existing = users.holderOf(dsl, named)
             if (existing != null && existing.directoryState != DirectoryState.RELEASED) throw DirectoryUserExists()
             val id =
                 existing?.id ?: run {
                     identity.ensureRoomForUser(dsl)
-                    identity.create(dsl, Logins(address), UserRole.USER, change.name?.let(identity::checkedName), actor, ip)
+                    identity.create(dsl, named.logins, UserRole.USER, change.name?.let(identity::checkedName), actor, ip)
                 }
-            apply(dsl, id, DirectoryChange(null, change.name, change.externalId, change.active ?: true), actor, ip)
+            apply(dsl, id, DirectoryChange(login, change.name, change.externalId, change.active ?: true), actor, ip)
         }
-    }
 
     /** The directory manages the user from here on, also one it did not create. */
     fun change(
@@ -158,7 +172,22 @@ class DirectoryService(
     fun find(id: UUID): DirectoryUser? = transaction.execute { dsl -> users.find(dsl, id)?.takeIf(::isVisible)?.let { view(dsl, it) } }
 
     fun findByEmail(email: String): DirectoryUser? =
-        transaction.execute { dsl -> users.findByEmailIndex(dsl, identity.emailIndex(email))?.let { find(it.id) } }
+        transaction.execute { dsl ->
+            users.findByEmailIndex(dsl, identity.emailIndex(email))?.takeIf(::isVisible)?.let { view(dsl, it, LoginKind.EMAIL) }
+        }
+
+    /**
+     * Whoever the directory calls by [login], or a user it has not named yet by either login. One it named is not found by the other: a
+     * second person in the directory could be joined to the account.
+     */
+    fun findByLogin(login: String): DirectoryUser? =
+        transaction.execute { dsl ->
+            val kind = kindOf(login)
+            identity
+                .findByLogin(dsl, login)
+                ?.takeIf { isVisible(it) && (it.directoryLogin == null || it.directoryLogin == kind) }
+                ?.let { view(dsl, it, kind) }
+        }
 
     fun findByExternalId(externalId: String): DirectoryUser? =
         transaction.execute { dsl -> users.findByExternalId(dsl, keys.blindIndex().externalId(externalId))?.let { find(it.id) } }
@@ -182,21 +211,24 @@ class DirectoryService(
         val before = user.directoryState
         val renamed = change.name?.let { identity.rename(dsl, id, identity.checkedName(it)) } ?: false
         val linked = change.externalId?.let { link(dsl, id, it) } ?: false
-        val moved = change.email?.let { move(dsl, user, Email.of(it)) } ?: false
+        val loginBefore = user.directoryLogin
+        val moves = change.login?.let { move(dsl, user, named(it)) }.orEmpty()
+        val moved = moves.isNotEmpty()
         if (before == null) emailChanges.delete(dsl, id)
 
         val stopped = change.active == false && user.deactivateByDirectory(others)
         val resumed = change.active == true && resume(dsl, user)
         if (change.active == null && !user.managed) user.activateByDirectory()
 
-        val version = if (moved || user.directoryState != before || stopped || resumed) users.save(dsl, user) else user.version
+        val changed = moved || user.directoryLogin != loginBefore || user.directoryState != before || stopped || resumed
+        val version = if (changed) users.save(dsl, user) else user.version
         if (before == null) audit.recordChange(AuditRecord(actor, MANAGED, AuditTarget.user(id), ip))
         if (renamed || linked) audit.recordChange(AuditRecord(actor, CHANGED, AuditTarget.user(id), ip))
         if (renamed || moved || stopped || resumed) identity.announceChange(dsl, id, version)
-        if (moved) tellMoved(dsl, user, version, actor, ip)
+        if (moved) tellMoved(dsl, user, version, moves, actor, ip)
         if (stopped) recordStop(dsl, user, actor, ip)
         if (resumed) audit.recordChange(AuditRecord(actor, UNBLOCKED, AuditTarget.user(id), ip))
-        if (resumed && !moved && user.status == UserStatus.INVITED) identity.resendInvitation(id, actor, ip)
+        if (resumed && !moved) invite(user, actor, ip)
         return DirectoryOutcome(find(id) ?: throw UserNotFound(id), stopped)
     }
 
@@ -236,41 +268,67 @@ class DirectoryService(
         return true
     }
 
-    /** Notes the old address before it goes, so its owner is told. An invited user has not used theirs yet. */
+    /**
+     * What the journal says of the new login, or nothing when the user had it. Notes an old address before it goes, so its owner is told,
+     * and leaves a notice where there was none. An invited user has not used their login yet. The lock on the user waits for an admin who
+     * is issuing a reset, so it is there to be deleted.
+     */
     private fun move(
         dsl: DSLContext,
         user: User,
-        address: Email,
-    ): Boolean {
-        val index = identity.emailIndex(address.value)
-        if (index.contentEquals(user.email?.index)) return false
-        if (user.role == UserRole.TENANT_ADMIN) throw AdminAddressFixed(user.id)
-        users.lockLogin(dsl, index)
-        if (users.findByEmailIndex(dsl, index) != null) throw DirectoryUserExists()
-        val before = user.email
-        if (user.accepted && before != null) emailNotices.add(dsl, user.id, before.ciphertext, clock.instant().plus(EMAIL_NOTICE_TTL))
-        val ciphertext = keys.userCipher(user.id).encrypt(address.value.toByteArray(), FieldContext(EMAIL_FIELD, user.id))
-        user.changeEmail(SealedLogin(index, ciphertext))
-        passwordResets.delete(dsl, user.id)
+        login: NamedLogin,
+    ): List<String> {
+        val email = user.email
+        val username = user.username
+        val field = if (login.kind == LoginKind.EMAIL) EMAIL_FIELD else USERNAME_FIELD
+        val ciphertext = keys.userCipher(user.id).encrypt(login.value.toByteArray(), FieldContext(field, user.id))
+        if (!user.nameByDirectory(login.kind, SealedLogin(login.index, ciphertext))) return emptyList()
         emailChanges.delete(dsl, user.id)
-        return true
+        users.lockLogin(dsl, login.index)
+        users.lock(dsl, user.id)
+        if (users.holderOf(dsl, login).let { it != null && it.id != user.id }) throw DirectoryUserExists()
+        passwordResets.delete(dsl, user.id)
+        if (user.email == null) notices.deleteOfKind(dsl, user.id, UserNoticeKind.EMAIL_ADDED)
+        if (user.accepted && user.email !== email) {
+            val now = clock.instant()
+            if (email == null) {
+                notices.add(dsl, user.id, UserNoticeKind.EMAIL_ADDED, now)
+            } else {
+                emailNotices.add(dsl, user.id, email.ciphertext, now.plus(EMAIL_NOTICE_TTL))
+            }
+        }
+        return listOfNotNull(
+            USERNAME_CHANGED.takeIf { user.username !== username },
+            EMAIL_REMOVED.takeIf { email != null && user.email == null },
+            IdentityEvents.EMAIL_CHANGED.takeIf { user.email != null && user.email !== email },
+        )
     }
 
-    /** The link of an invitation went to the old address, so the new one gets its own. */
+    /** The link of an invitation went to the old address or names the old username, so it goes and a new address gets its own. */
     private fun tellMoved(
         dsl: DSLContext,
         user: User,
         version: Long,
+        moves: List<String>,
         actor: Actor,
         ip: String?,
     ) {
-        audit.recordChange(AuditRecord(actor, IdentityEvents.EMAIL_CHANGED, AuditTarget.user(user.id), ip))
-        if (user.accepted) {
-            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, user.id, version, IdentityEvents.EMAIL_CHANGED))
-        } else {
+        moves.forEach { audit.recordChange(AuditRecord(actor, it, AuditTarget.user(user.id), ip)) }
+        if (!user.accepted) {
             invitations.delete(dsl, user.id)
-            if (user.status == UserStatus.INVITED) identity.resendInvitation(user.id, actor, ip)
+            invite(user, actor, ip)
+        } else if (moves.any { it != USERNAME_CHANGED }) {
+            outbox.publish(dsl, NewEvent(IdentityEvents.AGGREGATE, user.id, version, IdentityEvents.EMAIL_CHANGED))
         }
+    }
+
+    /** One without an email waits for an admin to hand a link over. */
+    private fun invite(
+        user: User,
+        actor: Actor,
+        ip: String?,
+    ) {
+        if (user.status == UserStatus.INVITED && user.email != null) identity.resendInvitation(user.id, actor, ip)
     }
 
     private fun visible(
@@ -278,26 +336,44 @@ class DirectoryService(
         id: UUID,
     ): User = users.find(dsl, id)?.takeIf(::isVisible) ?: throw UserNotFound(id)
 
-    /** A directory knows people by their email, so one without is none of its business. */
-    private fun isVisible(user: User): Boolean = user.directoryState != DirectoryState.RELEASED && user.email != null
+    private fun isVisible(user: User): Boolean = user.directoryState != DirectoryState.RELEASED
+
+    private fun kindOf(login: String): LoginKind = if (Email.isMeant(login)) LoginKind.EMAIL else LoginKind.USERNAME
+
+    private fun named(login: String): NamedLogin =
+        when (kindOf(login)) {
+            LoginKind.EMAIL -> Email.of(login).let { NamedLogin(Logins(it), identity.emailIndex(it.value)) }
+            LoginKind.USERNAME -> Username.of(login).let { NamedLogin(Logins(email = null, it), identity.usernameIndex(it.value)) }
+        }
+
+    private fun Users.holderOf(
+        dsl: DSLContext,
+        login: NamedLogin,
+    ): User? = if (login.kind == LoginKind.EMAIL) findByEmailIndex(dsl, login.index) else findByUsernameIndex(dsl, login.index)
 
     private fun view(
         dsl: DSLContext,
         user: User,
-    ): DirectoryUser = views(dsl, listOf(user)).single()
+        asked: LoginKind? = null,
+    ): DirectoryUser = views(dsl, listOf(user), asked).single()
 
     private fun views(
         dsl: DSLContext,
         found: List<User>,
+        asked: LoginKind? = null,
     ): List<DirectoryUser> {
         val ids = found.map { it.id }
         val ciphers = keys.userCiphers(ids)
         val externalIds = users.externalIdsOf(dsl, ids)
         return found.map { user ->
             val cipher = ciphers.getValue(user.id)
+            val email = cipher.read(user.email?.ciphertext, EMAIL_FIELD, user.id)
+            val username = cipher.read(user.username?.ciphertext, USERNAME_FIELD, user.id)
+            val shown = user.directoryLogin ?: asked ?: if (email != null) LoginKind.EMAIL else LoginKind.USERNAME
             DirectoryUser(
                 user.id,
-                checkNotNull(cipher.read(user.email?.ciphertext, EMAIL_FIELD, user.id)),
+                checkNotNull(if (shown == LoginKind.EMAIL) email else username),
+                email,
                 cipher.read(profiles.find(dsl, user.id)?.nameCiphertext, NAME_FIELD, user.id),
                 cipher.read(externalIds[user.id], EXTERNAL_ID_FIELD, user.id),
                 user.status != UserStatus.BLOCKED,

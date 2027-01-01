@@ -1,6 +1,8 @@
 package idp.identity.domain
 
+import idp.identity.application.AdminLoginFixed
 import idp.identity.application.DirectoryState
+import idp.identity.application.LoginKind
 import idp.sharedkernel.domain.Conflict
 import idp.sharedkernel.domain.DomainRuleViolation
 import idp.sharedkernel.security.UserRole
@@ -49,6 +51,7 @@ internal class User(
     directoryState: DirectoryState? = null,
     blockedByDirectory: Boolean = false,
     emailAdded: Boolean = false,
+    directoryLogin: LoginKind? = null,
 ) {
     /** Whether the user has taken an invitation once, and so has a way to log in. */
     var accepted = accepted
@@ -62,7 +65,11 @@ internal class User(
     var email = email
         private set
 
-    /** Whether the account began without an email, and this one came later. */
+    /** The login the directory calls the user by. Null until it names one, and for a user it does not manage. */
+    var directoryLogin = directoryLogin
+        private set
+
+    /** Whether the account was without an email, and this one came later. */
     var emailAdded = emailAdded
         private set
     var username = username
@@ -87,6 +94,7 @@ internal class User(
         status = INVITED
         accepted = false
         directoryState = null
+        directoryLogin = null
         blockedByDirectory = false
     }
 
@@ -104,7 +112,34 @@ internal class User(
         emailAdded = false
     }
 
-    /** Null takes it away. A directory knows its users by their email alone, and an admin leaves them as it made them. */
+    /**
+     * Takes [login] from the directory and answers whether the user signs in with something new. A username in place of the email it
+     * named takes that email away: a mailbox somebody lost must not open the account. Otherwise the login of the other kind stays. An
+     * admin keeps both as they are.
+     */
+    fun nameByDirectory(
+        kind: LoginKind,
+        login: SealedLogin,
+    ): Boolean {
+        val losesEmail = kind == LoginKind.USERNAME && directoryLogin == LoginKind.EMAIL
+        val held = loginOf(kind)?.index.contentEquals(login.index)
+        if (role == TENANT_ADMIN && (losesEmail || !held)) throw AdminLoginFixed(id)
+        directoryLogin = kind
+        when {
+            held -> Unit
+            kind == LoginKind.EMAIL -> changeEmail(login)
+            else -> username = login
+        }
+        if (losesEmail) {
+            email = null
+            emailAdded = false
+        }
+        return losesEmail || !held
+    }
+
+    private fun loginOf(kind: LoginKind): SealedLogin? = if (kind == LoginKind.EMAIL) email else username
+
+    /** Null takes it away. While a directory manages the user, it is the one who gives the logins. */
     fun changeUsername(username: SealedLogin?) {
         if (managed) throw DirectoryDecides("The directory manages user $id")
         if (username == null && email == null) throw LoginRequired()
@@ -151,7 +186,10 @@ internal class User(
 
     /** The directory deleted the user, who stays here blocked until an admin or the directory brings them back. */
     fun releaseByDirectory(otherActiveAdmins: Int): Boolean =
-        deactivateByDirectory(otherActiveAdmins).also { directoryState = DirectoryState.RELEASED }
+        deactivateByDirectory(otherActiveAdmins).also {
+            directoryState = DirectoryState.RELEASED
+            directoryLogin = null
+        }
 
     private fun returnFromBlock() {
         move(BLOCKED, to = if (accepted) ACTIVE else INVITED)

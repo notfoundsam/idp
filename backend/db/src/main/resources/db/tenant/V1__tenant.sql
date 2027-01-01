@@ -51,6 +51,7 @@ REVOKE UPDATE, DELETE, TRUNCATE ON audit_entries FROM ${flyway:defaultSchema};
 -- invited_at is the last time an invitation was asked for, and stays outside version: asking again changes nothing about the user.
 -- accepted tells where a blocked user returns to. directory_state is what the directory of the customer said last, null for a user no
 -- directory manages, and RELEASED once it deleted the user. blocked_by_directory tells its block from one by an admin.
+-- directory_login is the login the directory calls the user by, null until it names one.
 -- A user signs in with an email, a username or both, and an admin always has an email.
 CREATE TABLE users (
     id               uuid PRIMARY KEY,
@@ -65,6 +66,7 @@ CREATE TABLE users (
     invited_at       timestamptz NOT NULL DEFAULT now(),
     accepted         boolean     NOT NULL DEFAULT false,
     directory_state  text CHECK (directory_state IN ('ACTIVE', 'INACTIVE', 'RELEASED')),
+    directory_login  text CHECK (directory_login IN ('EMAIL', 'USERNAME')),
     blocked_by_directory   boolean NOT NULL DEFAULT false,
     external_id_index      bytea UNIQUE,
     external_id_ciphertext bytea,
@@ -74,7 +76,12 @@ CREATE TABLE users (
     CONSTRAINT users_added_email CHECK (NOT email_added OR email_index IS NOT NULL),
     CONSTRAINT users_username_whole CHECK ((username_index IS NULL) = (username_ciphertext IS NULL)),
     CONSTRAINT users_has_login CHECK (email_index IS NOT NULL OR username_index IS NOT NULL),
-    CONSTRAINT users_admin_has_email CHECK (role <> 'TENANT_ADMIN' OR email_index IS NOT NULL)
+    CONSTRAINT users_admin_has_email CHECK (role <> 'TENANT_ADMIN' OR email_index IS NOT NULL),
+    CONSTRAINT users_directory_login_managed CHECK (directory_login IS NULL OR coalesce(directory_state IN ('ACTIVE', 'INACTIVE'), false)),
+    CONSTRAINT users_directory_login_held CHECK (
+        (directory_login IS DISTINCT FROM 'EMAIL' OR email_index IS NOT NULL)
+        AND (directory_login IS DISTINCT FROM 'USERNAME' OR username_index IS NOT NULL)
+    )
 );
 
 CREATE INDEX users_directory ON users (created_at, id) WHERE directory_state IS NOT NULL;

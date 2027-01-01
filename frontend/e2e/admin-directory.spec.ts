@@ -1,7 +1,20 @@
 import type { APIRequestContext } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
-import { api, contextApi, registerSp, uniqueSp } from './support/admin'
-import { ACME, acceptInvitation, atConsole, CONSOLE, DIRECTORY_ADMIN, enrollTotp, newBrowser } from './support/login'
+import { api, contextApi, issuedLinks, registerSp, setFirstPassword, uniqueSp } from './support/admin'
+import {
+  ACME,
+  acceptInvitation,
+  atConsole,
+  CONSOLE,
+  DIRECTORY_ADMIN,
+  enrollTotp,
+  fitsWidth,
+  FLOOR_ADMIN,
+  NARROW,
+  newBrowser,
+  newPassword,
+  sentToLogin,
+} from './support/login'
 import { authnRequest, responseTo, serveAcs, type TestSp } from './support/saml'
 import { accountOf, expensesAccount, expensesIdOf, provisionedAt } from './support/scim'
 import { expect, test } from './support/test'
@@ -106,5 +119,60 @@ test('a directory brings in a user, whose group opens a service and a product wi
     if (expenses !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${expenses}/provisioning`).catch(() => undefined)
     if (user !== '') await contextApi(context, 'DELETE', `/api/admin/users/${user}`).catch(() => undefined)
     if (provider !== '') await contextApi(context, 'DELETE', `/api/admin/service-providers/${provider}`).catch(() => undefined)
+  }
+})
+
+/** Somebody of the factory floor, whom the directory knows by a staff number and no mailbox. */
+test('a directory brings in a user by a number, who gets in with the QR code the overview asks the admin for, and is locked out when they leave', async ({ page, request, browser, context }) => {
+  test.setTimeout(120_000)
+  await acceptInvitation(page, request, FLOOR_ADMIN)
+  await enrollTotp(page)
+  await atConsole(page, FLOOR_ADMIN)
+  const number = `00${randomBytes(4).readUInt32BE()}`
+  let user = ''
+
+  try {
+    const issued = await api(page, 'POST', '/api/admin/directory/tokens', { name: `Floor ${number}`, days: 1 })
+    expect(issued.status).toBe(201)
+    const directory = directoryOf(request, (JSON.parse(issued.body) as { token: string }).token)
+    const created = await directory.call('POST', '/Users', { userName: number, displayName: 'Flora Floor', externalId: number, active: true })
+    expect(created.status()).toBe(201)
+    const resource = (await created.json()) as { id: string; userName: string; emails?: unknown }
+    user = resource.id
+    expect([resource.userName, resource.emails]).toEqual([number, undefined])
+
+    for (const locale of ['en-US', 'ru-RU', 'ja-JP']) {
+      const phone = await browser.newContext({ locale, viewport: NARROW, isMobile: true, hasTouch: true, storageState: await context.storageState() })
+      const small = await phone.newPage()
+      await small.goto(CONSOLE)
+      await expect(small.getByTestId('attention').filter({ hasText: 'QR' })).toBeVisible()
+      await fitsWidth(small)
+      await small.goto(`${CONSOLE}admin/directory`)
+      await expect(small.getByTestId('managed-counts')).toBeVisible()
+      await fitsWidth(small)
+      await phone.close()
+    }
+
+    await page.goto(CONSOLE)
+    await page.getByTestId('attention').getByRole('link', { name: /QR code to sign in$/ }).click()
+    await expect(page.getByTestId('link-user').filter({ hasText: number })).toBeVisible()
+    const links = await issuedLinks(page, () => page.getByRole('button', { name: /^Make \d+ QR codes?$/ }).click())
+
+    const employee = await newBrowser(browser)
+    await setFirstPassword(
+      employee.page,
+      links.find((it) => it.username === number),
+      newPassword(),
+    )
+    await enrollTotp(employee.page)
+    await atConsole(employee.page, number)
+
+    expect((await directory.patch(`/Users/${user}`, { op: 'Replace', path: 'active', value: 'False' })).status()).toBe(200)
+    await sentToLogin(employee.page)
+    await employee.context.close()
+  } finally {
+    // Asserting here would hide the failure of the test behind one of the cleanup.
+    await contextApi(context, 'POST', '/api/admin/directory/disconnection').catch(() => undefined)
+    if (user !== '') await contextApi(context, 'DELETE', `/api/admin/users/${user}`).catch(() => undefined)
   }
 })

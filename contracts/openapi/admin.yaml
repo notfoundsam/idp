@@ -2639,6 +2639,7 @@ components:
       additionalProperties: false
       required:
         - users
+        - awaitingLink
         - activeAdmins
         - groups
         - serviceProviders
@@ -2663,6 +2664,10 @@ components:
             BLOCKED:
               type: integer
               format: int64
+        awaitingLink:
+          type: integer
+          format: int32
+          description: The invited users without an email who hold no link that works, and wait for an admin to hand them one
         activeAdmins:
           type: integer
           format: int32

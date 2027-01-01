@@ -54,6 +54,15 @@ class ScimApiTest :
                 .shouldNotBeNull()
                 .status.name
 
+        fun DirectoryClient.total(path: String) = get(path).json().get("totalResults").asInt()
+
+        fun DirectoryClient.found(path: String) =
+            get(path)
+                .json()
+                .get("Resources")
+                .values()
+                .single()
+
         fun Reply.problem() = status to json().get("scimType")?.asString()
 
         context("who may call") {
@@ -183,40 +192,76 @@ class ScimApiTest :
                 status(user) shouldBe "ACTIVE"
             }
 
-            test("without an email are none of the directory's business") {
+            test("without an email come in by a username as Entra ID sends it, and read back the same") {
+                val filter = "$SCIM_USERS?filter=${encoded("userName eq \"00123\"")}"
+                directory.total(filter) shouldBe 0
+
+                val created =
+                    directory.post(
+                        SCIM_USERS,
+                        """{"userName":"00123","displayName":"Floor","externalId":"e-1","active":true,"emails":null}""",
+                    )
+
+                created.status shouldBe 201
+                val path = "$SCIM_USERS/${created.json().text("id")}"
+                created.json().run {
+                    text("userName") shouldBe "00123"
+                    get("emails") shouldBe null
+                }
+                directory.found(filter) shouldBe created.json()
+                directory.total("$SCIM_USERS?filter=${encoded("userName eq \"123\"")}") shouldBe 0
+                directory.patch(path, """{"op":"Replace","path":"userName","value":"00124"}""").json().text("userName") shouldBe "00124"
+                directory.total(filter) shouldBe 0
+                directory.created("00123") shouldNotBe UUID.fromString(created.json().text("id"))
+            }
+
+            test("move from a number to an address and back as Okta writes them, keeping the session") {
+                val (browser, user) = environment.signedIn(application, email("mover-okta"), role = UserRole.USER)
+                val path = "$SCIM_USERS/$user"
+
+                fun put(userName: String) = directory.put(path, """{"id":"$user","userName":"$userName","active":true}""")
+
+                put(email("mover-okta")).status shouldBe 200
+                put("okta-7").json().run {
+                    text("userName") shouldBe "okta-7"
+                    get("emails") shouldBe null
+                }
+                acme.acting { identity.loginsOf(user) }.shouldNotBeNull().run { listOf(email, username) } shouldBe listOf(null, "okta-7")
+                put(email("mover-okta")).json().text("userName") shouldBe email("mover-okta")
+                directory.total("$SCIM_USERS?filter=${encoded("userName eq \"okta-7\"")}") shouldBe 0
+                directory.total("$SCIM_USERS?filter=${encoded("emails.value eq \"${email("mover-okta")}\"")}") shouldBe 1
+
+                browser.get("/api/account/sessions").status shouldBe 200
+            }
+
+            test("without an email that are there already are taken over, join groups and are locked out with the directory") {
                 val user = with(environment) { application.user(email = null, username = "floor-0042") }
                 val path = "$SCIM_USERS/$user"
-                val group = directory.post(SCIM_GROUPS, """{"displayName":"Floor"}""").json().text("id")
-                val written = audit().size
 
-                listOf(
-                    directory.get(path),
-                    directory.put(path, """{"userName":"${email("floor")}","active":false}"""),
-                    directory.patch(path, """{"op":"replace","path":"active","value":false}"""),
-                    directory.delete(path),
-                ).forEach { it.problem() shouldBe (404 to null) }
-                directory
-                    .patch("$SCIM_GROUPS/$group", """{"op":"add","path":"members","value":[{"value":"$user"}]}""")
-                    .problem() shouldBe (400 to "invalidValue")
-
-                directory.get("$SCIM_USERS?count=1000").body shouldNotContain "$user"
-                directory
-                    .get("$SCIM_USERS?filter=${encoded("userName eq \"floor-0042\"")}")
+                directory.found("$SCIM_USERS?filter=${encoded("userName eq \"FLOOR-0042\"")}").text("id") shouldBe "$user"
+                val group = directory.post(SCIM_GROUPS, """{"displayName":"Floor","members":[{"value":"$user"}]}""")
+                group.status shouldBe 201
+                group
                     .json()
-                    .get("totalResults")
-                    .asInt() shouldBe 0
-                directory.get("$SCIM_GROUPS/$group").body shouldNotContain "$user"
-                audit() shouldHaveSize written
-                acme.acting { identity.loginsOf(user) }.shouldNotBeNull().email shouldBe null
+                    .get("members")
+                    .values()
+                    .map { it.text("value") } shouldBe listOf("$user")
+
+                directory.put(path, """{"userName":"floor-0042","active":false}""").status shouldBe 200
+                status(user) shouldBe "BLOCKED"
+                directory.delete(path).status shouldBe 204
+                directory.get(path).status shouldBe 404
+                directory.created("floor-0042") shouldBe user
                 status(user) shouldBe "ACTIVE"
             }
 
-            test("the address of an admin and the last admin stay") {
+            test("the logins of an admin and the last admin stay") {
                 val boss =
                     with(environment) { application.user("boss@${globex.host}", globex, password = null, role = UserRole.TENANT_ADMIN) }
                 val other = DirectoryClient(application, globex, application.directoryToken(globex, "second").value)
 
                 other.put("$SCIM_USERS/$boss", """{"userName":"thief@evil.test"}""").problem() shouldBe (400 to "mutability")
+                other.put("$SCIM_USERS/$boss", """{"userName":"boss"}""").problem() shouldBe (400 to "mutability")
                 other.patch("$SCIM_USERS/$boss", """{"op":"replace","value":{"active":false}}""").problem() shouldBe (400 to "invalidValue")
 
                 globex.acting { identity.emailOf(boss) } shouldBe "boss@${globex.host}"
@@ -246,7 +291,9 @@ class ScimApiTest :
                 directory.post(SCIM_USERS, """{"userName":"${email("fresh")}","externalId":"taken"}""").problem() shouldBe
                     (409 to "uniqueness")
                 directory.put("$SCIM_USERS/$id", """{"userName":"${email("taken")}"}""").problem() shouldBe (409 to "uniqueness")
-                directory.post(SCIM_USERS, """{"userName":"jyoung"}""").problem() shouldBe (400 to "invalidValue")
+                directory.created("taken-7")
+                directory.put("$SCIM_USERS/$id", """{"userName":"TAKEN-7"}""").problem() shouldBe (409 to "uniqueness")
+                directory.post(SCIM_USERS, """{"userName":"j young"}""").problem() shouldBe (400 to "invalidValue")
                 directory.post(SCIM_USERS, """{"displayName":"Nobody"}""").problem() shouldBe (400 to "invalidValue")
                 directory.post(SCIM_USERS, "{").problem() shouldBe (400 to "invalidSyntax")
                 directory.get("$SCIM_USERS?filter=${encoded("title eq \"x\"")}").problem() shouldBe (400 to "invalidFilter")
@@ -259,6 +306,7 @@ class ScimApiTest :
                 environment.entitle(acme, Plan.HUB, limits = mapOf(Limit.MAX_USERS to environment.invitedOrActive()))
                 try {
                     directory.post(SCIM_USERS, """{"userName":"${email("one-too-many")}"}""").status shouldBe 403
+                    directory.post(SCIM_USERS, """{"userName":"one-too-many"}""").status shouldBe 403
                 } finally {
                     environment.entitle(acme, Plan.HUB)
                 }
