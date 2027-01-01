@@ -19,7 +19,6 @@ dependencies {
     implementation(libs.aws.sdk.rds)
     implementation(libs.tink)
     implementation(libs.lettuce.core)
-    implementation(libs.bucket4j.lettuce)
     implementation(libs.micrometer.core)
     implementation(libs.opentelemetry.api)
     implementation(libs.webauthn4j.core)

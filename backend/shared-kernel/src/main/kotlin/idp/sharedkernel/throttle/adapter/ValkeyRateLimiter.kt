@@ -5,20 +5,18 @@ import idp.sharedkernel.throttle.RateDecision
 import idp.sharedkernel.throttle.RateLimiter
 import idp.sharedkernel.throttle.ThrottleGate
 import idp.sharedkernel.throttle.ThrottleLimit
-import io.github.bucket4j.Bandwidth
-import io.github.bucket4j.BucketConfiguration
-import io.github.bucket4j.distributed.ExpirationAfterWriteStrategy
-import io.github.bucket4j.distributed.proxy.ProxyManager
-import io.github.bucket4j.redis.lettuce.Bucket4jLettuce
 import io.lettuce.core.ClientOptions
 import io.lettuce.core.RedisClient
+import io.lettuce.core.RedisNoScriptException
 import io.lettuce.core.RedisURI
+import io.lettuce.core.ScriptOutputType
 import io.lettuce.core.SetArgs
 import io.lettuce.core.SocketOptions
 import io.lettuce.core.SslOptions
 import io.lettuce.core.SslVerifyMode
 import io.lettuce.core.TimeoutOptions
 import io.lettuce.core.api.StatefulRedisConnection
+import io.lettuce.core.codec.Base16
 import io.lettuce.core.codec.ByteArrayCodec
 import io.lettuce.core.codec.RedisCodec
 import io.lettuce.core.codec.StringCodec
@@ -30,15 +28,32 @@ import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.time.Clock
 import java.time.Duration
+import java.time.temporal.ChronoUnit
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.TrustManagerFactory
 
 private const val FAILURES = "idp.throttle.failures"
 private const val CLOSED = 0L
-private const val MAX_CAS_RETRIES = 3
 private val TLS_PROTOCOLS = arrayOf("TLSv1.3", "TLSv1.2")
-private val KEEP_AFTER_REFILL: Duration = Duration.ofMinutes(1)
 private val GATE_VALUE = byteArrayOf(1)
+
+/**
+ * A bucket that starts full and refills evenly, kept as the moment it will be full again, in microseconds of the clock of Valkey. Takes
+ * one token and answers 0, or takes none and answers the microseconds until the next one. Valkey runs a script alone, so callers of one
+ * bucket neither read a stale count nor have to try again.
+ */
+private val TAKE_TOKEN =
+    """
+    local time = redis.call('TIME')
+    local now = tonumber(time[1]) * 1000000 + tonumber(time[2])
+    local period = tonumber(ARGV[1])
+    local full = tonumber(redis.call('GET', KEYS[1]) or '') or now
+    full = math.min(math.max(full, now), now + period) + tonumber(ARGV[2])
+    if full > now + period then return full - now - period end
+    redis.call('SET', KEYS[1], string.format('%.0f', full), 'PX', math.ceil((full - now) / 1000))
+    return 0
+    """.trimIndent().toByteArray()
 
 private val log = LoggerFactory.getLogger(ValkeyRateLimiter::class.java)
 
@@ -128,12 +143,10 @@ class ValkeyRateLimiter(
         }
     private val breaker = Breaker(cooldown, clock)
     private val failures: Counter = registry.counter(FAILURES)
+    private val scriptHash: String = Base16.digest(TAKE_TOKEN)
 
     @Volatile
     private var connection: StatefulRedisConnection<String, ByteArray>? = null
-
-    @Volatile
-    private var buckets: ProxyManager<String>? = null
 
     override fun acquire(
         key: String,
@@ -141,11 +154,9 @@ class ValkeyRateLimiter(
     ): RateDecision {
         if (!breaker.admits()) return RateDecision.Allowed
         return try {
-            // The limit is part of the key: a stored bucket keeps its first configuration for as long as traffic renews it.
-            val bucket = buckets().builder().build("$key:${limit.capacity}:${limit.period.toMillis()}") { configuration(limit) }
-            val probe = bucket.tryConsumeAndReturnRemaining(1)
+            val wait = take("$key:${limit.capacity}:${limit.period.toMillis()}", limit)
             breaker.close()
-            if (probe.isConsumed) RateDecision.Allowed else RateDecision.Rejected(Duration.ofNanos(probe.nanosToWaitForRefill))
+            if (wait == 0L) RateDecision.Allowed else RateDecision.Rejected(Duration.of(wait, ChronoUnit.MICROS))
         } catch (failure: RuntimeException) {
             failed(failure)
             RateDecision.Allowed
@@ -177,25 +188,20 @@ class ValkeyRateLimiter(
     private fun connection(): StatefulRedisConnection<String, ByteArray> =
         connection ?: client.connect(RedisCodec.of(StringCodec.UTF8, ByteArrayCodec.INSTANCE), uri).also { connection = it }
 
-    private fun buckets(): ProxyManager<String> =
-        buckets ?: Bucket4jLettuce
-            .casBasedBuilder(connection())
-            .requestTimeout(timeout)
-            .maxRetries(MAX_CAS_RETRIES)
-            .expirationAfterWrite(ExpirationAfterWriteStrategy.basedOnTimeForRefillingBucketUpToMax(KEEP_AFTER_REFILL))
-            .build()
-            .also { buckets = it }
-
-    private fun configuration(limit: ThrottleLimit): BucketConfiguration =
-        BucketConfiguration
-            .builder()
-            .addLimit(
-                Bandwidth
-                    .builder()
-                    .capacity(limit.capacity)
-                    .refillGreedy(limit.capacity, limit.period)
-                    .build(),
-            ).build()
+    /** How long to wait for a token, in microseconds, and 0 when this call took one. The limit is part of [key], so a changed one counts anew. */
+    private fun take(
+        key: String,
+        limit: ThrottleLimit,
+    ): Long {
+        val period = TimeUnit.MICROSECONDS.convert(limit.period)
+        val arguments = arrayOf(period, maxOf(period / limit.capacity, 1)).map { "$it".toByteArray() }.toTypedArray()
+        val commands = connection().sync()
+        return try {
+            commands.evalsha(scriptHash, ScriptOutputType.INTEGER, arrayOf(key), *arguments)
+        } catch (_: RedisNoScriptException) {
+            commands.eval(TAKE_TOKEN, ScriptOutputType.INTEGER, arrayOf(key), *arguments)
+        }
+    }
 
     override fun close() {
         connection?.close()
