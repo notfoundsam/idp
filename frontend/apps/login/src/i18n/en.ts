@@ -51,7 +51,7 @@ export const en = {
   'notices.confirm': 'Yes, I know about this',
   'notices.disown': 'No, this was not me',
   'notices.adviceTitle': 'Someone else may have access to your account',
-  'notices.adviceEmail': 'If the email address is not yours, ask an administrator right away to block your account. Whoever reads mail at that address can set a new password again, even after you change yours, and you cannot remove the address yourself.',
+  'notices.adviceEmail': 'If the email address is not yours, ask an administrator right away to remove it from your account. Whoever reads mail at that address can set a new password again, even after you change yours, and you cannot remove the address yourself.',
   'notices.advicePassword': 'Change your password, and tick “Sign out everywhere else” when you do.',
   'notices.adviceFactors': 'Remove every passkey you did not add yourself, and the authenticator app if it is not yours.',
   'notices.adviceAdmin': 'Tell an administrator of your company what you saw here. If that administrator made the change and you did not ask for it, tell your manager as well.',

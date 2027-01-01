@@ -54,6 +54,8 @@ class MailTemplatesTest :
             MailTemplate.PASSWORD_RESET,
             MailTemplate.EMAIL_CHANGE_CONFIRMATION,
             MailTemplate.FACTOR_ADDED,
+            MailTemplate.PASSWORD_CHANGED,
+            MailTemplate.MFA_RESET,
             MailTemplate.OPERATOR_ENROLMENT,
             MailTemplate.OPERATOR_ALERT,
             MailTemplate.LOGIN_PRESSURE,

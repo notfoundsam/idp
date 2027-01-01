@@ -1,5 +1,6 @@
 package idp.identity.application
 
+import idp.identity.domain.EmailNotRemovable
 import idp.identity.domain.credential.PasskeyCredential
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditLog
@@ -79,6 +80,7 @@ private class Recovery {
     val clock = MovableClock()
     val service = IdentityService(transaction, keys, audit, OutboxPublisher(), clock, TTL, RECOVERY_TTL)
     val totp = TotpService(transaction, keys, audit, OutboxPublisher(), clock)
+    val passwords = PasswordService(transaction, service, audit, clock)
 
     fun tenant(): TenantContext {
         val id = database.tenantSchema()
@@ -791,6 +793,104 @@ class AccountRecoveryTest :
                     val user = tenant.active(role = TENANT_ADMIN)
 
                     tenant.acting { reinviteAdmin(" ADA.Lovelace@ACME.test ") } shouldBe user
+                }
+            }
+        }
+        context("an email that came to an account without one") {
+            fun Recovery.withAddedEmail(tenant: TenantContext): UUID {
+                val links = AccessLinkService(transaction, service, audit, clock)
+                return tenant.run {
+                    val user = acting { invite(null, USER, ADMIN, IP, username = "ada") }
+                    TenantContext.with(this) { links.issueActivations(setOf(user), ADMIN).single() }.also {
+                        acting { acceptInvitation(it.token, Actor.Anonymous) }
+                    }
+                    acting { confirmEmailChange(emailToken(user)) }
+                    user
+                }
+            }
+
+            test("goes with the password, the factors and every link that waits, and its owner is told") {
+                Recovery().run {
+                    val tenant = tenant()
+                    val user = withAddedEmail(tenant)
+                    TenantContext.with(tenant) { passwords.setPassword(user, "correct horse battery staple", emptySet(), ADMIN) }
+                    tenant.withTotp(user)
+                    val reset = tenant.resetToken(user)
+                    val change = tenant.emailToken(user, OTHER_EMAIL)
+                    val changed = tenant.events(IdentityEvents.EMAIL_CHANGED).size
+
+                    tenant.acting { removeEmail(user, ADMIN, IP) }
+
+                    tenant.acting { loginsOf(user) }.shouldNotBeNull().run { email to username } shouldBe (null to "ada")
+                    tenant.acting { findByLogin(NEW_EMAIL) }.shouldBeNull()
+                    tenant.acting { user(user) }.shouldNotBeNull().run { status to emailAdded } shouldBe (UserStatus.ACTIVE to false)
+                    listOf("password_credentials", "totp_credentials", "recovery_codes", "password_resets", "email_changes", "user_notices")
+                        .forEach { tenant.rows(it).shouldBeEmpty() }
+                    shouldThrow<PasswordResetNotValid> { tenant.acting { completePasswordReset(reset) } }
+                    shouldThrow<EmailChangeNotValid> { tenant.acting { confirmEmailChange(change) } }
+                    tenant.acting { previousEmailOf(user) } shouldBe NEW_EMAIL
+                    tenant.events(IdentityEvents.EMAIL_CHANGED) shouldHaveSize changed + 1
+                    val record = audit.changes.single { it.action == "user.email_removed" }
+                    record.actor shouldBe ADMIN
+                    record.target shouldBe AuditTarget.user(user)
+                    record.ip shouldBe IP
+                }
+            }
+
+            test("goes from a blocked user too, and may come back") {
+                Recovery().run {
+                    val tenant = tenant()
+                    val user = withAddedEmail(tenant)
+                    tenant.acting { block(user, ADMIN) }
+
+                    tenant.acting { removeEmail(user, ADMIN) }
+
+                    tenant.acting { user(user) }.shouldNotBeNull().status shouldBe UserStatus.BLOCKED
+                    tenant.acting { unblock(user, ADMIN) }
+                    tenant.acting { confirmEmailChange(tenant.emailToken(user)) }
+                    tenant.acting { user(user) }.shouldNotBeNull().emailAdded shouldBe true
+                }
+            }
+
+            test("is the only one that goes: nobody else's mailbox makes room for a link of an admin") {
+                Recovery().run {
+                    val tenant = tenant()
+                    val user = tenant.active()
+                    tenant.acting { changeUsername(user, "ada", ADMIN) }
+
+                    shouldThrow<EmailNotRemovable> { tenant.acting { removeEmail(user, ADMIN) } }
+
+                    tenant.acting { emailOf(user) } shouldBe EMAIL
+                    audit.changes.none { it.action == "user.email_removed" } shouldBe true
+                    shouldThrow<UserNotFound> { tenant.acting { removeEmail(UUID.randomUUID(), ADMIN) } }
+                }
+            }
+
+            test("stays when the record of it fails") {
+                Recovery().run {
+                    val tenant = tenant()
+                    val user = withAddedEmail(tenant)
+                    audit.failing = true
+
+                    shouldThrow<IllegalStateException> { tenant.acting { removeEmail(user, ADMIN) } }
+
+                    tenant.acting { emailOf(user) } shouldBe NEW_EMAIL
+                }
+            }
+        }
+
+        context("what somebody else may have reset") {
+            test("is an event for the mail to the owner") {
+                Recovery().run {
+                    val tenant = tenant()
+                    val user = tenant.active()
+
+                    tenant.acting { completePasswordReset(tenant.resetToken(user)) }
+                    tenant.acting { resetMfa(user, ADMIN) }
+
+                    listOf(IdentityEvents.PASSWORD_RESET, IdentityEvents.MFA_RESET).forEach {
+                        tenant.events(it).single()["aggregate_id"] shouldBe user
+                    }
                 }
             }
         }

@@ -162,6 +162,7 @@ export function createAdminClient(options: ClientOptions) {
     changeRole: (id: string, role: Role) => call<undefined>('PUT', user(id, '/role'), { role }),
     /** Null takes the username away, which only a user with an email can do without. */
     changeUsername: (id: string, username: string | null) => call<undefined>('PUT', user(id, '/username'), { username }),
+    removeUserEmail: (id: string) => call<undefined>('DELETE', user(id, '/email')),
     blockUser: (id: string) => call<undefined>('POST', user(id, '/block')),
     unblockUser: (id: string) => call<undefined>('POST', user(id, '/unblock')),
     resetMfa: (id: string) => call<undefined>('POST', user(id, '/mfa-reset')),

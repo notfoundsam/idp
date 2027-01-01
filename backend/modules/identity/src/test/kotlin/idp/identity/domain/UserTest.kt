@@ -56,6 +56,16 @@ class UserTest :
 
                 user().apply { changeEmail(changed) }.email shouldBe changed
             }
+
+            test("stays with an account that began with one, also after a change") {
+                val changed = SealedLogin(byteArrayOf(3), byteArrayOf(4))
+                val user = user().apply { changeUsername(USERNAME) }
+
+                shouldThrow<EmailNotRemovable> { user.removeEmail() }
+                user.changeEmail(changed)
+                shouldThrow<EmailNotRemovable> { user.removeEmail() }
+                user.email shouldBe changed
+            }
         }
 
         context("a user without an email") {
@@ -71,6 +81,32 @@ class UserTest :
 
             test("becomes one once there is an email") {
                 nameless().apply { changeEmail(EMAIL) }.apply { changeRole(TENANT_ADMIN, otherActiveAdmins = 1) }.role shouldBe TENANT_ADMIN
+            }
+
+            test("loses an email that came later, and gets another one in the same way") {
+                val user = nameless().apply { changeEmail(EMAIL) }
+                user.emailAdded shouldBe true
+
+                user.removeEmail()
+
+                user.email shouldBe null
+                user.emailAdded shouldBe false
+                shouldThrow<EmailNotRemovable> { user.removeEmail() }
+                user.apply { changeEmail(EMAIL) }.emailAdded shouldBe true
+            }
+
+            test("still began without one after the added email changed") {
+                val changed = SealedLogin(byteArrayOf(3), byteArrayOf(4))
+
+                nameless().apply { changeEmail(EMAIL) }.apply { changeEmail(changed) }.emailAdded shouldBe true
+            }
+
+            test("keeps the email that is the only login, that an admin needs or that a directory gives") {
+                fun added() = nameless().apply { changeEmail(EMAIL) }
+
+                shouldThrow<LoginRequired> { added().apply { changeUsername(null) }.removeEmail() }
+                shouldThrow<EmailRequired> { added().apply { changeRole(TENANT_ADMIN, otherActiveAdmins = 1) }.removeEmail() }
+                shouldThrow<DirectoryDecides> { added().apply { activateByDirectory() }.removeEmail() }
             }
 
             test("keeps a username, as nothing else is left to sign in with") {

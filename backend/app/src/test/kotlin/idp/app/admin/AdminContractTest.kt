@@ -14,6 +14,7 @@ import idp.audience.admin.web.ImportStatus
 import idp.audience.admin.web.ProvisioningFault
 import idp.federation.TestSp
 import idp.federation.application.FederationService
+import idp.identity.application.IdentityService
 import idp.identity.application.ImportProblem
 import idp.identity.application.UserImportReason
 import idp.identity.application.UserImportService
@@ -43,6 +44,7 @@ private const val INVITATION = "/api/admin/users/{id}/invitation"
 private const val ACTIVATION_LINKS = "/api/admin/users/activation-links"
 private const val RESET_LINK = "/api/admin/users/{id}/reset-link"
 private const val USERNAME = "/api/admin/users/{id}/username"
+private const val EMAIL = "/api/admin/users/{id}/email"
 private const val ROLE = "/api/admin/users/{id}/role"
 private const val BLOCK = "/api/admin/users/{id}/block"
 private const val UNBLOCK = "/api/admin/users/{id}/unblock"
@@ -712,10 +714,24 @@ class AdminContractTest :
             environment.manage(mailed)
             browser.put(USERNAME.of(mailed), usernameBody("contract-10")).conforms(PUT, USERNAME).status shouldBe 409
 
+            environment.acme.acting {
+                val identity = application.getBean(IdentityService::class.java)
+                identity.requestEmailChange(active, "contract-added@acme.test", Actor.User(active))
+                identity.confirmEmailChange(checkNotNull(identity.issueEmailChange(active, Actor.System)))
+            }
+            browser.get(USER.of(active)).conforms(GET, USER).status shouldBe 200
+            ordinary.delete(EMAIL.of(active)).conforms(DELETE, EMAIL).status shouldBe 403
+            Browser(application).delete(EMAIL.of(active)).conforms(DELETE, EMAIL).status shouldBe 401
+            browser.delete(EMAIL.of(active)).conforms(DELETE, EMAIL).status shouldBe 204
+            browser.delete(EMAIL.of(active)).conforms(DELETE, EMAIL).status shouldBe 422
+            browser.delete(EMAIL.of(mailed)).conforms(DELETE, EMAIL).status shouldBe 409
+            browser.delete(EMAIL.of(UUID.randomUUID())).conforms(DELETE, EMAIL).status shouldBe 404
+
             environment.age(admin)
             browser.post(ACTIVATION_LINKS, body).conforms(POST, ACTIVATION_LINKS).status shouldBe 403
             browser.post(RESET_LINK.of(active)).conforms(POST, RESET_LINK).status shouldBe 403
             browser.put(USERNAME.of(active), username).conforms(PUT, USERNAME).status shouldBe 403
+            browser.delete(EMAIL.of(active)).conforms(DELETE, EMAIL).status shouldBe 403
         }
 
         test("the role, the block and the sessions conform, also when refused") {

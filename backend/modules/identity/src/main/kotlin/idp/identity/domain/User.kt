@@ -27,6 +27,11 @@ class EmailRequired(
     id: UUID,
 ) : DomainRuleViolation("User $id has no email")
 
+/** Its link for a new password would pass from the mailbox to an admin, which only an account that began without an email accepts. */
+class EmailNotRemovable(
+    id: UUID,
+) : DomainRuleViolation("The account of user $id did not begin without an email")
+
 /** The directory of the customer says otherwise, and it is the one who decides. */
 class DirectoryDecides(
     message: String,
@@ -43,6 +48,7 @@ internal class User(
     accepted: Boolean = false,
     directoryState: DirectoryState? = null,
     blockedByDirectory: Boolean = false,
+    emailAdded: Boolean = false,
 ) {
     /** Whether the user has taken an invitation once, and so has a way to log in. */
     var accepted = accepted
@@ -54,6 +60,10 @@ internal class User(
 
     val managed: Boolean get() = directoryState == DirectoryState.ACTIVE || directoryState == DirectoryState.INACTIVE
     var email = email
+        private set
+
+    /** Whether the account began without an email, and this one came later. */
+    var emailAdded = emailAdded
         private set
     var username = username
         private set
@@ -81,7 +91,17 @@ internal class User(
     }
 
     fun changeEmail(email: SealedLogin) {
+        if (this.email == null) emailAdded = true
         this.email = email
+    }
+
+    fun removeEmail() {
+        if (managed) throw DirectoryDecides("The directory manages user $id")
+        if (!emailAdded) throw EmailNotRemovable(id)
+        if (username == null) throw LoginRequired()
+        if (role == TENANT_ADMIN) throw EmailRequired(id)
+        email = null
+        emailAdded = false
     }
 
     /** Null takes it away. A directory knows its users by their email alone, and an admin leaves them as it made them. */

@@ -93,6 +93,7 @@ const cardWith = (overrides: Partial<UserCard> = {}): UserCard => ({
   id: ID,
   email: 'carol@acme.test',
   username: null,
+  emailAdded: false,
   linkUntil: null,
   name: null,
   role: 'USER',
@@ -881,6 +882,82 @@ describe('the card of a user', () => {
     expect(hasButton(wrapper, 'Make admin')).toBe(false)
     expect(wrapper.get('[data-testid="admin-needs-email"]').text()).toBe(en('user.adminNeedsEmail'))
     expect(hasButton(wrapper, 'Send the invitation again')).toBe(false)
+  })
+
+  describe('and an email that was added later', () => {
+    const added = (overrides: Partial<UserCard> = {}) => cardWith({ username: '00123', emailAdded: true, ...overrides })
+
+    /** The button that opens the question has the same name. */
+    async function removeEmail(wrapper: VueWrapper) {
+      await click(wrapper, 'Remove email')
+      const confirm = inBody<HTMLButtonElement>('[role="alertdialog"] button').find((it) => it.textContent?.trim() === 'Remove email')
+      if (confirm === undefined) throw new Error(`The question has no such button: ${dialog()?.textContent}`)
+      confirm.click()
+      await settle()
+    }
+
+    test.each([
+      ['ACTIVE', 'notice.emailRemoved', true],
+      ['BLOCKED', 'notice.emailRemovedBlocked', false],
+    ] as const)('of a user %s is removed after a question, and the page says how they come back', async (status, told, offersCode) => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', added({ status }), added({ status, email: null, emailAdded: false }))
+      page.answer('removeUserEmail', undefined)
+      const wrapper = await start(page)
+      await click(wrapper, 'Remove email')
+      expect(dialog()?.textContent).toContain('Remove carol@acme.test from the account?')
+      expect(dialog()?.textContent).toContain('00123')
+      await clickInBody('Cancel')
+      expect(page.called('removeUserEmail')).toHaveLength(0)
+
+      await removeEmail(wrapper)
+      expect(page.called('removeUserEmail').map((it) => it.args)).toEqual([[ID]])
+      expect(notice(wrapper)).toBe(en(told))
+      expect(dialog()).toBeNull()
+      expect(wrapper.find('#email').exists()).toBe(false)
+      expect(wrapper.find('#access-link').exists()).toBe(offersCode)
+      expect(wrapper.get('h1').element.contains(document.activeElement)).toBe(true)
+    })
+
+    test('is not spoken of when the account began with its email', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', cardWith({ username: '00123' }))
+      expect((await start(page)).find('#email').exists()).toBe(false)
+    })
+
+    test.each([
+      ['is the only login', { username: null }, 'user.emailOnly'],
+      ['belongs to an admin', { role: 'TENANT_ADMIN' }, 'user.emailOfAdmin'],
+      ['comes from a directory', { directory: 'ACTIVE' }, 'user.emailManaged'],
+    ] as const)('stays when it %s, and the page says what to do first', async (_, overrides, told) => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', added(overrides))
+      const wrapper = await start(page)
+      expect(wrapper.get('[data-testid="email-stays"]').text()).toBe(en(told))
+      expect(hasButton(wrapper, 'Remove email')).toBe(false)
+    })
+
+    test.each([
+      ['the user changed meanwhile', refused(422), en('refused.removeEmail')],
+      ['a directory took the user over', refused(409), en('user.emailManaged')],
+    ])('is not removed when %s, and the question says why', async (_, failure, told) => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', added())
+      page.answer('removeUserEmail', failure)
+      const wrapper = await start(page)
+      await removeEmail(wrapper)
+      expect(inBody('[role="alertdialog"] [role="alert"]').map((it) => it.textContent?.trim())).toEqual([told])
+      expect(wrapper.find('[data-testid="admin-notice"]').exists()).toBe(false)
+    })
+
+    test('needs a fresh login, which leads back to the section', async () => {
+      const page = await adminAt(`/admin/users/${ID}`)
+      page.answer('getUser', added())
+      page.answer('removeUserEmail', refused(403, 'reauthentication_required'))
+      const wrapper = await start(page)
+      await removeEmail(wrapper)
+      expect(dialog()?.querySelector('[role="alert"] a')?.getAttribute('href')).toBe(freshLoginTo(`/admin/users/${ID}#email`))
+    })
   })
 
   describe('and the username', () => {

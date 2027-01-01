@@ -37,7 +37,10 @@ class EmailChangeMailHandler(
     }
 }
 
-/** Goes to the old address, whose owner may not be the one who asked. A failed send rolls the row back, so the retry finds the address. */
+/**
+ * Goes to the old address, whose owner may not be the one who asked. An admin may have left the account without any. A failed send rolls
+ * the row back, so the retry finds the address.
+ */
 class EmailChangedMailHandler(
     private val identity: IdentityService,
     private val tenancy: TenancyService,
@@ -49,7 +52,8 @@ class EmailChangedMailHandler(
 
     override fun handle(event: OutboxEvent) {
         val site = tenancy.siteOf(event)
-        mail.send(Mail(event.aggregateId, MailTemplate.EMAIL_CHANGED, mapOf("tenant" to site.name), MailAddress.PREVIOUS))
+        val template = if (identity.emailOf(event.aggregateId) == null) MailTemplate.EMAIL_REMOVED else MailTemplate.EMAIL_CHANGED
+        mail.send(Mail(event.aggregateId, template, mapOf("tenant" to site.name), MailAddress.PREVIOUS))
         identity.forgetPreviousEmail(event.aggregateId)
     }
 }

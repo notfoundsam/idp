@@ -32,6 +32,13 @@ internal class Passwords {
             .execute()
     }
 
+    fun delete(
+        dsl: DSLContext,
+        userId: UUID,
+    ) {
+        dsl.deleteFrom(PASSWORD_CREDENTIALS).where(PASSWORD_CREDENTIALS.USER_ID.eq(userId)).execute()
+    }
+
     /** One statement, so of two concurrent attempts only one goes on, and a parallel burst cannot outrun the delay. */
     fun claimAttempt(
         dsl: DSLContext,

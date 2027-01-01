@@ -159,6 +159,7 @@ object ArchitectureRules {
             "audience.admin.application.command.BlockUser" to "protective: stops a user at once",
             "audience.admin.application.command.UnblockUser" to "gives no access the user did not have",
             "audience.admin.application.command.ResetMfa" to "recovers a user who lost a factor",
+            "audience.admin.application.command.RemoveEmail" to "protective: takes an account back from whoever added their email",
             "audience.admin.application.command.ResendInvitation" to "recovers a user the product created",
             "audience.admin.application.command.IssueActivationLinks" to "recovers a user without an email, whom no mail reaches",
             "audience.admin.application.command.IssueResetLink" to "recovers a user without an email, whom no mail reaches",

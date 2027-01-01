@@ -55,6 +55,7 @@ const cardWith = (overrides: Partial<UserCard> = {}): UserCard => ({
   id: ID,
   email: 'carol@acme.test',
   username: null,
+  emailAdded: false,
   linkUntil: null,
   name: null,
   role: 'USER',

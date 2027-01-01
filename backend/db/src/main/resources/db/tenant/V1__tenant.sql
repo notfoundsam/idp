@@ -58,6 +58,8 @@ CREATE TABLE users (
     email_ciphertext bytea,
     username_index      bytea UNIQUE,
     username_ciphertext bytea,
+    -- The account began without an email. Only such an email may an admin take away.
+    email_added      boolean     NOT NULL DEFAULT false,
     role             text        NOT NULL CHECK (role IN ('TENANT_ADMIN', 'USER')),
     status           text        NOT NULL CHECK (status IN ('INVITED', 'ACTIVE', 'BLOCKED')),
     invited_at       timestamptz NOT NULL DEFAULT now(),
@@ -69,6 +71,7 @@ CREATE TABLE users (
     version          bigint      NOT NULL DEFAULT 0,
     created_at       timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT users_email_whole CHECK ((email_index IS NULL) = (email_ciphertext IS NULL)),
+    CONSTRAINT users_added_email CHECK (NOT email_added OR email_index IS NOT NULL),
     CONSTRAINT users_username_whole CHECK ((username_index IS NULL) = (username_ciphertext IS NULL)),
     CONSTRAINT users_has_login CHECK (email_index IS NOT NULL OR username_index IS NOT NULL),
     CONSTRAINT users_admin_has_email CHECK (role <> 'TENANT_ADMIN' OR email_index IS NOT NULL)

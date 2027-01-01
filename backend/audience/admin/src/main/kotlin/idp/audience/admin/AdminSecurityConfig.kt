@@ -26,6 +26,7 @@ import idp.audience.admin.application.command.IssueResetLink
 import idp.audience.admin.application.command.PauseProvisioning
 import idp.audience.admin.application.command.PromoteToAdmin
 import idp.audience.admin.application.command.RegisterServiceProvider
+import idp.audience.admin.application.command.RemoveEmail
 import idp.audience.admin.application.command.RemoveGroupMembers
 import idp.audience.admin.application.command.RemoveProvisioning
 import idp.audience.admin.application.command.RemoveServiceProvider
@@ -97,6 +98,7 @@ object AdminSecurityConfig : SecurityConfig {
             UnblockUser::class to MANAGE_USERS,
             EraseUser::class to MANAGE_USERS,
             ResetMfa::class to MANAGE_USERS,
+            RemoveEmail::class to MANAGE_USERS,
             EndUserSessions::class to MANAGE_USERS,
             EndAllSessions::class to MANAGE_USERS,
             GetPolicy::class to MANAGE_POLICY,

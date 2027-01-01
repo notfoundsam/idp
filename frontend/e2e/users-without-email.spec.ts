@@ -21,7 +21,7 @@ import {
   signIn,
   signOut,
 } from './support/login'
-import { linkFromMail } from './support/mail'
+import { linkFromMail, mailIds } from './support/mail'
 import { authnRequest, responseTo, samlResponseOf, serveAcs, type TestSp } from './support/saml'
 import { expect, test } from './support/test'
 
@@ -47,6 +47,7 @@ const ENGLISH = {
   forgot: 'No email address in your account?',
   addEmail: 'Add an email address',
   email: 'Email address',
+  removeEmail: 'Remove email',
   recoveryCode: 'Use a recovery code instead',
   notices: 'Changes to your sign-in',
   passwordReset: 'A new password was set with a QR code or a link from an administrator',
@@ -75,6 +76,7 @@ const LANGUAGES: Texts[] = [
     forgot: 'В вашем аккаунте нет почты?',
     addEmail: 'Добавить адрес почты',
     email: 'Адрес почты',
+    removeEmail: 'Удалить почту',
     recoveryCode: 'Использовать код восстановления',
     notices: 'Изменения в способах входа',
     passwordReset: 'Задан новый пароль по QR-коду или ссылке от администратора',
@@ -99,6 +101,7 @@ const LANGUAGES: Texts[] = [
     forgot: 'アカウントにメールアドレスが登録されていない場合は',
     addEmail: 'メールアドレスを追加',
     email: 'メールアドレス',
+    removeEmail: 'メールアドレスを削除',
     recoveryCode: '代わりにリカバリーコードを使う',
     notices: 'サインイン方法の変更',
     passwordReset: '管理者からの QR コードまたはリンクで、新しいパスワードが設定されました',
@@ -409,5 +412,45 @@ test.describe('a user without an email', () => {
     await expect(admin.getByTestId('profile-email')).toHaveText(email)
     await expect(admin.getByRole('button', { name: ENGLISH.makeReset })).toHaveCount(0)
     await expect(admin.getByTestId('lacks-email')).toHaveCount(0)
+  })
+
+  test('loses the email once an admin removes it, with everything its owner may know, and comes back by another QR code', async ({ browser, request }) => {
+    const email = `${username.toLowerCase()}@acme.test`
+    for (const texts of LANGUAGES) {
+      const desk = await newPage(browser, { ...PHONE, locale: texts.locale, storageState: await admin.context().storageState() })
+      await desk.goto(card())
+      const remove = desk.getByRole('button', { name: texts.removeEmail, exact: true })
+      await checked(desk, remove)
+      await remove.tap()
+      const question = desk.getByRole('alertdialog')
+      await expect(question).toContainText(email)
+      await checked(desk, question, question)
+      await desk.context().close()
+    }
+
+    await admin.getByRole('button', { name: ENGLISH.removeEmail, exact: true }).click()
+    await admin.getByRole('alertdialog').getByRole('button', { name: ENGLISH.removeEmail, exact: true }).click()
+    await expect(admin.getByTestId('admin-notice')).toContainText('The email is removed')
+    await expect(admin.getByRole('heading', { level: 1, name: username })).toBeFocused()
+    await expect.poll(async () => (await mailIds(request, email, 'Your email was removed from your')).length, { timeout: 30_000 }).toBe(1)
+
+    await sentToLogin(phone)
+    await enterLogin(phone, username)
+    await enterPassword(phone, password)
+    await expect(phone.getByRole('alert')).toBeVisible()
+
+    await admin.getByRole('button', { name: ENGLISH.makeReset }).click()
+    await open(phone, await handedOver(admin, username))
+    password = newPassword()
+    await phone.getByLabel('New password').fill(password)
+    await phone.getByRole('button', { name: 'Set password' }).tap()
+    await expect(phone.getByTestId('password-changed')).toBeVisible()
+    await sentToLogin(phone)
+    await enterLogin(phone, username)
+    await enterPassword(phone, password)
+    await enrollTotp(phone)
+    await noticed(phone, [ENGLISH.passwordReset])
+    await phone.getByRole('button', { name: ENGLISH.known }).tap()
+    await atConsole(phone, username)
   })
 })

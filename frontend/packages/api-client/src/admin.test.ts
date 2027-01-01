@@ -182,6 +182,12 @@ describe('users', () => {
     ])
   })
 
+  test('an added email is taken away by a DELETE', async () => {
+    const { client, sent } = recording(() => empty())
+    await client.removeUserEmail('u/1')
+    expect(sent.map((it) => `${it.init.method} ${it.path}`)).toEqual(['DELETE /api/admin/users/u%2F1/email'])
+  })
+
   test('the links of users without an email are asked for by a POST, whose answer holds the tokens', async () => {
     const link = { userId: 'u/1', username: '00123', name: null, token: 'secret', expiresAt: '2026-11-06T09:00:00Z' }
     const activation = recording(() => json({ links: [link] }))

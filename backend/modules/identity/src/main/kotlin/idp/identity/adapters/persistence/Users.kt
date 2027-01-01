@@ -310,6 +310,7 @@ internal class Users {
             mapOf(
                 USERS.EMAIL_INDEX to user.email?.index,
                 USERS.EMAIL_CIPHERTEXT to user.email?.ciphertext,
+                USERS.EMAIL_ADDED to user.emailAdded,
                 USERS.USERNAME_INDEX to user.username?.index,
                 USERS.USERNAME_CIPHERTEXT to user.username?.ciphertext,
                 USERS.ROLE to user.role.name,
@@ -338,5 +339,6 @@ internal class Users {
             row.accepted!!,
             row.directoryState?.let(DirectoryState::valueOf),
             row.blockedByDirectory!!,
+            row.emailAdded!!,
         )
 }
