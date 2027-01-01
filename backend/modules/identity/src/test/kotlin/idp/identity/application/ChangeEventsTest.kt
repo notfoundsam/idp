@@ -83,6 +83,8 @@ class ChangeEventsTest :
                 val changed = listOf(IdentityEvents.CHANGED to ada)
 
                 publishedBy { identity.updateProfile(ada, ProfileChange("Ada", null), ADMIN) } shouldBe changed
+                publishedBy { identity.changeUsername(ada, "ada", ADMIN) } shouldBe changed
+                publishedBy { identity.changeUsername(ada, "ada", ADMIN) }.shouldBeEmpty()
                 publishedBy { identity.block(ada, ADMIN) } shouldBe changed
                 publishedBy { identity.unblock(ada, ADMIN) } shouldBe changed
                 publishedBy { identity.eraseUser(ada, ADMIN) } shouldBe listOf(IdentityEvents.ERASED to ada)

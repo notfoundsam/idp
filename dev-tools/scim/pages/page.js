@@ -50,7 +50,7 @@ function accountRow(account, fresh) {
   return element(
     'tr',
     { className: [account.active ? '' : 'inactive', fresh ? 'fresh' : ''].join(' ').trim() },
-    element('td', { text: account.email }),
+    element('td', { text: account.login }),
     element('td', { text: account.name ?? '' }),
     element('td', { text: account.active ? 'Active' : 'Inactive', className: account.active ? 'active' : 'access' }),
     element('td', { text: account.subject ? 'Yes' : 'Not yet', ...(account.subject ? { title: `Known there as ${account.subject}` } : {}) }),
@@ -99,7 +99,7 @@ let everybody = false
 
 function renderApp({ product, signedInAs, app }) {
   $('session').textContent = signedInAs ? `Signed in as ${signedInAs}` : 'Nobody is signed in here'
-  $('login').hidden = Boolean(signedInAs)
+  $('sign-in').hidden = Boolean(signedInAs)
   $('logout').hidden = !signedInAs
   for (const kind of Object.keys(SAYS)) $(kind).hidden = !app || kind !== product.kind
   $('history').hidden = !app
@@ -120,7 +120,7 @@ function renderApp({ product, signedInAs, app }) {
 
 function renderAccounts() {
   const wanted = $('search').value.trim().toLowerCase()
-  const found = latest.accounts.filter((it) => `${it.email} ${it.name ?? ''}`.toLowerCase().includes(wanted))
+  const found = latest.accounts.filter((it) => `${it.login} ${it.name ?? ''}`.toLowerCase().includes(wanted))
   const rows = everybody ? found : found.slice(0, ROWS)
   const now = new Map(latest.accounts.map((it) => [it.id, JSON.stringify(it)]))
   $('accounts').tBodies[0].replaceChildren(...rows.map((it) => accountRow(it, newest !== undefined && accounts.has(it.id) && accounts.get(it.id) !== now.get(it.id))))
@@ -138,7 +138,7 @@ function renderUsers(state) {
   $('strangers').hidden = strangers === 0
   $('strangers-text').textContent = state.bringing
     ? `${state.bringing.done} of ${state.bringing.total} are there.`
-    : `${strangers} users have an account here alone. The IdP takes them over by their address, and mails an invitation to whom it does not know.`
+    : `${strangers} users have an account here alone. The IdP takes them over by their email or username, and mails an invitation to whom it does not know.`
   $('bring').textContent = `Bring all ${strangers} into the IdP`
   $('bring').disabled = Boolean(state.bringing)
   renderAccounts()
@@ -188,14 +188,14 @@ async function refresh() {
 
 $('tenant').value = tenant
 $('shown').textContent = tenant
-$('login').href = `/login?tenant=${encodeURIComponent(tenant)}`
+$('sign-in').href = `/login?tenant=${encodeURIComponent(tenant)}`
 $('choose').addEventListener('submit', (event) => {
   event.preventDefault()
   location.assign(`/?tenant=${encodeURIComponent($('tenant').value.trim())}${location.hash}`)
 })
 $('add').addEventListener('submit', async (event) => {
   event.preventDefault()
-  if (await act(event.submitter, '/users', { email: $('email').value, name: $('name').value })) $('add').reset()
+  if (await act(event.submitter, '/users', { login: $('login').value, name: $('name').value })) $('add').reset()
 })
 $('clock-toggle').addEventListener('click', () => act($('clock-toggle'), '/entries', {}))
 $('expense').addEventListener('submit', async (event) => {

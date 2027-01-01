@@ -8,6 +8,9 @@ private val SHAPE = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 class InvalidUsername :
     DomainRuleViolation("A username has 1 to 64 letters, digits, dots, hyphens and underscores and starts with a letter or digit")
 
+/** Two logins at once could belong to two users, and a caller that only names somebody must not join them. */
+class OneLoginExpected : DomainRuleViolation("A product names a user by an email or a username, not by both")
+
 class LoginRequired : DomainRuleViolation("A user signs in with an email, a username or both")
 
 /** Has no `@`, so it is never taken for an address, and only ASCII, so no two of them look alike. */

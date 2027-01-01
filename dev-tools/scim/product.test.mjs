@@ -60,7 +60,7 @@ test('an account of the IdP shows with its source, its changes and each call, fo
   await product.scim('PATCH', `/Users/${body.id}`, { Operations: [{ op: 'replace', path: 'active', value: false }] })
 
   const state = product.stateOf(ACME)
-  assert.deepEqual(state.accounts, [{ id: body.id, email: 'ada@acme.test', name: 'Ada L', subject: 'subject-ada', active: false, source: 'SCIM' }])
+  assert.deepEqual(state.accounts, [{ id: body.id, login: 'ada@acme.test', name: 'Ada L', subject: 'subject-ada', active: false, source: 'SCIM' }])
   assert.deepEqual(state.events.map((it) => [it.title, it.who, it.status]), [
     ['Take the access away', 'ada@acme.test', 200],
     ['Change an account', 'ada@acme.test', 200],
@@ -124,13 +124,36 @@ test('a user the product brought is known by the subject, so the IdP finds the s
   assert.equal(product.accountsOf(ACME)[0].active, false)
 })
 
+test('somebody without an email is brought by the username, and the IdP says who hands them a QR code', async () => {
+  const product = played({ answers: [{ status: 201, body: { subject: 'subject-floor' } }, { status: 200, body: { subject: 'subject-floor' } }] })
+  await product.add(ACME, '00123', 'Flora')
+  await product.add(ACME, '00123', '')
+  assert.deepEqual(product.calls.map((it) => it.body), [{ username: '00123', name: 'Flora' }, { username: '00123' }])
+  assert.deepEqual(product.stateOf(ACME).accounts.map((it) => [it.login, it.subject, it.source]), [['00123', 'subject-floor', 'Product API']])
+  const [again, first] = product.stateOf(ACME).events
+  assert.match(first.says, /hands them a QR code/)
+  assert.match(again.says, /knew this person already/)
+})
+
+test('an account loses the emails the IdP takes away, and never its name', async () => {
+  const product = played()
+  const { body } = await product.scim('POST', '/Users', { ...ada, emails: [{ value: 'ada@acme.test' }] })
+  const patch = (...Operations) => product.scim('PATCH', `/Users/${body.id}`, { Operations })
+  assert.equal((await patch({ op: 'replace', path: 'userName', value: '00123' }, { op: 'remove', path: 'emails' })).status, 200)
+  const [account] = product.accountsOf(ACME)
+  assert.equal(account.userName, '00123')
+  assert.ok(!('emails' in account))
+  assert.equal((await patch({ op: 'remove', path: 'userName' })).status, 400)
+  assert.equal(product.accountsOf(ACME)[0].userName, '00123')
+})
+
 test('people the product had before get their subject once the IdP names them, by a call or a login', async () => {
   const product = played({ answers: [{ status: 200, body: { subject: 'subject-bob', status: 'ACTIVE' } }] })
   assert.equal(product.hire(ACME, [{ email: 'ada@acme.test', name: 'Ada' }, { email: 'bob@acme.test', name: 'Bob' }]), 2)
   assert.equal(product.hire(ACME, [{ email: 'ADA@acme.test', name: 'Ada' }]), 0)
   await product.add(ACME, 'Bob@acme.test', '')
   await login(product)
-  assert.deepEqual(product.stateOf(ACME).accounts.map((it) => [it.email, it.subject, it.source]), [
+  assert.deepEqual(product.stateOf(ACME).accounts.map((it) => [it.login, it.subject, it.source]), [
     ['ada@acme.test', 'subject-ada', 'Product'],
     ['bob@acme.test', 'subject-bob', 'Product'],
   ])

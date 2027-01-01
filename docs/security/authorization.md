@@ -78,7 +78,7 @@ A tenant comes into being, changes its entitlements and gets a new first admin o
 | `TENANT_ADMIN` | Every user of the tenant, themselves too, the policy, the groups, the SPs and their assignments, the signing keys, the journal of the tenant, its plan, features and limits with the count of invited and active users | Users and SPs of other tenants read as missing, a session of another tenant counts as none, and a list of users that names one of another tenant assigns nobody |
 | `Operator`, `OperatorCli` | `platform` only, under `ops_runtime`, with the plan, grants and limit overrides of each tenant, the requests with their approvals, the operators with their emails and the operator changes. An operator reaches only their own passkeys | Tenant schemas, customer data and the ciphertext of a contact |
 | An SP | The NameID and the attributes released to it, for its assigned users | Everyone else and every attribute not released |
-| `PRODUCT` | Its own Service Provider in the tenant its token names, the subject and status of the users it names | Users it does not know the address of, other services, other tenants |
+| `PRODUCT` | Its own Service Provider in the tenant its token names, the subject and status of the users it names | Users whose email or username it does not know, the link that lets a user in, other services, other tenants |
 | `DIRECTORY` | The users of its tenant, by email, username, external ID or ID, those it manages by the login it gave them, the list of those it manages, and the groups it manages | Services, sessions, factors, roles, the journal, users it deleted, other tenants |
 | System | One tenant per transaction, under the role of its job | |
 

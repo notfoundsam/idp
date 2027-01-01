@@ -1,5 +1,6 @@
 package idp.outbound.application
 
+import idp.identity.application.DirectoryChange
 import idp.outbound.ADMIN
 import idp.outbound.Outbound
 import idp.outbound.testing.FakeScimServer
@@ -204,6 +205,67 @@ class ProductSyncTest :
                     server.accounts().map { it.value.path("externalId").asString() }.toSet() shouldBe subjects.toSet()
                     provisioned() shouldBe listOf("linked", "linked")
                     view(sp).problemCount shouldBe 0
+                }
+            }
+        }
+
+        test("a user without an email has an account under the username, which follows each change of the logins") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val floor = nameless("00123")
+                    val sp = enabledProduct(server, floor)
+
+                    fun account() = server.accounts().values.single()
+                    server.activeOnes() shouldBe setOf("00123")
+                    account().has("emails") shouldBe false
+                    account().path("externalId").asString() shouldBe acting { federation.subjectOf(sp, floor) }
+                    view(sp).problemCount shouldBe 0
+
+                    acting { identity.changeUsername(floor, "00124", ADMIN) }
+                    changed()
+                    server.activeOnes() shouldBe setOf("00124")
+
+                    acting { directory.change(floor, DirectoryChange(login = ADA), ADMIN) }
+                    changed()
+                    server.activeOnes() shouldBe setOf(ADA)
+                    account().path("emails").size() shouldBe 1
+
+                    acting { directory.change(floor, DirectoryChange(login = "00124"), ADMIN) }
+                    changed()
+                    server.activeOnes() shouldBe setOf("00124")
+                    account().has("emails") shouldBe false
+                    server.count("POST") shouldBe 1
+
+                    unassign(sp, floor)
+                    changed()
+                    server.activeOnes().shouldBeEmpty()
+
+                    acting { identity.eraseUser(floor, ADMIN) }
+                    changed()
+                    server.accounts().size shouldBe 0
+                }
+            }
+        }
+
+        test("an account under the same username is taken over by the subject alone, as the number may be another person there") {
+            FakeScimServer().use { server ->
+                Outbound().run {
+                    val (ada, bob) = listOf("00123", "00456").map { nameless(it) }
+                    val sp = product()
+                    takesAccounts(sp, server)
+                    val subject = acting { federation.admit(sp, ada, ADMIN) }
+                    assign(sp, bob)
+                    val known = server.add("former", attributes = mapOf("externalId" to subject))
+                    val stranger = server.add("00456")
+
+                    acting { service.enable(sp, ADMIN) }
+                    run()
+
+                    server.accounts().mapValues { it.value.path("id").asString() } shouldBe mapOf("00123" to known, "00456" to stranger)
+                    server.accounts().getValue("00456").has("externalId") shouldBe false
+                    view(sp).problems.map { it.userId to it.problem } shouldBe listOf(bob to ProvisioningProblem.CONFLICT)
+                    view(sp).problem.shouldBeNull()
+                    due().shouldBeEmpty()
                 }
             }
         }

@@ -225,6 +225,7 @@ describe('the accounts in a service', () => {
       page.answer('activateProvisioning', undefined)
       expect(has(wrapper, 'connection-form')).toBe(false)
       expect(wrapper.text()).toContain(en('provisioning.aboutProduct'))
+      expect(wrapper.text()).toContain(en('provisioning.ruleDataProduct'))
       await click(wrapper, en('provisioning.activate'))
       expect(document.body.textContent).toContain(en('provisioning.activateConsequence', { count: 3 }))
       await clickInBody(en('provisioning.activateConfirm'))

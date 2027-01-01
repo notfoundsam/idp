@@ -23,6 +23,7 @@ import idp.identity.domain.EmailRequired
 import idp.identity.domain.EmailTaken
 import idp.identity.domain.Invitation
 import idp.identity.domain.Logins
+import idp.identity.domain.OneLoginExpected
 import idp.identity.domain.OneTimeToken
 import idp.identity.domain.SealedLogin
 import idp.identity.domain.User
@@ -268,33 +269,39 @@ class IdentityService(
         val sealed = username?.let { SealedLogin(usernameIndex(it.value), cipher.seal(it.value, USERNAME_FIELD, user.id)) }
         ensureFree(dsl, email = null, sealed?.index, holder = user.id)
         user.changeUsername(sealed)
-        users.save(dsl, user)
+        announceChange(dsl, user.id, users.save(dsl, user))
         audit.recordChange(AuditRecord(actor, USERNAME_CHANGED, AuditTarget.user(user.id), ip))
     }
 
     /**
-     * The user behind [email], invited with the role `USER` when there is none. One that is there keeps the name, the role and the
-     * status, and gets another invitation only once the last one ran out, so a caller may repeat this as often as it likes.
+     * The user behind the [email] or the [username], of which the caller gives one, invited with the role `USER` when there is none. One
+     * that is there keeps the name, the role and the status, and gets another invitation only once the last one ran out, so a caller may
+     * repeat this as often as it likes. Without an email an admin hands over the link, and the caller never sees it.
      */
     fun ensureUser(
-        email: String,
+        email: String?,
         name: String?,
         actor: Actor,
         ip: String? = null,
+        username: String? = null,
     ): EnsuredUser {
-        val address = Email.of(email)
+        if (email != null && username != null) throw OneLoginExpected()
+        val logins = Logins(email?.let(Email::of), username?.let(Username::of))
         val shown = name?.let(::checkedName)
         return transaction.execute { dsl ->
-            val index = emailIndex(address.value)
+            val address = logins.email?.let { emailIndex(it.value) }
+            val index = address ?: usernameIndex(checkNotNull(logins.username).value)
+
+            fun holder() = if (address != null) users.findByEmailIndex(dsl, index) else users.findByUsernameIndex(dsl, index)
             val user =
-                users.findByEmailIndex(dsl, index) ?: run {
+                holder() ?: run {
                     users.lockLogin(dsl, index)
-                    users.findByEmailIndex(dsl, index)
+                    holder()
                 }
             if (user == null) {
                 ensureRoomForUser(dsl)
                 return@execute EnsuredUser(
-                    create(dsl, Logins(address), UserRole.USER, shown, actor, ip),
+                    create(dsl, logins, UserRole.USER, shown, actor, ip),
                     UserStatus.INVITED,
                     created = true,
                 )

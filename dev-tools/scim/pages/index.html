@@ -31,7 +31,7 @@
         <h2 id="session-title">Your account</h2>
         <p id="session"></p>
         <p>
-          <a id="login" class="button primary">Sign in with the IdP</a>
+          <a id="sign-in" class="button primary">Sign in with the IdP</a>
           <button id="logout" type="button" hidden>Sign out</button>
         </p>
       </section>
@@ -67,9 +67,9 @@
     <main id="page-users" hidden>
       <section aria-labelledby="add-title">
         <h2 id="add-title">Add a user</h2>
-        <p class="muted">The product asks the IdP over its API. A person the IdP does not know gets an invitation by mail.</p>
+        <p class="muted">The product asks the IdP over its API. A person the IdP does not know gets an invitation by mail, or without an email a QR code from an admin of the company.</p>
         <form id="add" class="fields">
-          <div><label for="email">Email</label><input id="email" type="email" autocomplete="off" required></div>
+          <div><label for="login">Email or username</label><input id="login" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
           <div><label for="name">Name</label><input id="name" autocomplete="off"></div>
           <button class="primary">Add</button>
         </form>
@@ -89,7 +89,7 @@
           <div class="fields"><div><label for="search">Search</label><input id="search" type="search" autocomplete="off"></div><p id="count" class="muted" role="status"></p></div>
           <div class="scroll" role="region" aria-labelledby="accounts-title" tabindex="0">
             <table id="accounts">
-              <thead><tr><th>Email</th><th>Name</th><th>Access</th><th>In the IdP</th><th>Came by</th><th><span class="hidden">Actions</span></th></tr></thead>
+              <thead><tr><th>Email or username</th><th>Name</th><th>Access</th><th>In the IdP</th><th>Came by</th><th><span class="hidden">Actions</span></th></tr></thead>
               <tbody></tbody>
             </table>
           </div>

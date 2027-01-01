@@ -45,7 +45,7 @@ class ProductContractTest :
         }
 
         test("the request body names what the controller reads") {
-            contract.requestSchema(PUT, PRODUCT_USERS)["properties"].asMap().keys shouldBe setOf("email", "name")
+            contract.requestSchema(PUT, PRODUCT_USERS)["properties"].asMap().keys shouldBe setOf("email", "username", "name")
         }
 
         test("every answer conforms") {
@@ -60,6 +60,9 @@ class ProductContractTest :
                     .json()
                     .text("subject")
             backend.ensure("ada@acme.test").conforms(PUT, PRODUCT_USERS, 200)
+            backend.ensureByUsername("00123").conforms(PUT, PRODUCT_USERS, 201)
+            backend.ensureByUsername("00123").conforms(PUT, PRODUCT_USERS, 200)
+            backend.ensureByUsername("0 0").conforms(PUT, PRODUCT_USERS, 422)
             backend.call(PUT, PRODUCT_USERS, "{").conforms(PUT, PRODUCT_USERS, 400)
             backend.call(PUT, PRODUCT_USERS, "{}", token = "none").conforms(PUT, PRODUCT_USERS, 401)
             strange.ensure("ada@acme.test").conforms(PUT, PRODUCT_USERS, 403)

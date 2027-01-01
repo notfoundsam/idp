@@ -6,8 +6,10 @@ import idp.identity.domain.EmailRequired
 import idp.identity.domain.EmailTaken
 import idp.identity.domain.ForbiddenUserChange
 import idp.identity.domain.InvalidEmail
+import idp.identity.domain.InvalidUsername
 import idp.identity.domain.LastAdminRequired
 import idp.identity.domain.LoginRequired
+import idp.identity.domain.OneLoginExpected
 import idp.identity.domain.User
 import idp.identity.domain.UserProfile
 import idp.identity.domain.UsernameTaken
@@ -376,6 +378,63 @@ class IdentityServiceTest :
 
                     tenant.acting { ensureUser(EMAIL, null, product) }.id shouldBe there.id
                     tenant.rows("user_keys") shouldHaveSize 1
+                }
+            }
+
+            test("creates and finds a user by a username in any case, and mails nobody") {
+                Identity().run {
+                    val tenant = tenant()
+
+                    val user = tenant.acting { ensureUser(null, NAME, product, username = "A-0042") }
+                    clock.offset = TTL.plusMinutes(1)
+                    val again = tenant.acting { ensureUser(null, null, product, username = "a-0042") }
+
+                    user.created shouldBe true
+                    again.run { Triple(id, status, created) } shouldBe Triple(user.id, UserStatus.INVITED, false)
+                    tenant.acting { loginsOf(user.id) }.shouldNotBeNull().run { email to username } shouldBe (null to "A-0042")
+                    tenant.events().shouldBeEmpty()
+                    audit.changes.map { it.action } shouldBe listOf("user.created")
+                }
+            }
+
+            test("finds one who has both logins by either") {
+                Identity().run {
+                    val tenant = tenant()
+                    val user = tenant.acting { invite(EMAIL, USER, ADMIN, username = "ada") }
+
+                    tenant.acting { ensureUser(EMAIL, null, product) }.id shouldBe user
+                    tenant.acting { ensureUser(null, null, product, username = "ada") }.id shouldBe user
+                }
+            }
+
+            test("callers with one username at the same time end in one user") {
+                Identity().run {
+                    val tenant = tenant()
+                    val callers = Executors.newFixedThreadPool(8)
+
+                    val found =
+                        try {
+                            callers
+                                .invokeAll(List(8) { Callable { tenant.acting { ensureUser(null, null, product, username = "ada") } } })
+                                .map { it.get(WAIT_SECONDS, TimeUnit.SECONDS) }
+                        } finally {
+                            callers.shutdownNow()
+                        }
+
+                    found.map { it.id }.toSet() shouldHaveSize 1
+                    found.count { it.created } shouldBe 1
+                }
+            }
+
+            test("refuses both logins at once, none, and a username that is none") {
+                Identity().run {
+                    val tenant = tenant()
+
+                    shouldThrow<OneLoginExpected> { tenant.acting { ensureUser(EMAIL, null, product, username = "ada") } }
+                    shouldThrow<LoginRequired> { tenant.acting { ensureUser(null, null, product) } }
+                    shouldThrow<InvalidUsername> { tenant.acting { ensureUser(null, null, product, username = EMAIL) } }
+
+                    tenant.rows("users").shouldBeEmpty()
                 }
             }
 

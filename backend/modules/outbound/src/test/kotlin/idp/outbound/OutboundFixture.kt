@@ -94,6 +94,8 @@ class Outbound(
         name: String? = null,
     ): UUID = acting { identity.invite(email, UserRole.USER, ADMIN).also { id -> name?.let { rename(id, it) } } }
 
+    fun nameless(username: String): UUID = acting { identity.invite(null, UserRole.USER, ADMIN, username = username) }
+
     fun rename(
         userId: UUID,
         name: String,

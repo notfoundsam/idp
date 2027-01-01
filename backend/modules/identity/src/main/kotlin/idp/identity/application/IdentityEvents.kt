@@ -15,7 +15,7 @@ object IdentityEvents {
     const val PASSWORD_RESET = "user.password_reset"
     const val MFA_RESET = "user.mfa_reset"
 
-    /** What a service knows of the user changed: the name, the address of one who was only invited, or whether they are blocked. */
+    /** What a service knows of the user changed: the name, the username, the address of one who was only invited, or whether they are blocked. */
     const val CHANGED = "user.changed"
 
     /** `worker` writes the IDs to the erasure journal, which a restore of the database does not roll back. */

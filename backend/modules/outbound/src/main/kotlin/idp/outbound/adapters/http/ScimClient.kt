@@ -10,6 +10,7 @@ import java.net.URI
 import java.net.URLEncoder
 import java.time.Duration
 
+private const val EMAILS = "emails"
 private const val MEDIA_TYPE = "application/scim+json"
 private const val USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User"
 private const val PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
@@ -38,10 +39,11 @@ internal class ScimService(
     fun patching(patches: Boolean) = ScimService(url, token, patches, product)
 }
 
-/** What a service learns of a user. Not a data class: `toString` must not print it. */
+/** What a service learns of a user, whose [userName] is the [email] of one who has any. Not a data class: `toString` must not print it. */
 internal class ScimUser(
     val externalId: String,
-    val email: String,
+    val userName: String,
+    val email: String?,
     val name: String?,
     val active: Boolean = true,
 )
@@ -115,7 +117,20 @@ internal class ScimClient(
         service: ScimService,
         id: String,
         user: ScimUser,
-    ): Boolean = change(service, id, json.createObjectNode().apply { fill(user) })
+    ): Boolean =
+        change(
+            service,
+            id,
+            json.createObjectNode().apply { fill(user) },
+            unset =
+                if (user.email ==
+                    null
+                ) {
+                    setOf(EMAILS)
+                } else {
+                    emptySet()
+                },
+        )
 
     /** False when the account is gone. */
     fun deactivate(
@@ -140,8 +155,9 @@ internal class ScimClient(
         service: ScimService,
         id: String,
         wanted: ObjectNode,
+        unset: Set<String> = emptySet(),
     ): Boolean {
-        val answer = if (service.patches) patch(service, id, wanted) else replace(service, id, wanted) ?: return false
+        val answer = if (service.patches) patch(service, id, wanted, unset) else replace(service, id, wanted, unset) ?: return false
         return when (answer.status) {
             in 200..299 -> true
             NOT_FOUND, GONE -> false
@@ -153,6 +169,7 @@ internal class ScimClient(
         service: ScimService,
         id: String,
         wanted: ObjectNode,
+        unset: Set<String>,
     ): HttpAnswer {
         val body = json.createObjectNode()
         body.putArray("schemas").add(PATCH_SCHEMA)
@@ -164,6 +181,7 @@ internal class ScimClient(
                 .put("path", name)
                 .set("value", value)
         }
+        unset.forEach { operations.addObject().put("op", "remove").put("path", it) }
         return call(service, "PATCH", pathOf(id), body)
     }
 
@@ -172,37 +190,40 @@ internal class ScimClient(
         service: ScimService,
         id: String,
         wanted: ObjectNode,
+        unset: Set<String>,
     ): HttpAnswer? {
         val answer = call(service, "GET", pathOf(id))
         if (answer.status == NOT_FOUND || answer.status == GONE) return null
         if (answer.status !in 200..299) throw refused(answer)
         val account = read(answer) as? ObjectNode ?: throw notScim()
-        wanted.properties().filter { it.key != "schemas" }.forEach { (name, value) ->
-            account.remove(account.propertyNames().filter { it.equals(name, ignoreCase = true) })
-            account.set(name, value)
-        }
+        val values = wanted.properties().filter { it.key != "schemas" }
+        val changed = values.map { it.key } + unset
+        account.remove(account.propertyNames().filter { name -> changed.any { it.equals(name, ignoreCase = true) } })
+        values.forEach { (name, value) -> account.set(name, value) }
         return call(service, "PUT", pathOf(id), account)
     }
 
     /**
      * Services ask for both parts of a name, and the IdP keeps one, so the last word is the family name and a single word is both.
-     * Without a name the address stands in.
+     * Without a name the login stands in.
      */
     private fun ObjectNode.fill(user: ScimUser) {
-        val name = user.name ?: user.email
+        val name = user.name ?: user.userName
         putArray("schemas").add(USER_SCHEMA)
         put("externalId", user.externalId)
-        put("userName", user.email)
+        put("userName", user.userName)
         put("displayName", name)
         putObject("name")
             .put("formatted", name)
             .put("givenName", name.substringBeforeLast(' '))
             .put("familyName", name.substringAfterLast(' '))
-        putArray("emails")
-            .addObject()
-            .put("value", user.email)
-            .put("type", "work")
-            .put("primary", true)
+        if (user.email != null) {
+            putArray(EMAILS)
+                .addObject()
+                .put("value", user.email)
+                .put("type", "work")
+                .put("primary", true)
+        }
         put("active", user.active)
     }
 

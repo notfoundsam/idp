@@ -71,7 +71,7 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ ki
     for (const [id, session] of sessions) {
       if (session.tenant !== origin || bySubject(origin, session.subject)?.active === true) continue
       sessions.delete(id)
-      note(origin, { kind: 'session', title: 'Session ended', who: session.email })
+      note(origin, { kind: 'session', title: 'Session ended', who: session.login })
     }
   }
 
@@ -132,19 +132,19 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ ki
   }
 
   /**
-   * The account of whom the IdP named: known by the subject, and by the address for somebody the product had before it met the IdP, who
+   * The account of whom the IdP named: known by the subject, and by the login for somebody the product had before it met the IdP, who
    * gets the subject then.
    */
-  function keep(origin, { subject, email, name }, source) {
+  function keep(origin, { subject, login, name }, source) {
     const { accounts, sources } = at(origin)
-    const same = (it) => it.externalId === undefined && it.userName.toLowerCase() === email.toLowerCase()
+    const same = (it) => it.externalId === undefined && it.userName.toLowerCase() === login.toLowerCase()
     const known = bySubject(origin, subject) ?? [...accounts.values()].find(same)
     if (known !== undefined) {
       accounts.set(known.id, { ...known, externalId: subject, active: true })
       return
     }
-    const { status, body } = create(accounts, { externalId: subject, userName: email, ...(name ? { displayName: name } : {}), active: true })
-    if (status !== 201) throw new Refused(`${email} belongs to another account here`)
+    const { status, body } = create(accounts, { externalId: subject, userName: login, ...(name ? { displayName: name } : {}), active: true })
+    if (status !== 201) throw new Refused(`${login} belongs to another account here`)
     sources.set(body.id, source)
   }
 
@@ -152,13 +152,19 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ ki
     200: 'The IdP knew this person already: no second account and no second mail',
     201: 'The IdP created the user and mails an invitation',
   }
+  const WITHOUT_EMAIL = 'The IdP created the user. An admin of the company hands them a QR code'
 
-  async function add(origin, email, name) {
-    const body = name === '' ? { email } : { email, name }
+  const isEmail = (login) => login.includes('@')
+  const named = (login) => (isEmail(login) ? { email: login } : { username: login })
+
+  /** [login] is an email or a username, as the person signs in to the IdP with. */
+  async function add(origin, login, name) {
+    const body = name === '' ? named(login) : { ...named(login), name }
     const answer = await callApi(origin, 'PUT', '/users', body)
-    note(origin, { kind: 'api', title: 'Bring a user', who: email, call: 'PUT /api/product/users', status: answer.status, says: OUTCOMES[answer.status] ?? REFUSALS[codeOf(answer)], body })
+    const says = answer.status === 201 && !isEmail(login) ? WITHOUT_EMAIL : (OUTCOMES[answer.status] ?? REFUSALS[codeOf(answer)])
+    note(origin, { kind: 'api', title: 'Bring a user', who: login, call: 'PUT /api/product/users', status: answer.status, says, body })
     if (!Object.hasOwn(OUTCOMES, answer.status)) throw refusal(answer)
-    keep(origin, { subject: JSON.parse(answer.text).subject, email, name }, 'Product API')
+    keep(origin, { subject: JSON.parse(answer.text).subject, login, name }, 'Product API')
   }
 
   const strangers = (origin) => [...at(origin).accounts.values()].filter((it) => it.externalId === undefined)
@@ -175,10 +181,10 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ ki
     bringing.set(origin, progress)
     const count = { 200: 0, 201: 0 }
     try {
-      for (const { userName: email, displayName: name } of people) {
-        const answer = await callApi(origin, 'PUT', '/users', name === undefined ? { email } : { email, name })
+      for (const { userName: login, displayName: name } of people) {
+        const answer = await callApi(origin, 'PUT', '/users', { ...named(login), name })
         if (!Object.hasOwn(OUTCOMES, answer.status)) throw refusal(answer)
-        keep(origin, { subject: JSON.parse(answer.text).subject, email, name }, 'Product API')
+        keep(origin, { subject: JSON.parse(answer.text).subject, login, name }, 'Product API')
         count[answer.status]++
         progress.done++
       }
@@ -263,20 +269,20 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ ki
   }
 
   async function finishLogin({ response, state, browser }) {
-    const login = logins.get(state)
+    const begun = logins.get(state)
     logins.delete(state)
-    if (login === undefined || login.browser !== browser || login.until < now()) throw new Refused('This login is not known here. Start again.')
-    const { origin, requestId } = login
+    if (begun === undefined || begun.browser !== browser || begun.until < now()) throw new Refused('This login is not known here. Start again.')
+    const { origin, requestId } = begun
     try {
       const { verifyResponse } = await saml()
       const xml = Buffer.from(response ?? '', 'base64').toString('utf8')
       const { nameId, attributes } = verifyResponse(xml, { idp: await identityProvider(origin), sp, requestId, now: now() })
       const known = bySubject(origin, nameId)
-      const email = known?.userName ?? attributes[MAIL] ?? nameId
-      keep(origin, { subject: nameId, email, name: attributes[NAME] }, 'First login')
+      const login = known?.userName ?? attributes[MAIL] ?? nameId
+      keep(origin, { subject: nameId, login, name: attributes[NAME] }, 'First login')
       const session = secret()
-      sessions.set(session, { tenant: origin, subject: nameId, email })
-      note(origin, { kind: 'login', title: known === undefined ? 'First login' : 'Login', who: email })
+      sessions.set(session, { tenant: origin, subject: nameId, login })
+      note(origin, { kind: 'login', title: known === undefined ? 'First login' : 'Login', who: login })
       return { origin, session }
     } catch (error) {
       note(origin, { kind: 'login', title: `Login refused: ${error.message}` })
@@ -288,7 +294,7 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ ki
     const known = sessions.get(session)
     if (known === undefined) return
     sessions.delete(session)
-    note(known.tenant, { kind: 'login', title: 'Logout', who: known.email })
+    note(known.tenant, { kind: 'login', title: 'Logout', who: known.login })
   }
 
   function setFault(origin, fault) {
@@ -308,7 +314,7 @@ export function product({ sp, tenantOf, idp, token, saml, settings = () => ({ ki
       bringing: bringing.get(origin),
       accounts: [...accounts.values()].map((it) => ({
         id: it.id,
-        email: it.userName,
+        login: it.userName,
         name: it.displayName,
         subject: it.externalId,
         active: it.active === true,
