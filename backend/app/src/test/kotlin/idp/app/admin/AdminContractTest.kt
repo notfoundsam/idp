@@ -146,7 +146,7 @@ class AdminContractTest :
 
         test("the query of the journal names what the controller reads") {
             contract.queryParameters(GET, AUDIT) shouldBe
-                setOf("limit", "before", "beforeId", "targetType", "targetId", "personId", "kind", "from", "until")
+                setOf("limit", "before", "beforeId", "targetType", "targetId", "personId", "kind", "from", "until", "reference")
             listOf(MEMBERS, SP_USERS).forEach { contract.queryParameters(GET, it) shouldBe setOf("after") }
             contract.queryParameters(GET, USERS) shouldBe
                 setOf("limit", "offset", "role", "status", "groupId", "serviceProviderId", "activationLink")

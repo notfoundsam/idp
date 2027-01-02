@@ -73,6 +73,10 @@ const details = computed(() =>
           <dd>{{ detail.value }}</dd>
         </div>
       </template>
+      <div v-if="entry.reference">
+        <dt>{{ t('journal.reference') }}</dt>
+        <dd><code data-testid="audit-reference">{{ entry.reference }}</code></dd>
+      </div>
       <div>
         <dt>{{ t('journal.code') }}</dt>
         <dd><code data-testid="audit-code">{{ entry.action }}</code></dd>

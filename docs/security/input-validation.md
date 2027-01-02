@@ -27,6 +27,7 @@ The rules for every input the IdP takes from outside, alone and in combination, 
 | Passkey | Login, enrollment | base64url decoded once, then checked by the WebAuthn verifier against the challenge | `400` for a value that is no base64url, a refused credential otherwise |
 | Role, SP settings, target type of the journal, role and status that narrow the list of users | Admin API | One of the values the contract lists, in upper case | `400` |
 | Time and ID of a cursor | `GET /api/admin/audit`, `GET /api/admin/users`, `GET /api/tenants` and `GET /api/requests` of `ops` | An ISO 8601 instant and a UUID | `400` |
+| Reference of a refused or failed login | `GET /api/admin/audit` | Two groups of 4 capital letters or digits with a hyphen between them | `400` |
 | Session timeouts of the policy | `PUT /api/admin/policy` | Idle 300 to 3,600 seconds, absolute from the idle one up to 86,400 (`TenantPolicy`) | `422` |
 | Page of the journal or of the users | `GET /api/admin/audit`, `GET /api/admin/users` | `limit` 1 to 100, 50 when left out | `400` |
 | `If-Match` | Policy, its reset (`POST /api/admin/policy/reset`), SP settings, a group | A quoted version of at most 18 digits | `428` without it, `412` for another version or another form |

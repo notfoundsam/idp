@@ -38,12 +38,15 @@ class ResumeEndpoint(
     ) {
         val session = token?.let(authentication::session) ?: return replies.write(response, replies.failed(LoginFailure.NO_SESSION))
         val pending =
-            browser?.let { federation.consumeRequest(id, it) } ?: return replies.write(response, replies.failed(LoginFailure.NO_REQUEST))
+            browser?.let { federation.consumeRequest(id, it) }
+                ?: return replies.write(response, replies.failed(LoginFailure.NO_REQUEST, session.userId))
+
+        fun fail(failure: LoginFailure) = replies.write(response, replies.failed(failure, session.userId, pending.spId))
         val request = replies.stored(pending)
         val demands = checkNotNull(Demands.of(request))
         val sp = federation.serviceProvider(pending.spId)
-        if (sp == null || !sp.takesAt(pending.acsUrl)) return replies.write(response, replies.failed(LoginFailure.SP_CHANGED))
-        if (!demands.metBy(session, pending.acceptedAt)) return replies.write(response, replies.failed(LoginFailure.DEMANDS_NOT_MET))
+        if (sp == null || !sp.takesAt(pending.acsUrl)) return fail(LoginFailure.SP_CHANGED)
+        if (!demands.metBy(session, pending.acceptedAt)) return fail(LoginFailure.DEMANDS_NOT_MET)
         val replyTo = ReplyTo(sp, pending.acsUrl, checkNotNull(request.id), pending.relayState)
         val reference = LoginReference.next()
         val subject =
@@ -59,7 +62,7 @@ class ResumeEndpoint(
                     return replies.write(response, page)
                 }
             }
-        val issuer = federation.entityId() ?: return replies.write(response, replies.failed(LoginFailure.NO_IDENTITY))
+        val issuer = federation.entityId() ?: return fail(LoginFailure.NO_IDENTITY)
         val contextClass = AuthnContextClasses.of(Assurance.of(session.factors), request.requestedAuthnContext)
         val login = Login(issuer, replyTo, subject, session.authenticatedAt, session.expiresAt, contextClass)
         val samlResponse = ResponseBuilder.write(login, federation.signingCredential(), clock.instant())

@@ -19,6 +19,7 @@ enum class JournalKind(
         "device.revoked",
         "sp.login",
         "sp.login_denied",
+        "sp.login_failed",
     ),
     SIGN_IN_METHODS(
         "user.password_set",

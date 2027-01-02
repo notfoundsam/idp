@@ -52,11 +52,15 @@ data class AuditTarget(
     }
 }
 
-/** `ip` and `details` outlive the target, so `details` must not carry personal data of anyone but the actor. */
+/**
+ * `ip` and `details` outlive the target, so `details` must not carry personal data of anyone but the actor. [reference] is the random one
+ * that the page of a refused or failed login showed the user.
+ */
 data class AuditRecord(
     val actor: Actor,
     val action: String,
     val target: AuditTarget? = null,
     val ip: String? = null,
     val details: Map<String, String> = emptyMap(),
+    val reference: String? = null,
 )

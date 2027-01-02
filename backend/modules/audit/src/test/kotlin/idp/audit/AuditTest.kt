@@ -548,6 +548,26 @@ class AuditTest :
                 }
             }
 
+            test("a reference finds its record, also after the actor is erased") {
+                Audit().run {
+                    val context = tenant()
+                    val ada = context.user()
+                    context.change(AuditRecord(Actor.User(ada), "refused", AuditTarget.user(ada), reference = "K7QM-3XRD"))
+                    context.change(AuditRecord(Actor.User(ada), "refused", AuditTarget.user(ada), reference = "ABCD-2345"))
+                    context.change(AuditRecord(Actor.User(ada), "without one", AuditTarget.user(ada)))
+
+                    fun read(reference: String) =
+                        TenantContext.with(context) { audit.read(limit = 10, filter = AuditFilter(reference = reference)) }
+
+                    read("K7QM-3XRD").single().run { action to reference } shouldBe ("refused" to "K7QM-3XRD")
+                    read("K7QM-3XRE").shouldBeEmpty()
+                    context.entries().first().reference shouldBe null
+
+                    context.erase(ada)
+                    read("K7QM-3XRD").single().details shouldBe null
+                }
+            }
+
             test("a record kept once in a while leaves out what the same user repeats within the window") {
                 Audit().run {
                     val tenant = tenant()

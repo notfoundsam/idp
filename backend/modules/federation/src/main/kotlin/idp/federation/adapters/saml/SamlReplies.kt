@@ -3,17 +3,19 @@ package idp.federation.adapters.saml
 import idp.federation.application.FederationService
 import idp.federation.application.PendingRequest
 import idp.sharedkernel.tenant.TenantContext
+import idp.sharedkernel.web.ClientIp
 import jakarta.servlet.http.HttpServletResponse
 import org.opensaml.saml.saml2.core.AuthnRequest
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import java.time.Clock
+import java.util.UUID
 
 private val securityEvents = LoggerFactory.getLogger("idp.security")
 private val HTML = MediaType("text", "html", Charsets.UTF_8).toString()
 
-/** Why a login ended on the page for a failed one. The user reads none of it, the log of security events does. */
+/** Why a login ended on the page for a failed one. The user reads none of it, the log of security events and the journal do. */
 internal enum class LoginFailure {
     /** Unknown, expired, spent, or begun in another browser. */
     NO_REQUEST,
@@ -42,11 +44,18 @@ internal class SamlReplies(
         return SamlPages.post(replyTo.acsUrl, response, replyTo.relayState)
     }
 
-    /** The reference on the page leads to the line with the reason. */
-    fun failed(failure: LoginFailure): SamlPage {
+    /** The reference on the page leads to the line with the reason, and for a [userId] with a session to a record of the journal. */
+    fun failed(
+        failure: LoginFailure,
+        userId: UUID? = null,
+        spId: UUID? = null,
+    ): SamlPage {
         val reference = LoginReference.next()
         val tenant = TenantContext.current().tenantId
         securityEvents.info("event=saml.login_failed reason={} reference={} tenant={}", failure, reference, tenant)
+        if (userId != null) {
+            federation.recordFailedLogin(userId, spId, failure.name.lowercase(), ClientIp.currentOrNull()?.address, reference)
+        }
         return SamlPages.failed(reference)
     }
 

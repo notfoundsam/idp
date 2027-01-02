@@ -93,9 +93,11 @@ export interface JournalQuery {
   /** ISO times, the first included and the last not. */
   from?: string
   until?: string
+  /** What the page of a refused or failed login showed the user. */
+  reference?: string
 }
 
-function journalPath({ after, target, person, kind, from, until }: JournalQuery): string {
+function journalPath({ after, target, person, kind, from, until, reference }: JournalQuery): string {
   const query = new URLSearchParams()
   if (after !== undefined) {
     query.set('before', after.before)
@@ -109,6 +111,7 @@ function journalPath({ after, target, person, kind, from, until }: JournalQuery)
   if (kind !== undefined) query.set('kind', kind)
   if (from !== undefined) query.set('from', from)
   if (until !== undefined) query.set('until', until)
+  if (reference !== undefined) query.set('reference', reference)
   const search = query.toString()
   return search === '' ? '/api/admin/audit' : `/api/admin/audit?${search}`
 }

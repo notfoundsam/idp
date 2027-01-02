@@ -34,6 +34,7 @@ internal class AuditEntries {
             .set(AUDIT_ENTRIES.ACTOR_ID, idOf(entry.actor))
             .set(AUDIT_ENTRIES.TARGET_TYPE, entry.target?.type)
             .set(AUDIT_ENTRIES.TARGET_ID, entry.target?.id)
+            .set(AUDIT_ENTRIES.REFERENCE, entry.reference)
             .set(AUDIT_ENTRIES.IP_CIPHERTEXT, entry.ipCiphertext)
             .set(AUDIT_ENTRIES.DETAILS_CIPHERTEXT, entry.detailsCiphertext)
             .execute()
@@ -67,6 +68,7 @@ internal class AuditEntries {
                     .and(AUDIT_ENTRIES.ACTOR_TYPE.eq(USER))
                     .or(about(AuditTarget.user(it)))
             },
+            filter.reference?.let(AUDIT_ENTRIES.REFERENCE::eq),
             filter.actions?.let(AUDIT_ENTRIES.ACTION::`in`),
             filter.from?.let { AUDIT_ENTRIES.OCCURRED_AT.ge(it.atOffset(ZoneOffset.UTC)) },
             filter.until?.let { AUDIT_ENTRIES.OCCURRED_AT.lt(it.atOffset(ZoneOffset.UTC)) },
@@ -132,6 +134,7 @@ internal class AuditEntries {
             action = row.action,
             actor = actorOf(row),
             target = row.targetType?.let { AuditTarget(it, row.targetId) },
+            reference = row.reference,
             ipCiphertext = row.ipCiphertext,
             detailsCiphertext = row.detailsCiphertext,
         )
