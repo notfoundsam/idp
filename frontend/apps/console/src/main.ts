@@ -1,7 +1,7 @@
 import '@idp/ui/styles'
 import './layout.css'
 import { browserPage, createAccountClient, createAdminClient, createReloader, Release, reloadOnChunkError } from '@idp/api-client'
-import { passkeysSupported } from '@idp/ui'
+import { cookieStorage, passkeysSupported } from '@idp/ui'
 import { reactive } from 'vue'
 import { createWebHistory } from 'vue-router'
 import { createConsoleApp } from './console'
@@ -23,7 +23,7 @@ createConsoleApp({
   browser: {
     host: window.location.hostname,
     languages: window.navigator.languages,
-    storage: () => window.localStorage,
+    storage: () => cookieStorage(document),
     credentials: passkeysSupported(window) ? window.navigator.credentials : null,
     matchMedia: (query) => window.matchMedia(query),
     assign: (url) => window.location.assign(url),

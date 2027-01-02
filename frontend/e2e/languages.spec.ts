@@ -1,5 +1,4 @@
-import type { Page } from '@playwright/test'
-import { ACME, ALICE, atConsole, BOB, enterTotp, expectLocalStorage, fitsWidth, sentToLogin } from './support/login'
+import { ACME, ALICE, atConsole, BOB, enterTotp, expectPickedLanguage, fitsWidth } from './support/login'
 import { expect, test } from './support/test'
 
 /** The words a test of a language looks for, written out here: the specs never import the dictionaries of the apps. */
@@ -34,21 +33,19 @@ const LANGUAGES = [
   },
 ] as const
 
-const storage = (page: Page) => page.evaluate(() => Object.entries(localStorage))
-
 /** Each language signs in as a user of its own, so none waits for a new TOTP code. */
 test.describe('a language picked on the sign-in page', () => {
   for (const language of LANGUAGES) {
-    test(`${language.locale}: the console keeps it until the logout`, async ({ page }) => {
+    test(`${language.locale}: the pages keep it, after the logout too`, async ({ page }) => {
       test.setTimeout(120_000)
       await page.goto(`${ACME}/login/`)
       await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-      expectLocalStorage(await storage(page), null)
+      await expectPickedLanguage(page, null)
 
       await page.getByLabel('Language').selectOption(language.locale)
       await expect(page.getByRole('heading', { name: language.title, exact: true })).toBeVisible()
       await expect(page.locator('html')).toHaveAttribute('lang', language.locale)
-      expectLocalStorage(await storage(page), language.locale)
+      await expectPickedLanguage(page, language.locale)
       await fitsWidth(page)
       await page.getByLabel(language.login).fill(language.user.login)
       await page.getByRole('button', { name: language.next, exact: true }).click()
@@ -59,7 +56,7 @@ test.describe('a language picked on the sign-in page', () => {
       await atConsole(page, language.user.login)
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(language.console)
       await expect(page.locator('html')).toHaveAttribute('lang', language.locale)
-      expectLocalStorage(await storage(page), language.locale)
+      await expectPickedLanguage(page, language.locale)
       await fitsWidth(page)
       await page.reload()
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(language.console)
@@ -67,12 +64,11 @@ test.describe('a language picked on the sign-in page', () => {
       await page.getByRole('button', { name: language.accountMenu }).click()
       await page.getByRole('menuitem', { name: language.signOut }).click()
       await expect(page.getByTestId('signed-out')).toHaveText(language.signedOut)
-      await expect.poll(() => storage(page)).toEqual([])
 
-      await sentToLogin(page)
-      await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
-      await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-      expectLocalStorage(await storage(page), null)
+      await page.getByRole('link', { name: language.signIn, exact: true }).click()
+      await expect(page.getByRole('heading', { name: language.title, exact: true })).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute('lang', language.locale)
+      await expectPickedLanguage(page, language.locale)
     })
   }
 })
@@ -85,12 +81,12 @@ test.describe('a browser that asks for Russian', () => {
     await expect(page.getByRole('heading', { name: 'Вход', exact: true })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
     await expect(page.getByLabel('Язык')).toHaveValue('ru')
-    expectLocalStorage(await storage(page), null)
+    await expectPickedLanguage(page, null)
 
     await page.goto(`${ACME}/console/signed-out`)
     await expect(page.getByTestId('signed-out')).toHaveText('Вы вышли из аккаунта.')
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
     await expect(page).toHaveTitle('Ваш аккаунт')
-    expectLocalStorage(await storage(page), null)
+    await expectPickedLanguage(page, null)
   })
 })

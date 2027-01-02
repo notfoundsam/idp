@@ -18,6 +18,7 @@ export { default as ListPager } from './components/ListPager.vue'
 export { default as Section } from './components/Section.vue'
 export { default as UserMenu } from './components/UserMenu.vue'
 export {
+  cookieStorage,
   createI18n,
   translator,
   UI_TEXTS,

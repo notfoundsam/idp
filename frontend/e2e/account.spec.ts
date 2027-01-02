@@ -10,6 +10,7 @@ import {
   enterRecoveryCode,
   enterTotp,
   expectLocalStorage,
+  expectPickedLanguage,
   expectSessionStorage,
   fitsWidth,
   NARROW,
@@ -128,7 +129,7 @@ test.describe.serial('the account of a user', () => {
     await expect(page.getByTestId('recovery-codes-left')).toHaveText(`${codes.length} recovery codes left.`)
 
     const stored = await page.evaluate(() => ({ local: Object.entries(localStorage), session: Object.entries(sessionStorage) }))
-    expectLocalStorage(stored.local, null)
+    expectLocalStorage(stored.local)
     expectSessionStorage(stored.session.filter(([key]) => key !== 'idp:reloaded-at'))
 
     await signOut(page)
@@ -226,7 +227,7 @@ test.describe.serial('the account of a user', () => {
     await page.getByRole('menuitemradio', { name: '日本語' }).click()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('サインイン方法')
     await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-    expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)), 'ja')
+    await expectPickedLanguage(page, 'ja')
     await page.getByRole('button', { name: 'アカウントメニュー' }).click()
     await page.getByRole('menuitemradio', { name: 'English' }).click()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign-in methods')

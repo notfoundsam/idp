@@ -36,13 +36,17 @@ export const HANDOVER_ADMIN = 'handover@acme.test'
 export const PRINTING_ADMIN = 'printing@acme.test'
 export const FLOOR_ADMIN = 'floor@acme.test'
 
-/**
- * The pages keep the language a user picked in local storage, `en`, `ru` or `ja`, see V14.3.3. Detecting the language writes nothing, so
- * without a pick local storage stays empty. The time of the last offer of a passkey is the only other key, and only a device that can
- * keep one gets the offer, which a browser of a test cannot without `virtualAuthenticator`.
- */
-export function expectLocalStorage(entries: [string, string][], picked: 'en' | 'ru' | 'ja' | null) {
-  expect(entries).toEqual(picked === null ? [] : [['idp:locale', picked]])
+/** The pages keep nothing in local storage, see V14.3.3. */
+export function expectLocalStorage(entries: [string, string][]) {
+  expect(entries).toEqual([])
+}
+
+/** The pages keep a language only once the user picked it, in a cookie that the logout leaves alone. */
+export async function expectPickedLanguage(page: Page, picked: 'en' | 'ru' | 'ja' | null) {
+  const cookie = (await page.context().cookies(page.url())).find((it) => it.name === '__Host-locale')
+  if (picked === null) expect(cookie).toBeUndefined()
+  else expect(cookie).toMatchObject({ value: picked, path: '/', secure: true, httpOnly: false, sameSite: 'Lax' })
+  expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)))
 }
 
 /**

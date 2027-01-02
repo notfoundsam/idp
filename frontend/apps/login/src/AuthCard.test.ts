@@ -53,6 +53,6 @@ describe('the card of the login', () => {
     await flushPromises()
     expect(wrapper.text()).toContain(LOGIN_TEXTS.ja['flow.signingInAs'])
     expect(document.documentElement.lang).toBe('ja')
-    expect(i18n.stored).toEqual(new Map([['idp:locale', 'ja']]))
+    expect(i18n.stored).toEqual(new Map([['__Host-locale', 'ja']]))
   })
 })

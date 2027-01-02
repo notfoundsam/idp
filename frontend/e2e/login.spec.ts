@@ -13,6 +13,7 @@ import {
   enterPassword,
   enterTotp,
   expectLocalStorage,
+  expectPickedLanguage,
   expectSessionStorage,
   fitsWidth,
   GLOBEX,
@@ -134,7 +135,7 @@ test.describe('the browser of a user', () => {
     const signedIn = await readableStorage(page)
 
     for (const stored of [midway, signedIn]) {
-      expectLocalStorage(stored.local, null)
+      expectLocalStorage(stored.local)
       expectSessionStorage(stored.session)
       expect(stored.databases).toEqual([])
       expect(stored.caches).toEqual([])
@@ -187,12 +188,12 @@ test.describe('the language of the login', () => {
     await page.goto(`${ACME}/login/`)
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-    expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)), null)
+    await expectPickedLanguage(page, null)
 
     await page.getByLabel('Language').selectOption('ru')
     await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
-    expectLocalStorage(await page.evaluate(() => Object.entries(localStorage)), 'ru')
+    await expectPickedLanguage(page, 'ru')
 
     await page.reload()
     await expect(page.getByLabel('Почта или логин')).toBeVisible()
