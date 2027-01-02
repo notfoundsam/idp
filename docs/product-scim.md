@@ -38,8 +38,8 @@ Each call carries `Authorization: Bearer <JWT>`, which the IdP signs with a key 
 | `GET /ServiceProviderConfig` | When a tenant turns the product on, and after an outage | `200` with `patch.supported` |
 | `GET /Users?startIndex=1&count=1` | The same | `200` with `totalResults` |
 | `POST /Users` | Somebody gets access | `201` with your `id`. `409` when you know this `externalId` or `userName` in this tenant already |
-| `GET /Users?filter=externalId eq "…"`, then `userName eq "…"` | After a `409` | `200` with the account in `Resources` |
-| `PATCH /Users/{id}` | A name or an address changed, somebody lost the access or got it back | `200` or `204`. `404` when the account is gone |
+| `GET /Users?filter=externalId eq "…"`, then `userName eq "…"` | After a `409`. Without an email only the first | `200` with the account in `Resources` |
+| `PATCH /Users/{id}` | A name, an address or a username changed, somebody lost the access or got it back | `200` or `204`. `404` when the account is gone |
 | `DELETE /Users/{id}` | The user was erased in the IdP | `204`, or `404` when it is gone |
 
 Without `PATCH` say `"patch": {"supported": false}`. The IdP then reads the account and writes it back whole with `PUT`.
@@ -58,9 +58,11 @@ An account comes as
 }
 ```
 
-A `PATCH` holds operations `replace` with a `path` for the same attributes, for a lost access `active` alone.
+A `PATCH` holds operations `replace` with a `path` for the same attributes, for a lost access `active` alone, and `remove` with the path `emails` for a user without an email.
 
-- **`externalId` is the subject:** the NameID of the user's logins to your product, and the `subject` of the product API. It never changes, so know the user by it and never by the address.
+- **`externalId` is the subject:** the NameID of the user's logins to your product, and the `subject` of the product API. It never changes, so know the user by it and never by the address or the username.
+- **Somebody without an email** has the username as `userName`, such as `00123`, and no `emails`. An email that comes later takes its place, and one that goes gives it back. So take a `userName` without an `@`, accept a `remove` of `emails` also when there are none, and never send a mail to a `userName`.
+- **A username you know already** ends in a conflict unless the `externalId` is the same: the number may be another person in your product. An admin sees it in the console and has to settle it.
 - **Whom you brought yourself:** answer `409` when the `externalId` is one the product API gave you. The IdP then finds that account and keeps it from there on, so nobody is there twice.
 - **`active: false`** is the end of the access: end the sessions of the user in your product, and keep the data. The same account becomes active again when the access comes back. A `DELETE /api/product/users/{subject}` of yours leads to it too.
 - **`DELETE`** follows an erasure, for which the person may have a legal right. Remove what you hold of them.

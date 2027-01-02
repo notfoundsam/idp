@@ -27,7 +27,7 @@ class ScimClientTest :
     FunSpec({
         val http = GuardedHttp(Egress(proxy = null, allowLocal = true, deployed = false))
         val client = ScimClient(http)
-        val ada = ScimUser("subject-1", "ada@acme.test", "Ada King Lovelace")
+        val ada = ScimUser("subject-1", "ada@acme.test", "ada@acme.test", "Ada King Lovelace")
         afterSpec { http.close() }
 
         fun FakeScimServer.service(
@@ -55,8 +55,8 @@ class ScimClientTest :
 
         test("one word is both names, and without a name the address stands in") {
             FakeScimServer().use { server ->
-                client.create(server.service(), ScimUser("1", "a@acme.test", "Ada"))
-                client.create(server.service(), ScimUser("2", "b@acme.test", name = null))
+                client.create(server.service(), ScimUser("1", "a@acme.test", "a@acme.test", "Ada"))
+                client.create(server.service(), ScimUser("2", "b@acme.test", "b@acme.test", name = null))
 
                 val names = server.accounts().mapValues { (_, account) -> account.path("name").path("familyName").asString() }
                 names shouldBe mapOf("a@acme.test" to "Ada", "b@acme.test" to "b@acme.test")
@@ -108,6 +108,24 @@ class ScimClientTest :
                     server.accounts().size shouldBe 0
                     server.calls.map { it.method }.distinct() shouldContainExactly
                         if (patches) listOf("GET", "PATCH", "DELETE") else listOf("GET", "PUT", "DELETE")
+                }
+            }
+
+            test("without an email an account has none, and loses the one it had, ${if (patches) "by PATCH" else "by GET and PUT"}") {
+                FakeScimServer(patches = patches).use { server ->
+                    val service = server.service(patches = patches)
+                    val nameless = ScimUser("subject-1", "00123", email = null, name = null)
+                    val id = client.create(service, nameless).shouldNotBeNull()
+
+                    fun account() = server.accounts().values.single()
+                    account().run { listOf(path("userName").asString(), path("displayName").asString()) } shouldBe listOf("00123", "00123")
+                    account().has("emails") shouldBe false
+
+                    client.update(service, id, ada) shouldBe true
+                    account().has("emails") shouldBe true
+                    repeat(2) { client.update(service, id, nameless) shouldBe true }
+                    account().has("emails") shouldBe false
+                    account().path("userName").asString() shouldBe "00123"
                 }
             }
 

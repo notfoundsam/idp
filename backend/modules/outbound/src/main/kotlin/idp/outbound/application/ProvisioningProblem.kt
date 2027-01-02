@@ -25,7 +25,7 @@ enum class ProvisioningProblem(
     /** The service says the account is there and does not find it by its name. */
     CONFLICT(passes = false),
 
-    /** A service knows an account by the email, and the user has none. The service was not even asked. */
+    /** A service of the customer knows an account by the email, and the user has none. The service was not even asked. */
     NO_EMAIL(passes = false),
 
     /** The service deletes nobody, so the account of an erased user is deactivated alone. */

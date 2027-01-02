@@ -14,9 +14,10 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
-/** Not a data class: `toString` must not print the email or the name. */
+/** Not a data class: `toString` must not print a login or the name. */
 class ProductUserRequest(
-    val email: String,
+    val email: String? = null,
+    val username: String? = null,
     val name: String? = null,
 )
 
@@ -30,12 +31,12 @@ data class ProductUserResponse(
 class ProductUsersController(
     private val commands: CommandBus,
 ) {
-    /** The address travels in the body, so it stays out of URLs and access logs. */
+    /** The login travels in the body, so it stays out of URLs and access logs. */
     @PutMapping
     fun ensure(
         @RequestBody request: ProductUserRequest,
     ): ResponseEntity<ProductUserResponse> {
-        val user = commands.dispatch(EnsureProductUser(request.email, request.name))
+        val user = commands.dispatch(EnsureProductUser(request.email, request.username, request.name))
         return ResponseEntity
             .status(if (user.created) HttpStatus.CREATED else HttpStatus.OK)
             .body(ProductUserResponse(user.subject, user.status))

@@ -16,9 +16,10 @@ class ProductUser(
     val created: Boolean,
 )
 
-/** Not a data class: `toString` must not print the email or the name. */
+/** Names the user by one of the two logins. Not a data class: `toString` must not print it or the name. */
 class EnsureProductUser(
-    val email: String,
+    val email: String?,
+    val username: String?,
     val name: String?,
 ) : Command<ProductUser>
 
@@ -32,7 +33,7 @@ class EnsureProductUserHandler(
     override fun handle(message: EnsureProductUser): ProductUser {
         val product = currentProduct()
         val sp = access.serviceProviderOf(product)
-        val user = identity.ensureUser(message.email, message.name, product, clientIp())
+        val user = identity.ensureUser(message.email, message.name, product, clientIp(), message.username)
         return ProductUser(federation.admit(sp, user.id, product, clientIp()), user.status, user.created)
     }
 }

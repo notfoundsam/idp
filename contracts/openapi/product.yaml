@@ -13,9 +13,11 @@ paths:
   /api/product/users:
     put:
       operationId: ensureUser
-      summary: Give a person access to the product, and create the user when the tenant has none with this address
+      summary: Give a person access to the product, and create the user when the tenant has none with this login
       description: >-
-        Safe to repeat. A new user gets the role `USER` and a mail with an invitation. A user who is there keeps the name, the role and
+        Safe to repeat. The body names the person by the email or the username, not by both. A new user gets the role `USER` and a mail
+        with an invitation. Without an email no mail leaves: an admin of the tenant hands them a QR code, and no answer here holds it. A
+        user who is there keeps the name, the role and
         the status, also when blocked, and gets another invitation only once the last one ran out.
       requestBody:
         required: true
@@ -31,7 +33,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/User"
         "201":
-          description: The user is created and invited, and has access to the product
+          description: The user is created, waits for the invitation and has access to the product
           content:
             application/json:
               schema:
@@ -55,7 +57,7 @@ paths:
         "413":
           description: The body is larger than the limit
         "422":
-          description: The address is none, or the name is empty, too long or holds control characters
+          description: The body names no login or both, the login is not valid, or the name is empty, too long or holds control characters
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -120,11 +122,19 @@ components:
     UserRequest:
       type: object
       additionalProperties: false
-      required: [email]
+      oneOf:
+        - required: [email]
+        - required: [username]
       properties:
         email:
-          type: string
+          type: [string, "null"]
           description: At most 254 characters
+        username:
+          type: [string, "null"]
+          description: >-
+            1 to 64 letters of ASCII, digits, `.`, `_` and `-`, the first a letter or a digit, such as the staff number the person signs in
+            to the IdP with. Case does not matter, leading zeros do. Whoever has it already is given access, so a number of the product's
+            own may name somebody else
         name:
           type: [string, "null"]
           description: 1 to 200 characters. Counts only for a user who is created

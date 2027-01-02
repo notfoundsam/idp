@@ -43,8 +43,13 @@ function change(accounts, id, method, body, patch) {
     case 'PATCH': {
       if (!patch) return failure(501, 'Not supported, see ServiceProviderConfig')
       if (!body.Operations?.every(({ path }) => ATTRIBUTES.includes(path))) return failure(400, 'An operation names an attribute that is not kept')
-      const changes = Object.fromEntries(body.Operations.map(({ path, value }) => [path, value]))
-      accounts.set(id, { ...account, ...changes })
+      const changed = { ...account }
+      for (const { op, path, value } of body.Operations) {
+        if (op.toLowerCase() === 'remove') delete changed[path]
+        else changed[path] = value
+      }
+      if (changed.userName === undefined) return failure(400, 'A user needs a userName')
+      accounts.set(id, changed)
       return { status: 200, body: accounts.get(id) }
     }
     case 'DELETE':

@@ -11,6 +11,8 @@ import idp.app.login.text
 import idp.catalog.TestProduct
 import idp.federation.application.FederationService
 import idp.federation.application.SignIn
+import idp.identity.application.DirectoryChange
+import idp.identity.application.DirectoryService
 import idp.identity.application.IdentityService
 import idp.sharedkernel.audit.Actor
 import idp.sharedkernel.audit.AuditTarget
@@ -272,10 +274,57 @@ class ProductApiTest :
             test("refuses an address that is none, a name nobody has and a body it does not know") {
                 backend().ensure("ada").status shouldBe 422
                 backend().ensure(email("ada"), " ").status shouldBe 422
-                listOf("{}", "[]", "{", """{"email":null}""", """{"email":"${email("ada")}","role":"TENANT_ADMIN"}""").forEach {
+                listOf(
+                    "{}",
+                    """{"email":null}""",
+                    """{"email":"${email("ada")}","username":"ada"}""",
+                    """{"username":"${email("ada")}"}""",
+                ).forEach {
+                    backend().call("PUT", PRODUCT_USERS, it).status shouldBe 422
+                }
+                listOf("[]", "{", """{"email":"${email("ada")}","role":"TENANT_ADMIN"}""").forEach {
                     backend().call("PUT", PRODUCT_USERS, it).status shouldBe 400
                 }
                 acme.acting { identity.findByLogin(email("ada")) } shouldBe null
+            }
+        }
+
+        context("giving access to somebody without an email") {
+            test("creates them on FREE without a mail or a link in the answer, and an admin hands over the link") {
+                environment.entitle(acme, Plan.FREE, limits = mapOf(Limit.MAX_USERS to environment.invitedOrActive() + 2))
+                try {
+                    val reply = backend().ensureByUsername("00123")
+
+                    reply.status shouldBe 201
+                    reply.json().propertyNames().toSet() shouldBe setOf("subject", "status")
+                    reply.json().text("status") shouldBe "INVITED"
+                    val user = userOf("00123")
+                    invitations(user.id) shouldBe 0
+                    val (admin, _) = environment.signedIn(application, email("floor-admin"))
+                    admin
+                        .get("/api/admin/overview")
+                        .json()
+                        .get("awaitingLink")
+                        .asInt() shouldBe 1
+                    admin.post("/api/admin/users/activation-links", """{"userIds":["${user.id}"]}""").status shouldBe 200
+                    backend().ensureByUsername("over-the-limit").status shouldBe 409
+                } finally {
+                    environment.entitle(acme, Plan.HUB)
+                }
+            }
+
+            test("finds who has the username in any case, also blocked or managed by a directory, and says who was created") {
+                val blocked = with(environment) { application.user(null, password = null, status = "BLOCKED", username = "Blocked-7") }
+                backend().ensureByUsername("blocked-7").run {
+                    status shouldBe 200
+                    json().text("status") shouldBe "BLOCKED"
+                }
+                acme.acting { federation.assignmentsOf(blocked) } shouldHaveSize 1
+
+                val directory = application.getBean(DirectoryService::class.java)
+                val managed = acme.acting { directory.create("managed-7", DirectoryChange(), Actor.System).user.id }
+                backend().ensureByUsername("MANAGED-7").status shouldBe 200
+                acme.acting { federation.assignmentsOf(managed) } shouldHaveSize 1
             }
         }
 

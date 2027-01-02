@@ -100,6 +100,8 @@ class ProductBackend(
         name: String? = null,
     ): Reply = call("PUT", PRODUCT_USERS, userBody(email, name))
 
+    fun ensureByUsername(username: String): Reply = call("PUT", PRODUCT_USERS, """{"username":"$username"}""")
+
     fun remove(subject: String): Reply = call("DELETE", "$PRODUCT_USERS/$subject")
 
     fun call(

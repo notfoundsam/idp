@@ -42,7 +42,7 @@ export function pages({ product, about, origin, domain }) {
   const nameOf = (tenant) => new URL(tenant).hostname.split('.', 1)[0]
 
   const actions = {
-    '/users': ({ tenant, email, name }) => product.add(tenantOf(tenant), `${email ?? ''}`.trim(), `${name ?? ''}`.trim()),
+    '/users': ({ tenant, login, name }) => product.add(tenantOf(tenant), `${login ?? ''}`.trim(), `${name ?? ''}`.trim()),
     '/users/bring': ({ tenant }) => product.bring(tenantOf(tenant)),
     '/entries': ({ tenant, ...input }, session) => product.use(tenantOf(tenant), session, input),
     '/users/removal': ({ tenant, id }) => product.remove(tenantOf(tenant), id),

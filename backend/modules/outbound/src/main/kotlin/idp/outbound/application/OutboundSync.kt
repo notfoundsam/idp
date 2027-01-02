@@ -231,7 +231,7 @@ class OutboundSync(
         val task =
             transaction.execute { dsl ->
                 val current = connections.find(dsl, spId)?.awaits(turn) == true
-                if (current) prepare(accounts.find(dsl, spId, item.userId), spId, item.userId) else Superseded
+                if (current) prepare(service, accounts.find(dsl, spId, item.userId), spId, item.userId) else Superseded
             }
         when (task) {
             Superseded -> return false
@@ -295,6 +295,7 @@ class OutboundSync(
 
     /** Decides again for the one user, with what holds right before the call. */
     private fun prepare(
+        service: ScimService,
         account: Account?,
         spId: UUID,
         userId: UUID,
@@ -302,18 +303,21 @@ class OutboundSync(
         val standing: UserStanding? = identity.standings(listOf(userId))[userId]
         val step = stepFor(account, standing, federation.isAssigned(spId, userId)) ?: return NothingToDo
         val sends = step == Step.CREATE || step == Step.UPDATE
-        val user = if (sends) userOf(spId, userId) else null
+        val user = if (sends) userOf(service, spId, userId) else null
         val task = Task(userId, step, account, account?.let(::remoteIdOf), standing?.revision ?: account?.revision ?: 0, user)
         return if (sends && user == null) Withheld(task) else task
     }
 
+    /** Null for a user whom the service cannot know. Only our own products take one without an email, by the username. */
     private fun userOf(
+        service: ScimService,
         spId: UUID,
         userId: UUID,
     ): ScimUser? {
         val claims = identity.claims(userId, setOf(UserClaim.EMAIL, UserClaim.NAME))
-        val email = claims[UserClaim.EMAIL] ?: return null
-        return ScimUser(federation.subjectOf(spId, userId), email, claims[UserClaim.NAME])
+        val email = claims[UserClaim.EMAIL]
+        val userName = email ?: if (service.product) identity.loginsOf(userId)?.username else null
+        return userName?.let { ScimUser(federation.subjectOf(spId, userId), it, email, claims[UserClaim.NAME]) }
     }
 
     private fun perform(
@@ -335,7 +339,8 @@ class OutboundSync(
 
     /**
      * An account that is there already is taken over: from here on it follows the user, also when they leave. Never one that is another
-     * user's here, whose address this one has now and whose account did not learn of it yet.
+     * user's here, whose address this one has now and whose account did not learn of it yet. A username proves no person as a mailbox
+     * does, so without an email only the subject tells whose account it is.
      */
     private fun create(
         service: ScimService,
@@ -345,7 +350,7 @@ class OutboundSync(
     ): Outcome {
         client.create(service, user)?.let { return Outcome.Kept(it) }
         val known = if (service.product) client.findBySubject(service, user.externalId) else null
-        val id = (known ?: client.find(service, user.email))?.takeUnless { holdsAnother(spId, userId, it) }
+        val id = (known ?: user.email?.let { client.find(service, it) })?.takeUnless { holdsAnother(spId, userId, it) }
         if (id == null) throw ServiceFailure(ProvisioningProblem.CONFLICT, stops = false)
         return if (client.update(service, id, user)) Outcome.Kept(id, linked = true) else Outcome.Vanished
     }

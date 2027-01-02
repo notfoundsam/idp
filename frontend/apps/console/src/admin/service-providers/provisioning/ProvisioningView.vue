@@ -117,7 +117,7 @@ const columns = computed<DataColumn<AccountProblem>[]>(() => [
       <Section v-else-if="read.isSuccess.value && connection === null" anchor="about" :title="t('provisioning.about')" :description="t(address === 'ADMIN' ? 'provisioning.aboutDescription' : 'provisioning.aboutProduct')">
         <ul class="provisioning-rules">
           <li>{{ t('provisioning.ruleWho', { count: people }) }}</li>
-          <li>{{ t('provisioning.ruleData') }}</li>
+          <li>{{ t(address === 'ADMIN' ? 'provisioning.ruleData' : 'provisioning.ruleDataProduct') }}</li>
           <li>{{ t('provisioning.ruleLeave') }}</li>
           <li>{{ t('provisioning.ruleErase') }}</li>
         </ul>

@@ -56,7 +56,7 @@ A product has three pages, for the tenant in the field **Company**, `acme` at fi
 
 What to try:
 
-- **One user, two products, any plan:** add an address in `Time Clock`, and the IdP creates the user and mails one invitation. Add it in `Expenses` as well: the IdP knows the user, so there is no second account and no second mail, but each product gets a subject of its own. One login then opens both.
+- **One user, two products, any plan:** add an address in `Time Clock`, and the IdP creates the user and mails one invitation. Add it in `Expenses` as well: the IdP knows the user, so there is no second account and no second mail, but each product gets a subject of its own. One login then opens both. Without an email add a username, such as `00123`: no mail leaves, and an admin makes the QR code in the console.
 - **A company that comes with its users:** give a tenant two products with `--users`, bring all of the first into the IdP and then all of the second. **Behind the scenes** counts whom the IdP knew already. On `FREE` it stops at the user limit.
 - **Accounts from the IdP, on `HUB`:** log in to the console of `acme` as an admin, whom `reinvite-local` of `worker` invites under any address, see [Operator](#operator), open the product under the services, let people in and turn its accounts on. Then change or block somebody there with the product beside it. People of `--users` who are in the IdP as well keep their account.
 

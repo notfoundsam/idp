@@ -49,10 +49,21 @@ PUT /api/product/users
 {"email": "ada@acme.example", "name": "Ada Lovelace"}
 ```
 
-- `201`: the tenant had nobody with this address. The user is created with the role `USER` and gets a mail with an invitation.
+- `201`: the tenant had nobody with this login. The user is created with the role `USER` and gets a mail with an invitation.
 - `200`: the user was there. Name, role and status stay as they are.
 
-Both give access to the product and answer `{"subject": "…", "status": "INVITED"}`. Keep the `subject`: it is the NameID of every SAML response about this user, it never changes, and another product gets another one. Know the user by it and never by the address, which the user can change in the IdP.
+Both give access to the product and answer `{"subject": "…", "status": "INVITED"}`. Keep the `subject`: it is the NameID of every SAML response about this user, it never changes, and another product gets another one. Know the user by it and never by the address or the username, which can change in the IdP.
+
+Somebody without an email has a `username` in place of it, never both in one call:
+
+```http
+PUT /api/product/users
+{"username": "00123", "name": "Flora Floor"}
+```
+
+- It has 1 to 64 letters A to Z, digits, `.`, `_` and `-`, the first a letter or a digit. Case does not matter, leading zeros do.
+- **Send the one the customer uses in the IdP,** such as the staff number, and never a number of your own. A mailbox proves who is meant, a number does not: whoever has it in the IdP already is given access to your product.
+- No mail leaves. An admin of the tenant hands the new user a QR code, and no answer to you holds it. So tell the customer that somebody waits for one.
 
 A user who is `BLOCKED` stays blocked, and only an admin of the tenant changes that.
 
@@ -78,7 +89,7 @@ An admin of the tenant can give and take the access too, and the product hears o
 | `409` `user_limit_reached` | The plan of the tenant holds no more users | Tell the customer. Existing users are not affected |
 | `409` without a body | Two changes of one user met | Repeat |
 | `411` | The body came in chunks | Send `Content-Length` |
-| `422` | The address is none, or the name is empty, over 200 characters or holds control characters | Fix the data |
+| `422` | The body names no login or both, the address or the username is none, or the name is empty, over 200 characters or holds control characters | Fix the data |
 | `429` | Over a limit | Wait for `Retry-After` seconds |
 | `503` | The tenant holds the product, but its service is not there: it is on its way for some seconds after an approval, or the tenant connected the same entity ID itself | Wait for `Retry-After` seconds. If it lasts, ask an operator |
 

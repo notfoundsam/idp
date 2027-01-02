@@ -161,7 +161,10 @@ class FakeScimServer(
         account: ObjectNode,
         call: ScimCall,
     ): ScimAnswer {
-        checkNotNull(call.body).path("Operations").forEach { account.set(it.path("path").asString(), it.path("value")) }
+        checkNotNull(call.body).path("Operations").forEach {
+            val path = it.path("path").asString()
+            if (it.path("op").asString() == "remove") account.remove(path) else account.set(path, it.path("value"))
+        }
         return ScimAnswer(200, account.toString())
     }
 
