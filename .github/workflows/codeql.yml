@@ -69,7 +69,8 @@ jobs:
                   id: js/file-access-to-http
               - exclude:
                   id: js/http-to-file-access
-      # CodeQL only sees Kotlin that the compiler actually runs on, so every cache is off.
+      # CodeQL only sees Kotlin that the compiler actually runs on, so every cache is off. Leaving the tests out (`classes`) or
+      # giving the daemon more heap makes it no faster: the build waits while one thread reads the classes of libraries, see #237.
       - if: matrix.language == 'java-kotlin'
         timeout-minutes: 15
         run: ./gradlew testClasses --no-daemon --no-build-cache --no-configuration-cache --rerun-tasks
