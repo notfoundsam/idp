@@ -63,6 +63,7 @@ private const val SP_GROUP_ASSIGNED = "sp.group_assigned"
 private const val SP_GROUP_UNASSIGNED = "sp.group_unassigned"
 private const val SP_LOGIN = "sp.login"
 private const val SP_LOGIN_DENIED = "sp.login_denied"
+private const val SP_LOGIN_FAILED = "sp.login_failed"
 private const val KEY_CREATED = "saml.signing_key_created"
 private const val ROTATION_STARTED = "saml.key_rotation_started"
 private const val ROTATION_COMPLETED = "saml.key_rotation_completed"
@@ -619,10 +620,24 @@ class FederationService(
             listOfNotNull(
                 "sp_id" to spId.toString(),
                 if (needsEmail) "reason" to "email_missing" else null,
-                reference?.let { "reference" to it },
             )
-        audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_DENIED, AuditTarget.user(userId), ip, details.toMap()))
+        audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_DENIED, AuditTarget.user(userId), ip, details.toMap(), reference))
         return SignIn.Denied(needsEmail)
+    }
+
+    /**
+     * For a login that broke off after [userId] proved who they are, so the admin finds the [reference] of their page. Without [spId] the
+     * request is gone, and nobody knows the SP. A login that nobody proved stays out of the journal, or anyone could fill it.
+     */
+    fun recordFailedLogin(
+        userId: UUID,
+        spId: UUID?,
+        reason: String,
+        ip: String?,
+        reference: String,
+    ) {
+        val details = listOfNotNull(spId?.let { "sp_id" to it.toString() }, "reason" to reason)
+        audit.recordDenial(AuditRecord(Actor.User(userId), SP_LOGIN_FAILED, AuditTarget.user(userId), ip, details.toMap(), reference))
     }
 
     private fun pending(row: SamlRequestRow): PendingRequest {

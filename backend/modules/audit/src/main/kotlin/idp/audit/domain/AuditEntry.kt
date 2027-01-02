@@ -25,6 +25,7 @@ internal class AuditEntry(
     val action: String,
     val actor: Actor,
     val target: AuditTarget?,
+    val reference: String?,
     val ipCiphertext: ByteArray?,
     val detailsCiphertext: ByteArray?,
 ) {
@@ -53,6 +54,7 @@ internal class AuditEntry(
             action = record.action,
             actor = record.actor,
             target = record.target,
+            reference = record.reference,
             ipCiphertext = record.ip?.let { cipher?.encrypt(it.toByteArray(), FieldContext(IP_FIELD, id)) },
             detailsCiphertext = cipher?.encrypt(json.writeValueAsBytes(record.details), FieldContext(DETAILS_FIELD, id)),
         )

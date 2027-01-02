@@ -121,6 +121,19 @@ class ResumeApiTest :
 
         fun audit(action: String) = with(environment) { application.audit() }.filter { it.action == action }
 
+        /** The page of a failed login says no reason, and its reference leads the admin to the record that does. */
+        fun Reply.failedWith(
+            reason: String,
+            service: UUID? = null,
+        ) {
+            val (reference) = leadsTo(FAILED)
+            val record = audit("sp.login_failed").single { it.reference == reference }
+            record.actor shouldBe Actor.User(member)
+            record.target shouldBe AuditTarget.user(member)
+            record.ip.shouldNotBeNull()
+            record.details shouldBe listOfNotNull(service?.let { "sp_id" to "$it" }, "reason" to reason).toMap()
+        }
+
         context("an assigned user") {
             test("gets a signed Response at the checked ACS, under a policy that lets the form go there only") {
                 val id = "_resume-${UUID.randomUUID()}"
@@ -241,7 +254,7 @@ class ResumeApiTest :
             }
 
             test("whose address is corrected during a login sends nothing to the old one") {
-                catalog()
+                val product = catalog().id
                 val browser = Browser(application)
                 val started = browser.almostSignedIn()
                 val moved = "https://product.example/v2/acs"
@@ -249,7 +262,7 @@ class ResumeApiTest :
 
                 val reply = browser.get(started.resume)
 
-                reply.leadsTo(FAILED)
+                reply.failedWith("sp_changed", product)
                 browser.signedIn(request(moved)).body shouldContain """action="$moved""""
             }
         }
@@ -263,7 +276,7 @@ class ResumeApiTest :
                 browser.complete(started.flow)
                 browser.get(started.resume).status shouldBe 200
 
-                browser.get(started.resume).leadsTo(FAILED)
+                browser.get(started.resume).failedWith("no_request")
             }
 
             test("in another browser gets nothing and leaves the request to its own browser") {
@@ -281,8 +294,11 @@ class ResumeApiTest :
             test("without a session tells an anonymous visitor nothing about assignments, and keeps the request") {
                 val assigned = Browser(application)
                 val forMember = assigned.started()
+                val recorded = audit("sp.login_failed").size
 
                 assigned.get(forMember.resume).leadsTo(FAILED)
+
+                audit("sp.login_failed").size shouldBe recorded
                 assigned.post("/api/flows/${forMember.flow}/login", loginBody(EMAIL))
                 assigned.post("/api/flows/${forMember.flow}/password", passwordBody(PASSWORD))
                 assigned.complete(forMember.flow)
@@ -293,14 +309,14 @@ class ResumeApiTest :
                 val browser = Browser(application).loggedIn()
                 val started = browser.started(authnRequest(forceAuthn = true))
 
-                browser.get(started.resume).leadsTo(FAILED)
+                browser.get(started.resume).failedWith("demands_not_met", spId)
             }
 
             test("does not let a session of one factor past a demand for more") {
                 val browser = Browser(application).loggedIn()
                 val started = browser.started(authnRequest(requestedContext = requestedContext(REFEDS_MFA)))
 
-                browser.get(started.resume).leadsTo(FAILED)
+                browser.get(started.resume).failedWith("demands_not_met", spId)
             }
         }
 
@@ -313,7 +329,8 @@ class ResumeApiTest :
                 service shouldBe spId.toString()
                 val denial = audit("sp.login_denied").first()
                 denial.actor shouldBe Actor.User(outsider)
-                denial.details shouldBe mapOf("sp_id" to spId.toString(), "reference" to reference)
+                denial.details shouldBe mapOf("sp_id" to spId.toString())
+                denial.reference shouldBe reference
                 Duration.between(Instant.ofEpochSecond(at.toLong()), Instant.now()).abs() shouldBeLessThan Duration.ofMinutes(5)
                 val said = browser.get("/api/refused-logins/$service")
                 said.status shouldBe 200
@@ -364,7 +381,8 @@ class ResumeApiTest :
                 service shouldBe "$id"
                 val denial = audit("sp.login_denied").first()
                 denial.actor shouldBe Actor.User(worker)
-                denial.details shouldBe mapOf("sp_id" to "$id", "reason" to "email_missing", "reference" to reference)
+                denial.details shouldBe mapOf("sp_id" to "$id", "reason" to "email_missing")
+                denial.reference shouldBe reference
                 audit("sp.login").size shouldBe before
                 browser.get("/api/refused-logins/$service").json().text("login") shouldBe username
             }
@@ -379,8 +397,7 @@ class ResumeApiTest :
                 reply.body shouldContain """action="$SP_ACS""""
                 reply.samlResponse() shouldContain REQUEST_DENIED
                 reply.samlResponse() shouldNotContain "Assertion"
-                audit("sp.login_denied").first().details?.minus("reference") shouldBe
-                    mapOf("sp_id" to "$id", "reason" to "email_missing")
+                audit("sp.login_denied").first().details shouldBe mapOf("sp_id" to "$id", "reason" to "email_missing")
             }
 
             test("gets in where the service only asks for the address as an attribute, which is left out") {

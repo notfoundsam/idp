@@ -189,8 +189,11 @@ class SignInTest :
 
                     tenant.acting { signIn(sp, user, IP, "ABCD-2345") } shouldBe SignIn.Denied(needsEmail = true)
 
-                    audit.denials.single().run { action to details } shouldBe
-                        ("sp.login_denied" to mapOf("sp_id" to "$sp", "reason" to "email_missing", "reference" to "ABCD-2345"))
+                    audit.denials.single().run {
+                        action shouldBe "sp.login_denied"
+                        details shouldBe mapOf("sp_id" to "$sp", "reason" to "email_missing")
+                        reference shouldBe "ABCD-2345"
+                    }
                     audit.of("sp.login").shouldBeEmpty()
                 }
             }

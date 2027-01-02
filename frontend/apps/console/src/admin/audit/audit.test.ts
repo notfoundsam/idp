@@ -41,6 +41,7 @@ const entryWith = (overrides: Partial<AuditEntry> = {}): AuditEntry => ({
   actorName: 'admin@acme.test',
   targetType: 'SERVICE_PROVIDER',
   targetId: SP,
+  reference: null,
   ip: '192.0.2.10',
   details: { name_id_format: 'EMAIL' },
   ...overrides,
@@ -51,7 +52,7 @@ const BY_SYSTEM = { actorType: 'SYSTEM', actorId: null, actorName: null, ip: nul
 const page = (entries: AuditEntry[], next: AuditJournal['next'] = null, names: AuditJournal['names'] = NAMES): AuditJournal => ({ entries, names, next })
 
 /** What a page asks for when nothing narrows it. */
-const EVERYTHING = { after: undefined, target: undefined, person: undefined, kind: undefined, from: undefined, until: undefined }
+const EVERYTHING = { after: undefined, target: undefined, person: undefined, kind: undefined, from: undefined, until: undefined, reference: undefined }
 
 const rows = (wrapper: VueWrapper) => wrapper.findAll('[data-testid="audit-entry"]')
 const headers = (wrapper: VueWrapper) => wrapper.findAll('th').map((it) => it.text())
@@ -298,6 +299,43 @@ describe('the filters of the audit log', () => {
     expect(journal.router.currentRoute.value.query).toEqual({})
     expect((wrapper.get('#journal-person').element as HTMLInputElement).value).toBe('')
     expect(wrapper.find('[data-testid="audit-filter"]').exists()).toBe(false)
+  })
+
+  test('a reference is found however it was typed, and its record shows it and why the sign-in failed', async () => {
+    const journal = await adminAt('/admin/audit')
+    const failed = entryWith({ action: 'sp.login_failed', reference: 'K7QM-3XRD', details: { reason: 'no_request' } })
+    journal.answer('readAuditJournal', page([entryWith()]), page([failed]))
+    const wrapper = await start(journal)
+    expect(wrapper.find('[data-testid="audit-reference"]').exists()).toBe(false)
+    await set(wrapper, 'reference', ' k7qm 3xrd ')
+    await narrow(wrapper)
+    expect(journal.router.currentRoute.value.query).toEqual({ reference: 'K7QM-3XRD' })
+    expect(journal.called('readAuditJournal')[1]?.args).toEqual([{ ...EVERYTHING, reference: 'K7QM-3XRD' }])
+    expect((wrapper.get('#journal-reference').element as HTMLInputElement).value).toBe('K7QM-3XRD')
+    expect(actions(wrapper)).toEqual(['Sign-in to a service failed'])
+    expect(wrapper.get('[data-testid="audit-reference"]').text()).toBe('K7QM-3XRD')
+    expect(detailsOf(wrapper)).toEqual(['Reason: it took too long, or its page was opened again or in another browser'])
+  })
+
+  test('a reference without a record says what the log leaves out', async () => {
+    const journal = await adminAt('/admin/audit?reference=K7QM-3XRD')
+    journal.answer('readAuditJournal', page([]))
+    const wrapper = await start(journal)
+    expect(wrapper.get('[data-testid="no-audit-entries"]').text()).toContain('No record with the reference K7QM-3XRD.')
+  })
+
+  test('what is no reference asks nothing and is named at its field until the filters are reset', async () => {
+    const journal = await adminAt('/admin/audit?kind=USERS&reference=nonsense-of-theirs')
+    journal.answer('readAuditJournal', page([entryWith()]), page([entryWith()]))
+    const wrapper = await start(journal)
+    expect(journal.called('readAuditJournal')[0]?.args).toEqual([{ ...EVERYTHING, kind: 'USERS' }])
+    await set(wrapper, 'reference', 'K7QM-3XR')
+    await narrow(wrapper)
+    expect(wrapper.get('#journal-reference-error').text()).toContain('8 letters and digits')
+    expect(journal.called('readAuditJournal')).toHaveLength(1)
+    await click(wrapper, 'Reset')
+    expect(wrapper.find('#journal-reference-error').exists()).toBe(false)
+    expect((wrapper.get('#journal-reference').element as HTMLInputElement).value).toBe('')
   })
 
   test('a person is found by the username too', async () => {

@@ -117,6 +117,7 @@ describe('the overview', () => {
       actorName: 'admin@acme.test',
       targetType: 'USER',
       targetId: 'u2',
+      reference: null,
       ip: '192.0.2.10',
       details: { sp_id: 'sp1' },
     }

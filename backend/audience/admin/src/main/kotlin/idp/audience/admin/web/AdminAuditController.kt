@@ -19,6 +19,8 @@ import java.util.UUID
 private const val DEFAULT_PAGE = 50
 private const val MAX_PAGE = 100
 
+private val REFERENCE = Regex("[2-9A-Z]{4}-[2-9A-Z]{4}")
+
 enum class AuditTargetType(
     internal val stored: String,
 ) {
@@ -41,6 +43,7 @@ class AuditEntryResponse(
     val actorName: String?,
     val targetType: AuditTargetType?,
     val targetId: UUID?,
+    val reference: String?,
     val ip: String?,
     val details: Map<String, String>?,
 )
@@ -68,6 +71,7 @@ internal fun AuditEntryView.recordResponse(names: Map<UUID, String>): AuditEntry
         actor.nameIn(names),
         target?.let { target -> AuditTargetType.entries.single { it.stored == target.type } },
         target?.id,
+        reference,
         ip,
         details,
     )
@@ -99,13 +103,15 @@ class AdminAuditController(
         @RequestParam("kind", required = false) kind: JournalKind?,
         @RequestParam("from", required = false) from: Instant?,
         @RequestParam("until", required = false) until: Instant?,
+        @RequestParam("reference", required = false) reference: String?,
     ): AuditJournalResponse {
         val size = limit ?: DEFAULT_PAGE
         if (size !in 1..MAX_PAGE) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        if (reference != null && !REFERENCE.matches(reference)) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
         val cursor = both(before, beforeId)?.let { (time, id) -> AuditCursor(time, id) }
         val target = both(targetType, targetId)?.let { (type, id) -> AuditTarget(type.stored, id) }
         if (from != null && until != null && from >= until) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
-        val journal = queries.ask(ReadJournal(size + 1, cursor, AuditFilter(target, personId, kind?.actions, from, until)))
+        val journal = queries.ask(ReadJournal(size + 1, cursor, AuditFilter(target, personId, kind?.actions, from, until, reference)))
         val entries = journal.entries.take(size)
         val next = if (journal.entries.size > size) entries.last().let { AuditCursorResponse(it.occurredAt, it.id) } else null
         return AuditJournalResponse(entries.map { it.recordResponse(journal.names) }, journal.names, next)

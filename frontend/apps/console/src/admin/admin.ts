@@ -147,6 +147,14 @@ export interface JournalFilter {
   kind?: JournalKind
   from?: string
   until?: string
+  reference?: string
+}
+
+/** A reference as the page of the login showed it, however it was typed. Undefined for what is none. */
+export function referenceOf(typed: unknown): string | undefined {
+  if (typeof typed !== 'string') return undefined
+  const [, first, second] = /^([2-9A-Z]{4})[\s\u2010-\u2015-]*([2-9A-Z]{4})$/.exec(typed.normalize('NFKC').trim().toUpperCase()) ?? []
+  return first === undefined ? undefined : `${first}-${second}`
 }
 
 /** The moment a day of the browser starts, [after] days later. Undefined for what is no day. */

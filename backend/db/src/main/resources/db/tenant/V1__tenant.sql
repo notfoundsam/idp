@@ -31,6 +31,8 @@ CREATE TABLE audit_entries (
     actor_id           uuid,
     target_type        text,
     target_id          uuid,
+    -- What the page of a refused or failed login showed the user. Random, so it stays in the clear to be searched by.
+    reference          text,
     ip_ciphertext      bytea,
     details_ciphertext bytea,
     CHECK ((actor_type IN ('USER', 'PRODUCT', 'DIRECTORY')) = (actor_id IS NOT NULL)),
@@ -44,6 +46,7 @@ CREATE INDEX audit_entries_target ON audit_entries (target_type, target_id, occu
 -- The audit log narrowed to one person reads what they did next to what was done to them.
 CREATE INDEX audit_entries_actor ON audit_entries (actor_id, occurred_at DESC, id DESC) WHERE actor_id IS NOT NULL;
 CREATE INDEX audit_entries_action ON audit_entries (action, occurred_at DESC, id DESC);
+CREATE INDEX audit_entries_reference ON audit_entries (reference) WHERE reference IS NOT NULL;
 
 -- The default privileges of the baseline give every new table full DML, and this one is append-only.
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_entries FROM ${flyway:defaultSchema};

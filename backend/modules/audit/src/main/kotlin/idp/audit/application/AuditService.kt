@@ -26,6 +26,7 @@ data class AuditEntryView(
     val action: String,
     val actor: Actor,
     val target: AuditTarget?,
+    val reference: String?,
     val ip: String?,
     val details: Map<String, String>?,
 )
@@ -50,6 +51,7 @@ data class AuditFilter(
     val actions: Set<String>? = null,
     val from: Instant? = null,
     val until: Instant? = null,
+    val reference: String? = null,
 )
 
 class AuditService(
@@ -98,6 +100,7 @@ class AuditService(
                     entry.action,
                     entry.actor,
                     entry.target,
+                    entry.reference,
                     entry.ip(cipher),
                     entry.details(cipher),
                 )

@@ -1726,6 +1726,12 @@ paths:
           schema:
             type: string
             format: date-time
+        - name: reference
+          in: query
+          description: Only the record of the refused or failed login whose page showed this reference, such as `K7QM-3XRD`
+          schema:
+            type: string
+            pattern: "^[2-9A-Z]{4}-[2-9A-Z]{4}$"
       responses:
         "200":
           description: A page of the journal
@@ -2776,6 +2782,7 @@ components:
         - device.revoked
         - sp.login
         - sp.login_denied
+        - sp.login_failed
         - user.password_set
         - user.password_reset_requested
         - user.password_reset_issued
@@ -2856,7 +2863,7 @@ components:
     AuditEntry:
       type: object
       additionalProperties: false
-      required: [id, occurredAt, action, actorType, actorId, actorName, targetType, targetId, ip, details]
+      required: [id, occurredAt, action, actorType, actorId, actorName, targetType, targetId, reference, ip, details]
       properties:
         id:
           type: string
@@ -2886,6 +2893,9 @@ components:
         ip:
           type: [string, "null"]
           description: The address of the actor, null when the record has none or the actor was erased
+        reference:
+          type: [string, "null"]
+          description: What the page of a refused or failed login showed the user, null for every other record
         details:
           type: [object, "null"]
           additionalProperties:

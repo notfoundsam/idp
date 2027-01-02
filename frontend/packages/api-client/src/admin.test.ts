@@ -444,14 +444,16 @@ describe('the journal', () => {
     })
   })
 
-  test('asks for a person, a kind and a time when they narrow it', async () => {
+  test('asks for a person, a kind, a time and a reference when they narrow it', async () => {
     const { client, sent } = recording(() => json(page))
-    await client.readAuditJournal({ person: 'u1', kind: 'SIGN_INS', from: '2026-11-01T00:00:00.000Z', until: '2026-12-01T00:00:00.000Z' })
+    const time = { from: '2026-11-01T00:00:00.000Z', until: '2026-12-01T00:00:00.000Z' }
+    await client.readAuditJournal({ person: 'u1', kind: 'SIGN_INS', ...time, reference: 'K7QM-3XRD' })
     expect(Object.fromEntries(new URL(sent[0]?.path ?? '', 'https://acme.idp.test').searchParams)).toEqual({
       personId: 'u1',
       kind: 'SIGN_INS',
       from: '2026-11-01T00:00:00.000Z',
       until: '2026-12-01T00:00:00.000Z',
+      reference: 'K7QM-3XRD',
     })
   })
 

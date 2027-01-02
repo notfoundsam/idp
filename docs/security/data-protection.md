@@ -37,7 +37,7 @@ Everything travels over TLS: browsers to CloudFront and the ALB, services to Pos
 - Encrypted field by field with AES-256-GCM under the key of its owner. The associated data names the field and the row, so a ciphertext copied elsewhere does not decrypt.
 - Lookup by email or username goes through a blind index, an HMAC under a key derived from the tenant key, with a prefix that tells the two apart.
 - An admin sees the logins and names of the whole tenant in lists, and the logins in the audit log. How fast is limited, and the journal keeps that a list was read, see [ADR-023](../adr/023-the-list-of-users.md).
-- An audit record keeps the IP and details under the key of the actor, so erasing a user also erases what they left in the journal, but not what others did to them.
+- An audit record keeps the IP and details under the key of the actor, so erasing a user also erases what they left in the journal, but not what others did to them. The reference of a refused or failed login stays in the clear, since it is random and names nobody.
 - Erasing a user deletes the row and the user key at once. Copies in backups become unreadable with the key and expire with the backups after 30 days. The erasure journal brings the erasure back after a restore, see [restore-runbook.md](restore-runbook.md).
 - What changed in how a user without an email signs in is kept in `user_notices` with its kind and time, under the ID of the user and in clear: it names nobody. It goes when the user confirms it, after 90 days, or with the user.
 - An address is never made up for a user without an email, so a service that needs one gets nothing about them.

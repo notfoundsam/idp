@@ -10,6 +10,7 @@ import idp.audit.application.AuditFilter
 import idp.audit.application.AuditService
 import idp.federation.TestSp
 import idp.sharedkernel.audit.Actor
+import idp.sharedkernel.audit.AuditRecord
 import idp.sharedkernel.audit.AuditTarget
 import idp.sharedkernel.security.UserRole
 import io.kotest.core.spec.style.FunSpec
@@ -137,7 +138,9 @@ class AdminAuditApiTest :
                 val expected = stored().first()
                 entries.first().run {
                     propertyNames().toSet() shouldBe
-                        setOf("id", "occurredAt", "action", "actorType", "actorId", "actorName", "targetType", "targetId", "ip", "details")
+                        setOf("id", "occurredAt", "action", "actorType", "actorId", "actorName", "targetType", "targetId") +
+                        setOf("reference", "ip", "details")
+                    nullable("reference") shouldBe null
                     text("action") shouldBe "user.role_changed"
                     text("actorType") shouldBe "USER"
                     text("actorId") shouldBe "$admin"
@@ -327,6 +330,23 @@ class AdminAuditApiTest :
                 theirs.forEach { listOf(it.nullable("actorId"), it.nullable("targetId")) shouldContain "$user" }
             }
 
+            test("a reference finds the record of the page that showed it, in this tenant only") {
+                val (browser, _) = admin("journal-reference")
+                val (theirs, _) = admin("journal-reference", globex)
+                val (_, user) = member("journal-refused")
+                val refusal = AuditRecord(Actor.User(user), "sp.login_denied", AuditTarget.user(user), reference = "K7QM-3XRD")
+                acme.acting { audit.recordDenial(refusal) }
+
+                browser.get(query("reference" to "K7QM-3XRD")).entries().single().run {
+                    text("action") shouldBe "sp.login_denied"
+                    text("actorId") shouldBe "$user"
+                    text("reference") shouldBe "K7QM-3XRD"
+                }
+                browser.get(query("reference" to "K7QM-3XRD", "kind" to "GROUPS")).entries().shouldBeEmpty()
+                browser.get(query("reference" to "ABCD-2345")).entries().shouldBeEmpty()
+                theirs.get(query("reference" to "K7QM-3XRD")).entries().shouldBeEmpty()
+            }
+
             test("a kind and a time keep only what matches both, page by page") {
                 val (browser, _) = admin("journal-kind")
                 val (_, user) = member("journal-kind-user")
@@ -344,13 +364,14 @@ class AdminAuditApiTest :
         }
 
         context("refusing a malformed query") {
-            test("an unknown kind, a malformed person and a time that ends before it starts answer 400") {
+            test("an unknown kind, a malformed person or reference and a time that ends before it starts answer 400") {
                 val (browser, _) = admin("journal-narrow-refused")
                 val time = "2026-11-04T00:00:00Z"
 
                 browser.get(query("kind" to "users")).status shouldBe 400
                 browser.get(query("personId" to "alice")).status shouldBe 400
                 browser.get(query("from" to "yesterday")).status shouldBe 400
+                listOf("k7qm-3xrd", "K7QM3XRD", "K7QM-3XRD ", "").forEach { browser.get(query("reference" to it)).status shouldBe 400 }
                 browser.get(query("from" to time, "until" to time)).status shouldBe 400
                 browser.get(query("from" to time, "until" to "2026-11-05T00:00:00Z")).entries().shouldBeEmpty()
             }
