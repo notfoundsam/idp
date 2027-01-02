@@ -1,6 +1,6 @@
 # Local environment
 
-The host needs Docker, also for compiling the backend, a JVM to run Gradle, and [mkcert](https://github.com/FiloSottile/mkcert). Node is not needed: the frontend runs in Docker.
+The host needs Docker, also for compiling the backend, a JVM to run Gradle, and [mkcert](https://github.com/FiloSottile/mkcert). Node is not needed: the frontend runs in Docker. The scripts of `dev-tools/agent` and their tests need Python 3.
 
 ```bash
 make install   # /etc/hosts entries (asks for sudo), certificates, dependencies, jars

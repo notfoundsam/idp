@@ -76,6 +76,13 @@ make check-registries  # dependencies come only from the allowed registries
 make build             # assemble everything
 ```
 
+Use the scripts of `dev-tools/agent` instead of writing such a command anew. Their output is short, and each prints its usage without arguments or with `--help`:
+
+- `gradle.py <arguments>` runs Gradle and prints only compile errors, ktlint findings, failed tests and coverage. Pass it `:app:test --tests '*X'`, `check --continue` and the like.
+- `ci.py [<PR> | <branch or commit>]` waits for the workflows and ends at the first failed job with its log. Run it in the background.
+- `sql.py [--tenant <subdomain>] '<sql>'` asks the local database, read only without `--write`.
+- `edit.py` replaces texts in several files from its input, all or none.
+
 Gradle runs on the host and needs a JVM to start, because Testcontainers would need the Docker socket from inside a container. Compiling also needs Docker: jOOQ code is generated from the migrations on a temporary Postgres. The Corretto 25 toolchain is provisioned automatically, the same JVM as the production image.
 
 The frontend runs only in Docker, so the host needs no Node. Use `docker compose run --rm frontend corepack pnpm ...`. `node_modules` lives in a named volume, and pnpm is pinned in `frontend/package.json`.

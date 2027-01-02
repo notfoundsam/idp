@@ -12,7 +12,7 @@ TERRAFORM_TESTED_MODULES := modules/alarms modules/app modules/canary modules/cl
   modules/release modules/static modules/telemetry modules/valkey
 TFLINT := docker compose run --rm tflint --config /repo/infra/terraform/.tflint.hcl
 
-.PHONY: install up up-observability stop clean cleanup dns-mapping setup-ssl smoke jars java-image build test test-backend test-frontend test-deploy test-infra test-e2e load lint lint-backend lint-frontend lint-infra frontend-install ops-web web-release deploy-install check-registries sbom image-sbom checkout-image-sboms vulnerabilities release-smoke smoke-sso
+.PHONY: install up up-observability stop clean cleanup dns-mapping setup-ssl smoke jars java-image build test test-backend test-frontend test-deploy test-agent test-infra test-e2e load lint lint-backend lint-frontend lint-infra frontend-install ops-web web-release deploy-install check-registries sbom image-sbom checkout-image-sboms vulnerabilities release-smoke smoke-sso
 
 install: dns-mapping setup-ssl frontend-install jars
 
@@ -63,7 +63,7 @@ build: ops-web
 	$(GRADLE) assemble
 	$(FRONTEND) -r --filter '!@idp/ops' --if-present build
 
-test: test-backend test-frontend test-deploy
+test: test-backend test-frontend test-deploy test-agent
 
 test-backend:
 	$(GRADLE) check
@@ -87,6 +87,10 @@ test-deploy: deploy-install
 	  -v "$(CURDIR)/.github/workflows:/app/.github/workflows:ro" \
 	  -v "$(CURDIR)/backend/settings.gradle.kts:/app/backend/settings.gradle.kts:ro" frontend \
 	  node --test '/app/infra/deploy/*.test.mjs'
+
+# The scripts of dev-tools/agent, which run on the host with its Python and no packages.
+test-agent:
+	python3 -m unittest discover -s dev-tools/agent
 
 # infra/deploy is a pnpm project of its own, so the smoke test brings no package into the pages, see docs/release.md. The local
 # products check their logins with the same packages.
