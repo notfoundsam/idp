@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, test } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
-import { createI18n, detectLocale, LOCALE_KEY, setLocale, translator, UI_TEXTS, useI18n, type Dictionaries, type LocaleWindow } from '.'
+import { cookieStorage, createI18n, detectLocale, LOCALE_KEY, setLocale, translator, UI_TEXTS, useI18n, type Dictionaries, type LocaleWindow } from '.'
 import { sharedMessage, throttled } from '../messages'
 
 function storage(initial: string | null = null) {
@@ -84,18 +84,41 @@ describe('the language of the page', () => {
     expect(detectLocale(blocked([]))).toBe('en')
   })
 
-  test('is detected without a write to storage', () => {
+  test('is detected from the browser without a write', () => {
+    for (const stored of [null, 'de']) {
+      const window = windowWith(['ru-RU'], storage(stored))
+      expect(createI18n(window).locale.value).toBe('ru')
+      expect(window.stored.writes).toEqual([])
+    }
+  })
+
+  test('is written again on every start once it was picked, so its cookie lives on', () => {
     const window = windowWith(['ru-RU'], storage('ja'))
-    const wrapper = mount(defineComponent({ render: () => null }), { global: { plugins: [createI18n(window)] } })
-    expect(detectLocale(window)).toBe('ja')
-    wrapper.unmount()
-    expect(window.stored.writes).toEqual([])
+    expect(createI18n(window).locale.value).toBe('ja')
+    expect(window.stored.writes).toEqual([[LOCALE_KEY, 'ja']])
+    expect(createI18n(failing(['ru'], 'ja')).locale.value).toBe('ja')
   })
 
   test('names the language of <html> when the plugin is installed', () => {
     const wrapper = mount(defineComponent({ render: () => null }), { global: { plugins: [createI18n(windowWith(['ja']))] } })
     expect(document.documentElement.lang).toBe('ja')
     wrapper.unmount()
+  })
+})
+
+describe('the cookie of the language', () => {
+  test('is found by its whole name among the others', () => {
+    const among = (cookie: string) => cookieStorage({ cookie }).getItem(LOCALE_KEY)
+    expect(among('__Host-csrf=abc; __Host-locale=ru')).toBe('ru')
+    expect(among('__Host-locale=ja; __Host-csrf=abc')).toBe('ja')
+    expect(among('x__Host-locale=ru; __Host-locale2=ja')).toBeNull()
+    expect(among('')).toBeNull()
+  })
+
+  test('is bound to the host, sent over TLS alone and kept for a year', () => {
+    const document = { cookie: '' }
+    cookieStorage(document).setItem(LOCALE_KEY, 'ru')
+    expect(document.cookie).toBe('__Host-locale=ru; Path=/; Secure; SameSite=Lax; Max-Age=31536000')
   })
 })
 

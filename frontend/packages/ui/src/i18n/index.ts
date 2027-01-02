@@ -10,8 +10,10 @@ export const LOCALES: readonly Locale[] = ['en', 'ru', 'ja']
 /** Each language is named in itself, so a user who cannot read the page still finds theirs. */
 export const LANGUAGE_NAMES: { readonly [L in Locale]: string } = { en: 'English', ru: 'Русский', ja: '日本語' }
 
-/** The key of the language in local storage, written only when the user picks one, see V14.3.3. */
-export const LOCALE_KEY = 'idp:locale'
+/** The cookie of the language, written only once the user picks one, see V14.3.3. The logout empties local storage and keeps it. */
+export const LOCALE_KEY = '__Host-locale'
+
+const YEAR_SECONDS = 31_536_000
 
 /** The forms of a text that names a count; `Intl.PluralRules` picks one, `other` stands in for any form left out. */
 export type Plural = { one?: string; few?: string; many?: string; other: string }
@@ -49,8 +51,22 @@ export type Translate<T> = <K extends keyof T & string>(key: K, ...params: Param
 /** What the i18n needs from the window, so a test can stand in for it. */
 export interface LocaleWindow {
   readonly languages: readonly string[]
-  /** Reading `window.localStorage` throws where the browser blocks storage. */
-  storage(): Pick<Storage, 'getItem' | 'setItem'>
+  storage(): LocaleStorage
+}
+
+type LocaleStorage = Pick<Storage, 'getItem' | 'setItem'>
+
+/** `Lax`, as a browser may hide a `Strict` cookie from a page that a link of another site opened, such as the login of a service. */
+export function cookieStorage(document: Pick<Document, 'cookie'>): LocaleStorage {
+  return {
+    getItem(key) {
+      const cookie = document.cookie.split('; ').find((it) => it.startsWith(`${key}=`))
+      return cookie === undefined ? null : cookie.slice(key.length + 1)
+    },
+    setItem(key, value) {
+      document.cookie = `${key}=${value}; Path=/; Secure; SameSite=Lax; Max-Age=${YEAR_SECONDS}`
+    },
+  }
 }
 
 export interface I18n {
@@ -84,11 +100,22 @@ export function detectLocale(window: LocaleWindow): Locale {
   return 'en'
 }
 
+function keep(window: LocaleWindow, locale: Locale) {
+  try {
+    window.storage().setItem(LOCALE_KEY, locale)
+  } catch {
+    // Without storage the choice lasts as long as the page.
+  }
+}
+
 /**
  * Creates the plugin of the pages, in the language that [detectLocale] finds. A strict one throws on a key that no dictionary has,
- * as tests want; otherwise the page shows the key rather than break.
+ * as tests want; otherwise the page shows the key rather than break. A pick is written again on every start, since Safari ends a
+ * cookie of a script after a week.
  */
 export function createI18n(window: LocaleWindow, options: { strict?: boolean } = {}): I18n {
+  const picked = storedLocale(window)
+  if (picked !== null) keep(window, picked)
   const i18n: I18n = {
     locale: ref(detectLocale(window)),
     window,
@@ -103,11 +130,7 @@ export function createI18n(window: LocaleWindow, options: { strict?: boolean } =
 
 /** The language the user picked: the pages keep it and show it from now on. Only the language switcher calls this. */
 export function setLocale(i18n: I18n, locale: Locale) {
-  try {
-    i18n.window.storage().setItem(LOCALE_KEY, locale)
-  } catch {
-    // Without storage the choice lasts as long as the page.
-  }
+  keep(i18n.window, locale)
   document.documentElement.lang = locale
   i18n.locale.value = locale
 }

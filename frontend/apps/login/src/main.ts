@@ -1,7 +1,7 @@
 import '@idp/ui/styles'
 import './layout.css'
 import { browserPage, createAccountClient, createClient, createReloader, Release, reloadOnChunkError } from '@idp/api-client'
-import { createI18n, passkeysSupported } from '@idp/ui'
+import { cookieStorage, createI18n, passkeysSupported } from '@idp/ui'
 import { createApp, reactive } from 'vue'
 import App from './App.vue'
 import { browserNavigation, createLogin } from './login'
@@ -21,8 +21,6 @@ const options = {
 }
 
 const credentials = passkeysSupported(window) ? window.navigator.credentials : null
-const storage = () => window.localStorage
-
 const account = createAccountClient(options)
 const offer = createPasskeyOffer({
   account,
@@ -40,5 +38,5 @@ createApp(App, {
   token,
   username,
 })
-  .use(createI18n({ languages: window.navigator.languages, storage }))
+  .use(createI18n({ languages: window.navigator.languages, storage: () => cookieStorage(document) }))
   .mount('#app')

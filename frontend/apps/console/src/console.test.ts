@@ -797,7 +797,7 @@ describe('the account pages in another language', () => {
     await chooseFrom('Account menu', '日本語')
     expect(wrapper.get('h1').text()).toBe('サインイン方法')
     expect(document.documentElement.lang).toBe('ja')
-    expect(page.browser.stored).toEqual(new Map([['idp:locale', 'ja']]))
+    expect(page.browser.stored).toEqual(new Map([['__Host-locale', 'ja']]))
     expect(page.called('logout')).toHaveLength(0)
   })
 })
