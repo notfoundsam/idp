@@ -96,6 +96,10 @@ test('the image of AWS Emulator runs only the backend, whose adapter tests build
   assert.deepEqual(jobsFor(['dev-tools/aws-emulator/Dockerfile']), { ...NOTHING, backend: true })
 })
 
+test('the scripts for agents run only the job infra, which tests them', () => {
+  assert.deepEqual(jobsFor(['dev-tools/agent/ci.py']), { ...NOTHING, infra: true })
+})
+
 test('the release workflows run only the job infra, which lints them', () => {
   for (const path of ['.github/workflows/deploy.yml', '.github/workflows/vulnerabilities.yml', '.github/dependabot.yml']) {
     assert.deepEqual(jobsFor([path]), { ...NOTHING, infra: true })
